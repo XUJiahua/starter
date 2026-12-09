@@ -9,7 +9,10 @@ async function signIn(page, username = 'alice') {
   await page.goto('/#/starter/customers')
   await expect(page.getByRole('heading', { name: '客户管理' })).toBeVisible()
 }
-const row = (page, name) => page.getByRole('row').filter({ has: page.getByRole('cell', { name, exact: true }) })
+const row = (page, name) => page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) })
+// Row actions live in a per-record menu whose trigger names the record.
+async function openMenu(page, name) { await page.getByRole('button', { name: `“${name}”的更多操作`, exact: true }).filter({ visible: true }).click() }
+const menuItem = (page, name) => page.getByRole('menuitem', { name, exact: true }).filter({ visible: true })
 const headers = async (page) => ({ 'x-token': await page.evaluate(() => localStorage.getItem('token')) })
 async function save(page) {
   await page.getByRole('dialog').getByRole('button', { name: '保存', exact: true }).click()
@@ -26,13 +29,15 @@ test('mapped legacy customer stays private; owner CRUD and tenant switch', async
   await page.getByRole('dialog').getByRole('textbox', { name: '联系方式' }).fill('browser-contact')
   await save(page)
   await expect(row(page, '浏览器客户')).toBeVisible()
-  await row(page, '浏览器客户').getByRole('button', { name: '编辑', exact: true }).click()
+  await openMenu(page, '浏览器客户'); await menuItem(page, '编辑').click()
   await page.getByRole('dialog').getByRole('textbox', { name: '客户名称' }).fill('Revised customer')
   await page.getByRole('dialog').getByRole('textbox', { name: '联系方式' }).fill('revised-contact')
   await save(page)
   await expect(row(page, 'Revised customer').getByRole('cell', { name: 'revised-contact', exact: true })).toBeVisible()
-  await row(page, 'Revised customer').getByRole('button', { name: '删除', exact: true }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /OK|确定|确认|保存/i }).click()
+  await openMenu(page, 'Revised customer'); await menuItem(page, '删除').click()
+  await expect(page.getByRole('dialog')).toContainText('Revised customer')
+  await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click()
+  await expect(page.getByRole('status').filter({ hasText: '已删除客户“Revised customer”。' })).toBeVisible()
   await expect(row(page, 'Revised customer')).toHaveCount(0)
   await page.getByRole('combobox', { name: '当前租户' }).press('Enter')
   await page.getByRole('option', { name: 'beta', exact: true }).click()
@@ -44,7 +49,9 @@ test('tenant reader can read contacts but cannot mutate', async ({ page }) => {
   await expect(row(page, 'Imported customer')).toBeVisible()
   await expect(row(page, 'Bob customer').getByRole('cell', { name: 'peer-contact', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '新建客户' })).toBeDisabled()
-  for (const name of ['编辑', '删除']) await expect(row(page, 'Imported customer').getByRole('button', { name, exact: true })).toBeDisabled()
+  await openMenu(page, 'Imported customer')
+  for (const name of ['编辑', '删除']) await expect(menuItem(page, name)).toBeDisabled()
+  await page.keyboard.press('Escape')
   expect((await page.request.post('/api/starter/tenants/alpha/customers', { headers: await headers(page), data: { name: 'deny', phone: '' } })).status()).toBe(403)
 })
 test('platform operator has no implicit customer data access', async ({ page }) => {
@@ -60,7 +67,7 @@ test('stale customer editor refreshes without overwriting contact changes', asyn
   expect(prepared.status()).toBe(200)
   const original = (await prepared.json()).data
   await page.getByRole('button', { name: '刷新数据', exact: true }).click()
-  await row(page, original.name).getByRole('button', { name: '编辑', exact: true }).click()
+  await openMenu(page, original.name); await menuItem(page, '编辑').click()
   const newer = await page.request.patch(`/api/starter/tenants/alpha/customers/${original.id}`, { headers: auth, data: { name: 'Newer customer', phone: 'server-contact', version: original.version } })
   expect(newer.status()).toBe(200)
   await page.getByRole('dialog').getByRole('textbox', { name: '联系方式' }).fill('must-not-overwrite')
@@ -68,6 +75,9 @@ test('stale customer editor refreshes without overwriting contact changes', asyn
   await expect(page.getByRole('dialog').getByRole('textbox', { name: '联系方式' })).toHaveValue('must-not-overwrite')
   await expect(page.getByRole('dialog').getByText('版本已变化。输入已保留，请刷新并重新确认后操作。')).toBeVisible()
   await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click()
+  // Cancelling a dirty editor asks before discarding the input.
+  await page.getByRole('dialog').filter({ has: page.getByRole('button', { name: '继续编辑', exact: true }) }).getByRole('button', { name: '离开', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.getByRole('button', { name: '刷新数据', exact: true }).click()
   await expect(row(page, 'Newer customer').getByRole('cell', { name: 'server-contact', exact: true })).toBeVisible()
 })

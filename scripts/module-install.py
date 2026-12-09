@@ -70,7 +70,7 @@ def candidate(root, report):
     paths = [f'server/internal/starter/modules/{name}/{file}.go' for file in ('service', 'http', 'permissions')]
     paths += [f'server/internal/starter/migrate/sql/{migration}.sql', f'web/src/api/starter/generated/{name}.js', f'web/src/view/starter/generated/{name}.vue', f'web/src/starter/modules/{name}/index.js', f'contracts/modules/{name}.json', f'contracts/seeds/{name}.json']
     receipt = decode(regular(root / 'bundle.json'))
-    if receipt['format'] != 'starter-bundle/v4' or receipt['generator'] != 'startergen/v4' or receipt['manifestSha256'] != digest(raw) or set(receipt['files']) != set(paths):
+    if receipt['format'] != 'starter-bundle/v5' or receipt['generator'] != 'startergen/v5' or receipt['manifestSha256'] != digest(raw) or set(receipt['files']) != set(paths):
         raise ValueError('receipt mismatch')
     files = {path: regular(root / 'files' / path) for path in paths}
     state = bytearray(raw)
@@ -92,7 +92,7 @@ def candidate(root, report):
     allowed_report = {'format','moduleContract','generator','bundleFormat','module','candidateSha256','baselineCommit','toolchain','status','expected','passed','roleExpected','rolePassed','queryExpected','queryPassed','checks','roleChecks','queryChecks','error'}
     if not re.fullmatch('[a-f0-9]{40}', str(verified.get('baselineCommit', ''))) or verified.get('error'):
         raise ValueError('invalid or failed verification source')
-    if set(verified) - allowed_report or verified.get('format') != 'starter-verification/v2' or verified.get('moduleContract') != 'starter-crud/v2' or verified.get('generator') != 'startergen/v4' or verified.get('bundleFormat') != 'starter-bundle/v4' or manifest.get('contract') != 'starter-crud/v2' or verified.get('module') != manifest['name']:
+    if set(verified) - allowed_report or verified.get('format') != 'starter-verification/v2' or verified.get('moduleContract') != 'starter-crud/v2' or verified.get('generator') != 'startergen/v5' or verified.get('bundleFormat') != 'starter-bundle/v5' or manifest.get('contract') != 'starter-crud/v2' or verified.get('module') != manifest['name']:
         raise ValueError('unknown or inconsistent verification format')
     if verified.get('status') != 'passed' or verified.get('expected') != 28 or verified.get('passed') != 28 or verified.get('roleExpected') != 14 or verified.get('rolePassed') != 14 or verified.get('queryExpected') != 12 or verified.get('queryPassed') != 12 or verified.get('candidateSha256') != digest(state):
         raise ValueError('matching independent 28+14 plus query12 verification required')
@@ -109,7 +109,7 @@ def replace_once(text, old, new):
     return text.replace(old, new, 1)
 
 
-SUPPORTED_WIRING = {'server/internal/starter/modules/registry.go': '524d457fbf5f99907e5926b4600128734b0f9a12aafa8a7f3183be9339fc0368', 'server/config/starter.go': 'e8653fad5eeae280ad91af5af3c1277f62264501f22444c22f2ccb6a851340bf', 'server/cmd/starterd/config.go': '8b6533390f951b258d3071240a401e43348b00fdcfca4f5d871939918c0cc749', 'web/src/starter/modules/index.js': '25a1cd9fe2d8b35e0d7d0c68748c0f83bbf9ab57326b112a1e97e5263be86dbe', 'deploy/starter/runtime-grants.sql': 'f48ea714def96a6a25c42f8fa2df75bddd38b05db8b88ba5000c396f3a9c610b'}
+SUPPORTED_WIRING = {'server/internal/starter/modules/registry.go': '524d457fbf5f99907e5926b4600128734b0f9a12aafa8a7f3183be9339fc0368', 'server/config/starter.go': 'e8653fad5eeae280ad91af5af3c1277f62264501f22444c22f2ccb6a851340bf', 'server/cmd/starterd/config.go': '8b6533390f951b258d3071240a401e43348b00fdcfca4f5d871939918c0cc749', 'web/src/starter/modules/index.js': 'a539dee417aa97eedb7f068f42f73ff93408ff871f933867fa489ac2e70be886', 'deploy/starter/runtime-grants.sql': 'f48ea714def96a6a25c42f8fa2df75bddd38b05db8b88ba5000c396f3a9c610b'}
 
 
 def wiring(repo, name, base=None):
@@ -160,7 +160,7 @@ def plan(args):
         changes.append({'path': path, 'before': digest(before) if path in edits else None, 'after': digest(data), 'kind': 'wiring' if path in edits else 'generated'})
         patch.extend(difflib.unified_diff(before.decode().splitlines(True), data.decode().splitlines(True), fromfile='a/' + path if path in edits else '/dev/null', tofile='b/' + path))
     patch = ''.join(patch).encode()
-    result = {'format': 'starter-install-plan/v2', 'moduleContract': 'starter-crud/v2', 'generator': 'startergen/v4', 'bundleFormat': 'starter-bundle/v4', 'verificationFormat': 'starter-verification/v2', 'module': name, 'migration': m['migration'], 'sourceCommit': head, 'sourceFiles': hashes, 'sourceSha256': digest(json.dumps(hashes, sort_keys=True).encode()), 'candidateSha256': candidate_hash, 'verificationSha256': digest(regular(Path(args.verification))), 'changes': changes, 'patchSha256': digest(patch), 'database': 'unknown: offline tool never connects', 'authorization': 'unknown: explicit role/profile review required; installation grants no application permissions', 'permissionKeysPendingApproval': [name + '.' + action for action in ('read', 'create', 'update', 'delete')], 'unfinished': ['review and explicitly apply patch', 'offline migration', 'review and execute minimum PG grant', 'explicit bounded role/profile assignment', 'live authorization and embedded UI verification']}
+    result = {'format': 'starter-install-plan/v2', 'moduleContract': 'starter-crud/v2', 'generator': 'startergen/v5', 'bundleFormat': 'starter-bundle/v5', 'verificationFormat': 'starter-verification/v2', 'module': name, 'migration': m['migration'], 'sourceCommit': head, 'sourceFiles': hashes, 'sourceSha256': digest(json.dumps(hashes, sort_keys=True).encode()), 'candidateSha256': candidate_hash, 'verificationSha256': digest(regular(Path(args.verification))), 'changes': changes, 'patchSha256': digest(patch), 'database': 'unknown: offline tool never connects', 'authorization': 'unknown: explicit role/profile review required; installation grants no application permissions', 'permissionKeysPendingApproval': [name + '.' + action for action in ('read', 'create', 'update', 'delete')], 'unfinished': ['review and explicitly apply patch', 'offline migration', 'review and execute minimum PG grant', 'explicit bounded role/profile assignment', 'live authorization and embedded UI verification']}
     # Output is new, outside inputs; plan generation itself never mutates source/candidate.
     for base in (repo, root):
         if out == base or base in out.parents:
@@ -178,7 +178,7 @@ def plan(args):
 def doctor(args):
     repo, path = Path(args.repo).absolute(), Path(args.plan).absolute()
     p = decode(regular(path))
-    if p.get('format') != 'starter-install-plan/v2' or p.get('moduleContract') != 'starter-crud/v2' or p.get('generator') != 'startergen/v4' or p.get('bundleFormat') != 'starter-bundle/v4' or p.get('verificationFormat') != 'starter-verification/v2':
+    if p.get('format') != 'starter-install-plan/v2' or p.get('moduleContract') != 'starter-crud/v2' or p.get('generator') != 'startergen/v5' or p.get('bundleFormat') != 'starter-bundle/v5' or p.get('verificationFormat') != 'starter-verification/v2':
         raise ValueError('unsupported plan')
     name = p['module']
     migration = p['migration']

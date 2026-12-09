@@ -1,6 +1,11 @@
 import { signOut } from './helpers/account.js'
 import { test, expect } from './support/owned-browser.js'
 import { changeLiveAccount as accountState } from '../../scripts/runtime-env/account-state.mjs'
+// Row actions live in a per-record menu whose trigger names the record.
+async function rowAction(page, name, action) {
+  await page.getByRole('button', { name: `“${name}”的更多操作`, exact: true }).filter({ visible: true }).click()
+  await page.getByRole('menuitem', { name: action, exact: true }).filter({ visible: true }).click()
+}
 const cookieName = process.env.STARTER_E2E_STRICT_TLS === '1' ? '__Host-starter_session' : 'starter_session'
 const realm = new URL(process.env.STARTER_E2E_KEYCLOAK_ISSUER).pathname.split('/').at(-1)
 const idpUsername = process.env.STARTER_E2E_KEYCLOAK_ADMIN_USERNAME || 'starter-ci-admin'
@@ -82,12 +87,12 @@ test('external-only Keycloak browser login, scoped CRUD, CSRF rejection and logo
   await page.getByRole('dialog').getByRole('textbox').fill('OIDC project')
   await page.getByRole('dialog').getByRole('button', { name: /OK|确定|确认|保存/i }).click()
   await expect(page.getByRole('cell', { name: 'OIDC project', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '编辑', exact: true }).click()
+  await rowAction(page, 'OIDC project', '编辑')
   await page.getByRole('dialog').getByRole('textbox').fill('OIDC revised')
   await page.getByRole('dialog').getByRole('button', { name: /OK|确定|确认|保存/i }).click()
   await expect(page.getByRole('cell', { name: 'OIDC revised', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '删除', exact: true }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /OK|确定|确认|保存/i }).click()
+  await rowAction(page, 'OIDC revised', '删除')
+  await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click()
   await expect(page.getByText('暂无记录')).toBeVisible()
   await expect(page.getByRole('dialog')).not.toBeVisible()
   await signOut(page)
@@ -141,12 +146,11 @@ test('Keycloak cookie session uploads and downloads private attachments with Ori
     multipart: { file: { name: 'forged.txt', mimeType: 'text/plain', buffer: Buffer.from('deny') } }
   })
   expect(forged.status()).toBe(403)
-  await page.getByLabel('选择附件').setInputFiles({ name: 'OIDC attachment.txt', mimeType: 'text/plain', buffer: Buffer.from('External session bytes') })
-  await page.getByRole('button', { name: '上传附件', exact: true }).click()
+  await page.getByLabel('上传附件', { exact: true }).setInputFiles({ name: 'OIDC attachment.txt', mimeType: 'text/plain', buffer: Buffer.from('External session bytes') })
   const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: 'OIDC attachment.txt', exact: true }) })
   await expect(row).toBeVisible()
   const pending = page.waitForEvent('download')
-  await row.getByRole('button', { name: '下载', exact: true }).click()
+  await rowAction(page, 'OIDC attachment.txt', '下载')
   const download = await pending
   expect(download.suggestedFilename()).toBe('OIDC attachment.txt')
   const stream = await download.createReadStream()

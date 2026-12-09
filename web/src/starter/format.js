@@ -5,6 +5,17 @@ export function formatTimestamp(value, language, timeZone = Intl.DateTimeFormat(
   if (!Number.isFinite(date.getTime())) return null
   return new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'long', timeZone }).format(date)
 }
+// List cells: relative time within a day, a short date after that. The full value stays available
+// through <time datetime> and the title, and detail views keep formatTimestamp.
+export function formatListTime(value, language, now = Date.now(), timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
+  if (formatTimestamp(value, language, timeZone) === null) return null
+  const seconds = (new Date(value).getTime() - now) / 1000
+  const relative = new Intl.RelativeTimeFormat(language, { numeric: 'auto' })
+  if (Math.abs(seconds) < 60) return relative.format(Math.round(seconds), 'second')
+  if (Math.abs(seconds) < 3600) return relative.format(Math.round(seconds / 60), 'minute')
+  if (Math.abs(seconds) < 86400) return relative.format(Math.round(seconds / 3600), 'hour')
+  return new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeZone }).format(new Date(value))
+}
 export function formatNumber(value, language) {
   return typeof value === 'number' && Number.isFinite(value) ? new Intl.NumberFormat(language).format(value) : null
 }

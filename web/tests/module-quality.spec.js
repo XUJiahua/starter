@@ -19,8 +19,13 @@ for (const module of ['customers', 'workorders']) test(`R1 VIS1 ${module} dark s
   await page.getByRole('button', { name: '切换主题：使用深色', exact: true }).click()
   await expect(page.locator('html')).toHaveClass(/dark/)
   await page.setViewportSize({ width: 320, height: 900 })
-  const card = page.locator(module === 'customers' ? '.customer-mobile-records li' : '.starter-generated-cards li').filter({ hasText: module === 'customers' ? values.name : values.title })
-  await dangerStates(page, card.getByRole('button', { name: '删除', exact: true }), info)
+  // The solid danger control is the delete confirmation, opened from the record page.
+  const name = module === 'customers' ? values.name : values.title
+  await page.locator('.starter-data-cards li').getByRole('link', { name, exact: true }).click()
+  await page.getByRole('main').getByRole('button', { name: '删除', exact: true }).click()
+  const confirm = page.getByRole('dialog').filter({ hasText: name })
+  await dangerStates(page, confirm.getByRole('button', { name: '删除', exact: true }), info)
+  await confirm.getByRole('button', { name: '取消', exact: true }).click()
 })
 for (const width of [320, 390, 1280]) test(`default generated captions, keyboard CRUD and ID at ${width}`, async ({ page, context }, info) => {
   await page.setViewportSize({ width, height: 900 })
@@ -48,8 +53,10 @@ for (const width of [320, 390, 1280]) test(`default generated captions, keyboard
   await expect(dialog).not.toBeVisible()
   const link = page.getByRole('link', { name: '默认成品 & "特殊普通文本"', exact: true }).filter({ visible: true })
   await link.click()
-  await expect(page.getByRole('heading', { name: '工单详情', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '默认成品 & "特殊普通文本"', exact: true })).toBeVisible()
   const recordInfo = page.getByRole('main')
+  // System fields sit in a collapsed record-information group below the business fields.
+  await recordInfo.locator('summary', { hasText: '记录信息' }).click()
   await expect(recordInfo.locator('[data-tone=warning]')).toHaveText('处理中')
   const identifier = recordInfo.locator('.entity-id').filter({ has: page.getByRole('button', { name: `复制标识 ${record.id}`, exact: true }) })
   await expect(identifier.locator('summary')).toContainText(record.id.slice(0, 8))
@@ -66,8 +73,10 @@ for (const width of [320, 390, 1280]) test(`default generated captions, keyboard
   await title.fill('已编辑默认成品')
   await dialog.getByRole('button', { name: '保存', exact: true }).click()
   await expect(dialog).toBeHidden()
-  await expect(page.getByRole('main').getByText('已编辑默认成品', { exact: true })).toBeVisible()
-  await page.getByRole('link', { name: '返回工单列表', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '已编辑默认成品', exact: true })).toBeVisible()
+  // Wide viewports show the detail beside the list; narrow ones show a page with a back link.
+  if (width >= 1024) await page.getByRole('button', { name: '关闭详情', exact: true }).click()
+  else await page.getByRole('link', { name: '返回工单列表', exact: true }).click()
   await expect(page.getByRole('link', { name: '已编辑默认成品', exact: true }).filter({ visible: true })).toBeVisible()
   await page.screenshot({ path: info.outputPath('normal-live-list.png'), fullPage: true, animations: 'disabled' })
 })

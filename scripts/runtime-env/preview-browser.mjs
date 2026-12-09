@@ -25,7 +25,7 @@ try{
  phase='verify-draft-and-update'
  await page.clock.runFor(31000);await expect(input).toHaveValue('Unsaved actual refresh draft');await expect(input).toBeFocused();await expect(badge).toHaveAccessibleName(new RegExp(c.oldBuildId.slice(0,8)));assert.equal(writes,0);assert.equal(await page.locator('meta[name="starter-build"]').getAttribute('content'),documentBuild)
  await page.screenshot({path:c.screenshot,fullPage:true})
- await dialog.getByRole('button',{name:/Cancel|取消/}).click();await expect(dialog).not.toBeVisible();await expect(badge).toHaveAccessibleName(/已有新版本/)
+ await dialog.getByRole('button',{name:/Cancel|取消/}).click();await page.getByRole('dialog').filter({has:page.getByRole('button',{name:/继续编辑|Continue editing/})}).getByRole('button',{name:/^(离开|Leave)$/}).click();await expect(dialog).not.toBeVisible();await expect(badge).toHaveAccessibleName(/已有新版本/)
  assert.equal(await page.locator('meta[name="starter-build"]').getAttribute('content'),documentBuild);assert.equal(writes,0)
  result={...result,status:'passed',newBuildId:next.newBuildId,checks:['actual old embedded Vue and same instance refreshed to different artifact','dirty focused draft retained; polite status paused','no auto reload, focus change or mutation replay','clean editor reports new version; user retains refresh choice'],humanReview:'not performed'}
 }catch(error){const raw=String(error.stack||error);await fs.writeFile(join(dirname(c.result),'failure.log'),raw,{mode:0o600,flag:'wx'});Object.assign(result,{errorCode:'browser_control_failed',phase,rawLogSHA256:hash(raw)});process.exitCode=1}

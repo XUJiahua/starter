@@ -53,6 +53,13 @@ func Render(m modulecontract.Manifest) (map[string][]byte, error) {
 		default:
 			return name
 		}
+	}, "has": func(list []string, value string) bool {
+		for _, item := range list {
+			if item == value {
+				return true
+			}
+		}
+		return false
 	}, "pageName": func(s string) string { return "Starter" + strings.ToUpper(s[:1]) + s[1:] }, "quote": strconv.Quote, "html": html.EscapeString, "defaultValue": func(f modulecontract.Field) string {
 		switch f.Type {
 		case "integer":
@@ -139,7 +146,7 @@ func Generate(m modulecontract.Manifest, out string) (err error) {
 			_ = os.RemoveAll(absolute)
 		}
 	}()
-	receipt := modulecontract.Bundle{Format: "starter-bundle/v4", Generator: "startergen/v4", ManifestSHA256: digest(m.Canonical()), Files: map[string]string{}}
+	receipt := modulecontract.Bundle{Format: "starter-bundle/v5", Generator: "startergen/v5", ManifestSHA256: digest(m.Canonical()), Files: map[string]string{}}
 	write := func(path string, data []byte) error {
 		target := filepath.Join(absolute, path)
 		if e := os.MkdirAll(filepath.Dir(target), 0700); e != nil {

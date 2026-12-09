@@ -2,11 +2,82 @@
 
 Starter沿Vue3/ElementPlus实现已批准V2的层级。参考固定提交e9c589ccc452e66b56ed42a8072ba67917058085；原型只作视觉来源，内存数据、研究切换与假搜索不进入生产。当前账号、tenant、面包屑、标签、权限刷新、退出、认证未知恢复及PreviewVersion仍由原controller提供。
 
+## AI 底座 UI 规范
+
+Starter 的下游主要由 AI 编码代理基于生成器和共享组件构建，UI 规范按此定位约束。本节是现代化改造（需求记录见 `aiDoc/memory/business/active/starter-ui-modernization.md`）的目标规范；标注“目标”的条目在对应阶段合并前，现行行为仍以本文其余段落为准。
+
+### 约束
+
+1. 现代化只落在共享组件和生成模板中，不做逐页打磨；新生成的模块自动获得同样体验。
+2. 组件种类少、一种场景一个组件，用法记入下方目录。新增共享组件必须同时更新目录。
+3. 颜色、间距、圆角、阴影和字号只使用 `.starter-application` 内的语义 token（`style/starter-application.scss`），页面不写字面颜色或零散尺寸。新 token 在首个消费者合入时定义，不预先添加未使用的变量。
+4. 视觉可简化，语义不可少：收起的说明仍以 `aria-describedby` 关联；隐藏的 ID 保留“复制 ID”；菜单内每个动作有完整可访问名称。可访问性树同时是读屏、Playwright 和 AI 代理的操作接口。
+5. 结果可验证：改动由 module-quality、native/Orca 与固定验收覆盖，不依赖动画时序或难以断言的状态。
+6. 不引入重量级运行时依赖；Vue 3 与 Element Plus 保持为唯一 UI 栈。
+
+### 页面组织
+
+CRUD 页面采用“组合式共享组件 + 生成器输出的显式薄页面”：表格、筛选栏、编辑容器和行菜单是共享组件，字段、列与组合方式写在模块页面代码中。不建立运行时解释 schema 的通用 CRUD 组件，行为保持在代码里，便于 AI 定位修改和人工评审。
+
+### 组件目录
+
+列表/详情/编辑由 `useCrudPage`（`web/src/starter/crud.js`）和 `StarterCrudView` 组合；页面只写字段、列、校验和模块差异。
+
+| 场景 | 组件 | 约定 |
+|---|---|---|
+| CRUD 页面状态 | `useCrudPage` | 列表、可寻址详情、编辑、409、结果未知、删除、复制 ID；旧请求按序号丢弃；`useCrudFields` 生成字段 id 与 ARIA 关联 |
+| CRUD 页面骨架 | `StarterCrudView` | slot：`cell-<key>`、`query`、`detail`、`detail-actions`、`editor`、`compare`、`create`；`extraMenu` + `menu` 事件扩展行菜单 |
+| 列表 | `StarterDataTable` | 原生 `table`；`columns` 为主列 + 1–2 个业务列 + 更新时间；排序按钮在表头，仅当前列带 `aria-sort`；整数 `align: 'end'`，长文本 `clamp`；<50rem 变卡片 |
+| 搜索与筛选 | `StarterListQuery` | `role=search` 具名地标；输入 300ms 后自动查询（替换历史），Enter 立即查询；规则在 `?` 提示中并以 `aria-describedby` 关联；筛选放默认 slot，变更即应用 |
+| 窄屏排序 | `StarterSortSelect` | 卡片布局无表头时的排序选择 + 方向切换 |
+| 分页 | `StarterPager` | 范围与总数以 `status` 播报（“第 1–20 条，共 57 条”，超过上限为“共 1000+ 条”；列表无计数时显示“还有更多”）；上一页/下一页由 `hasMore` 决定 |
+| 行菜单 | `RecordMenu` | 触发器名称含记录名（“X”的更多操作），≥44px；编辑、复制 ID、删除（危险项分隔） |
+| 详情 | `StarterRecordDetail` | 路由 `/<module>/:id`；≥64rem 为列表旁非模态面板（打开时焦点到标题、Esc 关闭并回到行链接、当前行 `aria-current`），以下为整页 + 返回链接；系统字段收在“记录信息” |
+| 新建/编辑 | `StarterRecordEditor` | 模态抽屉；错误汇总（`role=alert`，链接到字段）与行内错误并存；409 并排对照，按钮写明后果；结果未知锁定；有修改时关闭（Esc/遮罩/关闭/取消）先确认；打开时焦点到首个字段 |
+| 页面骨架 | `PageContainer` | 必填 `title`；`actions`、`filters`、默认 slot |
+| 表单按钮区 | `FormActions` | 表单底部动作组 |
+| 图标动作 | `IconAction` | 必填 `label` 与静态 `icon`，可选 `disabled`/`loading`/`pressed`，至少 44px |
+| 空/无结果/禁用/无权 | `EmptyState` | `kind`: empty、no-results、disabled、forbidden |
+| 页面级反馈 | `Feedback` | `kind`: info、success、error；`actions` slot；`dismissible` + `dismiss` 事件 |
+| 状态标签 | `StatusBadge` | `label` + `tone`（neutral、info、success、warning、danger），含义来自业务声明，不从颜色推断，标签文字始终可见 |
+| 实体 ID | `EntityId` | 首 8/尾 6 摘要，键盘展开与复制原值 |
+| 时间 | `RecordTime` | 完整值在 `datetime` 与 `title`；`list` 时 1 天内显示相对时间，之后显示短日期 |
+| 窄屏低频工具 | `ToolsDisclosure` | 必填 `label` |
+| 账号菜单 | `AccountMenu` | `name`、`busy`；`logout` 事件 |
+
+`ListToolbar` 与 `RowActions` 仍供成员、角色等未迁移页面使用，新 CRUD 页面不再使用。
+
+### 列表、详情与编辑规则
+
+- 列：记录名称为主列并链接到详情（有 `displayField` 时始终显示，即使 `columns` 未列出）；其后为 manifest 声明的业务列，最后是更新时间。不显示 ID 列，ID 通过行菜单“复制 ID”与详情“记录信息”获得。
+- 默认排序为更新时间倒序（模块不支持时用 ID 升序）；URL 中的排序优先。
+- 类型显示：整数右对齐并使用表格数字；布尔显示“是/否”文字；枚举用 `StatusBadge`，未知值显示“未知<字段>（原值）”；超过 200 字符的字符串在列表中最多两行、详情中保留换行。
+- 详情：业务字段在前，多分组时按组加小标题；所有者、时间、版本、ID 收在“记录信息”。
+- 编辑容器：默认 36rem 抽屉；字段超过 8 个时抽屉占满宽度、内容限宽 48rem（生成器按字段数输出）。
+- 成功反馈：页面内 `Feedback`（`role=status`）写明动作与记录名，带“查看”链接（当前已在看该记录时省略）；可手动关闭，同一视图内导航时清除；不使用自动消失的 toast。
+- 删除确认写明记录名；附件等模块可替换动作名称（撤销）。
+- 共享视图：列表入口页声明 `sharedView: true` 后，查询变化与列表↔详情移动不重挂载页面（搜索框焦点和滚动保留），视图或租户变化仍开启新 view epoch；只对自身监听路由变化的页面开启。
+
+### 已确认的交互决策
+
+已实现（UI 阶段 1）：
+
+- 编辑容器统一使用抽屉；语言只在全局入口切换，编辑容器内不再放置语言选择（011 SH08 的语言验收改为“全局切换后编辑器跟随”）。
+- 列表显示有上限（1000）的计数，计数在租户、owner 与查询条件过滤之后计算，只用于显示；翻页仍由 `hasMore` 决定。
+- 列表/详情/编辑按上方规则实现，并由 `contracts/examples/fieldmatrix.json`（10 字段、3 组）在 `verify-generated.sh` 中做生成与验收。
+
+目标（后续阶段）：
+
+- 记录负责人在本租户成员范围内显示显示名，不返回用户名或邮箱；已撤销成员显示“前成员”，ID 经 `EntityId` 可得。
+- 添加成员仍输入账号 ID，提交前不回显账号信息；错误 ID 与不存在账号返回不可区分的结果。
+- 主导航为侧栏与面包屑；“已打开页面”标签栏默认关闭，作为应用配置开关保留，权限变化时清理失效标签。
+- 原生筛选控件替换与整体视觉打磨（阶段 6）。
+
 008-B应用与登录共用StarterViewport，使用完整100dvh的业务滚动port，不再接入gva-vite-svg生产版权浮条或专属brand clearance观察器。普通焦点滚动让整个动作进入视口，表单和确认框按动态视口限制高度。没有按文案删除DOM、透明遮挡或伪造授权码。按钮高度/间距只作用于公开el-button和自有控件，避免改变EP内部关闭按钮尺寸。
 
 `style/starter-application.scss`只在`.starter-application`内提供语义tokens和Element公开变量；header自然高度，不以固定顶栏或隐藏页面横溢修复布局。PageContainer有标题、说明、actions和实际filters slot。辅助动作使用IconAction（必需label/静态icon，至少44px，hover和focus提示）；关键业务动作保留文字。StatusBadge只接label和五种有限tone，状态含义来自业务声明，不从颜色推断。EntityId默认显示首8/尾6的紧凑摘要，键盘展开完整值并复制原字节；浏览器拒绝复制时提供已聚焦、全选的只读原值文本框。
 
-桌面列表保留完整语义table与具名键盘滚动区域；008的customers在窄屏使用名称、联系方式、时间与实际允许动作的语义卡片，所有字段由真实详情链接访问，不能以横滚作为唯一手机体验。两种呈现消费同一授权查询结果，仅当前视口的呈现进入可访问树；不产生第二份请求或跨上下文缓存。RowActions统一有间距的动作及合理目标宽度，EntityId默认摘要与复制同排，展开保留完整原值，不固定行高或裁掉大字内容。详情按实际字段使用普通Vue分组，不建立通用CRUD/工作流解释器。当前只有有限下游详情fixture需要分组，未建立无实际复用的InfoSection。
+桌面列表保留完整语义table与具名键盘滚动区域；CRUD 列表（含008的customers）在窄屏使用名称、业务列、时间与行菜单的语义卡片，所有字段由真实详情链接访问，不能以横滚作为唯一手机体验。两种呈现消费同一授权查询结果，仅当前视口的呈现进入可访问树；不产生第二份请求或跨上下文缓存。行动作收在RecordMenu，EntityId默认摘要与复制同排，展开保留完整原值，不固定行高或裁掉大字内容。详情按实际字段在页面slot中书写，不建立运行时解释schema的通用CRUD/工作流解释器。当前只有有限下游详情fixture需要分组，未建立无实际复用的InfoSection。
 
 “关于应用 / About this app”从登录/业务公共chrome可达，使用原生dialog.showModal；浏览器负责背景隔离、Esc与焦点返回。内容为当前应用声明的普通文本、版本和可选资料链接，不请求身份、不导航或改变epoch。PreviewVersion在about、drawer、业务表单及确认框期间暂停轮询，原dirty/auth保护保持。没有强制上游营销链接、BottomInfo、文件头或LICENSE原文字节消费。
 

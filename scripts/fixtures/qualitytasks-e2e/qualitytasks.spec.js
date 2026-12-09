@@ -3,6 +3,11 @@ import { readFileSync } from 'node:fs'
 const personas = JSON.parse(readFileSync(process.env.STARTER_E2E_PERSONAS, 'utf8'))
 const nameLabel = '任务的完整业务名称与编号说明（必填）'
 const statusLabel = '当前任务的处理状态与异常说明'
+// Row actions live in a per-record menu whose trigger names the record.
+async function rowAction(page, name, action) {
+  await page.getByRole('button', { name: `“${name}”的更多操作`, exact: true }).filter({ visible: true }).click()
+  await page.getByRole('menuitem', { name: action, exact: true }).filter({ visible: true }).click()
+}
 async function login(page, user = 'alice') {
   await page.goto('/#/starter/qualitytasks')
   await page.getByPlaceholder('请输入用户名').fill(personas.usernames[user])
@@ -26,7 +31,7 @@ for (const width of [320, 390, 1280]) test(`untouched generated long labels and 
   await login(page)
   const record = await create(page)
   await expect(page.getByText('待处理 & "复核"', { exact: true }).filter({ visible: true })).toBeVisible()
-  await page.getByRole('button', { name: '编辑', exact: true }).filter({ visible: true }).click()
+  await rowAction(page, '质量任务编号 Q-006', '编辑')
   const dialog = page.getByRole('dialog')
   const combo = dialog.getByRole('combobox', { name: statusLabel })
   await combo.press('Enter')
@@ -51,7 +56,7 @@ for (const width of [320, 390, 1280]) test(`untouched generated long labels and 
 test('declared constructor enum key retains caption and neutral tone through real CRUD', async ({ page }, info) => {
   await login(page)
   const record = await create(page), caption = '构造阶段（默认色调）'
-  await page.getByRole('button', { name: '编辑', exact: true }).filter({ visible: true }).click()
+  await rowAction(page, '质量任务编号 Q-006', '编辑')
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('combobox', { name: statusLabel }).press('Enter')
   await page.getByRole('listbox').getByRole('option', { name: caption, exact: true }).click()
@@ -63,12 +68,12 @@ test('declared constructor enum key retains caption and neutral tone through rea
   const cell = page.getByRole('cell', { name: caption, exact: true })
   await expect(cell).toBeVisible()
   await expect(cell.locator('[data-tone]')).toHaveAttribute('data-tone', 'neutral')
-  await page.getByRole('button', { name: '编辑', exact: true }).filter({ visible: true }).click()
+  await rowAction(page, '质量任务编号 Q-006', '编辑')
   await expect(dialog.getByText(caption, { exact: true })).toBeVisible()
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
   await page.goto(`/#/starter/qualitytasks/${record.id}?tenant=alpha`)
-  await expect(page.getByRole('main').getByText(caption, { exact: true })).toBeVisible()
-  await expect(page.getByRole('main').locator('[data-tone]')).toHaveAttribute('data-tone', 'neutral')
+  await expect(page.getByRole('complementary').getByText(caption, { exact: true })).toBeVisible()
+  await expect(page.getByRole('complementary').locator('[data-tone]')).toHaveAttribute('data-tone', 'neutral')
   await page.screenshot({ path: info.outputPath('normal-constructor-neutral.png'), fullPage: true, animations: 'disabled' })
 })
 test('hidden detail deep link, refresh, Back, invalid IDs and dirty tenant cancellation', async ({ page }) => {
@@ -76,7 +81,7 @@ test('hidden detail deep link, refresh, Back, invalid IDs and dirty tenant cance
   const record = await create(page)
   const detail = `/#/starter/qualitytasks/${record.id}?tenant=alpha`
   await page.goto(detail)
-  await expect(page.getByRole('heading', { name: '产品质量任务详情', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '质量任务编号 Q-006', exact: true })).toBeVisible()
   await expect(page.getByRole('main').getByText('质量任务编号 Q-006', { exact: true })).toBeVisible()
   const navigation = page.getByRole('navigation', { name: '业务导航' })
   await expect(navigation.getByRole('link', { name: '产品质量任务详情' })).toHaveCount(0)
@@ -84,17 +89,17 @@ test('hidden detail deep link, refresh, Back, invalid IDs and dirty tenant cance
   // 011 removes the redundant shell breadcrumb; the real detail return anchor
   // and current page tab retain its location and reverse-navigation contract.
   await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveCount(0)
-  const back = page.getByRole('main').getByRole('link', { name: '返回产品质量任务列表', exact: true })
-  await expect(back).toBeVisible()
-  await expect(back).toHaveAttribute('href', /#\/starter\/qualitytasks\?tenant=alpha$/)
+  // Wide viewports show the detail beside the list; the list itself is the return path.
+  await expect(page.getByRole('main').getByRole('link', { name: '质量任务编号 Q-006', exact: true })).toHaveAttribute('aria-current', 'true')
+  await expect(page.getByRole('button', { name: '关闭详情', exact: true })).toBeVisible()
   const current = page.getByRole('navigation', { name: '已打开页面' }).locator('a[aria-current="page"]')
   await expect(current).toHaveText('产品质量任务详情')
   await expect(current).toHaveAttribute('href', new RegExp(record.id + '\\?tenant=alpha$'))
   await page.reload()
-  await expect(page.getByRole('heading', { name: '产品质量任务详情', exact: true })).toBeVisible()
-  await expect(page.getByRole('main').getByText('质量任务编号 Q-006', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '质量任务编号 Q-006', exact: true })).toBeVisible()
+  await expect(page.getByRole('complementary').getByText('质量任务编号 Q-006', { exact: true })).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('normal-live-detail.png'), fullPage: true, animations: 'disabled' })
-  await page.getByRole('main').getByRole('button', { name: '编辑', exact: true }).click()
+  await page.getByRole('complementary').getByRole('button', { name: '编辑', exact: true }).click()
   await page.getByRole('textbox', { name: nameLabel }).fill('尚未保存')
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   const refreshed = page.waitForResponse((res) => res.url().endsWith('/starter/capabilities'))
@@ -112,8 +117,7 @@ test('hidden detail deep link, refresh, Back, invalid IDs and dirty tenant cance
   await page.getByRole('dialog').getByRole('button', { name: '离开', exact: true }).click()
   await expect(page.getByRole('heading', { name: '产品质量任务管理' })).toBeVisible()
   await page.goBack()
-  await expect(page.getByRole('heading', { name: '产品质量任务详情', exact: true })).toBeVisible()
-  await expect(page.getByRole('main').getByText('质量任务编号 Q-006', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '质量任务编号 Q-006', exact: true })).toBeVisible()
   for (const id of ['invalid', '00000000-0000-0000-0000-000000000001']) {
     await page.goto('/#/starter/qualitytasks/' + id + '?tenant=alpha')
     await expect(page.getByRole('alert')).toContainText(id === 'invalid' ? '请求内容无效' : '记录不存在')
@@ -145,7 +149,7 @@ test('fault-injected-live unknown enum stays identifiable and is never silently 
   })
   await page.getByRole('button', { name: '刷新数据', exact: true }).click()
   await expect(page.getByRole('cell', { name: '未知当前任务的处理状态与异常说明（unexpected_key）', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '编辑', exact: true }).filter({ visible: true }).click()
+  await rowAction(page, '质量任务编号 Q-006', '编辑')
   await expect(page.getByRole('dialog').getByText('未知当前任务的处理状态与异常说明（unexpected_key）', { exact: true }).last()).toBeVisible()
   let writes = 0
   page.on('request', request => { if (request.method() === 'PATCH') writes++ })
@@ -241,8 +245,7 @@ test('absent generated read key denies until a distinct zero-data manager explic
     await info.attach('explicit-generated-key-role-ui', { body: JSON.stringify({ actor: personas.subjects.manager, beneficiary: personas.subjects.alice, key: 'qualitytasks.read', scope: 'own', status: result.status() }), contentType: 'application/json' })
   } finally { await context.close() }
   await page.getByRole('button', { name: '刷新权限', exact: true }).click()
-  await expect(page.getByRole('heading', { name: '产品质量任务详情', exact: true })).toBeVisible()
-  await expect(page.getByRole('main').getByText('质量任务编号 Q-006', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '质量任务编号 Q-006', exact: true })).toBeVisible()
 })
 
 
@@ -256,9 +259,12 @@ test('unmodified rich product bilingual 65-row query, read-only deep link and re
   }
   await page.getByRole('combobox', { name: '语言', exact: true }).selectOption('en-US')
   await page.getByRole('searchbox', { name: 'Search Product quality tasks', exact: true }).fill('Product')
-  await page.getByRole('combobox', { name: 'Sort by', exact: true }).selectOption('title')
-  await page.getByRole('combobox', { name: 'Current task status and exception notes', exact: true }).selectOption('open')
   await page.getByRole('searchbox', { name: 'Search Product quality tasks', exact: true }).press('Enter')
+  await page.getByRole('columnheader', { name: /Full business task name/ }).getByRole('button').click()
+  await expect(page).toHaveURL(/sort=title&direction=asc/)
+  // Filters apply when changed.
+  await page.getByRole('combobox', { name: 'Current task status and exception notes', exact: true }).selectOption('open')
+  await expect(page).toHaveURL(/filter.status=open/)
   await expect(page.getByRole('link', { name: 'Product 01', exact: true })).toBeVisible()
   const timings = [], writes = []
   page.on('request', request => { if (request.url().includes('/qualitytasks') && ['POST', 'PATCH', 'DELETE'].includes(request.method())) writes.push(request.method()) })
@@ -287,26 +293,26 @@ test('unmodified rich product bilingual 65-row query, read-only deep link and re
   const link = page.getByRole('link', { name: /^Product \d/ }).first()
   const href = await link.getAttribute('href'), label = await link.textContent()
   await link.click()
-  await expect(page.getByRole('heading', { name: 'Product quality tasks details', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: label, exact: true })).toBeVisible()
   await page.reload()
-  await expect(page.getByRole('main').getByText(label, { exact: true })).toBeVisible()
-  await page.getByRole('link', { name: 'Back to Product quality tasks', exact: true }).click()
+  await expect(page.getByRole('heading', { name: label, exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Close details', exact: true }).click()
   await expect(page).toHaveURL(/offset=20/)
   const context = await browser.newContext({ locale: 'zh-CN', baseURL: new URL(page.url()).origin })
   try {
     const reader = await context.newPage()
     await login(reader, 'reader')
     await reader.goto(href)
-    await expect(reader.getByRole('main').getByText(label, { exact: true })).toBeVisible()
-    await expect(reader.getByRole('main').getByRole('button', { name: '编辑', exact: true })).toHaveCount(0)
+    await expect(reader.getByRole('heading', { name: label, exact: true })).toBeVisible()
+    await expect(reader.getByRole('complementary').getByRole('button', { name: '编辑', exact: true })).toHaveCount(0)
     await reader.reload()
-    await expect(reader.getByRole('main').getByText(label, { exact: true })).toBeVisible()
+    await expect(reader.getByRole('heading', { name: label, exact: true })).toBeVisible()
   } finally { await context.close() }
 })
 test('unmodified rich product real conflict retains draft until explicit version adoption', async ({ page }) => {
   await login(page)
   const record = await create(page)
-  await page.getByRole('button', { name: '编辑', exact: true }).filter({ visible: true }).click()
+  await rowAction(page, '质量任务编号 Q-006', '编辑')
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('textbox', { name: nameLabel }).fill('My preserved input')
   const token = await page.evaluate(() => localStorage.getItem('token'))
@@ -317,7 +323,7 @@ test('unmodified rich product real conflict retains draft until explicit version
   await expect(dialog.getByRole('textbox', { name: nameLabel })).toHaveValue('My preserved input')
   await dialog.getByRole('button', { name: '读取当前记录用于对照', exact: true }).click()
   await expect(dialog.getByText('Concurrent value', { exact: true })).toBeVisible()
-  await dialog.getByRole('button', { name: '采用此版本，保留我的输入', exact: true }).click()
+  await dialog.getByRole('button', { name: '保留我的输入，基于最新版本继续编辑', exact: true }).click()
   await dialog.getByRole('button', { name: '保存', exact: true }).click()
   await expect(dialog).toBeHidden()
 })

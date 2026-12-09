@@ -25,7 +25,10 @@ test('module contribution discovers stocktasks; explicit command grant preserves
   const record = (await (await created).json()).data
   const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: '9', exact: true }) })
   await expect(row).toBeVisible(); await expect(page.getByRole('cell', { name: '21', exact: true })).toHaveCount(0)
-  await expect(row.getByRole('button', { name: '启用库存任务', exact: true })).toBeDisabled()
+  // The module command lives on the record's detail view.
+  await row.getByRole('link').click()
+  const command = page.getByRole('complementary').getByRole('button', { name: '启用库存任务', exact: true })
+  await expect(command).toBeDisabled()
   expect((await page.request.post(endpoint + '/' + record.id + '/activate', { headers: { 'x-token': alice }, data: { version: record.version } })).status()).toBe(403)
   const operator = await token(page.request, 'operator'), headers = { 'x-token': operator }, access = '/api/starter/tenants/alpha/access'
   const roles = (await (await page.request.get(access + '/roles', { headers })).json()).data
@@ -66,7 +69,7 @@ test('module contribution discovers stocktasks; explicit command grant preserves
   } finally { await adminContext.close() }
   await page.getByRole('button', { name: '刷新权限', exact: true }).click()
   const activated = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/' + record.id + '/activate'))
-  await row.getByRole('button', { name: '启用库存任务', exact: true }).click()
+  await command.click()
   const activatedResponse = await activated
   expect(activatedResponse.status()).toBe(200)
   expect((await activatedResponse.json()).data.enabled).toBe(true)
@@ -77,7 +80,8 @@ test('module contribution discovers stocktasks; explicit command grant preserves
   try {
     await login(reader, 'reader'); await reader.getByRole('navigation', { name: '业务导航' }).getByRole('link', { name: '库存任务管理' }).click()
     await expect(reader.getByRole('button', { name: '新建库存任务' })).toBeDisabled()
-    await expect(reader.getByRole('button', { name: '启用库存任务', exact: true }).first()).toBeDisabled()
+    await reader.goto(`/#/starter/stocktasks/${record.id}?tenant=alpha`)
+    await expect(reader.getByRole('complementary').getByRole('button', { name: '启用库存任务', exact: true })).toBeDisabled()
     const readerToken = await token(reader.request, 'reader')
     expect((await reader.request.post(endpoint + '/' + record.id + '/activate', { headers: { 'x-token': readerToken }, data: { version: record.version + 1 } })).status()).toBe(403)
   } finally { await context.close() }

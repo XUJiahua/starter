@@ -162,7 +162,7 @@ socket.onmessage=event=>{
   assert len(external)==4, ('all four business field labels must be measured',external)
   for label in external:assert label['box']['bottom']<=label['control']['y']+1, label
   header=js(r"""
-  const d=[...document.querySelectorAll('[role=dialog]')].find(n=>n.querySelector('label')&&n.getClientRects().length),panel=d,title=d.querySelector('.starter-generated-dialog-heading h2'),close=d.querySelector('button[aria-label="关闭此对话框"]');
+  const d=[...document.querySelectorAll('[role=dialog]')].find(n=>n.querySelector('label')&&n.getClientRects().length),panel=d,title=d.querySelector('.el-drawer__title'),close=d.querySelector('button[aria-label="关闭此对话框"]');
   const box=n=>{const r=n.getBoundingClientRect();return{x:r.x,y:r.y,right:r.right,bottom:r.bottom,width:r.width,height:r.height}};
   const range=document.createRange();range.selectNodeContents(title);const text=[...range.getClientRects()].map(r=>({x:r.x,y:r.y,right:r.right,bottom:r.bottom}));
   return{panel:box(panel),clientWidth:panel.clientWidth,scrollWidth:panel.scrollWidth,close:box(close),icon:box(close.querySelector('svg')),text};
@@ -210,11 +210,14 @@ socket.onmessage=event=>{
  const text=Object.getOwnPropertyDescriptor(proto,'responseText');
  window.qualityMutations=[];
  proto.open=function(method,url,...rest){this.qualityMethod=method;this.qualityURL=String(url);return open.call(this,method,url,...rest)};
- Object.defineProperty(proto,'responseText',{configurable:true,get(){const original=text.get.call(this);if(this.qualityMethod==='GET'&&this.status===200&&this.qualityURL.split('?')[0].endsWith('/qualitytasks')){const body=JSON.parse(original);if(Array.isArray(body.data)){window.qualityUnknownRecord=body.data[0];body.data=body.data.map(row=>({...row,status:'unexpected_native_key'}));return JSON.stringify(body)}}return original}});
+ Object.defineProperty(proto,'responseText',{configurable:true,get(){const original=text.get.call(this);if(this.qualityMethod==='GET'&&this.status===200&&/\/qualitytasks(\/[0-9a-f-]{36})?$/.test(this.qualityURL.split('?')[0])){const body=JSON.parse(original);if(Array.isArray(body.data)){window.qualityUnknownRecord=body.data[0];body.data=body.data.map(row=>({...row,status:'unexpected_native_key'}));return JSON.stringify(body)}if(body.data&&typeof body.data==='object'){body.data={...body.data,status:'unexpected_native_key'};return JSON.stringify(body)}}return original}});
  proto.send=function(body){if(this.qualityMethod==='PATCH'){const submitted=JSON.parse(body);this.addEventListener('load',()=>window.qualityMutations.push({submittedStatus:submitted.status,httpStatus:this.status}))}return send.call(this,body)};
  """)
  click_text('刷新数据')
  wait('return document.body.textContent.includes("unexpected_native_key")')
+ # Row actions are in a per-record menu; the record page carries the visible Edit button.
+ js('document.querySelector("a.starter-data-name").click()')
+ wait('return !!document.querySelector("article.starter-detail-page")')
  click_text('编辑')
  wait('return [...document.querySelectorAll("p")].some(p=>p.textContent.includes("unexpected_native_key"))')
  (root/'unknown-native200-320.png').write_bytes(base64.b64decode(call('GET',prefix+'/screenshot')))

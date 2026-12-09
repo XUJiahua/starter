@@ -57,8 +57,8 @@ func (f *fixture) query(user int, raw string, status int) ([]map[string]any, lis
 	}
 	var metadata map[string]json.RawMessage
 	must(f.t, json.Unmarshal(envelope["meta"], &metadata))
-	if len(metadata) != 3 || metadata["limit"] == nil || metadata["offset"] == nil || metadata["hasMore"] == nil {
-		f.t.Fatal("metadata must contain exactly limit, offset and hasMore")
+	if len(metadata) != 5 || metadata["limit"] == nil || metadata["offset"] == nil || metadata["hasMore"] == nil || metadata["count"] == nil || metadata["countCapped"] == nil {
+		f.t.Fatal("metadata must contain exactly limit, offset, hasMore, count and countCapped")
 	}
 	for _, row := range body.Data {
 		if row["tenantId"] != "alpha" || (user == 0 && row["ownerId"] != f.subjects[0]) {
@@ -76,7 +76,8 @@ func RunQuery(t *testing.T, spec modulecontract.Manifest, register Register, ser
 				f.query(-1, "?sort=id&limit=1", 401)
 			case 2:
 				rows, meta := f.query(0, "?sort=id&limit=1", 200)
-				if len(rows) != 1 || meta.HasMore || meta.Limit != 1 || meta.Offset != 0 {
+				// The count is authorized before counting: foreign owners and tenants are excluded.
+				if len(rows) != 1 || meta.HasMore || meta.Limit != 1 || meta.Offset != 0 || meta.Count != 1 || meta.CountCapped {
 					t.Fatal("foreign owner/tenant affected own metadata", meta)
 				}
 			case 3:
@@ -84,11 +85,11 @@ func RunQuery(t *testing.T, spec modulecontract.Manifest, register Register, ser
 					f.create(0, "alpha")
 				}
 				rows, meta := f.query(0, "?sort=id&limit=20", 200)
-				if len(rows) != 20 || !meta.HasMore {
+				if len(rows) != 20 || !meta.HasMore || meta.Count != 66 || meta.CountCapped {
 					t.Fatal("first page", len(rows), meta)
 				}
 				rows, meta = f.query(0, "?sort=id&limit=20&offset=60", 200)
-				if len(rows) != 6 || meta.HasMore || meta.Offset != 60 {
+				if len(rows) != 6 || meta.HasMore || meta.Offset != 60 || meta.Count != 66 {
 					t.Fatal("last authorized page", len(rows), meta)
 				}
 			case 4:
@@ -181,7 +182,7 @@ func RunQuery(t *testing.T, spec modulecontract.Manifest, register Register, ser
 					t.Fatal("tenant reader metadata", meta)
 				}
 				rows, meta = f.query(2, "?limit=20&sort=id", 200)
-				if len(rows) != 2 || meta.HasMore {
+				if len(rows) != 2 || meta.HasMore || meta.Count != 2 {
 					t.Fatal("tenant reader ceiling", rows, meta)
 				}
 				f.query(3, "?sort=id&limit=1", 403)
@@ -211,7 +212,7 @@ func RunQuery(t *testing.T, spec modulecontract.Manifest, register Register, ser
 				raw, err := json.Marshal(result[0].Interface())
 				must(t, err)
 				must(t, json.Unmarshal(raw, &rows))
-				if len(rows) != 1 || rows[0]["ownerId"] != f.subjects[0] || result[1].Interface().(listquery.Meta).HasMore {
+				if meta := result[1].Interface().(listquery.Meta); len(rows) != 1 || rows[0]["ownerId"] != f.subjects[0] || meta.HasMore || meta.Count != 1 {
 					t.Fatal("service direct query escaped own ceiling")
 				}
 				args[2] = reflect.ValueOf(listquery.Query{Limit: 1, Sort: "owner_id"})

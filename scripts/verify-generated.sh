@@ -35,6 +35,16 @@ pathlib.Path(sys.argv[1]).write_text(json.dumps(m))
 PYALLOC
 "$task_tmp/startergen" -manifest "$task_tmp/inventory.json" -out "$task_tmp/inventory"
 "$task_tmp/starterverify" -repo "$repo" -candidate "$task_tmp/inventory" -report "$report_dir/inventory.json"
+# Ten-field, three-group shape stresses the shared CRUD view: long text, negative bounds, enums and booleans.
+python3 - "$task_tmp/fieldmatrix.json" <<'PYALLOC'
+import json, pathlib, sys
+m=json.loads(pathlib.Path('contracts/examples/fieldmatrix.json').read_text())
+n=max(int(p.name[:4]) for p in pathlib.Path('server/internal/starter/migrate/sql').glob('*.sql'))+1
+m['migration']=f'{n:04d}_fieldmatrix'
+pathlib.Path(sys.argv[1]).write_text(json.dumps(m, ensure_ascii=False))
+PYALLOC
+"$task_tmp/startergen" -manifest "$task_tmp/fieldmatrix.json" -out "$task_tmp/fieldmatrix"
+"$task_tmp/starterverify" -repo "$repo" -candidate "$task_tmp/fieldmatrix" -report "$report_dir/fieldmatrix.json"
 # Valid transport hashes never certify policy. Keep 28 fixed hard-floor checks
 # and independently reject missing role/read-dependency/owner safeguards.
 python3 scripts/verify-policy-mutants.py --candidate "$task_tmp/inventory" --verifier "$task_tmp/starterverify" --repo "$repo" --out "$report_dir/mutants"

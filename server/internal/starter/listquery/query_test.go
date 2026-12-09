@@ -37,12 +37,23 @@ func TestScopeFiltersTieBreakerAndLiteralSearchPrecedeLimit(t *testing.T) {
 	}
 	base := func() *gorm.DB { return db.Where("tenant=? AND owner=?", "alpha", "alice") }
 	page, meta, err := Page[record](base(), Query{Limit: 2, Sort: "name", Filters: map[string]string{"enabled": "true"}}, spec)
-	if err != nil || len(page) != 2 || page[0].ID != "01" || !meta.HasMore {
+	if err != nil || len(page) != 2 || page[0].ID != "01" || !meta.HasMore || meta.Count != 3 || meta.CountCapped {
 		t.Fatal(page, meta, err)
 	}
 	page, meta, err = Page[record](base(), Query{Limit: 2, Offset: 2, Sort: "name", Filters: map[string]string{"enabled": "true"}}, spec)
-	if err != nil || len(page) != 1 || page[0].ID != "03" || meta.HasMore {
+	if err != nil || len(page) != 1 || page[0].ID != "03" || meta.HasMore || meta.Count != 3 {
 		t.Fatal(page, meta, err)
+	}
+	// The count honors the caller's scope and filters and stops at the limit.
+	capped := spec
+	capped.CountLimit = 2
+	_, meta, err = Page[record](base(), Query{Limit: 1, Sort: "name", Filters: map[string]string{"enabled": "true"}}, capped)
+	if err != nil || meta.Count != 2 || !meta.CountCapped {
+		t.Fatal(meta, err)
+	}
+	_, meta, err = Page[record](db.Where("tenant=? AND owner=?", "beta", "nobody"), Query{Limit: 20}, spec)
+	if err != nil || meta.Count != 0 || meta.CountCapped {
+		t.Fatal(meta, err)
 	}
 	page, _, err = Page[record](base(), Query{Limit: 20, Q: "%_"}, spec)
 	if err != nil || len(page) != 1 || page[0].ID != "06" {

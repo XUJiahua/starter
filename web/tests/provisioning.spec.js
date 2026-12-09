@@ -3,6 +3,11 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+// Row actions live in a per-record menu whose trigger names the record.
+async function rowAction(page, name, action) {
+  await page.getByRole('button', { name: `“${name}”的更多操作`, exact: true }).filter({ visible: true }).click()
+  await page.getByRole('menuitem', { name: action, exact: true }).filter({ visible: true }).click()
+}
 
 let state, binary
 const server = fileURLToPath(new URL('../../server/', import.meta.url))
@@ -91,12 +96,12 @@ with sqlite3.connect(sys.argv[1]) as db:
   const listed = await (await page.request.get('/api/starter/tenants/alpha/projects', { headers })).json()
   expect(listed.data).toHaveLength(1)
   expect(listed.data[0]).toMatchObject({ ownerId: subject, tenantId: 'alpha' })
-  await page.getByRole('button', { name: '编辑', exact: true }).click()
+  await rowAction(page, 'First production project', '编辑')
   await page.getByRole('dialog').getByRole('textbox').fill('First revised project')
   await page.getByRole('dialog').getByRole('button', { name: /OK|确定|确认|保存/i }).click()
   await expect(page.getByRole('cell', { name: 'First revised project', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '删除', exact: true }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /OK|确定|确认|保存/i }).click()
+  await rowAction(page, 'First revised project', '删除')
+  await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click()
   await expect(page.getByText('暂无记录')).toBeVisible()
   const replay = JSON.parse(cli('account-apply', [...args, '-password-env', 'STARTER_ACCOUNT_PASSWORD'], { STARTER_ACCOUNT_PASSWORD: 'must-not-reset-existing-password' }))
   expect(replay).toMatchObject({ status: 'already_provisioned', userId: applied.userId })

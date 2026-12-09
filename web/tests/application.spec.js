@@ -110,7 +110,7 @@ test('write-only projects create without issuing a list GET', async ({ page }) =
   await page.getByRole('dialog').getByRole('textbox').fill('只写创建')
   await page.getByRole('dialog').getByRole('button', { name: /OK|确定|确认|保存/ }).click()
   await expect(page.getByRole('dialog')).toBeHidden(); expect(lists).toBe(0)
-  await expect(page.getByRole('status').filter({ hasText: '操作成功。' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: '已新建项目“只写创建”。' })).toBeVisible()
 })
 for (const width of [1440, 1280, 390, 320]) test(`navigation reachable at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 }); await context(page); await page.goto('/#/starter')
@@ -218,6 +218,8 @@ test('browser Back and closing current tab keep dirty navigation atomic', async 
   await expect(page).toHaveURL(committed)
   await expect(page.getByRole('navigation', { name: '已打开页面' }).getByRole('link', { name: '客户管理' })).toHaveCount(1)
   await page.getByRole('dialog', { name: '新建客户' }).getByRole('button', { name: '取消', exact: true }).click()
+  // Cancelling a dirty editor asks before discarding the draft.
+  await page.getByRole('dialog').filter({ has: page.getByRole('button', { name: '继续编辑', exact: true }) }).getByRole('button', { name: '离开', exact: true }).click()
   await page.getByRole('button', { name: '关闭客户管理', exact: true }).click()
   await expect(page).toHaveURL(/starter\/projects/)
   await expect(page.getByRole('navigation', { name: '已打开页面' }).getByRole('link', { name: '客户管理' })).toHaveCount(0)
@@ -374,7 +376,8 @@ test('leaving a confirmed-action view cannot start its old mutation', async ({ p
     return route.fulfill({ json: { code: 0, data: [{ id: '00000000-0000-0000-0000-000000000002', title: '旧视图项目', ownerId: 'gva:alice', tenantId: 'alpha', version: 1 }], meta: { limit: 20, offset: 0, hasMore: false } } })
   })
   await page.goto('/#/starter/projects')
-  await page.getByRole('button', { name: '删除', exact: true }).click()
+  await page.getByRole('button', { name: '“旧视图项目”的更多操作', exact: true }).click()
+  await page.getByRole('menuitem', { name: '删除', exact: true }).filter({ visible: true }).click()
   await expect(page.getByRole('dialog', { name: '删除项目', exact: true })).toBeVisible()
   await page.evaluate(() => { window.location.hash = '/starter?tenant=beta' })
   await expect(page).toHaveURL(/starter\?tenant=beta/)

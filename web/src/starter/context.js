@@ -1,7 +1,8 @@
 import { reactive } from 'vue'
 import request, { clientEvents } from '@/api/starter/client'
 import { session } from './session'
-export const application = reactive({ context: null, tenant: '', status: 'initial', error: '', location: '', dirty: false, tabs: [] })
+import { nextView } from './modules/registry'
+export const application = reactive({ context: null, tenant: '', status: 'initial', error: '', location: '', view: '', dirty: false, tabs: [] })
 let pending = null
 let sequence = 0
 export function tenantRange(context = application.context) {
@@ -21,7 +22,7 @@ function validate(me, capabilities) {
 }
 export function clearContext() {
   sequence++; pending = null
-  Object.assign(application, { context: null, tenant: '', status: 'initial', error: '', location: '', dirty: false, tabs: [] })
+  Object.assign(application, { context: null, tenant: '', status: 'initial', error: '', location: '', view: '', dirty: false, tabs: [] })
 }
 export function refreshContext() {
   if (session.reconcile()) clearContext()
@@ -59,10 +60,11 @@ export function chooseTenant(route) {
   return range.includes(hint) ? hint : range.includes(application.tenant) ? application.tenant : range.includes(saved) ? saved : range[0] || ''
 }
 export function commitNavigation(route, tenant) {
-  if (application.location !== route.fullPath || application.tenant !== tenant) {
+  const { view, changed } = nextView(application, route, tenant)
+  if (changed) {
     session.changeView(); application.dirty = false
   }
-  application.location = route.fullPath; application.tenant = tenant
+  application.location = route.fullPath; application.view = view; application.tenant = tenant
   if (route.name !== 'StarterHome') {
     const key = `${route.path}:${tenant}`
     const tab = application.tabs.find(item => item.key === key)

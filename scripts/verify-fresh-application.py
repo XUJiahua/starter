@@ -67,10 +67,13 @@ func(s *Service) Activate(ctx context.Context,tenant,id string,version int64)(Re
 }()'''))
     p=repo/'web/src/api/starter/generated/stocktasks.js';p.write_text(p.read_text()+"\nexport const activate = (tenant, row) => request({ url: path(tenant, row.id) + '/activate', method: 'post', data: { version: row.version } })\n")
     p=repo/'web/src/view/starter/generated/stocktasks.vue'
-    button='<el-button link :disabled="!available || loading || outcomeUnknown || !canWrite(row)" @click="open(row)">'
-    assert p.read_text().count(button)==1, 'generated command insertion point changed'
-    command='<el-button link :disabled="!available || loading || outcomeUnknown || !validRecordId(row.id) || !canAct(\'stocktasks\', \'activate\', row)" @click="mutate(() => api.activate(tenant, row), tenant)">启用库存任务</el-button>\n            '
-    p.write_text(p.read_text().replace(button,command+button))
+    # Downstream commands extend the thin generated page through the shared detail-actions slot.
+    anchor='    <template #compare="{ record }">'
+    importline="import { invalidResponse } from '@/starter/records'\n"
+    text=p.read_text()
+    assert text.count(anchor)==1 and text.count(importline)==1, 'generated command insertion point changed'
+    command='    <template #detail-actions="{ record }"><el-button :disabled="crud.busy.value || !canAct(\'stocktasks\', \'activate\', record)" @click="crud.mutate(() => api.activate(crud.tenant.value, record), crud.tenant.value)">启用库存任务</el-button></template>\n'
+    p.write_text(text.replace(anchor,command+anchor).replace(importline,importline+"import { canAct } from '@/starter/permissions'\n"))
     p=repo/'web/src/starter/modules/stocktasks/index.js';p.write_text(p.read_text().replace("entry: 'dataAccessible'", "entry: 'dataReadable'"))
     # The module contributes its own tests and finite fixture, discovered without shared runner/auth/Layout edits.
     shutil.copytree(ROOT/'scripts/fixtures/stocktasks-e2e',repo/'web/tests/modules/stocktasks')

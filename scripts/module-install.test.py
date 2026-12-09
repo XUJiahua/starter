@@ -46,7 +46,7 @@ class InstallationTest(unittest.TestCase):
             for name, h in sorted(receipt['files'].items()):
                 state.extend(name.encode() + b'\0' + h.encode() + b'\0')
             report = base / 'synthetic-report.json'
-            report.write_text(json.dumps(dict(format='starter-verification/v2', moduleContract='starter-crud/v2', generator='startergen/v4', bundleFormat='starter-bundle/v4', module='qualitytasks', status='passed', expected=28, passed=28, roleExpected=14, rolePassed=14, queryExpected=12, queryPassed=12, checks=[dict(name=name,status='pass') for name in installer.CHECK_NAMES], roleChecks=[dict(name=name,status='pass') for name in installer.ROLE_CHECK_NAMES], queryChecks=[dict(name=name,status='pass') for name in installer.QUERY_CHECK_NAMES], candidateSha256=installer.digest(state), baselineCommit=git('rev-parse', 'HEAD').decode().strip())))
+            report.write_text(json.dumps(dict(format='starter-verification/v2', moduleContract='starter-crud/v2', generator='startergen/v5', bundleFormat='starter-bundle/v5', module='qualitytasks', status='passed', expected=28, passed=28, roleExpected=14, rolePassed=14, queryExpected=12, queryPassed=12, checks=[dict(name=name,status='pass') for name in installer.CHECK_NAMES], roleChecks=[dict(name=name,status='pass') for name in installer.ROLE_CHECK_NAMES], queryChecks=[dict(name=name,status='pass') for name in installer.QUERY_CHECK_NAMES], candidateSha256=installer.digest(state), baselineCommit=git('rev-parse', 'HEAD').decode().strip())))
             valid_report = report.read_bytes()
             for mutation in ('old format', 'unknown field', 'missing check', 'skipped query', 'wrong module'):
                 invalid = json.loads(valid_report)

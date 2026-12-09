@@ -27,6 +27,8 @@
 | SH07 | 同视口/字体/页面状态记录header/tabs/内容起点前后差值 | 新一次性fixture同样例、桌面目标约48–60px以实测为准；不固定高度硬裁 |
 | SH08 | 品牌/i18n/About pause/单focus/gap/业务行为保持 | 原branding/visual/frontend/product相关case；保留原69及独立安全分母身份 |
 
+> UI 现代化阶段 1 变更 SH08 的 i18n 部分：编辑容器内不再放置语言选择，语言只在全局入口切换，编辑器随之切换（product-experience PX11、inventory default-shape 已改为此断言）。决策记录见 `aiDoc/memory/business/active/starter-ui-modernization.md`。
+
 ## 权限矩阵与schema
 
 角色/tenant membership/owner/业务动作矩阵完全不变：none拒绝、own仅自己、tenant仍受membership硬上限；UI入口变化不授权。只复用现有requestNavigation/closeApplicationTab/logout调用链，不复制认证状态机。无schema、seed契约或迁移变化；早期预览用全新一次性本地开发Dataset与独立owner登记，不复用旧persona/CA/DB。

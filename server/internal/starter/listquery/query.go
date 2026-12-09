@@ -22,11 +22,20 @@ type Query struct {
 	Q, Sort, Direction string
 	Filters            map[string]string
 }
+
+// Meta describes one authorized page. Count is the number of authorized, filtered rows up to
+// CountLimit; CountCapped reports that more exist. Count is display-only: paging uses HasMore.
 type Meta struct {
-	Limit   int  `json:"limit"`
-	Offset  int  `json:"offset"`
-	HasMore bool `json:"hasMore"`
+	Limit       int  `json:"limit"`
+	Offset      int  `json:"offset"`
+	HasMore     bool `json:"hasMore"`
+	Count       int  `json:"count"`
+	CountCapped bool `json:"countCapped"`
 }
+
+// CountLimit bounds the rows read to count a list, independent of table size.
+const CountLimit = 1000
+
 type Filter struct {
 	Column, Kind string
 	Values       []string
@@ -35,6 +44,8 @@ type Spec struct {
 	Search  []string
 	Sort    map[string]string
 	Filters map[string]Filter
+	// CountLimit overrides the package CountLimit (tests only); zero uses the default.
+	CountLimit int
 }
 
 var columnName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
@@ -151,7 +162,10 @@ func validate(q Query, spec Spec) error {
 	return nil
 }
 
-// Page never counts unscoped rows. One extra authorized row determines hasMore.
+// Page never counts unscoped rows. One extra authorized row determines hasMore; the count uses the
+// same scoped, filtered query bounded to CountLimit+1 rows.
+// ponytail: rows and count are two statements, so a concurrent write may make them differ by a few
+// rows under READ COMMITTED; the count is display-only. A shared read-only snapshot is the upgrade path.
 func Page[T any](scoped *gorm.DB, q Query, spec Spec) ([]T, Meta, error) {
 	meta := Meta{Limit: q.Limit, Offset: q.Offset}
 	if err := validate(q, spec); err != nil {
@@ -183,6 +197,19 @@ func Page[T any](scoped *gorm.DB, q Query, spec Spec) ([]T, Meta, error) {
 			typed = value == "true"
 		}
 		query = query.Where(clause.Eq{Column: clause.Column{Name: filter.Column}, Value: typed})
+	}
+	limit := spec.CountLimit
+	if limit <= 0 {
+		limit = CountLimit
+	}
+	var counted int64
+	bounded := query.Session(&gorm.Session{}).Model(new(T)).Select("1").Limit(limit + 1)
+	if err := scoped.Session(&gorm.Session{NewDB: true}).Table("(?) AS counted", bounded).Count(&counted).Error; err != nil {
+		return nil, meta, err
+	}
+	meta.Count, meta.CountCapped = int(counted), int(counted) > limit
+	if meta.CountCapped {
+		meta.Count = limit
 	}
 	sort := q.Sort
 	if sort == "" {
