@@ -5,6 +5,7 @@ export function defineModule(module) {
   if (!/^[a-z][a-z0-9]*$/.test(module.id) || !Array.isArray(module.pages)) throw Error('非法模块声明')
   for (const page of module.pages) {
     if (page.titles !== undefined && (!page.titles || typeof page.titles !== 'object' || Object.keys(page.titles).sort().join(',') !== 'en-US,zh-CN' || Object.values(page.titles).some(value => typeof value !== 'string' || !value.trim() || value.length > 120))) throw Error('页面标题翻译不完整')
+    if (page.sharedView !== undefined && (page.sharedView !== true || page.hidden || page.navOwner !== undefined)) throw Error('sharedView 只能声明在可见入口页')
     if (!validPath(page.path) || (page.hidden !== undefined && typeof page.hidden !== 'boolean') || !/^Starter[A-Za-z][A-Za-z0-9]*$/.test(page.name) || !page.title || !entries.has(page.entry) || !icons.has(page.icon) || typeof page.component !== 'function') throw Error('非法页面声明')
   }
   const names = new Set(); const paths = new Set()
@@ -28,7 +29,11 @@ export function collectPages(modules) {
       const pathKey = p.path.replace(/:[a-z][A-Za-z0-9]*/g, ':param')
       if (names.has(p.name) || paths.has(pathKey)) throw Error('重复页面 name/path')
       names.add(p.name); paths.add(pathKey)
-      return { ...p, module: m.id }
+      // Opt-in shared view: an entry with sharedView and its hidden detail pages form one view, so
+      // query changes and list <-> detail moves keep the view epoch. Such pages must reload on route
+      // changes and discard stale reads themselves. Everything else starts a new view per URL.
+      const owner = p.navOwner ? m.pages.find((item) => item.name === p.navOwner) : p
+      return { ...p, module: m.id, view: owner.sharedView ? owner.name : '' }
     })
   }).sort((a, b) => a.order - b.order)
 }
@@ -48,4 +53,11 @@ export function navigationLocation(pages, routeName, context, tenant) {
   if (!current || !canEnter(current, context, tenant)) return { current, owner: null, activeName: '' }
   const owner = current.navOwner ? pages.find((page) => page.name === current.navOwner && page.module === current.module && !page.hidden && canEnter(page, context, tenant)) : null
   return { current, owner, activeName: owner?.name || (!current.hidden ? current.name : '') }
+}
+
+// Tenant or view changes start a new view epoch. Shared-view modules keep one view across query
+// changes and list <-> detail moves; every other page is its own view per URL.
+export function nextView(current, route, tenant) {
+  const view = route.meta?.view || route.fullPath
+  return { view, changed: current.view !== view || current.tenant !== tenant }
 }

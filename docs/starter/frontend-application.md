@@ -26,13 +26,15 @@ session/controller是唯一凭据写入口；业务client独立于旧Axios singl
 
 隐藏详情页可声明 `hidden: true, navOwner: 'StarterExampleList'`。owner必须是同模块存在的可见无参数静态入口，不能指自身、隐藏页或另一条归属链；重复name/path和跨模块引用拒绝。详情保留自己的entry检查，owner无权时不显示其面包屑链接。侧栏owner使用aria-current=location，真正当前入口使用page；面包屑当前项是非链接文本。导航、title和标签沿静态页面源，原有tenant/dirty/session guard不变。
 
-生成表单与项目等公共消费者使用ElementPlus公开top label和viewport约束dialog。EntityId可用键盘展开完整ID并复制原字节，以status文本反馈；缺失显示明确回退，不调用跨租户用户目录。
+生成页面与项目、客户、附件页面共用 `useCrudPage` 与 `StarterCrudView`（见[视觉系统维护](visual-system.md)的组件目录），编辑容器为ElementPlus公开top label的模态抽屉。EntityId可用键盘展开完整ID并复制原字节，以status文本反馈；缺失显示明确回退，不调用跨租户用户目录。
 
 公共展示接口、应用品牌、图标/状态/表格与真实大字读屏的重放入口见[视觉系统维护](visual-system.md)。视觉层不读取token或重新加载membership；modal状态只暂停预览提示轮询，不改变导航/认证/权限guard。
 
 
-当前默认业务页（customers/projects/workorders/attachments）以真实 RouterLink 进入只读详情，保留 tenant 和查询/页位置。普通列表由服务端返回授权范围内 data+meta，显示真实行范围与hasMore；手机使用重要字段卡片和折叠查询工具，全部字段在详情可达。表单使用 FormActions/RowActions、分组帮助、字段定位、显式409版本对照和unknown写入锁。成员与角色页继续专用管理流程，两语言文本不改变提交值/账号/角色/权限。
+当前默认业务页（customers/projects/workorders/attachments）以真实 RouterLink 进入可寻址详情 `/<module>/:id`，保留 tenant 和查询/页位置；≥64rem 时详情为列表旁的非模态面板，以下为整页。普通列表由服务端返回授权范围内 data+meta，显示真实行范围与hasMore；手机使用卡片与可见的排序控件，全部字段在详情可达。表单使用错误汇总与行内错误、分组帮助、字段定位、显式409版本对照和unknown写入锁，有修改时关闭先确认。
 
-传送到 body 的表单弹窗在公开根 class 上按动态视口限制高度并内部滚动；008-B不接入常驻版权浮条，也没有专属品牌留白。语言切换在弹窗内可达且不清草稿；时间保持完整ISO/timezone可获取。
+页面声明 `sharedView: true`（仅可见入口页，覆盖其 navOwner 隐藏详情）后，路由 meta.view 为入口名：同一视图内的查询变化和列表↔详情移动不重挂载组件，旧响应由页面内请求序号丢弃；视图或 tenant 变化仍开启新 view epoch，权限 fingerprint 变化仍清除保护视图，dirty 草稿离开前仍确认。只对自身监听路由变化的页面开启；members、access、home 不声明。成员与角色页继续专用管理流程，两语言文本不改变提交值/账号/角色/权限。
+
+传送到 body 的表单弹窗在公开根 class 上按动态视口限制高度并内部滚动；008-B不接入常驻版权浮条，也没有专属品牌留白。语言只在全局入口切换，编辑容器内不放语言选择；时间保持完整ISO/timezone可获取。
 
 应用品牌为普通源码 `web/application.json`，同时提供初始HTML与Vue当前名称/副标题/两主题Logo/About，详见[品牌维护](application-branding.md)。不存在运行时品牌API或管理后台。

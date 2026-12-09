@@ -2,5 +2,5 @@
 import { defineModule } from '@/starter/modules/registry'
 export default defineModule({
   id: {{quote .Name}},
-  pages: [{ name: {{quote (pageName .Name)}}, path: {{quote .Name}}, title: {{quote (printf "%s管理" .Label)}}, titles: {{json (titles . false)}}, icon: 'Box', order: 100, entry: 'dataAccessible', component: () => import('@/view/starter/generated/{{.Name}}.vue') }, { name: {{quote (printf "%sDetail" (pageName .Name))}}, path: {{quote (printf "%s/:id" .Name)}}, title: {{quote (printf "%s详情" .Label)}}, titles: {{json (titles . true)}}, icon: 'Box', order: 101, entry: 'dataReadable', hidden: true, navOwner: {{quote (pageName .Name)}}, component: () => import('@/view/starter/generated/{{.Name}}.vue') }]
+  pages: [{ name: {{quote (pageName .Name)}}, path: {{quote .Name}}, title: {{quote (printf "%s管理" .Label)}}, titles: {{json (titles . false)}}, icon: 'Box', order: 100, entry: 'dataAccessible', sharedView: true, component: () => import('@/view/starter/generated/{{.Name}}.vue') }, { name: {{quote (printf "%sDetail" (pageName .Name))}}, path: {{quote (printf "%s/:id" .Name)}}, title: {{quote (printf "%s详情" .Label)}}, titles: {{json (titles . true)}}, icon: 'Box', order: 101, entry: 'dataReadable', hidden: true, navOwner: {{quote (pageName .Name)}}, component: () => import('@/view/starter/generated/{{.Name}}.vue') }]
 })

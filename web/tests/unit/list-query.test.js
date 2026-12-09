@@ -26,3 +26,10 @@ test('invalid display identifiers remain distinguishable without producing broke
   assert.equal(validRecordId('98e6e454-c512-4287-b0af-9e2093e71ea3'), true)
   for (const id of ['', 'long-id-'.repeat(40), '00000000-0000-0000-0000-000000000000', null]) assert.equal(validRecordId(id), false)
 })
+
+test('list query applies the declared default sort only when the URL has none', () => {
+  const defaults = { sort: 'updatedAt', direction: 'desc' }
+  assert.deepEqual(readListQuery({}, ['id', 'updatedAt'], {}, defaults).query, { q: '', sort: 'updatedAt', direction: 'desc' })
+  assert.deepEqual(readListQuery({ sort: 'id', direction: 'asc' }, ['id', 'updatedAt'], {}, defaults).query, { q: '', sort: 'id', direction: 'asc' })
+  assert.deepEqual(readListQuery({}, ['id']).query, { q: '', sort: 'id', direction: 'asc' })
+})

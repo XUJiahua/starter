@@ -53,6 +53,13 @@ func Render(m modulecontract.Manifest) (map[string][]byte, error) {
 		default:
 			return name
 		}
+	}, "has": func(list []string, value string) bool {
+		for _, item := range list {
+			if item == value {
+				return true
+			}
+		}
+		return false
 	}, "pageName": func(s string) string { return "Starter" + strings.ToUpper(s[:1]) + s[1:] }, "quote": strconv.Quote, "html": html.EscapeString, "defaultValue": func(f modulecontract.Field) string {
 		switch f.Type {
 		case "integer":

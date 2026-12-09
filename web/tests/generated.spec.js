@@ -1,5 +1,13 @@
 import { test, expect } from '@playwright/test'
 import { writeFile } from 'node:fs/promises'
+// Row actions live in a per-record menu whose trigger names the record. `force` dispatches
+// real DOM clicks for controls under another instance's modal backdrop.
+async function rowAction(page, scope, name, action, force = false) {
+  const trigger = scope.getByRole('button', { name: `“${name}”的更多操作`, exact: true }).filter({ visible: true })
+  if (force) await trigger.evaluate((button) => button.click()); else await trigger.click()
+  const item = page.getByRole('menuitem', { name: action, exact: true }).filter({ visible: true })
+  if (force) await item.evaluate((element) => element.click()); else await item.click()
+}
 async function signIn(page, username = 'alice') {
   await page.goto('/#/starter/workorders')
   await expect(page).toHaveURL(/#\/login/)
@@ -30,7 +38,7 @@ test('generated typed form CRUD, ownership and tenant switch', async ({ page }) 
   await expect(dialog).not.toBeVisible()
   await expect(page.getByRole('cell', { name: 'Browser workorder', exact: true })).toBeVisible()
   await expect(page.getByRole('cell', { name: '待处理', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '编辑', exact: true }).click()
+  await rowAction(page, page, 'Browser workorder', '编辑')
   await dialog.getByRole('textbox', { name: '标题' }).fill('Browser revised order')
   await dialog.getByRole('combobox', { name: '状态' }).press('Enter')
   for (const label of ['待处理', '处理中', '已关闭']) await expect(page.getByRole('listbox').getByRole('option', { name: label, exact: true })).toBeVisible()
@@ -43,8 +51,8 @@ test('generated typed form CRUD, ownership and tenant switch', async ({ page }) 
   await expect(dialog).not.toBeVisible()
   await expect(page.getByRole('cell', { name: 'Browser revised order', exact: true })).toBeVisible()
   await expect(page.getByRole('cell', { name: '已关闭', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '删除', exact: true }).click()
-  await page.getByRole('dialog').getByRole('button', { name: /OK|确定|确认|保存/i }).click()
+  await rowAction(page, page, 'Browser revised order', '删除')
+  await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click()
   await expect(page.getByText('暂无记录')).toBeVisible()
   await expect(page.getByRole('dialog')).not.toBeVisible()
   await page.getByRole('combobox', { name: '当前租户' }).press('Enter')
@@ -56,11 +64,9 @@ test('generated read-only page and denied API writes', async ({ page, request })
   await signIn(page, 'reader')
   await expect(page.getByRole('cell', { name: 'Bob private order', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '新建工单' })).toBeDisabled()
-  for (const name of ['编辑', '删除']) {
-    const buttons = page.getByRole('button', { name, exact: true })
-    await expect(buttons.first()).toBeDisabled()
-    for (const button of await buttons.all()) await expect(button).toBeDisabled()
-  }
+  await page.getByRole('button', { name: '“Bob private order”的更多操作', exact: true }).click()
+  for (const name of ['编辑', '删除']) await expect(page.getByRole('menuitem', { name, exact: true }).filter({ visible: true })).toBeDisabled()
+  await page.keyboard.press('Escape')
   const token = await page.evaluate(() => localStorage.getItem('token'))
   const denied = await request.post(`http://127.0.0.1:${process.env.STARTER_E2E_BACKEND_PORT || 18888}/starter/tenants/alpha/workorders`, {
     headers: { 'x-token': token }, data: { title: 'forbidden', status: 'open', priority: 1, urgent: false }
@@ -84,8 +90,8 @@ test('workorder captions and unknown fallback preserve actual API enum values', 
   await page.getByRole('button', { name: '刷新数据', exact: true }).click()
   const row = page.getByRole('row').filter({ hasText: '中文状态验证工单' })
   await expect(row.getByRole('cell', { name: '处理中', exact: true })).toBeVisible()
-  await expect(row.locator('code')).toHaveText(record.id)
-  await expect(row.getByRole('button', { name: `复制标识 ${record.id}`, exact: true })).toBeVisible()
+  // No identifier column: the record name links to its addressable detail route.
+  await expect(row.getByRole('link', { name: '中文状态验证工单', exact: true })).toHaveAttribute('href', new RegExp(`/workorders/${record.id}\\?`))
 
   let inject = false; let unknown
   await page.route('**/api/starter/tenants/alpha/workorders*', async (route) => {
@@ -105,7 +111,7 @@ test('workorder captions and unknown fallback preserve actual API enum values', 
     inject = true; unknown = value
     await page.getByRole('button', { name: '刷新数据', exact: true }).click()
     await expect(row.getByRole('cell', { name: caption, exact: true })).toBeVisible()
-    await row.getByRole('button', { name: '编辑', exact: true }).click()
+    await rowAction(page, row, '中文状态验证工单', '编辑')
     const dialog = page.getByRole('dialog')
     await expect(dialog.locator('.el-form-item').filter({ hasText: '状态' })).toContainText(caption)
     const hint = dialog.locator('.enum-hint')
@@ -164,11 +170,11 @@ test('two generated instances in one Vue app isolate description IDs through lif
   const firstCaption = await unknownCell(first).textContent(), secondCaption = await unknownCell(second).textContent()
   expect(new Set([firstCaption, secondCaption]).size).toBe(2); expect(reads).toBe(2)
 
-  await second.getByRole('button', { name: '编辑', exact: true }).click()
+  await rowAction(page, second, '双实例上下文工单', '编辑')
   await expect(page.getByRole('dialog', { name: /^(编辑|新建)工单$/, exact: true })).toHaveCount(1)
   // Invoke the other real Edit button's Vue handler under the modal backdrop.
   // No DOM nodes/inputs are copied or inserted and no component state is exposed.
-  await first.getByRole('button', { name: '编辑', exact: true }).evaluate((button) => button.click())
+  await rowAction(page, first, '双实例上下文工单', '编辑', true)
   const dialogs = page.getByRole('dialog', { name: /^(编辑|新建)工单$/, exact: true, includeHidden: true })
   await expect(dialogs).toHaveCount(2)
   const firstDialog = dialogs.filter({ has: page.locator('.enum-hint').filter({ hasText: firstCaption }) })
@@ -213,7 +219,7 @@ test('two generated instances in one Vue app isolate description IDs through lif
   await page.getByRole('button', { name: '挂载第一实例', exact: true }).evaluate((button) => button.click())
   await expect(unknownCell(first)).toBeVisible(); await expect.poll(() => reads).toBe(5)
   const remountCaption = await unknownCell(first).textContent()
-  await first.getByRole('button', { name: '编辑', exact: true }).evaluate((button) => button.click())
+  await rowAction(page, first, '双实例上下文工单', '编辑', true)
   await expect(dialogs).toHaveCount(2)
   const remountedDialog = dialogs.filter({ has: page.locator('.enum-hint').filter({ hasText: remountCaption }) })
   const remounted = await remountedDialog.elementHandle(), remountedRelation = await relation(remounted)

@@ -1,0 +1,286 @@
+{
+  "contract": "starter-crud/v2",
+  "name": "fieldmatrix",
+  "version": 1,
+  "label": "字段压力样例",
+  "policy": "tenant-permissions-v1",
+  "migration": "0012_fieldmatrix",
+  "fields": [
+    {
+      "name": "title",
+      "label": "合同名称",
+      "type": "string",
+      "maxLength": 200
+    },
+    {
+      "name": "reference",
+      "label": "合同编号",
+      "type": "string",
+      "maxLength": 64
+    },
+    {
+      "name": "counterparty",
+      "label": "对方单位全称（按营业执照登记名称填写）",
+      "type": "string",
+      "maxLength": 120
+    },
+    {
+      "name": "status",
+      "label": "合同状态",
+      "type": "string",
+      "maxLength": 32,
+      "enum": [
+        "draft",
+        "review",
+        "active",
+        "suspended",
+        "terminated"
+      ],
+      "enumLabels": {
+        "draft": "草稿",
+        "review": "法务审核中（等待双方确认修改意见）",
+        "active": "生效",
+        "suspended": "暂停",
+        "terminated": "已终止"
+      },
+      "enumTones": {
+        "draft": "neutral",
+        "review": "warning",
+        "active": "success",
+        "terminated": "danger"
+      }
+    },
+    {
+      "name": "amount",
+      "label": "合同金额（元，可为负数表示退款）",
+      "type": "integer",
+      "minimum": -1000000,
+      "maximum": 1000000
+    },
+    {
+      "name": "term",
+      "label": "期限（月）",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 120
+    },
+    {
+      "name": "renewable",
+      "label": "到期自动续约",
+      "type": "boolean"
+    },
+    {
+      "name": "confidential",
+      "label": "保密",
+      "type": "boolean"
+    },
+    {
+      "name": "summary",
+      "label": "合同摘要",
+      "type": "string",
+      "maxLength": 2000
+    },
+    {
+      "name": "notes",
+      "label": "备注",
+      "type": "string",
+      "maxLength": 500
+    }
+  ],
+  "displayField": "title",
+  "acceptance": {
+    "create": {
+      "title": "年度维保合同",
+      "reference": "HT-2026-001",
+      "counterparty": "某某科技有限公司",
+      "status": "draft",
+      "amount": 0,
+      "term": 12,
+      "renewable": false,
+      "confidential": false,
+      "summary": "维保范围与服务等级。",
+      "notes": "无"
+    },
+    "update": {
+      "title": "年度维保合同（续签）",
+      "reference": "HT-2026-001-R",
+      "counterparty": "某某科技有限公司华东分公司",
+      "status": "active",
+      "amount": -1000000,
+      "term": 120,
+      "renewable": true,
+      "confidential": true,
+      "summary": "第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。第一条 合同标的。",
+      "notes": "续签"
+    }
+  },
+  "locales": {
+    "zh-CN": {
+      "label": "字段压力样例",
+      "fields": {
+        "title": {
+          "label": "合同名称",
+          "help": "填写清晰的业务名称，便于查找。"
+        },
+        "reference": {
+          "label": "合同编号",
+          "help": "填写对方或内部系统中的编号。"
+        },
+        "counterparty": {
+          "label": "对方单位全称（按营业执照登记名称填写）",
+          "help": "填写对方单位的登记名称。"
+        },
+        "status": {
+          "label": "合同状态",
+          "help": "选择符合当前业务进度的状态。",
+          "enumLabels": {
+            "draft": "草稿",
+            "review": "法务审核中（等待双方确认修改意见）",
+            "active": "生效",
+            "suspended": "暂停",
+            "terminated": "已终止"
+          }
+        },
+        "amount": {
+          "label": "合同金额（元，可为负数表示退款）",
+          "help": "填写本条记录的业务数量或级别。"
+        },
+        "term": {
+          "label": "期限（月）",
+          "help": "填写本条记录的业务数量或级别。"
+        },
+        "renewable": {
+          "label": "到期自动续约",
+          "help": "明确本条记录是否具备此属性。"
+        },
+        "confidential": {
+          "label": "保密",
+          "help": "明确本条记录是否具备此属性。"
+        },
+        "summary": {
+          "label": "合同摘要",
+          "help": "概述合同的主要条款。"
+        },
+        "notes": {
+          "label": "备注",
+          "help": "填写需要提醒他人的信息。"
+        }
+      },
+      "groups": {
+        "basic": "基本信息",
+        "terms": "金额与期限",
+        "text": "说明"
+      }
+    },
+    "en-US": {
+      "label": "Field matrix",
+      "fields": {
+        "title": {
+          "label": "Contract name",
+          "help": "Use a clear business name so people can find this record."
+        },
+        "reference": {
+          "label": "Contract reference",
+          "help": "Enter the reference used by the counterparty or an internal system."
+        },
+        "counterparty": {
+          "label": "Counterparty legal name as registered",
+          "help": "Enter the registered name of the counterparty."
+        },
+        "status": {
+          "label": "Contract status",
+          "help": "Choose the state that matches the business progress.",
+          "enumLabels": {
+            "draft": "Draft",
+            "review": "In legal review (awaiting both parties)",
+            "active": "Active",
+            "suspended": "Suspended",
+            "terminated": "Terminated"
+          }
+        },
+        "amount": {
+          "label": "Amount (negative for refunds)",
+          "help": "Enter the business quantity or level for this record."
+        },
+        "term": {
+          "label": "Term (months)",
+          "help": "Enter the business quantity or level for this record."
+        },
+        "renewable": {
+          "label": "Renews automatically",
+          "help": "Indicate whether this property applies to the record."
+        },
+        "confidential": {
+          "label": "Confidential",
+          "help": "Indicate whether this property applies to the record."
+        },
+        "summary": {
+          "label": "Summary",
+          "help": "Summarize the main terms."
+        },
+        "notes": {
+          "label": "Notes",
+          "help": "Add anything others should know."
+        }
+      },
+      "groups": {
+        "basic": "Basics",
+        "terms": "Amount and term",
+        "text": "Description"
+      }
+    }
+  },
+  "query": {
+    "search": [
+      "title",
+      "reference"
+    ],
+    "filters": [
+      "status",
+      "renewable"
+    ],
+    "sort": [
+      "id",
+      "title",
+      "status",
+      "amount",
+      "term",
+      "createdAt",
+      "updatedAt"
+    ]
+  },
+  "presentation": {
+    "columns": [
+      "title",
+      "status",
+      "amount"
+    ],
+    "groups": [
+      {
+        "key": "basic",
+        "fields": [
+          "title",
+          "reference",
+          "counterparty",
+          "status"
+        ]
+      },
+      {
+        "key": "terms",
+        "fields": [
+          "amount",
+          "term",
+          "renewable",
+          "confidential"
+        ]
+      },
+      {
+        "key": "text",
+        "fields": [
+          "summary",
+          "notes"
+        ]
+      }
+    ]
+  }
+}

@@ -2,5 +2,5 @@
 import { defineModule } from '@/starter/modules/registry'
 export default defineModule({
   id: "workorders",
-  pages: [{ name: "StarterWorkorders", path: "workorders", title: "工单管理", titles: {"en-US":"Work orders","zh-CN":"工单管理"}, icon: 'Box', order: 100, entry: 'dataAccessible', component: () => import('@/view/starter/generated/workorders.vue') }, { name: "StarterWorkordersDetail", path: "workorders/:id", title: "工单详情", titles: {"en-US":"Work orders details","zh-CN":"工单详情"}, icon: 'Box', order: 101, entry: 'dataReadable', hidden: true, navOwner: "StarterWorkorders", component: () => import('@/view/starter/generated/workorders.vue') }]
+  pages: [{ name: "StarterWorkorders", path: "workorders", title: "工单管理", titles: {"en-US":"Work orders","zh-CN":"工单管理"}, icon: 'Box', order: 100, entry: 'dataAccessible', sharedView: true, component: () => import('@/view/starter/generated/workorders.vue') }, { name: "StarterWorkordersDetail", path: "workorders/:id", title: "工单详情", titles: {"en-US":"Work orders details","zh-CN":"工单详情"}, icon: 'Box', order: 101, entry: 'dataReadable', hidden: true, navOwner: "StarterWorkorders", component: () => import('@/view/starter/generated/workorders.vue') }]
 })

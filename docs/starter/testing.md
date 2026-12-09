@@ -103,6 +103,8 @@ python3 scripts/module-install.test.py
 ```
 
 `module-quality`验证当前原样工单生成页的中文caption/CRUD/320、390、桌面/键盘展开和复制原ID。
+`scripts/verify-generated.sh` 另生成 `contracts/examples/fieldmatrix.json`（10 字段、3 组）作为共享 CRUD 组件的多字段压力形状，经 SFC 编译/lint 与 28+14 验收；浏览器侧的长值、负数、未知枚举与 >8 字段编辑布局目前只在开发期手工核对，尚无 CI 浏览器 lane。
+macOS 本地运行生成器相关脚本时，`TMPDIR`/`mktemp` 须给出不经符号链接的真实目录（`/var` 与 `/tmp` 均为符号链接），否则生成器按设计拒绝输出。
 新下游qualitytasks只贡献显式module suite，原生成列表/详情/表单/descriptor及全部九文件按receipt逐字校验，不手补详情；长标签、特殊文本、隐藏归属/深链/刷新/Back/无效ID/独立权限与dirty取消单独验证。unknown enum回包属fault-injected-live测试，不计为正常live响应。
 这些自动case不等同于原生text-only 200%或Orca通过：后两项须记录真实浏览器字体/几何和读屏输出，禁止deviceScaleFactor/rootCSS代替。
 

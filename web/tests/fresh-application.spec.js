@@ -1,5 +1,10 @@
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
+// Row actions live in a per-record menu whose trigger names the record.
+async function rowAction(page, name, action) {
+  await page.getByRole('button', { name: `“${name}”的更多操作`, exact: true }).filter({ visible: true }).click()
+  await page.getByRole('menuitem', { name: action, exact: true }).filter({ visible: true }).click()
+}
 const fixturePassword = process.env.STARTER_E2E_PERSONAS ? JSON.parse(readFileSync(process.env.STARTER_E2E_PERSONAS, 'utf8')).password : 'shell-fixture-password'
 async function login(page, username = 'alice') {
   await page.goto('/'); await expect(page).toHaveURL(/#\/login/)
@@ -62,7 +67,7 @@ test('fresh embedded workorder page uses Chinese captions and identifiable unkno
   })
   await page.getByRole('button', { name: '刷新数据', exact: true }).click()
   await expect(row.getByRole('cell', { name: '未知状态（future_paused）', exact: true })).toBeVisible()
-  await row.getByRole('button', { name: '编辑', exact: true }).click()
+  await rowAction(page, '嵌入应用中文状态工单', '编辑')
   const hint = dialog.locator('.enum-hint')
   await expect(hint).toHaveText('未知状态（future_paused）')
   await expect(hint).toBeVisible()
