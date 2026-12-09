@@ -2,6 +2,48 @@
 
 Starter沿Vue3/ElementPlus实现已批准V2的层级。参考固定提交e9c589ccc452e66b56ed42a8072ba67917058085；原型只作视觉来源，内存数据、研究切换与假搜索不进入生产。当前账号、tenant、面包屑、标签、权限刷新、退出、认证未知恢复及PreviewVersion仍由原controller提供。
 
+## AI 底座 UI 规范
+
+Starter 的下游主要由 AI 编码代理基于生成器和共享组件构建，UI 规范按此定位约束。本节是现代化改造（需求记录见 `aiDoc/memory/business/active/starter-ui-modernization.md`）的目标规范；标注“目标”的条目在对应阶段合并前，现行行为仍以本文其余段落为准。
+
+### 约束
+
+1. 现代化只落在共享组件和生成模板中，不做逐页打磨；新生成的模块自动获得同样体验。
+2. 组件种类少、一种场景一个组件，用法记入下方目录。新增共享组件必须同时更新目录。
+3. 颜色、间距、圆角、阴影和字号只使用 `.starter-application` 内的语义 token（`style/starter-application.scss`），页面不写字面颜色或零散尺寸。新 token 在首个消费者合入时定义，不预先添加未使用的变量。
+4. 视觉可简化，语义不可少：收起的说明仍以 `aria-describedby` 关联；隐藏的 ID 保留“复制 ID”；菜单内每个动作有完整可访问名称。可访问性树同时是读屏、Playwright 和 AI 代理的操作接口。
+5. 结果可验证：改动由 module-quality、native/Orca 与固定验收覆盖，不依赖动画时序或难以断言的状态。
+6. 不引入重量级运行时依赖；Vue 3 与 Element Plus 保持为唯一 UI 栈。
+
+### 页面组织
+
+CRUD 页面采用“组合式共享组件 + 生成器输出的显式薄页面”：表格、筛选栏、编辑容器和行菜单是共享组件，字段、列与组合方式写在模块页面代码中。不建立运行时解释 schema 的通用 CRUD 组件，行为保持在代码里，便于 AI 定位修改和人工评审。
+
+### 组件目录
+
+| 场景 | 组件 | 约定 |
+|---|---|---|
+| 页面骨架 | `PageContainer` | 必填 `title`；`actions`、`filters`、默认 slot |
+| 列表筛选区 | `ListToolbar` | 必填 `label`，渲染为具名 `search` 地标 |
+| 行内操作 | `RowActions` | 统一间距的动作组 |
+| 表单按钮区 | `FormActions` | 表单底部动作组 |
+| 图标动作 | `IconAction` | 必填 `label` 与静态 `icon`，可选 `disabled`/`loading`/`pressed`，至少 44px |
+| 空/无结果/禁用/无权 | `EmptyState` | `kind`: empty、no-results、disabled、forbidden |
+| 页面级反馈 | `Feedback` | `kind`: info、success、error；`actions` slot |
+| 状态标签 | `StatusBadge` | `label` + `tone`（neutral、info、success、warning、danger），含义来自业务声明，不从颜色推断 |
+| 实体 ID | `EntityId` | 首 8/尾 6 摘要，键盘展开与复制原值 |
+| 时间 | `RecordTime` | 完整 ISO/时区始终可获取 |
+| 窄屏低频工具 | `ToolsDisclosure` | 必填 `label` |
+| 账号菜单 | `AccountMenu` | `name`、`busy`；`logout` 事件 |
+
+### 已确认的交互决策（目标）
+
+- 编辑容器统一使用抽屉；语言只在全局入口切换，不在编辑容器内重复放置，切换语言仍不清除草稿。
+- 记录负责人在本租户成员范围内显示显示名，不返回用户名或邮箱；已撤销成员显示“前成员”，ID 经 `EntityId` 可得。
+- 添加成员仍输入账号 ID，提交前不回显账号信息；错误 ID 与不存在账号返回不可区分的结果。
+- 列表显示有上限的计数（超过上限显示“上限+”），授权过滤先于计数；无精确总数时保留上一页/下一页。
+- 主导航为侧栏与面包屑；“已打开页面”标签栏默认关闭，作为应用配置开关保留，权限变化时清理失效标签。
+
 008-B应用与登录共用StarterViewport，使用完整100dvh的业务滚动port，不再接入gva-vite-svg生产版权浮条或专属brand clearance观察器。普通焦点滚动让整个动作进入视口，表单和确认框按动态视口限制高度。没有按文案删除DOM、透明遮挡或伪造授权码。按钮高度/间距只作用于公开el-button和自有控件，避免改变EP内部关闭按钮尺寸。
 
 `style/starter-application.scss`只在`.starter-application`内提供语义tokens和Element公开变量；header自然高度，不以固定顶栏或隐藏页面横溢修复布局。PageContainer有标题、说明、actions和实际filters slot。辅助动作使用IconAction（必需label/静态icon，至少44px，hover和focus提示）；关键业务动作保留文字。StatusBadge只接label和五种有限tone，状态含义来自业务声明，不从颜色推断。EntityId默认显示首8/尾6的紧凑摘要，键盘展开完整值并复制原字节；浏览器拒绝复制时提供已聚焦、全选的只读原值文本框。
