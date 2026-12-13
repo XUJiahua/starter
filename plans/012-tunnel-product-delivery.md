@@ -8,7 +8,7 @@
 
 ## 0. 本轮许可、保护对象和实施边界
 
-本轮允许：仅此新 worktree 的 `plans/012-*.md` 和 `plans/README.md`；只读源码、文档、GitHub issue、原参考项目及旧 spike。禁止修改产品 source、运行新实验/重测、GitHub 写入/push/PR、公共服务、主机网络、父 `fearless-octopus` 或其他工作区。当前文档验收采用根 AGENTS 的 documentation-only 规则：diff、链接与范围/编号一致性；运行时/CI 未运行。
+原18f031c2计划交付仅允许计划文档，采用documentation-only验收；该历史许可不代表现在仍禁止实施。用户现已授权同一agent在新的隔离feature worktree分包实施、验证及draft PR；本包允许路径、DDL、权限和命令以[012-P1-EXECUTION](012-P1-EXECUTION.md)为准，采用runtime/schema严格验收。不得修改独立计划worktree、旧spike、父 `fearless-octopus`、其他工作区或主机全局网络；不push main、合并或生产部署。
 
 **在验收中的人工预览为受保护资源**：allocation `96492117bbb04125b11d132b731e9c42`，`http://127.0.0.1:36929`，原 spike 工作区 `/home/jiahua/.paseo/worktrees/11my3o3u/keycloak-restricted-feasibility`。本计划及后续实施的默认资源选择不得引用它作为测试 Dataset、端口、fixture 或迁移目标，不 stop/reseed/refresh/switch；不得在本文/issue复制密码、secret、私钥或 token。原源码和 evidence 保持原归属。后续变更需新 allocation，不自动接管用户预览。
 

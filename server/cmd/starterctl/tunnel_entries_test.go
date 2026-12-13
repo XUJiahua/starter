@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,6 +13,52 @@ import (
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel"
 	"github.com/google/uuid"
 )
+
+// Exercise the actual CLI entry, including its completion output. Operator
+// automation consumes one JSON document, without a trailing human status line.
+func TestOfflineEntryCLIProducesOneJSONDocument(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("STARTER_DATABASE_DSN", filepath.Join(dir, "operator.db"))
+	oldArgs, oldOut := os.Args, os.Stdout
+	t.Cleanup(func() { os.Args = oldArgs; os.Stdout = oldOut })
+	out, e := os.Create(filepath.Join(dir, "stdout"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer out.Close()
+	os.Stdout = out
+	os.Args = []string{"starterctl", "install", "-driver", "sqlite"}
+	main()
+	path := filepath.Join(dir, "catalog.json")
+	raw, _ := json.Marshal(tunnel.EntryCatalog{ConsoleURL: "https://control.example", Entries: []tunnel.EntryDefinition{{ID: uuid.NewString(), PublicHost: "business.example"}}})
+	if e = os.WriteFile(path, raw, 0600); e != nil {
+		t.Fatal(e)
+	}
+	var plan tunnel.EntryPlan
+	for _, command := range []string{"tunnel-entry-plan", "tunnel-entry-apply"} {
+		if e = out.Truncate(0); e != nil {
+			t.Fatal(e)
+		}
+		if _, e = out.Seek(0, 0); e != nil {
+			t.Fatal(e)
+		}
+		os.Args = []string{"starterctl", command, "-driver", "sqlite", "-plan", path}
+		if command == "tunnel-entry-apply" {
+			os.Args = append(os.Args, "-ack-stopped", "-plan-sha256", plan.SHA256)
+		}
+		main()
+		if _, e = out.Seek(0, 0); e != nil {
+			t.Fatal(e)
+		}
+		decoder := json.NewDecoder(out)
+		if e = decoder.Decode(&plan); e != nil || len(plan.SHA256) != 64 {
+			t.Fatal("missing CLI plan", e)
+		}
+		if e = decoder.Decode(new(any)); e != io.EOF {
+			t.Fatal("CLI output contains more than one JSON document", e)
+		}
+	}
+}
 
 func TestOfflineEntryCatalogueFileContract(t *testing.T) {
 	db := testutil.Open(t)
