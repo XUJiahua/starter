@@ -88,6 +88,8 @@ test('fresh production account: reviewed CLI plan, no grants, explicit grant, br
   const observation = observeProvisioningNavigation(page)
   try {
     await page.reload()
+    // The new document's initial SPA route must mount before a second hash navigation.
+    await expect(page.getByRole('heading', { name: '我的账号', exact: true })).toBeVisible()
     await page.goto('/#/starter/projects?tenant=alpha')
     void observation.sample('goto-complete')
     try { await expect(page.getByText('暂无记录', { exact: true })).toBeVisible() }
