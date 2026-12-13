@@ -41,7 +41,7 @@ export async function onboarding(h,expect){
  const failures=[]
  const check=async(name,work)=>{
   try{await work();h.steps.push({step:name,passed:true})}
-  catch(error){failures.push({name,message:error.message});h.steps.push({step:name,passed:false})}
+  catch(error){failures.push({name,message:error.message});h.steps.push({step:name,passed:false,diagnostic:error.message.slice(0,300)})}
  }
  await page.goto(root+'/#/starter/tunnel/onboarding?tenant=alpha')
  await page.getByRole('heading',{name:'保存应用接入',exact:true}).waitFor()
@@ -138,19 +138,20 @@ export async function onboarding(h,expect){
   }finally{page.off('request',record)}
  })
  await reloadPage(page)
- await page.goto(root+'/#/starter/tunnel/onboarding?tenant=alpha&request='+crypto.randomUUID())
- await page.getByRole('button',{name:'核对原请求',exact:true}).waitFor()
- await check('onboarding explicit request confirmation survives background refresh and remains retryable without writes',async()=>{
-  const request=new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('request'),button=page.getByRole('button',{name:'核对原请求',exact:true});let writes=0
-  const record=r=>{if(['POST','PATCH'].includes(r.method())&&new URL(r.url()).pathname.startsWith(path))writes++};page.on('request',record)
-  try{
-   await heldResponse(h,'GET','/api/starter/tenants/alpha/tunnel/setup-requests/'+request,()=>button.click(),async()=>{await backgroundRefresh(h,expect);assert.equal(await button.isDisabled(),true)})
-   await expect(button).toBeEnabled({timeout:2000});assert.equal(writes,0)
-   await expect(page.getByRole('alert').filter({hasText:'未找到当前可见的原请求'})).toBeVisible()
-  }finally{page.off('request',record)}
- })
- await page.goto(root+'/#/starter/tunnel/onboarding?tenant=alpha&setup='+committed.setup.id)
- await page.getByRole('heading',{name:'接入配置已保存',exact:true}).waitFor()
+ const recoveryPage=await h.context.newPage(),recovery={...h,page:recoveryPage}
+ try{
+  await recoveryPage.goto(root+'/#/starter/tunnel/onboarding?tenant=alpha&request='+crypto.randomUUID())
+  await recoveryPage.getByRole('button',{name:'核对原请求',exact:true}).waitFor()
+  await check('onboarding explicit request confirmation survives background refresh and remains retryable without writes',async()=>{
+   const request=new URLSearchParams(new URL(recoveryPage.url()).hash.split('?')[1]).get('request'),button=recoveryPage.getByRole('button',{name:'核对原请求',exact:true});let writes=0
+   const record=r=>{if(['POST','PATCH'].includes(r.method())&&new URL(r.url()).pathname.startsWith(path))writes++};recoveryPage.on('request',record)
+   try{
+    await heldResponse(recovery,'GET','/api/starter/tenants/alpha/tunnel/setup-requests/'+request,()=>button.click(),async()=>{await backgroundRefresh(recovery,expect);assert.equal(await button.isDisabled(),true)})
+    await expect(button).toBeEnabled({timeout:2000});assert.equal(writes,0)
+    await expect(recoveryPage.getByRole('alert').filter({hasText:'未找到当前可见的原请求'})).toBeVisible()
+   }finally{recoveryPage.off('request',record)}
+  })
+ }finally{await recoveryPage.close()}
  for(const width of [1440,390,320]){
   await page.setViewportSize({width,height:1000})
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
