@@ -55,3 +55,7 @@ c79d85af的受控回归和members完整6例均已通过；该CI另正确拒绝�
 本次仅允许修正 `onboarding.vue` 中背景读取、显式采用服务器版本、操作归属及过期响应防护，并在既有真实 tunnel UI case/helper 中补充受控重叠回归；不开始 P2，不强制 remount、不移除 session/view 防护，不无条件清除其他操作锁，不自动重放 mutation。对应 AC08/14–17/20 的本包恢复子集与 frontend-application 草稿合同。权限、DDL、后端协议、预算和原 case 分母不变。优先在现有 case 中证明草稿/dirty 保留、挂起读取/保存/恢复与真实权限刷新交错后的可操作性及单次写入；保留已提交未知结果的确认行为。
 
 按 runtime/UI 安全影响选择严格验收：先定向真实浏览器红绿与 state/lint/build；汇总修改、冻结新 clean SHA 后再运行完整 verify（显式新 owned PG）、适用 tunnel 专项与完整 CI/starter-gate。3d952a09 及旧源码证据保持原归属，不计新 HEAD 通过。独立 reviewer 由父会话安排只复查最终增量，实施者不能宣布 review 通过。未改 nested remotedialer 的本机 race 差异继续原样披露，不改探针/断言/超时。旧 human allocation 六容器与 loopback 不操作；新诊断资源独立 owned，最终精确清理。
+
+实际红例源码 a94abfe1（生产页面仍为3d952a09）：既有 UI case 内五个检查均失败——same-fingerprint focus 后未提交名称变成已存名称，selectSite/显式重读/已提交编辑/显式请求确认的按钮在真实响应释放后仍 disabled。`state/runs/d3803aab-6281-4447-bc45-1dfa0c66729f/.../a83c7f3a-6dd3-4414-a1fe-56d816c3b3e8`，case failed、cleanup success。首轮4512的四个已观察失败保留原属，其恢复页进入存在 driver 导航问题，改为同浏览器独立 tab 后取得上述完整红例，不把 driver 超时充作产品缺陷。
+
+修复约定：读取 sequence 仅淘汰旧读取；操作持有独立对象及原session/view stamp，仅自己的 finally 能释放自己的 busy，实际导航/身份更换才 reset。背景 load 更新目录/列表，不 adopt 已有编辑器；首次/未知创建确认还需原 revision、字段快照且没有新操作/新编辑。明确 reload/recover/保存响应才 adopt，reactive baseline 维持 dirty；背景读取保留已初始化表单 DOM/focus。unknown 写入期间锁定字段，已保存应用必须显式重新读取，不因背景刷新解锁或重复 mutation。真实回归另外覆盖读取暂停期间的新草稿与保存响应丢失同时刷新；原 case 名称、分母、180秒预算和权限断言均不变。最终绿例/clean SHA/完整门禁与资源结果在PR53按新来源记录，不预先认定独立review通过。

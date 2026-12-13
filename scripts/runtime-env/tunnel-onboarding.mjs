@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {humanRequest} from './tunnel-local.mjs'
 // Hold only the first matching *real* response in the fixture browser. Later
 // background reads still reach the server; no auth/body is supplied by the test.
-async function heldResponse(h,method,pathname,start,during){
+async function heldResponse(h,method,pathname,start,during,lose=false){
  const cdp=await h.context.newCDPSession(h.page)
  let paused,resolve,reject,timer
  const entered=new Promise((yes,no)=>{resolve=yes;reject=no})
@@ -18,14 +18,14 @@ async function heldResponse(h,method,pathname,start,during){
   await start();await entered;clearTimeout(timer);await during()
  }finally{
   clearTimeout(timer)
-  if(paused)await cdp.send('Fetch.continueRequest',{requestId:paused})
+  if(paused)await cdp.send(lose?'Fetch.failRequest':'Fetch.continueRequest',{requestId:paused,...(lose?{errorReason:'Aborted'}:{})})
   await cdp.send('Fetch.disable');await cdp.detach()
  }
 }
-async function backgroundRefresh(h,expect){
+async function backgroundRefresh(h,expect,trigger=()=>h.page.evaluate(()=>window.dispatchEvent(new Event('focus')))){
  const page=h.page,capabilities=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/starter/capabilities')
  const lists=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/starter/tenants/alpha/tunnel/setups'&&r.request().method()==='GET')
- await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+ await trigger()
  const caps=await (await capabilities).json();assert.equal(caps.data.fingerprint,h.onboardingFingerprint)
  await (await lists).finished()
  await expect(page.getByText('正在核对接入记录…',{exact:true})).toHaveCount(0)
@@ -113,10 +113,17 @@ export async function onboarding(h,expect){
   await title.fill('未提交名称草稿');await target.fill('http://draft.example:8080')
   await backgroundRefresh(h,expect)
   assert.equal(await title.inputValue(),'未提交名称草稿');assert.equal(await target.inputValue(),'http://draft.example:8080')
+  await heldResponse(h,'GET',path,async()=>{
+   const caps=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/starter/capabilities')
+   await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+   assert.equal((await (await caps).json()).data.fingerprint,h.onboardingFingerprint)
+  },async()=>{await expect(target).toBeEnabled();await title.fill('刷新读取期间的新草稿');await target.fill('http://newer-draft.example:8080')})
+  await expect(page.getByText('正在核对接入记录…',{exact:true})).toHaveCount(0)
+  assert.equal(await title.inputValue(),'刷新读取期间的新草稿');assert.equal(await target.inputValue(),'http://newer-draft.example:8080')
   assert.equal(await target.evaluate(el=>el===document.activeElement),true)
   await page.getByRole('link',{name:'返回应用接入与站点管理',exact:true}).click()
   await page.locator('.el-message-box').getByRole('button',{name:'继续编辑',exact:true}).click()
-  assert.ok(new URL(page.url()).hash.includes('/onboarding'));assert.equal(await title.inputValue(),'未提交名称草稿')
+  assert.ok(new URL(page.url()).hash.includes('/onboarding'));assert.equal(await title.inputValue(),'刷新读取期间的新草稿')
  })
  await check('onboarding explicit saved reload owns its busy lock across background refresh',async()=>{
   const button=page.getByRole('button',{name:'重新读取已保存配置',exact:true})
@@ -135,6 +142,22 @@ export async function onboarding(h,expect){
    const found=await humanRequest(page,path+'/'+committed.setup.id)
    assert.equal(found.body.data.application.title,'后台刷新期间保存')
    await expect(page.getByText('已保存。设备上线和目标可达仍需后续确认。',{exact:true})).toBeVisible()
+  }finally{page.off('request',record)}
+ })
+ await reloadPage(page)
+ await check('onboarding committed edit lost during refresh remains unknown until explicit read, with one mutation',async()=>{
+  const button=page.getByRole('button',{name:'保存应用修改',exact:true});let writes=0
+  const record=r=>{if(r.method()==='PATCH'&&new URL(r.url()).pathname===path+'/'+committed.setup.id)writes++};page.on('request',record)
+  await page.getByRole('textbox',{name:'应用名称（必填）',exact:true}).fill('已提交但响应未知')
+  try{
+   await heldResponse(h,'PATCH',path+'/'+committed.setup.id,()=>button.click(),async()=>{await backgroundRefresh(h,expect);assert.equal(await button.isDisabled(),true)},true)
+   await expect(page.getByText('保存结果尚不明确。请先核对原请求；不会自动重放写入或生成新注册材料。',{exact:true})).toBeVisible()
+   await backgroundRefresh(h,expect,()=>page.getByRole('button',{name:'刷新权限',exact:true}).click())
+   assert.equal(await button.isDisabled(),true)
+   assert.equal(await page.getByRole('textbox',{name:'应用名称（必填）',exact:true}).inputValue(),'已提交但响应未知')
+   await page.getByRole('button',{name:'重新读取已保存配置',exact:true}).click()
+   await expect(button).toBeEnabled();assert.equal(writes,1)
+   assert.equal((await humanRequest(page,path+'/'+committed.setup.id)).body.data.application.title,'已提交但响应未知')
   }finally{page.off('request',record)}
  })
  await reloadPage(page)
