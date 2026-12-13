@@ -212,6 +212,39 @@ Agent 不要求安装中控、数据库或 Vue。先校验整个发布清单，�
 仅选择 OIDC 的中控或目标应用另需各自到提供方的路由，Agent 本身不登录 IdP。
 不能用任意 IdP 反代补足网络前提。所有应用流量由中控解密并转发，部署者须信任中控并按冻结预算验收容量。
 
+### 注册前的本机预检
+
+`starteredge diagnose` 读取本机配置，不读取或创建运行凭据，因此尚未注册、控制面离线时
+也能检查一个明确的内网目标。先准备本机批准的 host/CIDR/port 规则；这个命令不会替你
+扩大 ACL、修改 DNS 或注册设备：
+
+```sh
+starteredge diagnose -config /etc/starteredge/edge.json -target http://app.internal:8080
+# 私有目标 CA 与 caFile（中控 CA）用途不同，不能互相代替。
+starteredge diagnose -config /etc/starteredge/edge.json -target https://app.internal:8443 -target-ca-file /etc/starteredge/target-ca.crt
+# 不给 target 时，只预检中控 TLS 及受保护 WSS 路由的匿名响应。
+starteredge diagnose -config /etc/starteredge/edge.json
+```
+
+输出固定 `starter-edge-diagnostic/v1` JSON，含本次本机生成的关联 ID、阶段、有限 code、
+nextAction 和静态建议。默认不含内网地址、路径、原异常、响应正文或秘密；本地操作者
+显式 `-details` 才包含最多8个 DNS 答案，含详情的输出应仅保存在其私有文件中。
+配置中的 controlURL 和目标都不接受请求方任意路径/redirect；目标仅允许 HTTP/HTTPS
+origin。默认输出 `online:null`、`healthy:null`，不把预检成功当作注册、准入或业务健康。
+
+目标预检使用与 Agent 转发同一 DNS/ACL 判定，任何混合允许/禁止答案都在拨号前拒绝；
+用批准的同一解析集 pin socket，不再解析第二次。总截止5秒、响应头最多8193字节、不带
+Cookie/Authorization、不跟随重定向、不使用环境代理。HTTPS 正常验证 CA 与 hostname。
+目标返回401/503仍可为 `target_reachable`，只有 HTTP 可达，不能据此宣称业务登录成功。
+无目标的预检返回 `control_authentication_required` 时，仅表示 TLS 正常且该路由要求认证，
+**尚未完成已认证 WSS 握手**；继续按注册、运行服务和控制台设备状态核对真实上线。
+
+`register` 失败现在另外输出原 `RegisterObserved` 的有限 stage/code/httpStatus，不改变
+单次交换、材料消费或凭据写入语义。网络交换前的本地配置/私有路径错误先修正本机；
+交换后响应未知、格式异常或凭据落盘失败，先核对设备当前状态，再由有 credential 权限
+者显式按版本轮换、使用新私有路径恢复。不要自动重试原注册或覆盖已有 credential。
+该预检不是新在线 diagnostics 权限通路，也不是 P2 全部安装/准入旅程已交付的证明。
+
 ## 固定准入预算
 
 声明中的 `pendingRequests:16` 是预准入等待请求名额，`admissionMilliseconds:2000`

@@ -81,15 +81,9 @@ func (p *Policy) DialContext(ctx context.Context, network, address string) (net.
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	ips, e := p.resolve(ctx, "ip", host)
-	if e != nil || len(ips) == 0 {
+	ips, code := p.approvedAddresses(ctx, host, port)
+	if code != "" {
 		return nil, ErrDenied
-	}
-	// Reject mixed permitted/forbidden answers instead of trying the forbidden set.
-	for _, ip := range ips {
-		if !p.allowed(host, port, ip) {
-			return nil, ErrDenied
-		}
 	}
 	for _, ip := range ips {
 		c, e := (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext(ctx, network, net.JoinHostPort(ip.Unmap().String(), port))
@@ -102,4 +96,19 @@ func (p *Policy) DialContext(ctx context.Context, network, address string) (net.
 		}
 	}
 	return nil, errors.New("edge target unavailable")
+}
+
+// Both forwarding and local preflight approve the entire same DNS result before
+// dialing any pinned address. A diagnostic classification never changes policy.
+func (p *Policy) approvedAddresses(ctx context.Context, host, port string) ([]netip.Addr, string) {
+	ips, err := p.resolve(ctx, "ip", host)
+	if err != nil || len(ips) == 0 {
+		return nil, "dns_failed"
+	}
+	for _, ip := range ips {
+		if !p.allowed(host, port, ip) {
+			return ips, "acl_denied"
+		}
+	}
+	return ips, ""
 }
