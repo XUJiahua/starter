@@ -142,3 +142,40 @@ test('failed exact cleanup remains reported without masking the primary command 
   assert.equal((await fs.lstat(scratch)).isDirectory(),true)
  }finally{if(previous===undefined)delete process.env.STARTER_PREVIEW_BUILD_HOME;else process.env.STARTER_PREVIEW_BUILD_HOME=previous}
 })
+test('concurrent different-attempt publication has exactly one complete winner and never replaces or cleans foreign paths',async t=>{
+ const root=await temp(t)
+ for(const count of [2,4]){
+  const directory=join(root,'race-'+count);await fs.mkdir(directory,{mode:0o700})
+  const file=join(directory,'report.json'),sentinel=join(directory,'.starter-release-report-foreign.tmp')
+  await fs.writeFile(sentinel,'unrelated temporary bytes\n',{mode:0o640});await fs.chmod(sentinel,0o640)
+  const sentinelBefore=await fs.lstat(sentinel)
+  const rows=Array.from({length:count},(_,index)=>releaseBuildEvidence({
+   source:{commit:(index+10).toString(16).repeat(40),sourceHash:(index+10).toString(16).repeat(64)},
+   buildId:'0000000'+index+'-2222-4333-8444-555555555555',phase:'release-script',exitCode:31+index,cleanup:'removed'
+  }))
+  const results=await Promise.all(rows.map(row=>publishReleaseReport(file,row)))
+  assert.equal(results.filter(Boolean).length,1,'one attempt alone must own the new report')
+  assert.ok(results.every(value=>typeof value==='boolean'))
+  const winner=results.indexOf(true),expected=JSON.stringify(rows[winner],null,2)+'\n'
+  assert.equal(await fs.readFile(file,'utf8'),expected)
+  assert.deepEqual(JSON.parse(expected),rows[winner])
+  const stat=await fs.lstat(file);assert.equal(stat.mode&0o777,0o600);assert.equal(stat.nlink,1)
+  assert.deepEqual((await fs.readdir(directory)).sort(),['.starter-release-report-foreign.tmp','report.json'])
+  // Later collisions must leave the original winner's bytes, inode and mode intact.
+  assert.deepEqual(await Promise.all(rows.map(row=>publishReleaseReport(file,row))),Array(count).fill(false))
+  assert.equal(await fs.readFile(file,'utf8'),expected)
+  const unchanged=await fs.lstat(file);assert.equal(unchanged.ino,stat.ino);assert.equal(unchanged.mode,stat.mode)
+  assert.deepEqual((await fs.readdir(directory)).sort(),['.starter-release-report-foreign.tmp','report.json'])
+  const foreign=join(directory,'foreign'),link=join(directory,'report-link')
+  await fs.writeFile(foreign,'unrelated original bytes\n',{mode:0o640});await fs.chmod(foreign,0o640)
+  await fs.symlink(foreign,link)
+  const before=await fs.lstat(foreign),linkBefore=await fs.lstat(link)
+  for(const target of [foreign,link])assert.deepEqual(await Promise.all(rows.map(row=>publishReleaseReport(target,row))),Array(count).fill(false))
+  assert.equal(await fs.readFile(foreign,'utf8'),'unrelated original bytes\n');assert.equal(await fs.readlink(link),foreign)
+  const after=await fs.lstat(foreign),linkAfter=await fs.lstat(link)
+  assert.equal(after.ino,before.ino);assert.equal(after.mode,before.mode);assert.equal(linkAfter.ino,linkBefore.ino);assert.equal(linkAfter.mode,linkBefore.mode)
+  assert.deepEqual((await fs.readdir(directory)).sort(),['.starter-release-report-foreign.tmp','foreign','report-link','report.json'])
+  assert.equal(await fs.readFile(sentinel,'utf8'),'unrelated temporary bytes\n')
+  const sentinelAfter=await fs.lstat(sentinel);assert.equal(sentinelAfter.ino,sentinelBefore.ino);assert.equal(sentinelAfter.mode,sentinelBefore.mode)
+ }
+})

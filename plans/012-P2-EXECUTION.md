@@ -454,7 +454,7 @@ Node/脚本安全回归。scope为固定phase和真实exit/Source/Build/cleanup�
 最终本地与完整CI要求未豁免；旧R3首次健康前置未知、旧nested本机race单独保持。
 
 
-### release 有限观测实现与定向结果（非原失败修复）
+### e5b release 有限观测实现与定向结果（非原失败修复）
 
 既有build.finish为每次尝试分配私有0600 phase文件，固定脚本只追加14个已编号顺序的
 phase/exitCode；包含source/output、Vite、嵌入资产、ctl、stamp、各Go目标、descriptor、
@@ -493,3 +493,34 @@ full-local/新CI；未新增受管资源，定向test私有TempDir/子进程自�
 原5e6/唯一run49124108638的failure、0core/0native和cleanup证据保留在本任务私有
 reports/diagnostic-ci-49124108638；本次stub/Node来源独立，不覆盖原现场。R3健康
 前置未知与旧nested本机race均不因观测代码或后续CI绿自动关闭。
+
+
+### e5b 独立增量复审 R4：原子 no-replace 发布
+
+两轴独立复审实际并发调用publishReleaseReport，发现不存在预读后core.write的rename
+可覆盖另一个已成功报告，串行9项测试未覆盖。R4确认是同attempt Source/Build归属
+与explicit-new-file合同缺陷；不是5e6原release错误根因。本轮只改该发布接缝：
+同目录本次独占创建0600临时文件，完整写入/关闭后以原子no-replace link发布，碰撞
+false，只清本次创建的临时名字，不删除winner/已存在普通文件/symlink或外来路径。
+不改通用core.write覆盖语义、14phase/8KiB投影、CI接线/footer/预算/hash/replay、
+permission/schema或产品行为。先真实函数并发不同Source/Build回归红再绿，核恰一
+true与winner完整字节/模式、不覆盖/无残留、原error/exit保持。只跑release evidence/
+安全Node与语法/diff，不运行budget聚合/build/fullgate/CI。集中固定clean后父再安排
+e5b..新HEAD独立复查，未通过前不push。原119通过+1环境拒绝、5e6根因未知/R3首次
+健康前置/旧nested分别保持，P1与旧human预览不动。
+
+
+R4实际红：`node --test --test-name-pattern='concurrent different-attempt publication'
+scripts/release-evidence.test.mjs`在e5b函数上观察2个true而非1（私有
+release-publish-r4-red.log，exit1）。修后同命令绿，2/4路不同Source/Build/exit均只
+一true；完整JSON精确属于该winner，600/nlink1，无本次临时残留。随后碰撞都false，
+原winner inode/字节/模式不变；既有640普通文件、symlink及相同前缀foreign临时文件
+均保留原inode/字节/模式，不误清理。只在独占创建成功后登记本次temporary，先
+写完关闭再link，不用rename、不依赖“不存在”预读，不改core.write。
+
+受影响命令 `node --test scripts/release-evidence.test.mjs scripts/ci-lanes.test.mjs
+scripts/ci-suite-evidence.test.mjs` 77/77绿（10项release含新增并发+67原安全），
+仍覆盖原phase/缺记录/原异常exit/CLI失败报告；JS语法和diffcheck绿。无budget聚合/
+受管build/browser/native/PG/full-local/新CI，无新受管资源；私有test TempDir与
+子进程随teardown清理，原red/green日志0600保留。最终固定source与日志SHA置于本任务
+外部receipt；不把本次绿称为原5e6 release根因修复，等待本增量独立复审。

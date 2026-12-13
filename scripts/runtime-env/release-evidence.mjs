@@ -1,8 +1,8 @@
 // Finite projection for the existing release/preview result. Never exports raw logs.
 import * as fs from 'node:fs/promises'
 import {constants} from 'node:fs'
-import {dirname,resolve} from 'node:path'
-import {write} from './core.mjs'
+import {dirname,resolve,join} from 'node:path'
+import {uuid} from './core.mjs'
 export const releasePhases=Object.freeze(['source-output','vite','embed-assets','ctl-formatter','agent-stamp','go-control','go-edge','go-fixture','agent-descriptor','advanced-check','package','licenses','fixtures','manifest-hash'])
 const managerPhases=new Set(['preflight','snapshot','dependency-install','lint','release-script','artifact-check','scratch-cleanup','replay-compare','export'])
 const exact=(value,pattern)=>typeof value==='string'&&pattern.test(value)?value:null
@@ -46,9 +46,20 @@ export function releaseBuildEvidence({source,buildId,phase='preflight',exitCode=
 export async function publishReleaseReport(path,evidence){
  // An explicit new file outside the checkout, under an ordinary owned directory.
  // Publication failure is observational; callers preserve the original verdict.
+ let temporary
  try {
   const file=resolve(path),parent=dirname(file),stat=await fs.lstat(parent),cwd=await fs.realpath(process.cwd())
-  if(file===cwd||file.startsWith(cwd+'/')||parent!==await fs.realpath(parent)||!stat.isDirectory()||stat.uid!==process.getuid()||await fs.lstat(file).then(()=>true,()=>false))return false
-  await write(file,releaseBuildEvidence(evidence));return true
+  if(file===cwd||file.startsWith(cwd+'/')||parent!==await fs.realpath(parent)||!stat.isDirectory()||stat.uid!==process.getuid())return false
+  const candidate=join(parent,'.starter-release-report-'+uuid()+'.tmp')
+  const handle=await fs.open(candidate,'wx',0o600)
+  // Set only after exclusive creation; a collision never owns the foreign name.
+  temporary=candidate
+  try{await handle.writeFile(JSON.stringify(releaseBuildEvidence(evidence),null,2)+'\n')}
+  finally{await handle.close()}
+  // Same-directory link is atomic and never replaces any existing file/symlink.
+  // Readers can only see the complete, closed snapshot of the winning attempt.
+  await fs.link(temporary,file)
+  return true
  }catch{return false}
+ finally{if(temporary)await fs.unlink(temporary).catch(()=>{})}
 }
