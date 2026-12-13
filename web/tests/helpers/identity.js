@@ -50,7 +50,7 @@ export async function memberState(page, drawer, action) {
   await drawer.getByLabel('变更原因', { exact: true }).fill(`browser ${action}`)
   await trigger.click()
   const confirmation = page.getByRole('dialog', { name: action, exact: true })
-  const response = page.waitForResponse(r => new URL(r.url()).pathname.startsWith('/api' + tenantBase + '/members/') && r.request().method() === (action === '移除成员' ? 'DELETE' : 'PATCH'))
+  const response = page.waitForResponse(r => new URL(r.url()).pathname.startsWith(tenantBase + '/members/') && r.request().method() === (action === '移除成员' ? 'DELETE' : 'PATCH'))
   await confirmation.getByRole('button', { name: '确认', exact: true }).click()
   expect((await response).status()).toBe(200)
   await expect(confirmation).toBeHidden()
