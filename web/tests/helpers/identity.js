@@ -45,7 +45,15 @@ export async function addThroughUI(page, account, roleName) {
 }
 export const memberRow = (page, name) => page.getByRole('row').filter({ hasText: name })
 export async function memberState(page, drawer, action) {
+  const trigger = drawer.getByRole('button', { name: action, exact: true })
+  await expect(trigger).toBeEnabled()
   await drawer.getByLabel('变更原因', { exact: true }).fill(`browser ${action}`)
-  await drawer.getByRole('button', { name: action, exact: true }).click()
-  await page.getByRole('dialog', { name: action, exact: true }).getByRole('button', { name: '确认', exact: true }).click()
+  await trigger.click()
+  const confirmation = page.getByRole('dialog', { name: action, exact: true })
+  const response = page.waitForResponse(r => new URL(r.url()).pathname.startsWith('/api' + tenantBase + '/members/') && r.request().method() === (action === '移除成员' ? 'DELETE' : 'PATCH'))
+  await confirmation.getByRole('button', { name: '确认', exact: true }).click()
+  expect((await response).status()).toBe(200)
+  await expect(confirmation).toBeHidden()
+  if (action === '移除成员') await expect(drawer).toBeHidden()
+  else await expect(drawer.getByRole('button', { name: action === '停用成员' ? '启用成员' : '停用成员', exact: true })).toBeEnabled()
 }

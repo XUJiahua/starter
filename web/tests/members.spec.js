@@ -108,6 +108,7 @@ test('fault-injected-live member state waits for row reload before the next audi
   try {
     await reached
     await expect(drawer.getByRole('button', { name: '启用成员', exact: true })).toBeDisabled()
+    await expect(drawer.getByLabel('变更原因', { exact: true })).toBeDisabled()
     expect((await json(page.request, tenantBase + '/members', headers)).find(row => row.id === member.id).enabled).toBe(false)
     // A browser round trip flushes the helper's confirmation-click promise.
     await page.evaluate(() => document.documentElement.tagName)

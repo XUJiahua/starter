@@ -41,3 +41,7 @@
 真实浏览器故障注入保留原用例全部断言及有限超时：旧UI验收主动过期来源会话后，新增流程先显式真实登录；丢响应使用浏览器CDP响应阶段，不能用宿主侧`route.fetch`跨过fixture网络边界。补充直接HTTP的未登录/身份提示/forged tenant/owner/host/重复字段和缺写权限拒绝，以及编辑审计故障同时回滚应用/setup版本且不发OnChange。此处只记录诊断修复；最终通过以同SHA实际结果为准。
 
 5ecccc38的真实browser定向case通过：原UI断言、原子保存提交后截断响应、恢复只一POST、刷新/编辑/再刷新、迟到原请求确认保留新目标、409 stale/400 forged Host、1440/390/320截图及无横向溢出；`state/runs/d479daf3-ba6b-463e-8bfa-77819410ffcf/.../f0b41b46-800e-45c8-96e3-d0cacc8658dd`，资源已精准清理。补充的实际pre17 SQL+原checksum旧ledger夹具在SQLite/PG race定向通过：升级保留site/agent/app原字段/版本、历史ledger不改、entry未自动绑定且新表无seed。此旧源码/开发定向证据不代替最终候选完整验收，最终结果在PR #53按精确HEAD记录。
+
+### 完整验收触发的最小范围修正
+
+a783f6f7完整PG backend/vet/race/build与全部其余浏览器case通过，但members首例在CI及本地触发原30秒超时（启用时原因为空）；单例不稳定复现。新增受控“状态已提交、行reload仍暂停”回归在cf676048约4秒稳定失败：旧`memberState` helper只等确认点击就返回，下一步在未就绪状态填原因；原原因输入也未锁定。允许附带最小修正：`web/src/view/starter/members.vue`原因字段仅增加busy禁用，`web/tests/helpers/identity.js`等待真实响应200/确认关闭/下一状态可操作，`web/tests/members.spec.js`增加独立held-reload回归，`scripts/runtime-env/results.mjs`只登记该新case的fault-injected-live分类。无身份后端/授权/DDL变更，无超时或断言放宽；新members完整分母为6，其他suite不减少。原a783证据不计新HEAD通过，旧CI精确取消后等待新候选完整验证。其旧日志、红例与精确资源cleanup保留在本任务private root。
