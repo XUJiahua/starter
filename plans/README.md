@@ -3,6 +3,13 @@
 接手以 [Starter 总览](../docs/starter/README.md)及当前维护手册为准。
 原交接分支的 [实验与决策归档](archive/starter-handoff/README.md)保留 004/005 结论、006–011 合并事实与证据边界。
 
+## 当前产品实施计划
+
+| 文档 | 状态 |
+| --- | --- |
+| [012 内网应用接入、交付与运维](012-tunnel-product-delivery.md) | 待评审；基于main `3b15e314`，统一接入向导/安装/诊断/维护/健康历史/稳定预览与#49/#50/#51依赖；Go示例，不改夜莺；仅计划，未实施 |
+| [012 全局验收矩阵](012-ACCEPTANCE.md) / [源码与证据归属](012-SOURCES.md) | 首期AC01–AC72、明确后续AC73–AC78；旧spike/人工预览保留且不计为产品通过 |
+
 以下早期设计的历史基线 `b1fe4e6f28c833450c38dcab9b7f9512b0cf4eaa`；2026-12-06。
 统一业务应用已由 [PR #19](https://github.com/XUJiahua/gin-vue-admin-v2/pull/19)交付，
 独立运行时/受限本地RBAC已由 [PR #20](https://github.com/XUJiahua/gin-vue-admin-v2/pull/20)交付；
