@@ -3,6 +3,7 @@ import * as fs from 'node:fs/promises'
 import {constants} from 'node:fs'
 import {dirname,resolve,join} from 'node:path'
 import {uuid} from './core.mjs'
+import {safeCompilerObservation} from './vite-diagnostics.mjs'
 export const releasePhases=Object.freeze(['source-output','vite','embed-assets','ctl-formatter','agent-stamp','go-control','go-edge','go-fixture','agent-descriptor','advanced-check','package','licenses','fixtures','manifest-hash'])
 const managerPhases=new Set(['preflight','snapshot','dependency-install','lint','release-script','artifact-check','scratch-cleanup','replay-compare','export'])
 const exact=(value,pattern)=>typeof value==='string'&&pattern.test(value)?value:null
@@ -33,13 +34,13 @@ export async function readReleasePhases(file){
   return releasePhaseRecords(buffer.subarray(0,bytesRead).toString('utf8'))
  }catch{return {state:'missing',records:[]}}finally{await handle?.close().catch(()=>{})}
 }
-export function releaseBuildEvidence({source,buildId,phase='preflight',exitCode=null,script,cleanup='unknown',status='failed'}={}){
+export function releaseBuildEvidence({source,buildId,phase='preflight',exitCode=null,script,compiler,cleanup='unknown',status='failed'}={}){
  // Project every value anew. No arbitrary key/message/path is ever forwarded.
  const observed=script?.state==='recorded'?projectRecords(script.records):{state:script?.state==='invalid'?'invalid':'missing',records:[]}
  return {format:'starter-release-build/v1',status:status==='passed'?'passed':'failed',
   source:{commit:exact(source?.commit,/^[a-f0-9]{40}$/),sourceHash:exact(source?.sourceHash,/^[a-f0-9]{64}$/)},
   buildId:exact(buildId,/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/),
-  phase:managerPhases.has(phase)?phase:'preflight',exitCode:exit(exitCode),script:observed,
+  phase:managerPhases.has(phase)?phase:'preflight',exitCode:exit(exitCode),script:observed,...(compiler===undefined?{}:{compiler:safeCompilerObservation(compiler,source)}),
   // Only this build's scratch cleanup. CI resource/action cleanup is separate evidence.
   cleanup:['not-started','removed','failed','unknown'].includes(cleanup)?cleanup:'unknown'}
 }

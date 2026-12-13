@@ -5,18 +5,20 @@ import { lock, hash, uuid, run, json, fail, write, buildHome, privateRoot, home 
 import {loadArtifact} from './artifact.mjs'
 import { snapshot,verifyFrozen,fingerprint } from './source.mjs'
 import {readReleasePhases,releaseBuildEvidence} from './release-evidence.mjs'
+import {readViteDiagnostics} from './vite-diagnostics.mjs'
 
 // execute is the existing command seam; tests inject fixed failures, never a release substitute.
 export async function finish(directory, buildId, scratch, execute=run) {
  let source,log,result,error,phase='dependency-install',cleanup='unknown'
  let phaseFile=join(directory,'release-phases-'+uuid()+'.jsonl')
+ const compilerFile=join(directory,'vite-diagnostic-'+uuid()+'.json')
  try {
   source=await json(join(directory,'source.json'))
   log=await fs.open(join(directory,'build-'+uuid()+'.log'),'wx',0o600)
   // Fresh private per-attempt observation file; no stale/replayed phase can be adopted.
   try{await fs.writeFile(phaseFile,'',{mode:0o600,flag:'wx'})}catch{phaseFile=null}
   const inherited={...process.env};for(const key of Object.keys(inherited))if(key.startsWith('VITE_')||key.startsWith('STARTER_'))delete inherited[key]
-  const env={...inherited,STARTER_SOURCE_METADATA:join(directory,'source.json'),STARTER_RELEASE_DIR:join(directory,'release'),STARTER_BUILD_ID:buildId,...(phaseFile?{STARTER_RELEASE_PHASE_FILE:phaseFile}:{})}
+  const env={...inherited,STARTER_SOURCE_METADATA:join(directory,'source.json'),STARTER_RELEASE_DIR:join(directory,'release'),STARTER_BUILD_ID:buildId,STARTER_RELEASE_VITE_DIAGNOSTIC:compilerFile,...(phaseFile?{STARTER_RELEASE_PHASE_FILE:phaseFile}:{})}
   for(const [stage,command,args,cwd] of [['dependency-install','corepack',['pnpm','install','--frozen-lockfile'],join(scratch,'source/web')],['lint','corepack',['pnpm','run','lint:starter'],join(scratch,'source/web')],['release-script','bash',['scripts/build-starter-release.sh'],join(scratch,'source')]]){
    phase=stage
    await execute(command,args,{cwd,env,log:log.fd})
@@ -37,8 +39,8 @@ export async function finish(directory, buildId, scratch, execute=run) {
    await privateRoot(scratch);await fs.rm(scratch,{recursive:true});cleanup='removed'
   }catch(e){cleanup='failed';if(!error){error=e;phase='scratch-cleanup'}}
  }
- const evidence=releaseBuildEvidence({source,buildId,phase,exitCode:error?error.exitCode:0,script:await readReleasePhases(phaseFile),cleanup,status:error?'failed':'passed'})
- if(error){error.releaseEvidence=evidence;throw error}
+ const evidence=releaseBuildEvidence({source,buildId,phase,exitCode:error?error.exitCode:0,script:await readReleasePhases(phaseFile),compiler:await readViteDiagnostics(compilerFile,{source,buildId}),cleanup,status:error?'failed':'passed'})
+ if(error){error.releaseEvidence=evidence;error.releaseSource=source;throw error}
  return {...result,releaseEvidence:evidence}
 }
 export async function stateBudget(root){const s=await fs.statfs(root);if(s.type===0x1021994)fail('persistent state must be outside tmpfs; configure STARTER_PREVIEW_HOME separately from build scratch');if(s.bavail*s.bsize<5*1024**3)fail('low persistent state disk: allocation/build refused; old service preserved')}
@@ -80,6 +82,7 @@ export async function build(root,worktree,directory,{clean=false}={}){
    return await finish(dir,buildId,scratch)
   }catch(error){
    primaryError=error
+   error.releaseSource??=source
    error.releaseEvidence??=releaseBuildEvidence({source,buildId,phase,exitCode:error.exitCode})
    try{
     const failure=uuid(),raw=String(error.cause||error.stack);await fs.writeFile(join(dir,'failure-'+failure+'.log'),raw,{mode:0o600,flag:'wx'});await write(join(dir,'failure-'+failure+'.json'),{state:'failed',phase,error:error.message,rawSHA256:hash(raw)})
@@ -90,7 +93,7 @@ export async function build(root,worktree,directory,{clean=false}={}){
    let cleanup='removed'
    try{if(await fs.lstat(scratch).then(()=>true,()=>false)){await privateRoot(scratch);await fs.rm(scratch,{recursive:true})}}
    catch(error){cleanup='failed';if(!primaryError)throw error}
-   if(primaryError)primaryError.releaseEvidence=releaseBuildEvidence({...primaryError.releaseEvidence,cleanup})
+   if(primaryError)primaryError.releaseEvidence=releaseBuildEvidence({...primaryError.releaseEvidence,source:primaryError.releaseSource??source,cleanup})
   }
  })
 }
@@ -107,7 +110,7 @@ export async function replayBuild(root,original,directory){
   await fs.cp(join(original.directory,'source'),join(scratch,'source'),{recursive:true,errorOnExist:true,force:false})
   await fs.cp(join(original.directory,'source'),join(directory,'source'),{recursive:true,errorOnExist:true,force:false});await write(join(directory,'source.json'),checked.source)
   const replay=await finish(directory,checked.buildId,scratch)
-  if(!Buffer.from(await fs.readFile(join(original.directory,'release/SHA256SUMS'))).equals(await fs.readFile(join(directory,'release/SHA256SUMS')))){const error=new Error('replayed frozen source/build metadata produced different release hashes');error.releaseEvidence=releaseBuildEvidence({...replay.releaseEvidence,phase:'replay-compare',status:'failed'});throw error}
+  if(!Buffer.from(await fs.readFile(join(original.directory,'release/SHA256SUMS'))).equals(await fs.readFile(join(directory,'release/SHA256SUMS')))){const error=new Error('replayed frozen source/build metadata produced different release hashes');error.releaseEvidence=releaseBuildEvidence({...replay.releaseEvidence,source:replay.source,phase:'replay-compare',status:'failed'});error.releaseSource=replay.source;throw error}
   return replay
  })
 }

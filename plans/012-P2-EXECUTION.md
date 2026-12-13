@@ -524,3 +524,70 @@ scripts/ci-suite-evidence.test.mjs` 77/77绿（10项release含新增并发+67原
 受管build/browser/native/PG/full-local/新CI，无新受管资源；私有test TempDir与
 子进程随teardown清理，原red/green日志0600保留。最终固定source与日志SHA置于本任务
 外部receipt；不把本次绿称为原5e6 release根因修复，等待本增量独立复审。
+
+
+### fe632 唯一 partial 的实际 Vite 反馈增量范围
+
+run49127339673 attempt1/head fe632唯一push后release失败；新普通报告553字节/0600，
+source-output0→vite1，manager release-script exit1，scratch removed，CI cleanup action
+及有限cleanup成功；replay/tunnel/native均skip，不计运行通过，partial gate红。实际
+CI SourceHash 2abfd1dab30bc37ce8b526c8fe6beba410e22bb4ece8a44c6d752d13a02c798e，
+Build b7c4dd76-b7eb-4691-b8f5-c6e6f685cbea。它与本地8ecd指纹只存在文件模式差异：
+仅将1083文件mode按Git tree归一化后hash精确相等，未修改checkout。两种实际身份分别
+保留。完整receipt为任务私有reports/diagnostic-ci-49127339673/summary.json。
+
+原module/branding validators、3改动SFC生产模式内存compiler、严格5文件/4模块的
+有界链接检查均本地通过；无full-app输出，不是原错误复现或完整配置通过。按父纠偏
+停止扩大子图/静态猜测；5e6与fe632具体构建根因仍未知，不改auth/UI假设换绿。
+
+本次只补实际受管Vite/Rolldown buildEnd/renderError结构化错误观测，不改原
+production mode/plugins顺序/alias/target/build命令/exit/write/hash。追加的opt-in
+observer只读取实际错误结构并写本attempt私有有限文件，无transform/resolve/output
+修改，无logger消息解析；未启用受管环境时是false。官方接口见
+https://rolldown.rs/reference/Interface.Plugin#buildend 与同页renderError、
+https://rolldown.rs/reference/Interface.RolldownError。不能让hook抛出改变原异常。
+
+有限schema扩展既有release报告可选compiler：state=recorded/missing/invalid，
+records至多4条，每条hook=build-end/render-error，category仅parse/missing-export/
+unresolved-import/plugin/syntax/vue/css/unclassified，file仅冻结source.files中web下
+允许源码路径或null，line/column仅有实际loc且类型/界限有效时记录，否则null；
+truncated为布尔。私有文件≤8KiB、0600/O_NOFOLLOW，绑定原Source/Build；metadata读取
+≤2MiB且库存摘要须等于原sourceHash。候选路径限制长度/控制字符/绝对根/无URL、
+反斜杠、百分号编码、父目录穿越，Vue内部query仅丢弃不发布；缺位置不从message/
+stack/source行推断。普通报告重新检查inventory/identity，无自由文本/原stderr输出。
+无DDL/permission变化，不新增报告平台/manager，不改14phase/R4 no-replace/预算/
+分母/CI接线或选择。
+
+开发仅安全投影、故障注入和小型一次性编译器fixture验证hook确实接收原异常（不是
+对原应用的替代失败/成功），无本地fullapp/release/预算/CI。固定增量先交父独立复查，
+之后才能再取唯一现场。原cleanup/原异常exit必须保留，观测失败仅有限缺记录。P1与
+旧human、R3健康前置未知/old nested与两次不同head构建失败分别保持。
+
+
+实现采用独立无transform的Node-only observer并仅追加到原plugins末尾，未配置环境时
+返回false。只在configResolved核私有source metadata/hash及同attempt输出路径，
+buildEnd/renderError无异常时不写；捕获异常中最多4个结构化项/有限cause，不访问
+message/stack/frame，不解析stderr。私有记录首先写入wx/0600 attempt文件，已存在
+不覆盖；manager在原child终止及scratch清理后核Source/Build、库存和字段，再合入
+既有普通report.compiler。原完整source库存只在Node错误对象的releaseSource私有
+上下文传递以便最终投影复核，不进ordinary source字段。R4原子no-replace发布不改。
+配置加载/前置validators/hook前失败可能仍missing，本增量不伪称覆盖该阶段或推断
+位置；未知类别保持unclassified，未提供坐标保持null。
+
+定向真实小fixture通过现有Vite API制造已标记parse故障（不是原应用失败复现）：
+实际hook记录parse/web/src/broken.js/line1/column21；observer关闭、启用、输出不可写
+三个分支的编译都失败且无dist，观测未改原失败。纯Node投影/库存hash与身份绑定、
+额外字段/路径/任意文本/getter/容量/类型/权限/symlink与缺记录、原finish异常对象
+及exit41/scratch清理后ordinary投影均验证；原R4竞争与14phase回归保持。临时测试
+fixture teardown曾因对目录使用rm而报EISDIR，已改只删除本次空目录rmdir；不是
+产品/编译器失败。最终冻结后命令/分母与日志hash置于任务外部receipt。无新本地
+预算/fullapp/release/browser/native/PG/新CI；原fe632结果与5e6/R3/nested均分开保留。
+
+
+本增量开发收口：`node --test scripts/release-evidence.test.mjs
+scripts/ci-lanes.test.mjs scripts/ci-suite-evidence.test.mjs`82/82通过；
+`node --test tests/unit/release-diagnostics.test.js`（cwd web）1/1通过，真实故障fixture
+明确不算原release红复现。修改JS语法、Vite config/新unit的eslint及diff检查通过。
+原14phase/原exit41/无记录不变判定/R4并发原子发布仍在相同定向Node分母内。
+不执行预算聚合、不push、无新CI；固定此源码checkpoint后仅交父安排fe632..新HEAD
+独立增量复查，不能宣称P2或原始构建故障已修复。

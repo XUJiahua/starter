@@ -179,3 +179,93 @@ test('concurrent different-attempt publication has exactly one complete winner a
   const sentinelAfter=await fs.lstat(sentinel);assert.equal(sentinelAfter.ino,sentinelBefore.ino);assert.equal(sentinelAfter.mode,sentinelBefore.mode)
  }
 })
+
+const {createHash}=await import('node:crypto')
+const {releaseCompilerObservation,projectCompilerError,safeCompilerObservation,readViteDiagnostics}=await import('./runtime-env/vite-diagnostics.mjs')
+const digest=value=>createHash('sha256').update(value).digest('hex')
+function compilerSource(){const files=[{path:'web/src/sample.vue',mode:0o644,size:30,sha256:digest('fixture')}];return {...source,format:'starter-source/v1',files,sourceHash:digest(JSON.stringify(files))}}
+test('compiler projection reads structured fields only, binds inventory and rejects unsafe paths or coordinates',()=>{
+ const metadata=compilerSource(),root='/owned/frozen',error={code:'PARSE_ERROR',id:root+'/web/src/sample.vue?vue&type=script&token=not-collected',loc:{line:2,column:3}}
+ for(const key of ['message','stack','frame'])Object.defineProperty(error,key,{get(){throw Error('must not inspect raw error text')}})
+ const row=projectCompilerError(error,'build-end',{source:metadata,root})
+ assert.deepEqual(row,{state:'recorded',records:[{hook:'build-end',category:'parse',file:'web/src/sample.vue',line:2,column:3}],truncated:false})
+ assert.doesNotMatch(JSON.stringify(row),/owned|frozen|token|not-collected/)
+ for(const id of ['/etc/private','https://private/web/src/sample.vue','web/../web/src/sample.vue','web/src/absent.js','web/src/sample.vue\n','web/src/%73ample.vue','web\\src\\sample.vue','x'.repeat(1025)]){
+  const projected=projectCompilerError({code:'arbitrary-private-value',id,loc:{line:'secret',column:1000001}},'render-error',{source:metadata,root})
+  assert.deepEqual(projected.records,[{hook:'render-error',category:'unclassified',file:null,line:null,column:null}])
+ }
+ assert.equal(safeCompilerObservation(row,{...metadata,sourceHash:'0'.repeat(64)}).state,'invalid')
+ const hostile=structuredClone(metadata);hostile.files[0].unexpected='private';hostile.sourceHash=digest(JSON.stringify(hostile.files))
+ assert.equal(projectCompilerError(error,'build-end',{source:hostile,root}).state,'invalid')
+ for(const mutate of [v=>v.records[0].file='web/src/absent.js',v=>v.records[0].message='secret',v=>v.records[0].column='3',v=>v.records[0].line=0,v=>v.records[0].hook='arbitrary',v=>v.records[0].category='arbitrary',v=>v.records.push(...Array(4).fill(v.records[0]))]){
+  const value=structuredClone(row);mutate(value);assert.equal(safeCompilerObservation(value,metadata).state,'invalid')
+ }
+ const many=projectCompilerError({errors:Array(9).fill({code:'MISSING_EXPORT',id:'src/sample.vue',loc:{line:1,column:0}})},'build-end',{source:metadata,root})
+ assert.equal(many.records.length,4);assert.equal(many.truncated,true)
+})
+test('opt-in compiler hook writes bounded private identity-bound error while missing or failed observation preserves the original',async t=>{
+ const root=await temp(t),metadata=compilerSource(),file=join(root,'source.json'),output=join(root,'vite-diagnostic-'+buildId+'.json')
+ await fs.writeFile(file,JSON.stringify(metadata),{mode:0o600})
+ const environment={STARTER_RELEASE_VITE_DIAGNOSTIC:output,STARTER_SOURCE_METADATA:file,STARTER_BUILD_ID:buildId}
+ assert.equal(releaseCompilerObservation({root,environment:{}}),false)
+ const observer=releaseCompilerObservation({root,environment});await observer.configResolved()
+ assert.equal(observer.apply,'build');assert.equal(observer.transform,undefined);assert.equal(observer.resolveId,undefined)
+ const original=Object.freeze({code:'PARSE_ERROR',id:join(root,'web/src/sample.vue'),loc:Object.freeze({line:1,column:2})})
+ assert.equal(await observer.buildEnd(original),undefined)
+ const observed=await readViteDiagnostics(output,{source:metadata,buildId})
+ assert.equal(observed.state,'recorded');assert.equal(observed.records[0].file,'web/src/sample.vue');assert.equal((await fs.stat(output)).mode&0o777,0o600)
+ const before=await fs.readFile(output,'utf8');await observer.renderError(original);assert.equal(await fs.readFile(output,'utf8'),before)
+ assert.equal((await readViteDiagnostics(output,{source:metadata,buildId:'00000000-2222-4333-8444-555555555555'})).state,'invalid')
+ await fs.chmod(output,0o644);assert.equal((await readViteDiagnostics(output,{source:metadata,buildId})).state,'invalid');await fs.chmod(output,0o600)
+ await fs.unlink(output);await fs.mkdir(output,{mode:0o700})
+ assert.equal(await observer.buildEnd(original),undefined);assert.equal(original.code,'PARSE_ERROR')
+ assert.equal((await fs.lstat(output)).isDirectory(),true)
+ await fs.rmdir(output);await fs.chmod(file,0o644)
+ const disabled=releaseCompilerObservation({root,environment});await disabled.configResolved();assert.equal(await disabled.buildEnd(original),undefined)
+ assert.equal(await fs.lstat(output).then(()=>true,()=>false),false)
+ assert.equal((await readViteDiagnostics(output,{source:metadata,buildId})).state,'missing')
+})
+test('compiler observation remains inventory-bound through ordinary release report publication and cleanup projection',async t=>{
+ const root=await temp(t),metadata=compilerSource(),compiler=projectCompilerError({code:'UNRESOLVED_IMPORT',id:'src/sample.vue',loc:{line:3,column:0}},'build-end',{source:metadata,root})
+ const evidence=releaseBuildEvidence({source:metadata,buildId,phase:'release-script',exitCode:1,compiler,cleanup:'removed'})
+ const report=join(root,'report.json')
+ assert.equal(await publishReleaseReport(report,{...evidence,source:metadata}),true)
+ const value=JSON.parse(await fs.readFile(report,'utf8'))
+ assert.deepEqual(value,evidence);assert.equal(value.compiler.records[0].file,'web/src/sample.vue');assert.equal(value.source.files,undefined)
+ const withoutInventory=releaseBuildEvidence(evidence);assert.equal(withoutInventory.compiler.state,'invalid')
+ assert.equal(value.exitCode,1);assert.equal(value.cleanup,'removed')
+})
+test('actual finish error keeps compiler inventory through scratch cleanup and the ordinary report boundary',async t=>{
+ const root=await temp(t),directory=join(root,'artifact'),buildRoot=join(root,'scratch'),scratch=join(buildRoot,buildId),metadata=compilerSource()
+ for(const path of [directory,buildRoot,scratch])await fs.mkdir(path,{mode:0o700})
+ await fs.writeFile(join(directory,'source.json'),JSON.stringify(metadata),{mode:0o600})
+ const previous=process.env.STARTER_PREVIEW_BUILD_HOME;process.env.STARTER_PREVIEW_BUILD_HOME=buildRoot
+ const original=Object.assign(new Error('private compiler error'),{exitCode:41})
+ try {
+  const execute=async(command,args,{env}={})=>{
+   if(command==='du')return Buffer.from('123 scratch')
+   if(command==='bash'){
+    const observer=releaseCompilerObservation({root:join(scratch,'source'),environment:env});await observer.configResolved()
+    await observer.buildEnd({code:'PARSE_ERROR',id:'src/sample.vue',loc:{line:2,column:0}})
+    throw original
+   }
+  }
+  await assert.rejects(finish(directory,buildId,scratch,execute),error=>error===original)
+  assert.deepEqual(original.releaseSource,metadata);assert.equal(original.releaseEvidence.compiler.records[0].file,'web/src/sample.vue');assert.equal(original.releaseEvidence.cleanup,'removed')
+  assert.equal(await fs.lstat(scratch).then(()=>true,()=>false),false)
+  const report=join(root,'ordinary.json')
+  assert.equal(await publishReleaseReport(report,{...original.releaseEvidence,source:original.releaseSource}),true)
+  const ordinary=JSON.parse(await fs.readFile(report,'utf8'))
+  assert.equal(ordinary.compiler.records[0].line,2);assert.equal(ordinary.exitCode,41);assert.equal(ordinary.source.files,undefined)
+  assert.doesNotMatch(JSON.stringify(ordinary),/private compiler error|artifact|scratch/)
+ }finally{if(previous===undefined)delete process.env.STARTER_PREVIEW_BUILD_HOME;else process.env.STARTER_PREVIEW_BUILD_HOME=previous}
+})
+test('compiler private reader rejects oversized, symlink, foreign inventory and unexpected fields',async t=>{
+ const root=await temp(t),metadata=compilerSource(),file=join(root,'observation.json'),compiler=projectCompilerError({code:'PARSE_ERROR',id:'src/sample.vue'},'render-error',{source:metadata,root})
+ const value={format:'starter-vite-diagnostic/v1',source:{commit:metadata.commit,sourceHash:metadata.sourceHash},buildId,compiler}
+ for(const mutate of [v=>v.source.commit='c'.repeat(40),v=>v.source.sourceHash='d'.repeat(64),v=>v.body='private',v=>v.compiler.records[0].file='web/src/absent.js']){
+  const changed=structuredClone(value);mutate(changed);await fs.writeFile(file,JSON.stringify(changed),{mode:0o600});assert.equal((await readViteDiagnostics(file,{source:metadata,buildId})).state,'invalid')
+ }
+ await fs.writeFile(file,'x'.repeat(8193));assert.equal((await readViteDiagnostics(file,{source:metadata,buildId})).state,'invalid')
+ await fs.writeFile(file,JSON.stringify(value));await fs.symlink(file,join(root,'link'));assert.equal((await readViteDiagnostics(join(root,'link'),{source:metadata,buildId})).state,'invalid')
+})
