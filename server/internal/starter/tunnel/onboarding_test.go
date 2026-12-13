@@ -1,0 +1,237 @@
+package tunnel
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/audit"
+	"github.com/google/uuid"
+)
+
+func registerEntries(t *testing.T, f *serviceFixture) EntryCatalog {
+	t.Helper()
+	c := EntryCatalog{ConsoleURL: "https://console.example", Entries: []EntryDefinition{{ID: uuid.NewString(), PublicHost: "edge.example"}, {ID: uuid.NewString(), PublicHost: "other.example"}}}
+	p, e := PlanEntries(context.Background(), f.db, c)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = ApplyEntries(context.Background(), f.db, c, p.SHA256, true); e != nil {
+		t.Fatal(e)
+	}
+	return c
+}
+func setupInput(c EntryCatalog) SetupInput {
+	return SetupInput{RequestID: uuid.NewString(), EntryID: c.Entries[0].ID, Title: "办公工单", TargetURL: "http://private.example:8080"}
+}
+func TestOnboardingConfirmationScopeAndEdit(t *testing.T) {
+	f := setupService(t)
+	c := registerEntries(t, f)
+	input := setupInput(c)
+	// Saving is independent of issuing materials, probing or opening traffic.
+	for _, k := range []string{"tunnel.agents.credential", "tunnel.applications.probe", "tunnel.applications.connect"} {
+		f.removePermission(t, k)
+	}
+	view, e := f.s.CreateSetup(f.alice, "alpha", input)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if view.Application.EntryID == nil || view.Agent.Generation != 1 || view.Agent.CredentialHash != "" || view.Setup.Version != 1 {
+		t.Fatal("invalid initial binding")
+	}
+	var n int64
+	f.db.Model(&enrollment{}).Count(&n)
+	if n != 0 {
+		t.Fatal("save issued material")
+	}
+	again, e := f.s.CreateSetup(f.alice, "alpha", input)
+	if e != nil || !again.Replayed || again.Setup.ID != view.Setup.ID {
+		t.Fatal("lost response duplicated", e)
+	}
+	changed := input
+	changed.TargetURL = "http://different.example:8080"
+	_, e = f.s.CreateSetup(f.alice, "alpha", changed)
+	requireError(t, e, ErrConflict)
+	for _, ctx := range []context.Context{f.bob, context.Background()} {
+		_, e = f.s.GetSetup(ctx, "alpha", view.Setup.ID, false)
+		if e == nil {
+			t.Fatal("foreign or anonymous setup visible")
+		}
+	}
+	_, e = f.s.GetSetup(f.alice, "beta", view.Setup.ID, false)
+	requireError(t, e, ErrNotFound)
+	rows, e := f.s.ListSetups(f.bob, "alpha", 1, 0)
+	if e != nil || len(rows) != 0 {
+		t.Fatal("scope before pagination", e)
+	}
+	found, e := f.s.GetSetup(f.alice, "alpha", input.RequestID, true)
+	if e != nil || found.Setup.ID != view.Setup.ID {
+		t.Fatal("request recovery", e)
+	}
+	edit := SetupEdit{Version: 1, ApplicationVersion: 1, Title: "修改名称", TargetURL: "https://target.example:8443"}
+	next, e := f.s.UpdateSetup(f.alice, "alpha", view.Setup.ID, edit)
+	if e != nil || next.Application.Version != 2 || next.Setup.Version != 2 {
+		t.Fatal("edit", e)
+	}
+	_, e = f.s.UpdateSetup(f.alice, "alpha", view.Setup.ID, edit)
+	requireError(t, e, ErrConflict)
+	again, e = f.s.CreateSetup(f.alice, "alpha", input)
+	if e != nil || again.Application.TargetURL != edit.TargetURL {
+		t.Fatal("confirmation replayed old write", e)
+	}
+	raw, _ := json.Marshal(again)
+	if strings.Contains(string(raw), "credentialHash") || strings.Contains(string(raw), "inputHash") {
+		t.Fatal("private state exposed")
+	}
+	f.removePermission(t, "tunnel.applications.update")
+	_, e = f.s.UpdateSetup(f.alice, "alpha", view.Setup.ID, SetupEdit{Version: 2, ApplicationVersion: 2, Title: "denied", TargetURL: edit.TargetURL})
+	requireError(t, e, ErrForbidden)
+}
+func TestOnboardingPermissionsAtomicRollbackAndReuse(t *testing.T) {
+	t.Run("independent create dependency", func(t *testing.T) {
+		f := setupService(t)
+		c := registerEntries(t, f)
+		f.removePermission(t, "tunnel.agents.create")
+		_, e := f.s.CreateSetup(f.alice, "alpha", setupInput(c))
+		requireError(t, e, ErrForbidden)
+		var n int64
+		f.db.Model(&Site{}).Count(&n)
+		if n != 0 {
+			t.Fatal("partial site")
+		}
+	})
+	t.Run("audit rollback", func(t *testing.T) {
+		f := setupService(t)
+		c := registerEntries(t, f)
+		if e := f.db.Migrator().DropTable(&audit.Event{}); e != nil {
+			t.Fatal(e)
+		}
+		if _, e := f.s.CreateSetup(f.alice, "alpha", setupInput(c)); e == nil {
+			t.Fatal("missing audit accepted")
+		}
+		for _, m := range []any{&Site{}, &Agent{}, &Application{}, &Setup{}} {
+			var n int64
+			f.db.Model(m).Count(&n)
+			if n != 0 {
+				t.Fatal("partial resource survived")
+			}
+		}
+	})
+	t.Run("reuse and changed parent", func(t *testing.T) {
+		f := setupService(t)
+		c := registerEntries(t, f)
+		site := createSite(t, f, f.alice, "alpha")
+		agent := createAgent(t, f, f.alice, site)
+		input := setupInput(c)
+		input.SiteID = site.ID
+		input.ParentVersion = site.Version
+		input.AgentID = agent.ID
+		input.AgentVersion = agent.Version
+		f.removePermission(t, "tunnel.sites.create")
+		f.removePermission(t, "tunnel.agents.create")
+		out, e := f.s.CreateSetup(f.alice, "alpha", input)
+		if e != nil || out.Site.ID != site.ID || out.Agent.ID != agent.ID {
+			t.Fatal("reuse required unrelated create", e)
+		}
+		input.RequestID = uuid.NewString()
+		input.EntryID = c.Entries[1].ID
+		input.ParentVersion++
+		_, e = f.s.CreateSetup(f.alice, "alpha", input)
+		requireError(t, e, ErrConflict)
+	})
+}
+func TestOnboardingCompetingRequestsDoNotDuplicate(t *testing.T) {
+	f := setupService(t)
+	c := registerEntries(t, f)
+	input := setupInput(c)
+	var wg sync.WaitGroup
+	results := make(chan error, 2)
+	start := make(chan struct{})
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); <-start; _, e := f.s.CreateSetup(f.alice, "alpha", input); results <- e }()
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+	for e := range results {
+		if e != nil {
+			t.Fatal("same actor confirmation failed", e)
+		}
+	}
+	for _, m := range []any{&Site{}, &Agent{}, &Application{}, &Setup{}} {
+		var n int64
+		f.db.Model(m).Count(&n)
+		if n != 1 {
+			t.Fatal("duplicate resource")
+		}
+	}
+}
+func TestEntryCatalogueExplicitMappingAndRollback(t *testing.T) {
+	f := setupService(t)
+	site := createSite(t, f, f.alice, "alpha")
+	app := createApp(t, f, f.alice, site, "edge.example")
+	c := EntryCatalog{ConsoleURL: "https://console.example", Entries: []EntryDefinition{{ID: uuid.NewString(), PublicHost: "edge.example"}}}
+	_, e := PlanEntries(context.Background(), f.db, c)
+	requireError(t, e, ErrConflict)
+	c.Mappings = []EntryMapping{{ApplicationID: app.ID, ApplicationVersion: app.Version, EntryID: c.Entries[0].ID}}
+	p, e := PlanEntries(context.Background(), f.db, c)
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, e = ApplyEntries(context.Background(), f.db, c, p.SHA256, false)
+	requireError(t, e, ErrInvalid)
+	_, e = ApplyEntries(context.Background(), f.db, c, strings.Repeat("0", 64), true)
+	requireError(t, e, ErrConflict)
+	if e = f.db.Migrator().DropTable(&audit.Event{}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = ApplyEntries(context.Background(), f.db, c, p.SHA256, true); e == nil {
+		t.Fatal("catalogue ignored audit failure")
+	}
+	var entries int64
+	f.db.Model(&Entry{}).Count(&entries)
+	if entries != 0 {
+		t.Fatal("catalogue rollback failed")
+	}
+	var saved Application
+	f.db.Where("id=?", app.ID).Take(&saved)
+	if saved.EntryID != nil || saved.Version != app.Version {
+		t.Fatal("legacy mapping survived rollback")
+	}
+}
+func TestEntryCataloguePreservesLegacyAndRevokesBinding(t *testing.T) {
+	f := setupService(t)
+	site := createSite(t, f, f.alice, "alpha")
+	app := createApp(t, f, f.alice, site, "edge.example")
+	c := EntryCatalog{ConsoleURL: "https://console.example", Entries: []EntryDefinition{{ID: uuid.NewString(), PublicHost: "edge.example"}}, Mappings: []EntryMapping{{ApplicationID: app.ID, ApplicationVersion: app.Version}}}
+	c.Mappings[0].EntryID = c.Entries[0].ID
+	p, e := PlanEntries(context.Background(), f.db, c)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = ApplyEntries(context.Background(), f.db, c, p.SHA256, true); e != nil {
+		t.Fatal(e)
+	}
+	saved, e := f.s.GetApplication(f.alice, "alpha", app.ID)
+	if e != nil || saved.ID != app.ID || saved.OwnerID != app.OwnerID || saved.TenantID != app.TenantID || saved.TargetURL != app.TargetURL || saved.Enabled != app.Enabled || saved.EntryID == nil || saved.Version != app.Version+1 {
+		t.Fatal("legacy identity/target changed", e)
+	}
+	// Exact original snapshot cannot be applied after a legitimate mapping.
+	_, e = ApplyEntries(context.Background(), f.db, c, p.SHA256, true)
+	requireError(t, e, ErrConflict)
+	empty := EntryCatalog{ConsoleURL: c.ConsoleURL}
+	p, e = PlanEntries(context.Background(), f.db, empty)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = ApplyEntries(context.Background(), f.db, empty, p.SHA256, true); e != nil {
+		t.Fatal(e)
+	}
+	_, e = f.s.ApplicationAccess(f.alice, "alpha", app.ID, "connect")
+	requireError(t, e, ErrForbidden)
+	_, e = f.s.UpdateApplication(f.alice, "alpha", app.ID, appInput(site, "other.example"), saved.Version)
+	requireError(t, e, ErrConflict)
+}

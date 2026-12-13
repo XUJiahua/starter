@@ -27,6 +27,7 @@ type Agent struct {
 func (Agent) TableName() string { return "starter_tunnel_agents" }
 
 type Application struct {
+	EntryID *string `json:"entryId,omitempty"`
 	Record
 	SiteID         string `json:"siteId"`
 	PublicHost     string `json:"publicHost"`

@@ -17,7 +17,7 @@ import {operatorIdPRequest} from './tunnel-idp-operator.mjs'
 import {verifyMountNegatives} from './tunnel-mount-negatives.mjs'
 
 const random=()=>randomBytes(32).toString('hex')
-const allOrigins=Object.freeze({control:'https://control.tunnel.test:8443',a:'https://edge-a.tunnel.test:8443',b:'https://edge-b.tunnel.test:8443',streamA:'https://stream-a.tunnel.test:8443',streamB:'https://stream-b.tunnel.test:8443',idp:'https://idp.tunnel.test:8443'})
+const allOrigins=Object.freeze({onboarding:'https://onboarding.tunnel.test:8443',control:'https://control.tunnel.test:8443',a:'https://edge-a.tunnel.test:8443',b:'https://edge-b.tunnel.test:8443',streamA:'https://stream-a.tunnel.test:8443',streamB:'https://stream-b.tunnel.test:8443',idp:'https://idp.tunnel.test:8443'})
 const hosts=Object.values(allOrigins).filter(value=>value!==allOrigins.idp).map(value=>new URL(value).host)
 const hostNames=hosts.map(value=>value.split(':')[0])
 const owner=fixtureOwner()
@@ -69,6 +69,8 @@ export async function startTunnel(manager,d,request){
  for(const [name,person]of Object.entries(people))materials.secret('idp-user:'+name,'idp',person.password)
  }
  if(!oidc)for(const [name,person]of Object.entries(people))materials.secret('local-persona:'+name,'operator',person.password)
+ config.onboardingEntry={id:uuid(),publicHost:new URL(origins.onboarding).host}
+ await materials.seed('pg-control','entry-catalog.json',{consoleURL:origins.control,entries:[config.onboardingEntry],mappings:[]})
  const databaseInputs={},postgresEnvironments={}
  for(const key of ['control','a','b']){
   const passwords={operator:random(),owner:random(),app:random()},ownerDSN=dsn('owner',passwords.owner,'127.0.0.1'),appDSN=dsn('app',passwords.app,'pg-'+key)
@@ -91,6 +93,11 @@ export async function startTunnel(manager,d,request){
   const sql=(input)=>resources.exec(ref,['psql','-X','-U','operator','-d','postgres','-At','-v','ON_ERROR_STOP=1'],{input})
   await sql(`CREATE ROLE owner LOGIN PASSWORD '${passwords.owner}';\nCREATE ROLE app LOGIN PASSWORD '${passwords.app}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;\nCREATE DATABASE business OWNER owner;\n`)
   await resources.exec(ref,['/release/starterctl','install'],{environment:{STARTER_DATABASE_DSN:ownerDSN}})
+  if(key==='control'){
+   const plan=JSON.parse(await resources.exec(ref,['/release/starterctl','tunnel-entry-plan','-plan','/fixture/entry-catalog.json'],{environment:{STARTER_DATABASE_DSN:ownerDSN}}))
+   await resources.exec(ref,['/release/starterctl','tunnel-entry-apply','-plan','/fixture/entry-catalog.json','-plan-sha256',plan.sha256,'-ack-stopped'],{environment:{STARTER_DATABASE_DSN:ownerDSN}})
+  }
+
   for(const name of ['runtime-grants.sql',...(key==='control'?['tunnel-grants.sql']:[])])await resources.exec(ref,['psql','-X','-U','operator','-d','business','-v','ON_ERROR_STOP=1','-v','app_role=app'],{input:await fs.readFile(releasePath(b,name))})
   config.databases[key]={containerId:ref.id,dataDirectory,ownerDSN,appDSN,systemIdentifier:(await sql('SELECT system_identifier FROM pg_control_system();')).toString().trim(),objectIdentity:(await sql("SELECT datname||':'||oid FROM pg_database WHERE datname='business' UNION ALL SELECT rolname||':'||oid FROM pg_roles WHERE rolname IN ('owner','app') ORDER BY 1;")).toString()}
   config.fixtureOperators[key]={temporary:random(),password:random()};config.fixtureOperators[key].subject=await seedDatabase(resources,ref,key,ownerDSN,config.fixtureOperators[key]);delete config.fixtureOperators[key].temporary

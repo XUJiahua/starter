@@ -5,6 +5,7 @@
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <p v-if="loading && !site" role="status">正在加载站点…</p>
     <template v-if="site">
+      <RouterLink :to="{ name: 'StarterTunnelOnboarding', query: { tenant, site: site.id } }">在此站点接入应用</RouterLink>
       <dl class="tunnel-summary"><dt>站点状态</dt><dd>{{ site.enabled ? '已启用' : '已停用' }}</dd><dt>完整标识</dt><dd><EntityId :value="site.id" /></dd><dt>所有者</dt><dd><EntityId :value="site.ownerId" /></dd><dt>版本</dt><dd>{{ site.version }}</dd></dl>
       <RecordEditor v-if="editor" :key="`${editor.kind}-${editor.row?.id || 'new'}`" :kind="editor.kind" :row="editor.row" :available="available && snapshotReady && !loading && can(editor.kind, editor.row ? 'update' : 'create', editor.row || site)" :busy="busy" :error="editError" @save="save" @cancel="cancelEdit" />
       <section v-for="kind in kinds" :key="kind.key" class="tunnel-section" :aria-labelledby="`${sectionId}-${kind.key}`">

@@ -40,3 +40,7 @@
 @media (forced-colors: active) {
   .tunnel-page .el-input__wrapper:has(.el-input__inner:focus-visible), .tunnel-page :where(button, a, input, select):focus-visible { outline-color: Highlight; }
 }
+
+.tunnel-page fieldset { min-inline-size: 0; border: 1px solid var(--el-border-color); padding: 1rem; }
+.tunnel-page select { max-inline-size: 100%; min-block-size: 48px; font: inherit; color: var(--starter-text); background: var(--starter-surface, var(--el-bg-color)); padding: .5rem; }
+.tunnel-page select:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }

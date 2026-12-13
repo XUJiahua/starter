@@ -49,7 +49,7 @@ func run() error {
 	}
 	command := os.Args[1]
 	switch command {
-	case "identity-sessions-reset", "tunnel-restore-reset", "init", "install", "migrate", "check", "audit-read", "attachment-import-check", "attachment-import-apply", "customer-import-scan", "customer-import-check", "customer-import-apply":
+	case "tunnel-entry-plan", "tunnel-entry-apply", "identity-sessions-reset", "tunnel-restore-reset", "init", "install", "migrate", "check", "audit-read", "attachment-import-check", "attachment-import-apply", "customer-import-scan", "customer-import-check", "customer-import-apply":
 	default:
 		return fmt.Errorf("unknown or retired command; manage accounts, tenants and roles in the platform UI")
 	}
@@ -70,6 +70,17 @@ func run() error {
 		}
 	}
 
+	if command == "tunnel-entry-plan" || command == "tunnel-entry-apply" {
+		valid := *plan != "" && (command != "tunnel-entry-apply" || (*ackStopped && len(*planSHA) == 64))
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name != "driver" && f.Name != "plan" && !(command == "tunnel-entry-apply" && (f.Name == "plan-sha256" || f.Name == "ack-stopped")) {
+				valid = false
+			}
+		})
+		if !valid {
+			return fmt.Errorf("entry catalogue requires -plan; apply also requires -ack-stopped and exact -plan-sha256")
+		}
+	}
 	dsn := os.Getenv("STARTER_DATABASE_DSN")
 	if dsn == "" {
 		return fmt.Errorf("STARTER_DATABASE_DSN is required")
@@ -96,6 +107,15 @@ func run() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	switch command {
+	case "tunnel-entry-plan", "tunnel-entry-apply":
+		if e := migrate.Check(ctx, db); e != nil {
+			return e
+		}
+		result, e := entryCatalogue(ctx, db, *plan, *planSHA, command == "tunnel-entry-apply", *ackStopped)
+		if e != nil {
+			return fmt.Errorf("entry catalogue operation rejected: %w", e)
+		}
+		return json.NewEncoder(os.Stdout).Encode(result)
 	case "tunnel-restore-reset":
 		if e := migrate.Check(ctx, db); e != nil {
 			return e

@@ -294,3 +294,54 @@ node scripts/verify-tunnel-restore.mjs --artifact /absolute/release/manifest.jso
 本轮基线包含主线0012/0013，隧道原 SQL 字节移到0014，0015显式清除并重建临时
 网关信任记录以采用 opaque 会话类型，0016追加固定 OIDC profile 字段。旧身份数据库
 不受兼容迁移支持；按主线新 lineage 使用全新可丢弃开发库，不对旧任务数据库自动改写。
+
+## 应用优先接入保存（012 P1）
+
+“边缘隧道 → 接入内网应用”可以选择已批准的独立网站入口、填写内网origin并选择
+新/已有接入位置。保存会在一个事务创建应用和必要的站点/设备，不生成注册材料，
+不证明设备在线/目标可达。以后从同一URL的非秘密请求标识或“最近保存的接入”继续。
+保存响应未知时先核对原请求，不自动重发或另建ID；已保存配置可显式读取当前版本后
+修改标题/目标。材料、探测、connect仍分别授权；完整安装向导/共享网关/受限认证尚待后续包。
+
+入口由部署operator离线登记，不在HTTP/startup seed，也不扩原runtime的ApplicationHosts。
+当前只开放website-independent，原hostname唯一和每站点单Agent保留。
+新0017只加表/nullable引用，不自动改旧应用。旧行须在停机窗口明确映射；映射保留
+ID/tenant/owner/目标/启停，推进版本并清理相关旧入口/网关会话；失败事务回滚。
+
+私有catalog文件示例（UUID替换成实际值，非秘密但可能含内网部署信息）：
+
+```json
+{"consoleURL":"https://console.example.com","entries":[{"id":"00000000-0000-4000-8000-000000000001","publicHost":"issues.example.com"}],"mappings":[{"applicationId":"00000000-0000-4000-8000-000000000002","applicationVersion":1,"entryId":"00000000-0000-4000-8000-000000000001"}]}
+```
+
+只有空库或已全映射的库可省略mappings；所有live未映射旧应用必须显式列入，不能按标题猜测。
+catalog是完整批准集合，省略已有入口会停用它并失效对应网关信任；同ID authority不可改，
+禁用入口不能借旧应用编辑换到未登记Host逃逸。运行配置还须有该精确Host。
+
+```sh
+# 先备份、离线追加migrate和重授独立tunnel-grants；DSN只由私有环境提供。
+starterctl tunnel-entry-plan -driver pgsql -plan /private/entry-catalog.json
+# 审阅返回的sha256/数量；停止本部署全部HTTP/worker后：
+starterctl tunnel-entry-apply -driver pgsql -plan /private/entry-catalog.json \
+  -plan-sha256 REVIEWED_SHA256 -ack-stopped
+```
+
+plan绑定规范catalog及实际入口/应用完整快照，数据库或文件变化须重新审阅；只返回摘要和数量，
+不输出凭据/目标正文。apply有事务锁/审计；ack-stopped是操作员确认，不是自动进程发现。
+HTTP最小角色只SELECT入口目录，不能INSERT/UPDATE/DELETE；setup可SELECT/INSERT/UPDATE，
+不授DELETE。确认记录随业务引用保留（包括软删除），不按TTL忘记后重新执行原创建请求。
+旧独立网站CRUD仍保留原operator Host allowlist；已登记Host必须服从入口启停/绑定。
+
+新增有限HTTP接口位于`/api/starter/tenants/:tenantID/tunnel`：
+
+| 方法/路径 | 输入/结果 |
+| --- | --- |
+| GET entries | 当前runtime allowlist内已批准入口data数组；需sites/agents/applications.read交集 |
+| GET setups | limit 1–100、offset 0–100000；当前Decision scoped记录数组 |
+| POST setups | requestId/entryId/title/targetURL；已有siteId+parentVersion、agentId+agentVersion可选；不接owner/tenant/publicHost |
+| GET setups/:id / setup-requests/:requestId | 查记录或确认本人的原创建请求，返回setup/site/agent/application/nextStep，无材料/凭据 |
+| PATCH setups/:id | title/targetURL/version/applicationVersion；当前应用update与read交集，两个版本同时检查 |
+
+新位置/设备分别额外检查原create键，复用对象检查ID/version/父scope；不扩大任何角色。
+保持code/data/msg envelope、400非法DTO、401未登录、403无权、404不可见/删除、409版本或原请求内容冲突、
+429容量、503不可用。独立credential/probe/connect不隐含。详见[首包记录](../../plans/012-P1-EXECUTION.md)。

@@ -278,7 +278,11 @@ func (s *Service) CreateApplication(ctx context.Context, tenant, siteID string, 
 		if hosts != 0 {
 			return ErrConflict
 		}
-		row = Application{Record: newRecord(d, clean, input.Enabled), SiteID: siteID, PublicHost: input.PublicHost, PublicHostname: target.public.Hostname(), TargetURL: input.TargetURL}
+		entryID, e := resolveEntry(tx, input.PublicHost, nil)
+		if e != nil {
+			return e
+		}
+		row = Application{Record: newRecord(d, clean, input.Enabled), SiteID: siteID, PublicHost: input.PublicHost, PublicHostname: target.public.Hostname(), TargetURL: input.TargetURL, EntryID: entryID}
 		row.TenantID = tenant
 		if e = tx.Create(&row).Error; e != nil {
 			return e
@@ -410,7 +414,15 @@ func (s *Service) UpdateApplication(ctx context.Context, tenant, id string, inpu
 		if count != 0 {
 			return Change{}, ErrConflict
 		}
-		e = updateRecord(tx, d, "applications", row, map[string]any{"title": clean, "enabled": input.Enabled, "public_host": input.PublicHost, "public_hostname": target.public.Hostname(), "target_url": input.TargetURL})
+		var original Application
+		if e = tx.Where("id = ?", id).Take(&original).Error; e != nil {
+			return Change{}, e
+		}
+		entryID, e := resolveEntry(tx, input.PublicHost, original.EntryID)
+		if e != nil {
+			return Change{}, e
+		}
+		e = updateRecord(tx, d, "applications", row, map[string]any{"entry_id": entryID, "title": clean, "enabled": input.Enabled, "public_host": input.PublicHost, "public_hostname": target.public.Hostname(), "target_url": input.TargetURL})
 		if e == nil {
 			e = scopedResource(tx, d, "applications").Where("id = ?", id).Take(&result).Error
 		}

@@ -75,6 +75,9 @@ func authorizedApplication(ctx context.Context, db *gorm.DB, tenant, id, action 
 			return row, d, notFound(e)
 		}
 	}
+	if e = entryAdmitted(db, row); e != nil {
+		return row, d, e
+	}
 	return row, d, nil
 }
 func (s *Service) ApplicationAccess(ctx context.Context, tenant, id, action string) (Application, error) {

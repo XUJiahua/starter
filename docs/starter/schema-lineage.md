@@ -18,3 +18,9 @@ SQLite 每个连接启用 foreign_keys；连接回收、事务孤儿拒绝、独
 离线客户/附件导入仍须显式审阅 tenant/owner 映射。旧授权数据非空拒绝执行的规则不能用跳过检查绕过。
 
 `0013_provider_renewal_observation.sql` 追加提供方最近成功登录的续期观察与时间，仅用于提示，不参与授权；连接变更/重新启用清为未验证。0012 与更早 SQL 字节不变。
+
+`0017_tunnel_onboarding.sql`仅追加operator入口目录、nullable application.entry_id与
+setup确认记录/复合祖先FK，不改变原live hostname/单Agent唯一约束。
+旧数据的批准入口映射由显式离线plan/apply完成，不在migrate/HTTP/startup自动登记。
+HTTP runtime新增entry只读与setup有限DML需单独tunnel-grants，基础grants不扩大。
+参见[应用接入保存](tunnel.md#应用优先接入保存012-p1)。

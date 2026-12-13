@@ -1,0 +1,32 @@
+# 012 P0/P1 首包：入口批准与应用接入保存/恢复
+
+状态：实施中，首期P0–P7的第一个包；不宣称完整产品完成。新workspace `wks_066e596e7dd9a1d4`，branch `feat/tunnel-onboarding-model`，2026-12-13重新fetch基线仍`3b15e314eba9d75af9fdebb5ff7dd490906cfe68`；计划18f031c2以纯文档cherry-pick带入为b9aacb72。计划工作区不改，旧human allocation `96492117bbb04125b11d132b731e9c42`不操作。
+
+## 本包范围/排除
+
+实际实现：追加0017入口及setup schema；operator显式离线catalog plan/apply和旧行映射；只读批准入口；原子创建应用/必要站点/单Agent；读取/确认原请求、保存后编辑目标/标题的version+audit事务；最小Vue“接入应用”与恢复保存入口。独立hostname保留，shared/restricted/交互代理默认未启用。保留原host唯一/单Agent约束，无新worker/网络出口/自动发注册材料。
+
+排除：P2完整安装向导/指定准入/diagnose、P3历史/preview生命周期、P4真实共享context、P5/P6 OIDC/SSO/OTP、P7完整产品收口。不动夜莺，不移植PoC身份、JSON allowlist或manager。SSO容器、无安装无手机的OTP真实来源、受限共享canonical后端通路仍是未证高风险，阻塞各自后续包而不阻塞本包普通接入保存。
+
+## P0 本包冻结决策
+
+- approved entry为operator离线登记的稳定UUID+精确HTTPS authority+固定`website-independent` profile。还必须匹配runtime原AllowedHosts；数据库登记不扩大配置allowlist。无租户entry写接口/任意publicHost输入。原legacy CRUD继续原批准host allowlist；已登记host必须复用对应entry、不能绕过停用记录；未登记legacy应用仅沿原独立网站合同，不冒称已迁移。
+- Application保留原ID/tenant/owner/site/target/enabled，新增nullable entry_id；不删除global live hostname唯一，entry live绑定也唯一。旧行不自动合并：catalog须明确逐个applicationID/version→entryID映射，authority必须一致；未映射live旧行时apply拒绝。变更采用停机ack、DB锁/规范snapshot plan hash、事务审计，旧绑定version推进且旧gateway信任清理，失败全回滚。
+- setup UUID与request UUID分开；唯一(tenant,actor,requestID)，规范输入摘要固定。相同输入确认返回既有绑定，不重复创建/补发材料；不同输入409。保留确认记录及引用（包括soft-deleted目标），不按TTL删去幂等证明。目标已删除/不可见时返回明确拒绝而非重建。永久业务/审计行保留与当前主线一致，P1没有后台清理器或内存队列。
+- 新site/newAgent/新app/setup一次事务：一次AuthorizeAll读取此次所需全部keys、相同Decision scoped父子读写，actor赋owner。已有site与Agent必须显式ID/version复用；不暗创替代Agent。记录当前enabled但未注册/未上线，保存成功不等于可连接。
+- PATCH setup仅更改当前绑定app的标题/目标，必须setup version和application version；entry/site/agent不变。创建请求digest不被编辑改变，迟到的原创建确认只能读当前结果、不能重放原值。变更调用原OnChange于commit之后以失效旧路由/会话；display稳定身份的进一步优化归P2。
+- catalog最多256条；body原8KiB；setup沿原每站点32app与单Agent约束；无TTL任务、额外worker/连接池/IdP请求，原2edge/global16/edge8/pending16/2秒准入和原传输预算不变。附加状态是DB业务行，不在内存无限积累。
+
+## 权限矩阵
+
+- 入口只读/setup读：sites.read+agents.read+applications.read交集，tenant/owner和父子条件。
+- setup新建：以上+applications.create；新site额外sites.create；新Agent额外agents.create；复用Agent只要关联read/version。
+- setup编辑：以上+applications.update；同Decision限定setup及当前parent/target，optimistic版本。
+- credential/probe/connect仍独立原key；保存/查询/确认不调用它们、不自动补grant。
+- catalog plan/apply：仅离线operator DSN，apply需ack-stopped与plan hash；HTTP runtime只有entry SELECT，setup SELECT/INSERT/UPDATE，无entry写或setup DELETE。
+
+## 对应AC与验证
+
+本包覆盖AC01–AC10、AC11/12/14–AC18的保存/恢复子集；AC13/19/20完整向导/安装等后续范围明确不算通过。AC69/70本包适用门禁执行但不等于P7整期通过。定向：service/HTTP/CLI、未登录/foreign tenant/foreign owner/readonly/撤权/forged DTO、竞争/未知响应确认、stale version、audit rollback、旧映射/最小PG grants；最小真实Vue保存/恢复/编辑。最终clean SHA完整`bash scripts/verify.sh`及显式新owned PG `STARTER_TEST_POSTGRES_DSN`。不改变身份协议，KC只按原完整门禁要求，不额外声称新SSO验收。
+
+实际命令/结果、candidate SHA/CI/PR/cleanup在收敛后追加此文档；独立review由父会话安排，不把自查叫独立review。

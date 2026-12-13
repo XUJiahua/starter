@@ -87,6 +87,58 @@ func pagination(c *gin.Context) (int, int, error) {
 // host entries are composed by the lifecycle-aware runtime, never this contract.
 func Routes(s *Service, options HTTPOptions) []routecontract.Route {
 	group := routecontract.New().Group("/tenants/:tenantID/tunnel")
+	group.GET("/entries", func(c *gin.Context) {
+		rows, e := s.ListEntries(c.Request.Context(), c.Param("tenantID"))
+		send(c, rows, e)
+	})
+	group.GET("/setups", func(c *gin.Context) {
+		limit, offset, e := pagination(c)
+		if e != nil {
+			send(c, nil, e)
+			return
+		}
+		rows, e := s.ListSetups(c.Request.Context(), c.Param("tenantID"), limit, offset)
+		send(c, rows, e)
+	})
+	group.POST("/setups", func(c *gin.Context) {
+		var input SetupInput
+		if e := decodeBody(c, &input); e != nil {
+			send(c, nil, e)
+			return
+		}
+		row, e := s.CreateSetup(c.Request.Context(), c.Param("tenantID"), input)
+		send(c, row, e)
+	})
+	group.GET("/setups/:id", func(c *gin.Context) {
+		if !validID(c.Param("id")) {
+			send(c, nil, ErrInvalid)
+			return
+		}
+		row, e := s.GetSetup(c.Request.Context(), c.Param("tenantID"), c.Param("id"), false)
+		send(c, row, e)
+	})
+	group.GET("/setup-requests/:id", func(c *gin.Context) {
+		if !validID(c.Param("id")) {
+			send(c, nil, ErrInvalid)
+			return
+		}
+		row, e := s.GetSetup(c.Request.Context(), c.Param("tenantID"), c.Param("id"), true)
+		send(c, row, e)
+	})
+	group.PATCH("/setups/:id", func(c *gin.Context) {
+		if !validID(c.Param("id")) {
+			send(c, nil, ErrInvalid)
+			return
+		}
+		var input SetupEdit
+		if e := decodeBody(c, &input); e != nil {
+			send(c, nil, e)
+			return
+		}
+		row, e := s.UpdateSetup(c.Request.Context(), c.Param("tenantID"), c.Param("id"), input)
+		send(c, row, e)
+	})
+
 	for _, resource := range []string{"sites", "agents", "applications"} {
 		group.GET("/"+resource, func(c *gin.Context) {
 			limit, offset, e := pagination(c)
