@@ -169,6 +169,29 @@ func TestOnboardingCompetingRequestsDoNotDuplicate(t *testing.T) {
 		}
 	}
 }
+
+func TestOnboardingEditAuditRollbackPreservesBothVersions(t *testing.T) {
+	f := setupService(t)
+	c := registerEntries(t, f)
+	saved, e := f.s.CreateSetup(f.alice, "alpha", setupInput(c))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = f.db.Migrator().DropTable(&audit.Event{}); e != nil {
+		t.Fatal(e)
+	}
+	_, e = f.s.UpdateSetup(f.alice, "alpha", saved.Setup.ID, SetupEdit{Title: "must rollback", TargetURL: "https://changed.example:8443", Version: saved.Setup.Version, ApplicationVersion: saved.Application.Version})
+	if e == nil {
+		t.Fatal("edit without transactional audit accepted")
+	}
+	current, e := f.s.GetSetup(f.alice, "alpha", saved.Setup.ID, false)
+	if e != nil || current.Setup.Version != saved.Setup.Version || current.Application.Version != saved.Application.Version || current.Application.Title != saved.Application.Title || current.Application.TargetURL != saved.Application.TargetURL {
+		t.Fatal("partial edit survived audit rollback", e)
+	}
+	if len(f.changes) != 0 {
+		t.Fatal("failed edit invalidated live resources before commit")
+	}
+}
 func TestEntryCatalogueExplicitMappingAndRollback(t *testing.T) {
 	f := setupService(t)
 	site := createSite(t, f, f.alice, "alpha")

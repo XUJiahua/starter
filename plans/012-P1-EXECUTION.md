@@ -6,7 +6,7 @@
 
 实际实现：追加0017入口及setup schema；operator显式离线catalog plan/apply和旧行映射；只读批准入口；原子创建应用/必要站点/单Agent；读取/确认原请求、保存后编辑目标/标题的version+audit事务；最小Vue“接入应用”与恢复保存入口。独立hostname保留，shared/restricted/交互代理默认未启用。保留原host唯一/单Agent约束，无新worker/网络出口/自动发注册材料。
 
-允许改动：`server/internal/starter/tunnel/{onboarding,entry_catalog,models,service,gateway_store,http,schema}*.go`、仅追加`migrate/sql/0017_tunnel_onboarding.sql`、`server/cmd/starterctl/{main,tunnel_entries}*.go`、`deploy/starter/tunnel-grants.sql`；Vue `web/src/{api/starter/tunnel.js,starter/modules/tunnel.js,view/starter/tunnel/**}`；现有tunnel browser fixture及case的必要适配/受影响grants、disabled、restore与delivery验收；本包plans及维护文档。其他生产认证/Agent协议默认值不变。原子保存不需要新增permission key或自动授予已有角色。
+允许改动：`server/internal/starter/tunnel/{onboarding,entry_catalog,models,service,gateway_store,http,schema}*.go`、仅追加`migrate/sql/0017_tunnel_onboarding.sql`、`server/cmd/starterctl/{main,tunnel_entries}*.go`、`deploy/starter/tunnel-grants.sql`；Vue `web/src/{api/starter/tunnel.js,starter/modules/tunnel/index.js,view/starter/tunnel/**}`；现有tunnel browser fixture及case的必要适配/受影响grants、disabled、restore与delivery验收；本包plans及维护文档。其他生产认证/Agent协议默认值不变。原子保存不需要新增permission key或自动授予已有角色。
 
 排除：P2完整安装向导/指定准入/diagnose、P3历史/preview生命周期、P4真实共享context、P5/P6 OIDC/SSO/OTP、P7完整产品收口。不动夜莺，不移植PoC身份、JSON allowlist或manager。SSO容器、无安装无手机的OTP真实来源、受限共享canonical后端通路仍是未证高风险，阻塞各自后续包而不阻塞本包普通接入保存。
 
@@ -36,3 +36,5 @@
 验证使用任务私有root `/tmp/starter-tunnel-p1-04xch356`、owner标签`starter-tunnel-p1-04xch356`，与旧human preview无关。最终实际source/build、各命令结果及cleanup在PR记录；证据不包含DSN/原始认证正文。独立review由父会话安排，不把自查叫独立review。首包不替代全局AC与P7最终产品验收。
 
 专项入口：`node scripts/prepare-browser-apt.mjs`显式准备签名固定的公开NSS包；`node scripts/test-e2e.mjs --suite tunnel --artifact <同源manifest>`（诊断可加既有`--case`，不计全suite）；`python3 scripts/verify-tunnel-grants.py --out <新private-home子目录>`；`python3 scripts/verify-snapshot-mutant.py --out <新外部目录>`；`node scripts/verify-tunnel-restore.mjs --artifact <同源manifest>`。首轮缺公开包、目录文件未在精确fixture policy登记、CLI JSON多出完成提示，均已定位，未通过放宽断言/挂载/超时规避。增加实际CLI单JSON回归、仅pg-control可读固定catalog负例，以及非空setup整库恢复后原request确认。c3e7b476独立PG最小grants与snapshot mutant通过，属于该SHA证据；后续精确HEAD门禁另记，不移用旧PoC验收。
+
+真实浏览器故障注入保留原用例全部断言及有限超时：旧UI验收主动过期来源会话后，新增流程先显式真实登录；丢响应使用浏览器CDP响应阶段，不能用宿主侧`route.fetch`跨过fixture网络边界。补充直接HTTP的未登录/身份提示/forged tenant/owner/host/重复字段和缺写权限拒绝，以及编辑审计故障同时回滚应用/setup版本且不发OnChange。此处只记录诊断修复；最终通过以同SHA实际结果为准。
