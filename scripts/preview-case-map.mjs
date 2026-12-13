@@ -35,6 +35,7 @@ try{
  const byTitle=([a],[b])=>a.localeCompare(b)
  assert.deepEqual(additional.map(additionalIdentity).sort(byTitle),[
   ['fault-injected-live committed membership create with gateway 502 keeps the form locked after reading','members','fault-injected-live'],
+  ['fault-injected-live member state waits for row reload before the next audited action','members','fault-injected-live'],
   ['fault-injected-live committed role create with gateway 502 locks confirmation until manual resolution','roles','fault-injected-live'],
   ['R1 ST1 captcha failures use safe localized messages in zh-CN','frontend-integration','mocked'],
   ['R1 ST1 captcha failures use safe localized messages in en-US','frontend-integration','mocked'],

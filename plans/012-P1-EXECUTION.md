@@ -45,3 +45,5 @@
 ### 完整验收触发的最小范围修正
 
 a783f6f7完整PG backend/vet/race/build与全部其余浏览器case通过，但members首例在CI及本地触发原30秒超时（启用时原因为空）；单例不稳定复现。新增受控“状态已提交、行reload仍暂停”回归在cf676048约4秒稳定失败：旧`memberState` helper只等确认点击就返回，下一步在未就绪状态填原因；原原因输入也未锁定。允许附带最小修正：`web/src/view/starter/members.vue`原因字段仅增加busy禁用，`web/tests/helpers/identity.js`等待真实响应200/确认关闭/下一状态可操作，`web/tests/members.spec.js`增加独立held-reload回归，`scripts/runtime-env/results.mjs`只登记该新case的fault-injected-live分类。无身份后端/授权/DDL变更，无超时或断言放宽；新members完整分母为6，其他suite不减少。原a783证据不计新HEAD通过，旧CI精确取消后等待新候选完整验证。其旧日志、红例与精确资源cleanup保留在本任务private root。
+
+c79d85af的受控回归和members完整6例均已通过；该CI另正确拒绝未登记的新case。本包允许在`scripts/preview-case-map.mjs`明确新增项清单增加此唯一精确title/project/fault分类，保留原map全部行、原denominator、严格相等和Source绑定，不修改`PREVIEW-CASE-MAP.json`。原命令本地先红复现后再验证登记；这是验收清单维护，不删case/跳断言或扩大允许范围。c79本地完整运行在该已知清单修复前停止，仅终止核验了cwd、task环境及进程归属的本任务verify树；临时PG最终按原allocation整体清理，旧human不操作。
