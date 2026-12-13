@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run pnpm install --frozen-lockfile separately. Build contains no runtime credentials or environment secrets.
 set -euo pipefail
+source "$(dirname "$0")/release-phases.sh"
 cd "$(dirname "$0")/.."
 if [[ -n "${STARTER_SOURCE_METADATA:-}" ]]; then
   # Metadata comes from the private frozen snapshot, never a parent checkout's .git.
@@ -26,7 +27,9 @@ if [[ -e "$out" ]]; then
 fi
 mkdir -p "$out"
 export STARTER_RELEASE_DIR="$out"
+release_phase vite
 (cd web && VITE_STARTER_ENTRY=1 VITE_STARTER_BUILD_ID="$STARTER_BUILD_ID" VITE_STARTER_PREVIEW="${STARTER_SOURCE_METADATA:+1}" VITE_BASE_API=/api VITE_FILE_API=/api corepack pnpm run build)
+release_phase embed-assets
 python3 - <<'PY'
 from pathlib import Path
 import shutil
@@ -53,17 +56,23 @@ for p in source.iterdir():
     if p.is_dir():shutil.copytree(p,target/p.name)
     else:shutil.copy2(p,target/p.name)
 PY
+release_phase ctl-formatter
 asset_hash=$(sha256sum "$out/assets.json" | cut -d' ' -f1)
 meta_package=github.com/flipped-aurora/gin-vue-admin/server/internal/starter/buildmeta
 edge_package=github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta
 # Build the formatter from this frozen source; no generated source is written.
 (cd server && go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "$out/starterctl" ./cmd/starterctl)
+release_phase agent-stamp
 edge_stamp=$("$out/starterctl" agent-build-stamp -revision "$revision" -source-hash "$STARTER_SOURCE_HASH" -build-id "$STARTER_BUILD_ID")
 edge_flags="-X $edge_package.Revision=$revision -X $edge_package.BuildID=$STARTER_BUILD_ID -X $edge_package.SourceHash=$STARTER_SOURCE_HASH -X $edge_package.ReleaseStamp=$edge_stamp"
+release_phase go-control
 (cd server && go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X main.revision=$revision $edge_flags -X $meta_package.Revision=$revision -X $meta_package.BuildID=$STARTER_BUILD_ID -X $meta_package.SourceHash=$STARTER_SOURCE_HASH -X $meta_package.AssetManifestHash=$asset_hash" -o "$out/starterd" ./cmd/starterd)
+release_phase go-edge
 (cd server && go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X main.revision=$revision $edge_flags" -o "$out/starteredge" ./cmd/starteredge)
+release_phase go-fixture
 # Acceptance-only fixture is never copied into the production runtime image.
 (cd server && go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= $edge_flags" -o "$out/tunnel-fixture" ./internal/starter/e2e/tunnel)
+release_phase agent-descriptor
 "$out/starteredge" version > "$out/starteredge-version.json"
 GO_RELEASE_VERSION=$(cd server && go env GOVERSION) RELEASE_REVISION="$revision" OUT="$out" python3 - <<'PYAGENT'
 from pathlib import Path
@@ -80,7 +89,9 @@ descriptor={'format':'starter-edge-artifact/v1','filename':'starteredge','info':
 (out/'starteredge-artifact.json').write_text(json.dumps(descriptor,separators=(',',':'))+'\n')
 PYAGENT
 
+release_phase advanced-check
 "$out/starterctl" advanced-check -manifest "$PWD/contracts/advanced/tunnel.json" > "$out/advanced-check.json"
+release_phase package
 cp contracts/advanced/tunnel.json "$out/tunnel.json"
 cp deploy/starter/tunnel-control.example.json deploy/starter/tunnel-edge.example.json deploy/starter/tunnel-grants.sql deploy/starter/Dockerfile.edge "$out/"
 cp docs/starter/tunnel.md "$out/TUNNEL.md"
@@ -90,7 +101,9 @@ cp server/third_party/remotedialer/PATCHES-starter.md "$out/remotedialer-PATCHES
 cp contracts/advanced/remotedialer-provenance.json "$out/remotedialer-provenance.json"
 cp contracts/advanced/remotedialer-starter-patches.json "$out/remotedialer-starter-patches.json"
 cp LICENSE "$out/LICENSE"
+release_phase licenses
 python3 scripts/go-release-licenses.py
+release_phase fixtures
 cp scripts/e2e-fixture.py "$out/e2e-fixture.py"
 cp scripts/starter_fixture.py "$out/starter_fixture.py"
 python3 - <<'PYMODULES'
@@ -112,6 +125,7 @@ cp /etc/ssl/certs/ca-certificates.crt "$out/ca-certificates.crt"
 cp deploy/starter/Dockerfile "$out/Dockerfile"
 cp deploy/starter/runtime-grants.sql "$out/runtime-grants.sql"
 cp docs/starter/production-delivery.md "$out/README.md"
+release_phase manifest-hash
 REVISION="$revision" OUT="$out" python3 - <<'PY'
 from pathlib import Path
 import hashlib,json,os

@@ -67,9 +67,9 @@ jobs:
           package_json_file: web/package.json
       - uses: ./.github/actions/preview-setup
       - name: Freeze exact source and build one shared embedded artifact
-        run: node scripts/preview.mjs build --source "$(git rev-parse HEAD)" --out "$RUNNER_TEMP/shared-release" > "$RUNNER_TEMP/release-result.json"
+        run: node scripts/preview.mjs build --source "$(git rev-parse HEAD)" --out "$RUNNER_TEMP/shared-release" --report "$RUNNER_TEMP/release-result.json"
       - name: Replay identical frozen source and build metadata
-        run: node scripts/preview.mjs replay --artifact "$RUNNER_TEMP/shared-release/manifest.json" > "$RUNNER_TEMP/replay-result.json"
+        run: node scripts/preview.mjs replay --artifact "$RUNNER_TEMP/shared-release/manifest.json" --report "$RUNNER_TEMP/replay-result.json"
       - uses: actions/upload-artifact@v4
         with:
           name: starter-shared-embedded

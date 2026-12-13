@@ -425,3 +425,71 @@ Node语法/原profile与attribution回归、修改Vue/API的eslint通过（详�
 局部临时fixture均自身清理，日志/原红证据保留0600。旧P1及human preview不操作。
 后续新固定提交规划`ci-lanes: agent-native,tunnel`，原resolveJobs给release/tunnel/
 agent-native；当前不push，先由父安排385..新HEAD增量复审，partial仍非merge证据。
+
+
+## 5e6 首轮 partial CI 的 release 反馈缺口与修复范围
+
+独立源码复审4dd..385及385..5e6通过仅代表源码。5e6固定SourceHash为
+8811d276591abffaad80bab3f90eccf8c2b3146d2570e4412c21332bba3c7414。
+Draft PR54以feat/tunnel-onboarding-model为base，依赖未合并PR53；main仍3b15e31。
+唯一诊断run49124108638 attempt1实际选择release/tunnel/agent-native；release首次
+build失败，tunnel和native依赖skip，partial gate失败，不是运行验收。install/lint命令
+已完成，有限错误只知bash release脚本exit1。stdout重定向预建的release-result.json
+为零字节，不是provenance；私有raw build.log未上传且runner销毁，不能补读旧现场。
+release cleanup action成功/owned tmpfs清理成功，无Dataset或native资源分配。
+
+本次反馈建设只改既有release脚本、build/preview报告接缝、相应CI结果落盘接线及定向
+Node/脚本安全回归。scope为固定phase和真实exit/Source/Build/cleanup有限记录，失败
+仍有非空普通provenance；不发布raw日志、源码行、任意stderr、命令参数、env、URL、
+绝对路径或认证材料。编译器位置本轮不投影，避免未验证的宽泛redactor。phase/记录
+不可参与通过、重试、分母或CI选择；观察失败不掩盖原错误。权限/schema/DDL零变更，
+生产auth/router/root服务、11+9/180秒/原预算/required jobs均不变。新增记录保留原5e6
+失败和清理归属，不能把观测stub当真实release、browser或native通过。
+
+最小反馈：实际OnboardingSteps.vue经Vue公开SFC compiler内存解析/脚本/模板编译通过，
+无生成文件；未复现旧CI构建错误，不能据此归因。按diagnosing-bugs Phase1继续补缺失
+现场，不先列静态因果故事。开发验证只定向Node故障注入/私有文件权限/白名单/退出
+保持与脚本语法/接线；不重核预算、不受管build/PG/browser/native/完整local，也不再
+触发CI。固定新观测checkpoint后由父安排增量review，之后才能再取一轮真实现场。
+最终本地与完整CI要求未豁免；旧R3首次健康前置未知、旧nested本机race单独保持。
+
+
+### release 有限观测实现与定向结果（非原失败修复）
+
+既有build.finish为每次尝试分配私有0600 phase文件，固定脚本只追加14个已编号顺序的
+phase/exitCode；包含source/output、Vite、嵌入资产、ctl、stamp、各Go目标、descriptor、
+advanced-check、封装/licenses/fixtures与manifest/hash。只接受完整允许字段、顺序前缀
+和最后非零exit，最多14条/8KiB；同fd O_NOFOLLOW有限读取，坏/缺记录不影响构建判定。
+脚本EXIT trap保持原exit，写记录失败不阻断构建。build.finish另记录install/lint/script/
+artifact-check，仍原命令顺序/预算/hash验收，错误对象与exit不替换；原失败优先保留，
+cleanup失败额外标记，不能被观测写入失败掩盖。没有新增自动重试/宽松fallback。
+
+preview build/replay新增显式--report新路径，沿现有JSON writer私有0600原子落盘；
+失败也输出一个有限结果，不再用stdout重定向预建空provenance。报告是原有CI上传
+release-result/replay-result，不加job/selector/runner或报告管理器。公开字段仅
+starter-release-build/v1、passed/failed、已接受source.commit/sourceHash、实际buildId、
+允许manager phase/child exit、允许script记录、cleanup。未freeze时source为null，
+未分配buildId为null；cleanup只表示本次owned build scratch，不冒充后续CI清理。
+原错误/stack/raw日志不公开，报告发布失败仅reportWritten=false，不改变原exit。
+缺/坏phase仍可构建成功（不是验收绕过，只是观测不参与验收）；replay hash比较原样。
+
+真实脚本最早源码校验的固定python stub exit37：无phase时原回归红（JSON缺记录），
+加入phase后绿，exit仍37，任意模拟stderr不发布。这只证明观测缺口红绿，不复现5e6
+release根因。额外shell固定阶段exit23/47/89及不可写记录路径保持原exit；现有finish
+命令seam固定stub覆盖install/lint/script失败、准确Source/Build/cleanup；缺/坏记录的
+成功命令仍绿，错误cleanup不删foreign scratch且不掩盖primary；CLI预检查实际拒绝
+错误commit、非空0600失败artifact，已存在/symlink/checkout路径拒绝、不覆旧报告。
+任意字符串/路径/额外字段/乱序/重复/容量/权限负例均fail closed，不输出原文。
+
+命令：node --test scripts/release-evidence.test.mjs（9项绿）；定向ci-lanes与
+ci-suite-evidence原回归绿（详私有logs/release-observer-ci-safety.log）。受影响Node
+聚合实际119通过/1因磁盘前置拒绝：原keyless CI setup测试意外实际调用stateBudget，
+本次1次检查未过、0managed build/fixture；不重复该测试或预算。不是120项全绿。
+此前shell测试在本机bash启动文件PS1未定义前置失败，改测试用--noprofile/--norc后
+观察隔离，未改生产shell环境。JS/bash语法与diff检查通过。未运行原生/browser/PG/
+full-local/新CI；未新增受管资源，定向test私有TempDir/子进程自清理。
+
+此观测增量固定后先独立review再按原partial授权取现场，不push当前开发中状态。
+原5e6/唯一run49124108638的failure、0core/0native和cleanup证据保留在本任务私有
+reports/diagnostic-ci-49124108638；本次stub/Node来源独立，不覆盖原现场。R3健康
+前置未知与旧nested本机race均不因观测代码或后续CI绿自动关闭。

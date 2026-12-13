@@ -1,3 +1,4 @@
+import './release-evidence.test.mjs'
 import {sessionCookieName,secureCookiePrefix} from './runtime-env/identity-contract.mjs'
 import {retiredContract} from './retired-identity-contract.mjs'
 import { test } from 'node:test'
