@@ -59,3 +59,15 @@ c79d85af的受控回归和members完整6例均已通过；该CI另正确拒绝�
 实际红例源码 a94abfe1（生产页面仍为3d952a09）：既有 UI case 内五个检查均失败——same-fingerprint focus 后未提交名称变成已存名称，selectSite/显式重读/已提交编辑/显式请求确认的按钮在真实响应释放后仍 disabled。`state/runs/d3803aab-6281-4447-bc45-1dfa0c66729f/.../a83c7f3a-6dd3-4414-a1fe-56d816c3b3e8`，case failed、cleanup success。首轮4512的四个已观察失败保留原属，其恢复页进入存在 driver 导航问题，改为同浏览器独立 tab 后取得上述完整红例，不把 driver 超时充作产品缺陷。
 
 修复约定：读取 sequence 仅淘汰旧读取；操作持有独立对象及原session/view stamp，仅自己的 finally 能释放自己的 busy，实际导航/身份更换才 reset。背景 load 更新目录/列表，不 adopt 已有编辑器；首次/未知创建确认还需原 revision、字段快照且没有新操作/新编辑。明确 reload/recover/保存响应才 adopt，reactive baseline 维持 dirty；背景读取保留已初始化表单 DOM/focus。unknown 写入期间锁定字段，已保存应用必须显式重新读取，不因背景刷新解锁或重复 mutation。真实回归另外覆盖读取暂停期间的新草稿与保存响应丢失同时刷新；原 case 名称、分母、180秒预算和权限断言均不变。最终绿例/clean SHA/完整门禁与资源结果在PR53按新来源记录，不预先认定独立review通过。
+
+### 7a0 之后：provisioning 有界观测与限定诊断
+
+来源固定：7a0bcdf4 的两项修复已获父会话两轴独立增量复审通过；本机完整verify（显式新owned PG）exit0及cleanup保留原属。CI49090686644的provisioning原case在第89行原5秒空列表断言not-found，starter-gate红阻塞合并；本机单例与全套通过、两边均有RoleNames诊断不足以归因。已有普通证据缺少失败时路由/ready/可见错误/列表HTTP状态。本轮处于diagnosing Phase1反馈建设，不预设因果结论，不称未复现为修复。
+
+允许路径：原`web/tests/provisioning.spec.js`及专用只读helper、`scripts/runtime-env/results.mjs`的有限白名单投影与安全回归；仅必要的维护说明/本记录。观测在assignment成功后启动，goto结束与原断言失败点采样；最多2个快照、8个本阶段同origin精确GET projects事件、有限整数/枚举/布尔/null，原异常重抛。未公开的生产context/view/list内部状态标为不可得，不因取证导入/初始化生产单例或新增身份调试面。权限矩阵：仍由原测试身份与原API授权，仅观察已授权fixture；无新动作、权限key或身份推导。schema/DDL/迁移影响为零。排除auth/context/crud/navigation行为修改、先改RoleNames、P2、第三方nested协议/探针、超时/断言/分母变化、写重试与自动刷新。
+
+编号诊断AC：D01阶段隔离，早先预期403不进入post-grant观测；D02真实可得DOM/路径类别与未知内部状态诚实区分；D03 goto及原失败采样且保留原异常；D04报告枚举/字段/大小白名单，拒绝额外字符串、认证正文/headers/fullURL/HTML/HAR/原始trace，现有0600/0700证据边界不变；D05 8事件/2快照/有界读取及listener/timer清理；D06本地新owned fixture原case仅一次，保留5秒断言/90秒总预算、case名称/分母/网络，报告是否复现；D07如需CI只用现有明确`ci-lanes: provisioning`入口的新固定观测提交取证，不rerun旧workflow/job，partial不算合并证据。旧human allocation六容器/loopback、spike/计划/父dirty工作区不操作。
+
+验证入口：受影响Node安全/报告回归、语法/lint/diff；观测独立commit后`node scripts/test-e2e.mjs --suite provisioning --source FULL_OBSERVATION_SHA --case ed908899f68c5eac16a8-86b5adf2e8860460dd09`一次，原Environment/Dataset/exact-owner cleanup。复用现有private state/scratch时保持原8GiB软件/5GiB空闲预算，不覆盖7a0证据。此阶段明确由用户授权仅诊断，不冒称final acceptance；若后续有根因修复，固定最终新SHA再按严格影响矩阵完整verify/PG/适用专项/完整CI及父安排的独立增量review，不在每次观测编辑启动全套。
+
+具体报告接缝：使用Playwright已有[runtime annotation](https://playwright.dev/docs/test-annotations#runtime-annotations)，由原`caseResults`仅对精确provisioning标题/file/project投影有限`navigationObservation`；不改runner/CI选择或建新manager。DOM读取最多250ms，goto采样不await原断言之前，失败采样后重抛原异常；page生命周期不可读时报告timeout/unavailable。只读取既有DOM的路径类别、expected-tenant布尔、documentReady、CRUD/项目heading/读分支、aria-busy、empty、space选择及alert计数；contextReady/viewCurrent/hasTenant/canRead/listReady原始内部refs始终null（不可得），不把DOM推断当授权/内部ready事实。不获取headers/body/failure.errorText；本阶段更早预期403不入队。监听器按原函数精确移除，不影响其他监听器。安全回归加入既有`ci-suite-evidence.test.mjs`，保持原report私有0600/0700与所有状态/分母判定。
