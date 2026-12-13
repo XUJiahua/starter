@@ -25,7 +25,8 @@ base 为 `feat/tunnel-onboarding-model`（PR53），说明依赖未合并的 P1�
 不自动改旧分支或丢失依赖关系。
 
 允许路径：`server/internal/starter/tunnel/**`、`server/cmd/starteredge/**`、
-受信 config/runtime 装配、release/build metadata/安装模板、权限 Catalog 与对应显式
+受信 config/runtime 装配（含config/starter_tunnel.go）、release/build metadata/安装模板、
+cmd/starterctl的限定build-stamp/owner-permission离线入口、权限 Catalog 与对应显式
 fixture/grants；只追加 `migrate/sql/0018_*`（当前最新0017，实际落地前再核）；
 `web/src/{api/starter/tunnel.js,view/starter/tunnel/**,starter/modules/tunnel/**}`；
 既有 suite/case-map/results/CI 的精确新专项登记；本 012 与维护文档。
@@ -163,4 +164,202 @@ assignment实际版本和全部分配角色（含disabled）的ID/version；disa
 SQLite定向race已覆盖相同有效范围下账号/租户/role/assignment版本变化、成员重建、
 disabled角色版本和超界捕获；PG barrier及完整身份/真实KC仍待最终适用验证。
 一次真实TCP成功后TLS失败被误分TCP的开发负例已红→绿修正，只在新diagnose路径分层，
-不修改既有WSS探针/断言。当前尚无admission迁移或线上可用证明。
+不修改既有WSS探针/断言。当前已开发0018追加迁移：旧sites安全修订=1、app.routingRevision从旧version精确映射，
+新增私有agent_approvals不seed批准；旧ID/owner/目标/启停/有效凭据/代次与历史ledger保持。
+SQLite真实升级及schema/onboarding定向检查通过，PG最小grants/恢复仍待实测。
+
+当前wire扩展只增加`Server.ServeHTTPWithHeaders`，旧ServeHTTP等价nil委托；固定protocol/
+认证仍先于Upgrade。Gorilla1.5.3的[固定源码](https://github.com/gorilla/websocket/blob/v1.5.3/server.go#L210)
+只发送显式responseHeader，因此不能靠w.Header或预先GET证明实际101兼容。Module只从
+私有可信连接ctx生成≤2048字节ACK，Agent校验唯一/格式/同批兼容字段；服务端新nonce
+客户端没有预知值、不加challenge。nonce陈旧/错绑由当前连接/最终CAS拒绝，ACK不是admit。
+所有下载/运行元数据均是兼容声明，不是硬件远程证明。准入运行先准备显式CA bundle
+绝对路径（可为系统正常根证书包的拷贝），同一次读取生成TLS pool和CA摘要；不改全局
+信任库，不降低CA/SNI/hostname，register与本机diagnose原独立语义保留。
+
+安全配置与显示版本已分离：app安全变更推进站点safetyRevision和自身routingRevision，
+纯改名仅推进显示version。现有gateway表application_version列明确改存routingRevision，
+0018映射保留旧票据字段值；目标变化拒绝旧票据，改名保留票据/会话。所有人类安全写入
+复用identitystore.Locked治理锁后再锁父/子行。创建目标提交后也发站点失效事件，所以
+原audit rollback测试以成功创建后的事件数作为baseline，失败事务不得产生额外事件，
+同时增加安全修订回滚断言。原真实queued反例改为实际disable→拒绝旧请求→显式enable+
+新verify，保留全局16/edge8/原等待与不拨号断言；纯改名已不应冒充安全变更。
+
+新verify仅收agentVersion/approvalVersion，服务端固定完整启用目标集；缺全集read/probe
+整体拒绝，不返回其他owner细节。显式unapprove复用agents.verify+agent/site read，
+不额外要求credential或probe；新增动作在Catalog声明。版本/全集/真实授权版本在网络前
+和提交前重新核对，audit失败不持久化、不发布；验证者之后离职不撤销配置批准。
+profile reset保留有效机器凭据但失效批准，整库reset同时撤机器凭据，两者均离线审计。
+既有owner角色的新key不在HTTP/startup自动补齐：已实现限定这三个key的显式离线
+`tunnel-owner-permission-plan/apply -tenant <id>`，apply需ack-stopped和精确plan-sha256，
+只给选中tenant既有builtin owner补missing key（已有低范围不扩大），角色version和同事务
+审计；自定义角色不自动获权。定向rollback/旧计划/跨tenant拒绝已过（5.972s），PG待测。
+
+开发日志归属本包私有root：approval事务5项定向race已过（14.031s）；真实TLS ACK、
+错误protocol/缺失重复ACK与ConfigDigest定向race已过；Module实际注册→nonce WSS→
+显式verify→gateway/SSE/WSS/原role撤权及standalone publication原测试定向race过
+（46.025s）。这些不是最终冻结候选或隔离browser/PG/原生systemd/完整门禁通过。
+新完整Module旧入口/坏capability/protocol/Agent自选nonce拒绝及短断线恢复实测已过
+（9.920s），实际SQLite COMMIT后publication前断线与撤销先commit的真实WSS竞争已过
+（6.500s）。继续补迟到安全事件保护：Change携带提交时site安全修订，旧事件不清较新
+proof/连接；站点teardown以完整connection binding比较，不能拿同代generation删后来
+nonce。针对actualModule/事务/新迟到事件的集中定向race过（71.210s）。普通restart可恢复，
+已批准配置不绑定原工程师账号；角色/目标变化过程中并不重放写入。
+
+授权摘要普通调用开销做了最小基准：128roles×5keys，100x本机同工具链/硬件开发对照
+从约5.636ms/2,433,005 B/2604 alloc降为0.673ms/60,810 B/23 alloc；只是摘要函数，
+不冒充真实SQL/全负载RSS门禁。保留全部实际版本和permission行、同SQL、逻辑capture
+上限；重复identity字段只编码一次。真实governance SetAssignments撤权再授、成员暂停/
+恢复与原access/edge/CLI整体race通过（12.989/1.427/1.028s）；PG/真实KC待测。
+
+安装准备/registration GET已提供实际可用后端：准备不依赖credential/probe，不解析内网
+DNS，不给DNS目标默认宽CIDR，必须本机明确批准；材料核对仅返回state/version/
+generation/expiry，不重发token。缺credential只显示交接，未创建新机器秘密。定向race
+（8.347s）过；向导UI和真实browser尚待接通，不能把此接口当完成P2。
+
+仍需安装服务/真实向导、Linux/systemd/适用专项及最终验收。准备工作目录/编译失败日志只记环境或开发
+准备，不算业务故障证据；旧nested本机race仍单列未明。
+
+
+### 同批下载身份与不可变快照的集中决定
+
+唯一格式`starter-edge-artifact/v1`，固定文件starteredge，单份≤16MiB精确容量字节快照，
+最多2并发下载、15秒上限（继承更短请求截止），root取消关闭并join该请求前端。root路径
+只在operator可信配置`agent-bundle-directory`选择；绝对普通路径、逐级无symlink、
+root/文件不准group/other写。descriptor≤4096字节，binary仅同一fd读入一次，之后不重开
+源inode、不每请求复制。运行构造可缺bundle而报告准备不可用；显式配置错误则fail closed。
+生产默认tunnel仍关闭。普通授权、实例选择或HTTP请求不能选择path/URL/release/platform。
+
+开发原始红例分类分开：TempDir默认group-write是fixture权限前置；修成0700后实际ELF/
+Go平台/模块/toolchain/大小/SHA均正常，但`-trimpath`省略了`-ldflags`，真实加载仍红。
+[Go1.27.2固定源码](https://github.com/golang/go/blob/go1.27.2/src/cmd/go/internal/load/pkg.go#L2311)
+确认该语义。保留trimpath，不执行待检binary，不做缺ldflags就跳过校验的fallback。
+
+ReleaseStamp=`STARTER-EDGE-ARTIFACT-IDENTITY/v1:` + SHA256(Info固定字段顺序Go JSON) +
+`:END-STARTER-EDGE-ARTIFACT`，Info顺序为revision/sourceHash/buildId/goos/goarch/
+protocol/capability。唯一Go encoder并有固定v1 golden；`starterctl agent-build-stamp`
+（无DB访问）供主release builder及fixture共用，经ldflags注入，不改冻结源码，不生成
+计入sourceHash的新源文件，避免身份循环。Current用stamp核原编译三值及实际runtime平台；
+inspector在可信descriptor SHA通过后的同一快照上核ELF、实际GoInfo平台/toolchain/
+command/module/trimpath及完整marker，缺失/错身份/多个完整marker（含另一身份）拒绝。
+标记只是固定同批兼容声明；信任来自受信release manifest与精确binary SHA，非签名/
+attestation。下载request不提供expected metadata。runtime/fixture必须使用同批构建值。
+
+真实native开发二进制回归已对齐build formatter→编译后Current→静态inspector，涵盖旧
+binary换sidecar、缺失/重复/错marker、错误声明/大小/SHA、symlink和同inode后改写：
+`agent-artifact-builder-current-inspector-result.log`为3包定向绿（3.997/1.021/1.055s），
+先前CLI formatter多余完成footer红也保留、已修正单行输出。只有这个已知受控源码构建
+并通过静态校验后的fixture为核Current运行version；下载loader/HTTP路径从不执行binary。
+主发布新增descriptor并把同批bundle复制进控制容器，受管artifact验收与安装专项仍需
+继续适配/实际运行；本段不充作当前Source冻结、OS实机或最终门禁通过。
+
+父已认可此最小stamp方向（只读早期核对非代码验收）。最终review清单增加整个
+formatter/release/fixture/Current/static inspector/配置目录/下载取消链，继续保留原P1/
+nestedrace/strictfixture和旧人工preview证据归属，不改其源码和资源。
+
+
+### 安装助手与接入 UI 的实施接缝（开发中）
+
+允许改动增加 `tunnel/edgeservice`、`cmd/starteredge/service.go` 和本页既有向导：有限本机
+CLI，不新增daemon/manager/远程执行接口；`service-install/status/register/start/stop/restart/
+uninstall/clean-preparation` 仅首期Ubuntu24.04 Linux/amd64、root与实际systemd前置。路径
+由canonical agent UUID/slot UUID生成；专用低权UID运行Agent。安装先验证当前执行文件的
+不可变快照、受信SHA与同批stamp，再准备root只写的binary/config/CA slot和专用700状态
+目录；原子发布unit，完成仍未注册/未启动。新材料在这些准备之后单独签发，register只
+执行一次，响应不明先核对，不自动重放。正常升级保留已绑定agent的有效600凭据；新私有
+credential文件名用于显式恢复，不能覆盖原文件。卸载unit保留UID/凭据/slot，不自动擦除。
+
+≤2保留slot、不加无限重试或后台worker；准备marker先写、有限状态返回slot引用。只读
+status在没有已发布unit时返回至多2个已确认marker引用；清理必须明确slot、unit停止且
+不能是已发布slot，先验证全部≤5个固定普通root文件再逐个删，marker最后，不使用
+RemoveAll、不碰私有state/凭据/其他用户。未知项拒绝并交本机人工核对。文件及发布目录
+fsync；操作使用实例flock且有限deadline。原生安装能力尚未实机通过，不把本机纯模板/
+临时文件单测或Docker视为AC22成功。独占Ubuntu runner后续核MainPID、真实WSS/业务、
+重启保留凭据与exact cleanup。共享宿主没有运行systemctl或useradd。
+
+本机开发 `install-identity-targeted.log`：edgeservice/meta/artifact/starteredge race均过
+（1.024/1.018/5.297/1.029s），包含实际受控binary和formatter/Current/inspector/self fd
+一致性、错误SHA、marker/平台/原字段边界；不是冻结Source/Build或最终门禁。
+`readonly-diagnostics-development.log`：实际WSS只读有限诊断且无credential/probe/verify
+权限，503可达而health未判定，不授准入；3.643s通过。UI仍待真实browser，lint不当验收。
+
+前端沿既有session epoch/page loader，并单独持有operation身份与AbortController；准备
+CIDR草稿不因背景读取adopt覆盖，导航/权限变化清材料。页面三步可以返回，未确认本机
+准备不能签发材料。HTTP浏览器没有WebCrypto时明确要求本机受信SHA校验，不谎称浏览器
+已校验；服务端下载字节仍来自已验不可变快照。原P1与旧preview/strict证据不变。
+
+
+下载定向开发红例已精确分类：新fixture受本机umask影响生成0775，加载器按原规则拒绝，
+并非HTTP实现缺陷；fixture显式chmod0755。随后取消测试原oracle只看Get响应头，把正文
+未完成误认为成功，已改为完整正文传输/大小与状态判定（不修改产品/容量/超时）。
+`agent-download-development-body-oracle.log`实际HTTP成功SHA、未登录/foreign owner/tenant/
+撤权/Range/query拒绝、2并发/第3拒绝、Drain取消和join通过4.371s；原红和有限权限
+discriminator保留，DEBUG代码已移除。安装/身份/准备的集中开发race9包通过，其中无
+匹配测试的runtime/ctl仅编译，不冒称专项执行；日志onboarding-delivery-consolidated-development。
+Node descriptor身份/大小/SHA/toolchain及固定control-only只读bundle mount负例已过；
+新bundle进入控制面RSS实测仍待strictfixture。原11/9分母不改，seed只增加一次明确verify，
+reconnect原断言按“同安全配置自动恢复、换代手工verify”观察admitted，不重放mutation。
+
+早期P2浏览器/预览准备：原budget-only与现有固定image依赖检查通过，未降低5GiB/8GiB。
+尚未启动新环境；优先复用现有有限core topology与受管单份artifact，不能把旧spike地址
+当本包preview。尚未完成原生systemd、实际管理页面/下载/材料恢复/故障闭环，仍属开发。
+
+
+启动前预算再次核对：`budget-before-preview-build.log` exit1，persistent可用空间低于原
+5GiB门槛；本次0artifact build/0fixture/0browser，未重试、降线或清共享cache/旧资源。
+已准备源码中的原UI case续段：真实下载hash/本机有限diagnose/明确准备确认/一次材料/
+私有CLI注册/指定连接verify/diagnostics/真实gateway读取，仍为原case及180秒，不扩分母，
+尚未执行。容器注册与同批下载不算原生systemd；完整ACL拒绝→本机修正闭环仍待实测。
+fixture只显式给writer新artifact/verify/diagnostics和reader独立diagnostics，connector
+仍仅原connect权限，不把产品新key自动注入任何真实角色。新控制面只读挂载固定两个
+bundle文件，原材料隔离与Build哈希校验保留。旧human allocation与P1工作区未改变。
+
+
+### 独占原生 CI 接缝（实现待执行）
+
+现有CI新增固定`agent-native` / ubuntu-24.04原生job，复用release同批artifact、preview
+资源预算与既有owner/安全证据接口，加入完整inventory/requires/requisite gate；不新增
+manager或放宽partial语义。普通Go检查显式skip此原生case，skip不能满足专项receipt。
+调用仅GitHub-hosted非root测试进程，有限sudo子命令执行同批已静态验真的starteredge，
+测试前记录allocation/manager/agent UUID并拒绝既有unit/目录/账号。共享宿主永不执行。
+
+定向内容是实际Module+canonical临时身份/SQLite控制fixture，正常TLS/同批binary：先
+非秘密服务准备，再签发一次材料，低权注册/真实systemd MainPID+Uid/NoNewPrivs/WSS；
+故意本机ACL拒绝→verify pending且无业务GET→本机有限diagnose→明确stop/同批新slot
+修正ACL/保留有效凭据→verify→实际gateway读→restart新PID/nonce自动复验/代次与版本
+未变。此原生case不替代完整Starter/PG/真实browser/OIDC专项。原来模块级fixture仅增加
+可选择同批Build与“尚未签发材料”的构造，原定向用默认真实注册路径不变。
+
+cleanup只经exact unit卸载、固定slot clean、一个已知私有credential文件、empty rmdir与
+专用账号/组；不RemoveAll、不碰未知数据。失败保留failed/unconfirmed，不把VM丢弃算
+cleanup成功。普通报告固定有限字段/7阶段、Source/Build/owner绑定，实际Go JSON必须
+恰好执行一次本case与package pass，无skip/retry/额外case，raw只私有hash引用。原生job
+尚未运行，当前只编译并skip；receipt guard有独立成功及错Source/Build/owner/cleanup/
+stage/skip/retry边界单测，不算AC22已通过。
+
+GitHub官方[runner约定](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+说明标准ubuntu-24.04为独立VM且Linux提供sudo；仍必须在job实测PID1/OS/root门禁，文档
+不能代替实际系统服务证据。所有本机环境预算失败、原CI/P1/nested race归属保持。
+
+
+原生接缝有限检查：native receipt/完整CI graph原回归14项通过；本机native Go case明确
+skip只计编译，未执行sudo/服务/用户变更。共享真实Module fixture新增Build/延后材料
+入口后，实际TLS握手、指定撤销竞争、短断线恢复三项定向race通过12.792s；不替代原生
+安装证据。root助手子进程环境固定本机PATH/LC_ALL，不继承代理/替代systemd bus/loader
+变量，纯构造负例不运行命令。原生专项还核实际UID/GID/NoNewPrivs/零CapEff、unit enable
+生成的唯一wants链接清除；最终独立review须覆盖这些root路径/发布/精确清理与证据guard。
+
+资源仍阻塞新受管build/fixture/browser。需要在持久state及独立build盘各满足原≥5GiB
+可用（同根盘需运行各stage仍保留该余量），build scratch自身≤8GiB；不是新增固定磁盘
+预算。P2私有root只有KiB级元数据/日志，无可清GiB产物；/dev/shm不能用于持久state，
+不搬tmpfs绕过stateBudget。没有明确资源变化不重复预算/构建。最终本地完整verify/显式
+owned PG/适用专项未执行，CI也尚未推送；不能把后续CI当作本地完整结果。
+
+
+本轮集中实现将以本地开发checkpoint保留（不是最终验收candidate、不push/触发CI）：
+包含准入/恢复、0018/授权实际版本、同批formatter→release→不可变snapshot→下载、有限
+root service CLI、三步向导与原UI case续段、独占原生job接缝。Source/Build最终身份尚未
+生成受管artifact。普通检查与原native挂钩的source/vet/lint/格式已做，browser/systemd/
+完整本地/PG/全CI缺口保持，旧nested本机race未明。无新fixture/后台进程资源需停止；
+Go/Node局部临时fixture已自行清理；本任务0700 root保留0600日志和失败证据。后续从此
+checkpoint继续反馈，不把其当P2通过或P0–P7完成。

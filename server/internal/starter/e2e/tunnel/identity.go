@@ -235,7 +235,12 @@ func identityFixture(c configuration) error {
 					}
 					if write {
 						grants["tunnel.agents.credential"] = read
+						grants["tunnel.agents.artifact"] = read
+						grants["tunnel.agents.verify"] = read
 						grants["tunnel.applications.probe"] = read
+					}
+					if write || in.Name == "reader" {
+						grants["tunnel.applications.diagnostics"] = read
 					}
 					if in.Name != "reader" && in.Name != "manager" {
 						grants["tunnel.applications.connect"] = read

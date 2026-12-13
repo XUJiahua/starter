@@ -124,7 +124,17 @@ export class TunnelBrowser {
    const cli=JSON.parse(await this.resources.exec(ref,['/release/starteredge','register','-config','/fixture/edge.json','-enrollment-file','/agent-state/enrollment.json']));assert.equal(cli.status,'registered')
    await fs.unlink(path);await this.resources.exec(ref,['touch','/tmp/start-agent']);await this.page.getByRole('button',{name:'刷新详情',exact:true}).click()
    const card=this.page.locator('.tunnel-card').filter({has:this.page.getByRole('heading',{name:'出站 Agent '+key.toUpperCase(),exact:true})})
-   for(let i=0;;i++){await card.getByRole('button',{name:'刷新连接状态',exact:true}).click();if((await card.locator('dd').allTextContents()).includes('在线'))break;if(i>=29)fail('real agent WSS did not become online');await this.page.waitForTimeout(100)}
+   for(let i=0;;i++){
+    const status=this.page.waitForResponse(r=>new URL(r.url()).pathname==='/api/starter/tenants/alpha/tunnel/agents/'+agent.id+'/status'&&r.request().method()==='GET')
+    await card.getByRole('button',{name:'刷新连接状态',exact:true}).click()
+    const response=await status;assert.equal(response.status(),200)
+    if((await response.json()).data.online)break
+    if(i>=29)fail('real agent WSS did not become online');await this.page.waitForTimeout(100)
+   }
+   const verification=this.page.waitForResponse(r=>new URL(r.url()).pathname==='/api/starter/tenants/alpha/tunnel/agents/'+agent.id+'/verify'&&r.request().method()==='POST')
+   await card.getByRole('button',{name:'指定验证并准入',exact:true}).click();await this.page.locator('.el-message-box').getByRole('button',{name:'确定',exact:true}).click()
+   const verified=await verification;assert.equal(verified.status(),200);assert.equal((await verified.json()).data.state,'admitted')
+   await card.getByText('在线（已准入）',{exact:true}).waitFor()
    this.steps.push({step:'UI approved enrollment, cleared dialog/native focus, standalone real WSS '+key,passed:true,generation:material.generation})
   }
   await write(join(this.evidence,'tunnel-resource-ids.json'),this.sites)

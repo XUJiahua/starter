@@ -14,7 +14,9 @@ export async function loadArtifact(path,{sourceCommit,allowDirty=false,ignoreMod
  // Historical baseline artifacts keep their v1 identity. A source that includes
  // this reviewed advanced module must deliver its independent executable too.
  const tunnel=source.files.some(file=>file.path==='contracts/advanced/tunnel.json')
+ const admission=source.files.some(file=>file.path==='server/internal/starter/tunnel/agentartifact/bundle.go')
  if(tunnel)required.push('starteredge','starteredge-version.json','tunnel.json','tunnel-grants.sql','tunnel-control.example.json','tunnel-edge.example.json')
+ if(admission)required.push('starteredge-artifact.json')
  for(const name of required)if(!manifest.files[name])fail('artifact inventory missing '+name)
  for(const [name,digest] of Object.entries(manifest.files)){
   if(name!==basename(name)||!/^[a-f0-9]{64}$/.test(digest))fail('unsafe artifact inventory')
@@ -23,6 +25,14 @@ export async function loadArtifact(path,{sourceCommit,allowDirty=false,ignoreMod
   if(manifest.modes){const expected=['starterd','starterctl','starteredge','tunnel-fixture'].includes(name)?0o755:0o644;if(manifest.modes[name]!==expected||!ignoreModes&&(stat.mode&0o777)!==expected)fail('artifact file mode mismatch')}
  }
  if(tunnel){const edge=await json(join(release,'starteredge-version.json'));if(edge.command!=='starteredge'||edge.revision!==source.commit||edge.protocol!=='starter-tunnel/1')fail('edge binary metadata does not match release source/protocol')}
+ if(admission){
+  const descriptor=await json(join(release,'starteredge-artifact.json')),edge=await json(join(release,'starteredge-version.json'))
+  const info={revision:source.commit,sourceHash:source.sourceHash,buildId:manifest.buildId,goos:'linux',goarch:'amd64',protocol:'starter-tunnel/1',capability:'starter-edge-admission/1'}
+  const keys=['format','filename','info','goVersion','size','sha256'].sort()
+  if(JSON.stringify(Object.keys(descriptor).sort())!==JSON.stringify(keys)||!descriptor.info||JSON.stringify(Object.keys(descriptor.info).sort())!==JSON.stringify(Object.keys(info).sort())||Object.entries(info).some(([key,value])=>descriptor.info[key]!==value||edge[key]!==value))fail('agent artifact descriptor does not match exact release identity')
+  const size=(await fs.stat(join(release,'starteredge'))).size,go=manifest.toolchain?.go?.split(' ')[2]
+  if(descriptor.format!=='starter-edge-artifact/v1'||descriptor.filename!=='starteredge'||!Number.isSafeInteger(descriptor.size)||descriptor.size<1||descriptor.size>16*1024**2||descriptor.size!==size||descriptor.sha256!==manifest.files.starteredge||!/^go\d+\.\d+\.\d+$/.test(go||'')||descriptor.goVersion!==go)fail('agent artifact descriptor bounds or manifest binding mismatch')
+ }
  return {buildId:manifest.buildId,source,manifest,artifactSHA256:manifest.files.starterd,directory:dirname(release),releaseDirectory:release}
 }
 

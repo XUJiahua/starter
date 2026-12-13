@@ -10,22 +10,34 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/edge"
 )
 
 var revision = "development"
 
 func run(args []string) error {
+	if len(args) > 0 && strings.HasPrefix(args[0], "service-") {
+		return serviceCommand(args, os.Stdout)
+	}
 	if len(args) > 0 && args[0] == "diagnose" {
 		return diagnoseCommand(args[1:], os.Stdout)
 	}
 	if len(args) == 1 && args[0] == "version" {
-		return json.NewEncoder(os.Stdout).Encode(map[string]string{"command": "starteredge", "revision": revision, "protocol": "starter-tunnel/1"})
+		info := agentmeta.Current()
+		if info.Revision == "" {
+			info.Revision = revision
+		}
+		return json.NewEncoder(os.Stdout).Encode(struct {
+			Command string `json:"command"`
+			agentmeta.Info
+		}{Command: "starteredge", Info: info})
 	}
 	if len(args) == 0 || (args[0] != "run" && args[0] != "register") {
-		return errors.New("usage: starteredge run|register -config /absolute/edge.json [-enrollment-file /private/enrollment.json]; starteredge diagnose -config /absolute/edge.json [-target HTTP_OR_HTTPS_ORIGIN] [-target-ca-file /absolute/target-ca.crt] [-details]; starteredge version")
+		return errors.New("usage: starteredge run|register -config /absolute/edge.json [-enrollment-file /private/enrollment.json]; starteredge diagnose -config /absolute/edge.json [-target HTTP_OR_HTTPS_ORIGIN] [-target-ca-file /absolute/target-ca.crt] [-details]; starteredge version; starteredge service-install|service-status|service-register|service-start|service-stop|service-restart|service-uninstall|service-clean-preparation -instance UUID [explicit local options]")
 	}
 	mode := args[0]
 	fs := flag.NewFlagSet("starteredge", flag.ContinueOnError)

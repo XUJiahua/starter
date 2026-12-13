@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"sort"
 
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
@@ -35,37 +36,81 @@ func snapshotAuthority(rows []identitystore.PermissionRow, keys []string) (strin
 	if len(rows) > 4096 || len(keys) > 64 {
 		return "", ErrAuthorityVersionLimit
 	}
-	roles := make(map[string]bool)
-	encoded := make([]string, 0, len(rows))
+	if len(rows) == 0 {
+		return "", ErrUnavailable
+	}
+	type identityVersion struct {
+		AccountID                                 string
+		AccountVersion, PlatformAssignmentVersion int64
+		TenantID                                  string
+		TenantVersion                             int64
+		MemberID                                  string
+		MemberVersion, AssignmentVersion          int64
+	}
+	projectIdentity := func(r identitystore.PermissionRow) identityVersion {
+		return identityVersion{r.AccountID, r.AccountVersion, r.PlatformAssignmentVersion, r.TenantID, r.TenantVersion, r.MemberID, r.MemberVersion, r.AssignmentVersion}
+	}
+	base := projectIdentity(rows[0])
+	if base.AccountID == "" || base.AccountVersion < 1 || base.PlatformAssignmentVersion < 1 || base.TenantID != "" && (base.TenantVersion < 1 || base.MemberID == "" || base.MemberVersion < 1 || base.AssignmentVersion < 1) {
+		return "", ErrUnavailable
+	}
+	type permissionVersion struct {
+		RoleID      string
+		RoleVersion int64
+		Key, Range  string
+	}
+	projected := make([]permissionVersion, 0, len(rows))
+	roles := make(map[string]int64)
 	for _, row := range rows {
-		if row.AccountID == "" || row.AccountVersion < 1 {
+		if projectIdentity(row) != base {
 			return "", ErrUnavailable
 		}
 		if row.RoleID != "" {
-			roles[row.RoleID] = true
+			if row.RoleVersion < 1 {
+				return "", ErrUnavailable
+			}
+			if old, ok := roles[row.RoleID]; ok && old != row.RoleVersion {
+				return "", ErrUnavailable
+			}
+			roles[row.RoleID] = row.RoleVersion
 		}
 		if len(roles) > 128 {
 			return "", ErrAuthorityVersionLimit
 		}
-		b, err := json.Marshal(row)
-		if err != nil {
-			return "", ErrUnavailable
-		}
-		encoded = append(encoded, string(b))
+		projected = append(projected, permissionVersion{row.RoleID, row.RoleVersion, row.PermissionKey, row.DataRange})
 	}
-	sort.Strings(encoded)
-	unique := encoded[:0]
-	for _, row := range encoded {
-		if len(unique) == 0 || row != unique[len(unique)-1] {
+	sort.Slice(projected, func(i, j int) bool {
+		a, b := projected[i], projected[j]
+		if a.RoleID != b.RoleID {
+			return a.RoleID < b.RoleID
+		}
+		if a.RoleVersion != b.RoleVersion {
+			return a.RoleVersion < b.RoleVersion
+		}
+		if a.Key != b.Key {
+			return a.Key < b.Key
+		}
+		return a.Range < b.Range
+	})
+	unique := projected[:0]
+	for _, row := range projected {
+		if len(unique) == 0 || unique[len(unique)-1] != row {
 			unique = append(unique, row)
 		}
 	}
 	keys = append([]string(nil), keys...)
 	sort.Strings(keys)
-	b, err := json.Marshal(struct{ Keys, Rows []string }{keys, unique})
-	if err != nil {
+	h := sha256.New()
+	_, _ = io.WriteString(h, "starter-authority-version/1\x00")
+	// Encode the shared account/member projection once, retaining every actual
+	// role version and permission row. Avoid O(rows) copies of identity fields
+	// and the extra whole-JSON/string/hash buffers on ordinary authorization.
+	if err := json.NewEncoder(h).Encode(struct {
+		Identity identityVersion
+		Keys     []string
+		Rows     []permissionVersion
+	}{base, keys, unique}); err != nil {
 		return "", ErrUnavailable
 	}
-	h := sha256.Sum256(append([]byte("starter-authority-version/1\x00"), b...))
-	return hex.EncodeToString(h[:]), nil
+	return hex.EncodeToString(h.Sum(nil)), nil
 }

@@ -1,6 +1,10 @@
 {
   "enabled": true,
   "consoleURL": "https://control.example.com",
-  "applicationHosts": ["edge-a.example.com", "edge-b.example.com"],
-  "upstreamCAFile": ""
+  "applicationHosts": [
+    "edge-a.example.com",
+    "edge-b.example.com"
+  ],
+  "upstreamCAFile": "",
+  "agentBundleDirectory": "/usr/share/starter/agent"
 }

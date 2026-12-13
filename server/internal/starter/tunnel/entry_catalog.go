@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"context"
+	"math"
 	"sort"
 
 	"gorm.io/gorm"
@@ -217,10 +218,14 @@ func ApplyEntries(ctx context.Context, db *gorm.DB, input EntryCatalog, expected
 			}
 		}
 		affected := []string{}
+		touchedSites := map[string]bool{}
 		for _, m := range c.Mappings {
 			for _, app := range state.Applications {
 				if app.ID == m.ApplicationID && app.EntryID == nil {
-					r := tx.Model(&Application{}).Where("id = ? AND version = ?", app.ID, app.Version).Updates(map[string]any{"entry_id": m.EntryID, "version": app.Version + 1})
+					if app.RoutingRevision == math.MaxInt64 || app.Version == math.MaxInt64 {
+						return ErrConflict
+					}
+					r := tx.Model(&Application{}).Where("id = ? AND version = ?", app.ID, app.Version).Updates(map[string]any{"entry_id": m.EntryID, "version": app.Version + 1, "routing_revision": app.RoutingRevision + 1})
 					if r.Error != nil {
 						return r.Error
 					}
@@ -228,12 +233,29 @@ func ApplyEntries(ctx context.Context, db *gorm.DB, input EntryCatalog, expected
 						return ErrConflict
 					}
 					affected = append(affected, app.ID)
+					touchedSites[app.SiteID] = true
 				}
 			}
 		}
 		for _, app := range state.Applications {
-			if app.EntryID != nil && changed[*app.EntryID] {
+			if !app.Deleted && app.EntryID != nil && changed[*app.EntryID] {
+				if app.RoutingRevision == math.MaxInt64 || app.Version == math.MaxInt64 {
+					return ErrConflict
+				}
+				r := tx.Model(&Application{}).Where("id = ? AND version = ?", app.ID, app.Version).Updates(map[string]any{"version": app.Version + 1, "routing_revision": app.RoutingRevision + 1})
+				if r.Error != nil {
+					return r.Error
+				}
+				if r.RowsAffected != 1 {
+					return ErrConflict
+				}
 				affected = append(affected, app.ID)
+				touchedSites[app.SiteID] = true
+			}
+		}
+		for site := range touchedSites {
+			if e = advanceSiteSafety(tx, site); e != nil {
+				return e
 			}
 		}
 		if len(affected) > 0 {

@@ -20,8 +20,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/edge"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/transportevent"
+	"github.com/google/uuid"
 	"github.com/rancher/remotedialer"
 )
 
@@ -171,7 +173,17 @@ func standaloneApprovedAgent(t *testing.T, publication *standalonePublicationBar
 			if publication != nil {
 				w = &standaloneUpgradeWriter{ResponseWriter: w, barrier: publication}
 			}
-			broker.ServeHTTP(w, r)
+			hello, err := agentmeta.ReadHello(r.Header, testConnectionHello().Info)
+			if err != nil {
+				w.WriteHeader(426)
+				return
+			}
+			ack, err := (agentmeta.Ack{Hello: hello, Nonce: uuid.NewString()}).HeaderValue()
+			if err != nil {
+				w.WriteHeader(426)
+				return
+			}
+			broker.ServeHTTPWithHeaders(w, r, http.Header{agentmeta.AckHeader: []string{ack}})
 		default:
 			w.WriteHeader(404)
 		}
@@ -227,7 +239,7 @@ func standaloneApprovedAgent(t *testing.T, publication *standalonePublicationBar
 	var once sync.Once
 	startupDeadline := time.Now().Add(5 * time.Second)
 	go func() {
-		done <- edge.RunObserved(ctx, cfg, func(event edge.StatusEvent) {
+		done <- edge.RunObservedWithBuild(ctx, cfg, testConnectionHello().Info, func(event edge.StatusEvent) {
 			if event.Status == "connected" {
 				once.Do(func() { close(connected) })
 			}

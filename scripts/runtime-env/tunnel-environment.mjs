@@ -189,7 +189,7 @@ exec setpriv --reuid=${owner.uid} --regid=${owner.gid} --clear-groups --bounding
   if(oidc)await materials.config('starter-'+key,'oidc.json','config:oidc-'+key,{'provider-secret-key-env':'STARTER_PROVIDER_SECRET_KEY','session-key-env':'STARTER_SESSION_KEY',ssrf:policy})
   if(key==='control'){
    Object.assign(env,{STARTER_TUNNEL_CONFIG:'/fixture/tunnel.json'})
-   await materials.config('starter-control','tunnel.json','config:control',{enabled:true,consoleURL:origins.control,applicationHosts:hosts.filter(host=>host!==new URL(origins.control).host),upstreamCAFile:'/fixture/upstream-ca.crt'})
+   await materials.config('starter-control','tunnel.json','config:control',{enabled:true,consoleURL:origins.control,applicationHosts:hosts.filter(host=>host!==new URL(origins.control).host),upstreamCAFile:'/fixture/upstream-ca.crt',agentBundleDirectory:'/release'})
   }
   const environmentResources={STARTER_DATABASE_DSN:'db-app:'+key}
   for(const name of ['STARTER_OBSERVE_TOKEN',...(oidc?['STARTER_PROVIDER_SECRET_KEY','STARTER_SESSION_KEY']:[])]){const id='runtime:'+key+':'+name;materials.secret(id,'starter-'+key,env[name]);environmentResources[name]=id}

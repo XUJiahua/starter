@@ -41,9 +41,11 @@ import (
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/oidchttp"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/passwordauth"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/providers"
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/routecontract"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testfixture"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/edge"
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -557,7 +559,7 @@ func TestDedicatedPostgresWholeRestoreQuarantinesTrust(t *testing.T) {
 	restoreRequire(t, e, "fresh control login")
 	freshReference := tunnel.SessionReference{Kind: "oidc", Reference: freshHandle.TokenHash, ExpiresAt: freshHandle.AbsoluteExpiresAt}
 	cert, ca, roots := restoreCertificate(t)
-	module, e := tunnel.NewModule(ctx, appDB, tunnel.ModuleOptions{ConsoleURL: console, ApplicationHosts: []string{host}, Capture: func(context.Context, *http.Request) (tunnel.SessionReference, error) { return freshReference, nil }, Verify: func(ctx context.Context, ref tunnel.SessionReference) (identity.Principal, error) {
+	module, e := tunnel.NewModule(ctx, appDB, tunnel.ModuleOptions{Build: testfixture.AgentBuild(), ConsoleURL: console, ApplicationHosts: []string{host}, Capture: func(context.Context, *http.Request) (tunnel.SessionReference, error) { return freshReference, nil }, Verify: func(ctx context.Context, ref tunnel.SessionReference) (identity.Principal, error) {
 		verified, _, e := restoredControl.AuthenticateReference(ctx, ref.Reference)
 		if e != nil {
 			return identity.Principal{}, e
@@ -606,9 +608,10 @@ func TestDedicatedPostgresWholeRestoreQuarantinesTrust(t *testing.T) {
 	done := make(chan error, 1)
 	connected := make(chan struct{})
 	var once sync.Once
+	startupDeadline := time.Now().Add(5 * time.Second)
 	go func() {
-		done <- edge.Run(edgeCtx, cfg, func(status string) {
-			if status == "connected" {
+		done <- edge.RunObservedWithBuild(edgeCtx, cfg, testfixture.AgentBuild(), func(event edge.StatusEvent) {
+			if event.Status == "connected" {
 				once.Do(func() { close(connected) })
 			}
 		})
@@ -623,8 +626,42 @@ func TestDedicatedPostgresWholeRestoreQuarantinesTrust(t *testing.T) {
 	})
 	select {
 	case <-connected:
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Until(startupDeadline)):
 		t.Fatal("fresh restored WSS did not connect")
+	}
+	// Management uses the canonical human context obtained by the real local
+	// authentication above. Wait for controller publication via read-only status,
+	// then perform ONE explicit versioned verify (never replay a mutation).
+	management := gin.New()
+	routecontract.Register(management.Group("/api/starter"), module.ManagementRoutes())
+	statusPath := "/api/starter/tenants/alpha/tunnel/agents/" + agent.ID + "/status"
+	var status struct {
+		Data tunnel.AgentStatus `json:"data"`
+	}
+	for {
+		request := httptest.NewRequest("GET", statusPath, nil).WithContext(human)
+		response := httptest.NewRecorder()
+		management.ServeHTTP(response, request)
+		if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &status) != nil {
+			t.Fatal("restored status unreadable")
+		}
+		if status.Data.Online {
+			break
+		}
+		if time.Now().After(startupDeadline) {
+			t.Fatal("restored controller did not publish WSS")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	verifyInput, _ := json.Marshal(tunnel.VerifyInput{AgentVersion: status.Data.AgentVersion, ApprovalVersion: status.Data.ApprovalVersion})
+	verifyRequest := httptest.NewRequest("POST", strings.TrimSuffix(statusPath, "/status")+"/verify", bytes.NewReader(verifyInput)).WithContext(human)
+	verifyResponse := httptest.NewRecorder()
+	management.ServeHTTP(verifyResponse, verifyRequest)
+	var verified struct {
+		Data tunnel.VerificationResult `json:"data"`
+	}
+	if verifyResponse.Code != 200 || json.Unmarshal(verifyResponse.Body.Bytes(), &verified) != nil || verified.Data.State != "admitted" {
+		t.Fatal("fresh restored configuration not explicitly admitted")
 	}
 	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}, DisableKeepAlives: true, DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 		if address != host {

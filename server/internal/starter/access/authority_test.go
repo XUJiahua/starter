@@ -5,11 +5,57 @@ import (
 	"testing"
 
 	. "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access"
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identityadmin"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testfixture"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
+
+func TestAuthorityVersionFencesRealGovernanceRevokeRegrantAndMemberPause(t *testing.T) {
+	f := setup(t)
+	guard := NewGuard(f.db, CRUDSpec("projects"))
+	actor := testfixture.Actor(f.other)
+	read := func() string {
+		t.Helper()
+		d, err := guard.AuthorizeAll(actor, "alpha", []string{"projects.read"})
+		must(t, err)
+		if d.Range() != "own" {
+			t.Fatal("scope changed unexpectedly")
+		}
+		v, err := d.AuthorityVersion()
+		must(t, err)
+		return v
+	}
+	before := read()
+	s := identityadmin.New(f.db, CoreCatalog(), "local", true)
+	admin := testfixture.Actor(f.admin)
+	var member identitystore.Member
+	must(t, f.db.Where("tenant_id = ? AND account_id = ?", "alpha", f.other[4:]).Take(&member).Error)
+	old, err := s.MemberAssignments(admin, "alpha", member.ID)
+	must(t, err)
+	revoked, err := s.SetAssignments(admin, "alpha", member.ID, identityadmin.AssignmentsInput{RoleIDs: []string{}, MemberVersion: member.Version, AssignmentVersion: member.AssignmentVersion, Reason: "controlled real authority ABA revocation"})
+	must(t, err)
+	if _, err = guard.AuthorizeAll(actor, "alpha", []string{"projects.read"}); !errors.Is(err, ErrForbidden) {
+		t.Fatal("real revocation did not revoke")
+	}
+	regranted, err := s.SetAssignments(admin, "alpha", member.ID, identityadmin.AssignmentsInput{RoleIDs: old.RoleIDs, MemberVersion: revoked.Member.Version, AssignmentVersion: revoked.Member.AssignmentVersion, Reason: "controlled real authority ABA regrant"})
+	must(t, err)
+	after := read()
+	if after == before {
+		t.Fatal("regrant restored old authority stamp")
+	}
+	paused, err := s.SetMember(admin, "alpha", member.ID, identityadmin.MemberStateInput{Enabled: false, Version: regranted.Member.Version, AssignmentVersion: regranted.Member.AssignmentVersion, Reason: "controlled real member pause"}, false)
+	must(t, err)
+	if _, err = guard.AuthorizeAll(actor, "alpha", []string{"projects.read"}); !errors.Is(err, ErrForbidden) {
+		t.Fatal("paused member retained authority")
+	}
+	_, err = s.SetMember(admin, "alpha", member.ID, identityadmin.MemberStateInput{Enabled: true, Version: paused.Version, AssignmentVersion: paused.AssignmentVersion, Reason: "controlled real member reactivation"}, false)
+	must(t, err)
+	if read() == after {
+		t.Fatal("member reactivation restored old authority stamp")
+	}
+}
 
 func TestAuthorityVersionChangesWhenEffectivePermissionsReturnToSameRange(t *testing.T) {
 	f := setup(t)

@@ -262,6 +262,7 @@ func TestOnboardingEditAuditRollbackPreservesBothVersions(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	beforeChanges := len(f.changes) // saved target already emitted its safety invalidation
 	if e = f.db.Migrator().DropTable(&audit.Event{}); e != nil {
 		t.Fatal(e)
 	}
@@ -273,7 +274,7 @@ func TestOnboardingEditAuditRollbackPreservesBothVersions(t *testing.T) {
 	if e != nil || current.Setup.Version != saved.Setup.Version || current.Application.Version != saved.Application.Version || current.Application.Title != saved.Application.Title || current.Application.TargetURL != saved.Application.TargetURL {
 		t.Fatal("partial edit survived audit rollback", e)
 	}
-	if len(f.changes) != 0 {
+	if len(f.changes) != beforeChanges || current.Site.SafetyRevision != saved.Site.SafetyRevision {
 		t.Fatal("failed edit invalidated live resources before commit")
 	}
 }

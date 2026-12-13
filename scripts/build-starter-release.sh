@@ -11,7 +11,9 @@ if [[ -n "${STARTER_SOURCE_METADATA:-}" ]]; then
 else
   revision=$(git rev-parse HEAD)
   export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git show -s --format=%ct HEAD)}
-  export STARTER_SOURCE_HASH=""
+  # Direct builds still receive the same finite source fingerprint. Formal
+  # acceptance uses the manager's immutable STARTER_SOURCE_METADATA snapshot.
+  export STARTER_SOURCE_HASH=$(node --input-type=module -e 'import {fingerprint} from "./scripts/runtime-env/source.mjs"; console.log((await fingerprint(process.cwd())).sourceHash)')
 fi
 export STARTER_BUILD_ID=${STARTER_BUILD_ID:-$(REVISION="$revision" python3 -c 'import os,uuid;print(uuid.uuid5(uuid.NAMESPACE_URL,"starter-release:"+os.environ["REVISION"]))')}
 [[ "$STARTER_BUILD_ID" =~ ^[0-9a-f-]{36}$ ]] || exit 1
@@ -53,12 +55,31 @@ for p in source.iterdir():
 PY
 asset_hash=$(sha256sum "$out/assets.json" | cut -d' ' -f1)
 meta_package=github.com/flipped-aurora/gin-vue-admin/server/internal/starter/buildmeta
-(cd server && go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X main.revision=$revision -X $meta_package.Revision=$revision -X $meta_package.BuildID=$STARTER_BUILD_ID -X $meta_package.SourceHash=$STARTER_SOURCE_HASH -X $meta_package.AssetManifestHash=$asset_hash" -o "$out/starterd" ./cmd/starterd)
+edge_package=github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta
+# Build the formatter from this frozen source; no generated source is written.
 (cd server && go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "$out/starterctl" ./cmd/starterctl)
-(cd server && go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X main.revision=$revision" -o "$out/starteredge" ./cmd/starteredge)
+edge_stamp=$("$out/starterctl" agent-build-stamp -revision "$revision" -source-hash "$STARTER_SOURCE_HASH" -build-id "$STARTER_BUILD_ID")
+edge_flags="-X $edge_package.Revision=$revision -X $edge_package.BuildID=$STARTER_BUILD_ID -X $edge_package.SourceHash=$STARTER_SOURCE_HASH -X $edge_package.ReleaseStamp=$edge_stamp"
+(cd server && go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X main.revision=$revision $edge_flags -X $meta_package.Revision=$revision -X $meta_package.BuildID=$STARTER_BUILD_ID -X $meta_package.SourceHash=$STARTER_SOURCE_HASH -X $meta_package.AssetManifestHash=$asset_hash" -o "$out/starterd" ./cmd/starterd)
+(cd server && go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X main.revision=$revision $edge_flags" -o "$out/starteredge" ./cmd/starteredge)
 # Acceptance-only fixture is never copied into the production runtime image.
-(cd server && go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "$out/tunnel-fixture" ./internal/starter/e2e/tunnel)
+(cd server && go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= $edge_flags" -o "$out/tunnel-fixture" ./internal/starter/e2e/tunnel)
 "$out/starteredge" version > "$out/starteredge-version.json"
+GO_RELEASE_VERSION=$(cd server && go env GOVERSION) RELEASE_REVISION="$revision" OUT="$out" python3 - <<'PYAGENT'
+from pathlib import Path
+import hashlib,json,os
+out=Path(os.environ['OUT'])
+version=json.loads((out/'starteredge-version.json').read_text())
+keys=['revision','sourceHash','buildId','goos','goarch','protocol','capability']
+info={k:version[k] for k in keys}
+assert info==dict(zip(keys,[os.environ['RELEASE_REVISION'],os.environ['STARTER_SOURCE_HASH'],os.environ['STARTER_BUILD_ID'],'linux','amd64','starter-tunnel/1','starter-edge-admission/1']))
+assert len(info['revision'])==40 and len(info['sourceHash'])==64 and len(info['buildId'])==36
+binary=out/'starteredge';size=binary.stat().st_size
+assert 0<size<=16*1024*1024,'native agent exceeds unchanged artifact snapshot bound'
+descriptor={'format':'starter-edge-artifact/v1','filename':'starteredge','info':info,'goVersion':os.environ['GO_RELEASE_VERSION'],'size':size,'sha256':hashlib.sha256(binary.read_bytes()).hexdigest()}
+(out/'starteredge-artifact.json').write_text(json.dumps(descriptor,separators=(',',':'))+'\n')
+PYAGENT
+
 "$out/starterctl" advanced-check -manifest "$PWD/contracts/advanced/tunnel.json" > "$out/advanced-check.json"
 cp contracts/advanced/tunnel.json "$out/tunnel.json"
 cp deploy/starter/tunnel-control.example.json deploy/starter/tunnel-edge.example.json deploy/starter/tunnel-grants.sql deploy/starter/Dockerfile.edge "$out/"

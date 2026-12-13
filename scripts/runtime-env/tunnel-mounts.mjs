@@ -120,6 +120,7 @@ export class TunnelMounts {
  async binding(component,binding){
   const directory=this.directory(component),release=this.d.build.releaseDirectory
   const binaries=component==='browser'||component==='idp'||component==='front'||component.startsWith('edge-tls-')||component.startsWith('echo-')?['tunnel-fixture']:component.startsWith('agent-')?['starteredge','tunnel-fixture']:component.startsWith('pg-')?['starterctl','tunnel-fixture']:['starterd','tunnel-fixture']
+  if(component==='starter-control')binaries.push('starteredge','starteredge-artifact.json')
   if(binding.source===directory&&binding.target==='/fixture'&&!binding.rw)return
   if(component==='browser'&&this.d.tunnel?.publicAPT&&binding.source===this.d.tunnel.publicAPT.directory&&binding.target==='/public-apt'&&!binding.rw){const actual=await checkedBrowserAPT(dirname(dirname(this.d.root)));if(!isDeepStrictEqual(actual.files,this.d.tunnel.publicAPT.files))fail('public package provenance changed');for(const name of Object.keys(actual.files)){const bytes=await fs.readFile(join(actual.directory,name));for(const material of this.materials.values())if(privateKinds.has(material.kind)&&hash(bytes)===material.sha256)fail('foreign private material in public package cache');for(const secret of this.secrets.values())if(bytes.includes(Buffer.from(secret.value)))fail('foreign secret in public package cache')}return}
   if(component==='idp'&&binding.source===join(directory,'realm.json')&&binding.target==='/opt/keycloak/data/import/realm.json'&&!binding.rw)return

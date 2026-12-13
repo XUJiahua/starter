@@ -6,6 +6,7 @@
     "strict-tls",
     "tunnel",
     "tunnel-oidc",
+    "agent-native",
     "backend",
     "postgres",
     "frontend",
@@ -67,6 +68,9 @@
       "release"
     ],
     "tunnel-oidc": [
+      "release"
+    ],
+    "agent-native": [
       "release"
     ]
   }

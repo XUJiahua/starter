@@ -545,3 +545,23 @@ test('case browser has no package installation fallback and explicit override pr
  assert.match(explicit.source,/recipe not provided/);assert.equal(Object.hasOwn(explicit,'baseReference'),false)
  await assert.rejects(browserImage(root,{override:'user:password@registry/image',execute:()=>{throw Error('must not inspect')}}),/credential-free/)
 })
+
+test('admission release requires descriptor exact Source Build platform toolchain size and SHA',async t=>{
+ const {loadArtifact}=await import('./runtime-env/artifact.mjs'),{write}=await import('./runtime-env/core.mjs'),p=await temp(t),release=join(p,'release');await fs.mkdir(release)
+ const files=['contracts/advanced/tunnel.json','server/internal/starter/tunnel/agentartifact/bundle.go'].map(path=>({path,mode:420,size:1,sha256:'0'.repeat(64)}))
+ const source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files,sourceHash:hash(JSON.stringify(files))}
+ const manifest={format:'starter-release/v1',revision:source.commit,sourceDateEpoch:1,buildId:'11111111-1111-4111-8111-111111111111',sourceHash:source.sourceHash,toolchain:{go:'go version go1.27.2 linux/amd64'},files:{}}
+ const info={revision:source.commit,sourceHash:source.sourceHash,buildId:manifest.buildId,goos:'linux',goarch:'amd64',protocol:'starter-tunnel/1',capability:'starter-edge-admission/1'}
+ const binary=Buffer.from('finite test bytes; actual ELF inspection is exercised in Go with a real compiled binary')
+ const descriptor={format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:'go1.27.2',size:binary.length,sha256:hash(binary)}
+ const put=async(name,value)=>{const b=Buffer.isBuffer(value)?value:typeof value==='object'?JSON.stringify(value):value;await fs.writeFile(join(release,name),b);manifest.files[name]=hash(b)}
+ for(const name of ['starterd','starterctl','assets.json','runtime-grants.sql','e2e-fixture.py','starter_fixture.py','tunnel.json','tunnel-grants.sql','tunnel-control.example.json','tunnel-edge.example.json'])await put(name,'test fixture')
+ await put('source.json',source);await put('starteredge',binary);await put('starteredge-version.json',{command:'starteredge',...info});await put('starteredge-artifact.json',descriptor)
+ const path=join(release,'manifest.json');await write(path,manifest)
+ assert.equal((await loadArtifact(path)).buildId,manifest.buildId)
+ for(const edit of [d=>{d.info.buildId='22222222-2222-4222-8222-222222222222'},d=>{d.info.sourceHash='0'.repeat(64)},d=>{d.info.goarch='arm64'},d=>{d.filename='../starteredge'},d=>{d.goVersion='go1.0.0'},d=>{d.size++},d=>{d.size=16*1024**2+1},d=>{d.sha256='0'.repeat(64)},d=>{d.unreviewed='extra'}]){
+  const bad=structuredClone(descriptor);edit(bad);await put('starteredge-artifact.json',bad);await write(path,manifest)
+  await assert.rejects(loadArtifact(path),/agent artifact descriptor/)
+ }
+ delete manifest.files['starteredge-artifact.json'];await write(path,manifest);await assert.rejects(loadArtifact(path),/inventory missing starteredge-artifact.json/)
+})
