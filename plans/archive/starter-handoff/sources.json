@@ -1,0 +1,189 @@
+{
+  "source_branch": "docs/starter-handoff-closeout",
+  "source_head": "8bbac60aeded7df918e18f10eb460403599d4978",
+  "archive_base": "12549e95c75d84a3ce117a2c1dd0d67e9f7b8c10",
+  "snapshot_utc": "20261212T161102Z",
+  "note": "Hashes identify original document bytes, including uncommitted working copies. Raw originals are in the private verified backup, not this curated archive. External evidence and ignored resources were not copied or revalidated.",
+  "files": [
+    {
+      "path": "CONTEXT.md",
+      "bytes": 2609,
+      "sha256": "07baa777dbb4fe2baf19a4bf20f9d550723f22b813b0558c57001aa3666e9d86"
+    },
+    {
+      "path": "aiDoc/memory/business/active/starter-handoff-followup.md",
+      "bytes": 1119,
+      "sha256": "8285c0dc6500be08a2cbaac8708a76ad186944525167cb1f9a9b82e46886d263"
+    },
+    {
+      "path": "aiDoc/memory/business/demand-index.md",
+      "bytes": 908,
+      "sha256": "56c4bdd4bab9ca62126e7aa18a6ee3624c0ad994b859da1c8a9db4fbe645f1fe"
+    },
+    {
+      "path": "aiDoc/memory/business/done/starter-module-experience-experiment.md",
+      "bytes": 2624,
+      "sha256": "98dabc99b4701c8257690c06996f411a498fee0b14d8edb5cd376ab99bdc3c7b"
+    },
+    {
+      "path": "aiDoc/memory/business/done/starter-preview-and-e2e.md",
+      "bytes": 2120,
+      "sha256": "42834ff013eac17e56bdbed0ebe9fac9a0b5a5a4df87e5a39b67c9892869e590"
+    },
+    {
+      "path": "aiDoc/memory/business/done/starter-shell-simplification.md",
+      "bytes": 2284,
+      "sha256": "dc99f41b2593d0566e01508a1ad10a39ce3b89f0885f569737e5376fcbdda42b"
+    },
+    {
+      "path": "aiDoc/memory/long-term/visible-progress-and-validation.md",
+      "bytes": 1587,
+      "sha256": "9abb568ac0045229c93cea66f5d7ea5af0356a85449cbf3c4d5ab1573a71ac30"
+    },
+    {
+      "path": "aiDoc/memory/project-memory.md",
+      "bytes": 1173,
+      "sha256": "e8f6dbfb712a20bae0f1c28d5c697643bef1cea62f5b6a1898bb140a19223295"
+    },
+    {
+      "path": "docs/starter/handoff-closeout-task.md",
+      "bytes": 2060,
+      "sha256": "cbf522dc393b34db458b9693a43aa6b3871234a3c2c9d81b10fae4a719eeec41"
+    },
+    {
+      "path": "docs/starter/roadmap.md",
+      "bytes": 703,
+      "sha256": "bb145a25bb84fd2bfe3a4c7feb2f4bcd2bba56078c406af9e2b77cb811797d2f"
+    },
+    {
+      "path": "docs/starter/runtime-dependencies.md",
+      "bytes": 5267,
+      "sha256": "51204ad48a329ff54a7afe4cee7e4015ae8b6966cb1dd152044e7dc58d010444"
+    },
+    {
+      "path": "docs/starter/validation-experiment.md",
+      "bytes": 12886,
+      "sha256": "90f5f2b04f119a9e715872a8355d4f19adfc52c1f921795f5823c8d0abf52123"
+    },
+    {
+      "path": "plans/004-module-application-experiment-report.md",
+      "bytes": 12462,
+      "sha256": "553f87b84626e7666d958adaf78234c5615f11d8737a012999d4fe234fb774bc"
+    },
+    {
+      "path": "plans/004-module-application-experiment.md",
+      "bytes": 19266,
+      "sha256": "35564b30bf7ca9b462c95e7ab4f3111ffd628104f5fdcfcef045d9d6bc5df2c2"
+    },
+    {
+      "path": "plans/005-sustainable-preview-and-e2e-report.md",
+      "bytes": 10959,
+      "sha256": "de745775cd4de476adf68790ccfc90f362bbaac6ab0b0e47c2857c36190af5c6"
+    },
+    {
+      "path": "plans/005-sustainable-preview-and-e2e.md",
+      "bytes": 34713,
+      "sha256": "6fd999b3a757fa75dcb4b62b13736b46fcbb3d92cafeb85ad216a6e0233c837c"
+    },
+    {
+      "path": "plans/006-IMPLEMENTATION-LEDGER.md",
+      "bytes": 4461,
+      "sha256": "ab29f0dd033779aa6cf281e46cd35995c867da0b3321da3898c1e1cdc489d7b0"
+    },
+    {
+      "path": "plans/006-starter-default-experience.md",
+      "bytes": 14833,
+      "sha256": "a48fd772d06893649502c5fa1ff719ddfb0a84a3c884b9b69be13ea4770e2090"
+    },
+    {
+      "path": "plans/007-DELIVERY.md",
+      "bytes": 2895,
+      "sha256": "674fa55adac484a358fde689a38f9dace113c4c3e7112c58d42c0154c3753260"
+    },
+    {
+      "path": "plans/007-IMPLEMENTATION-LEDGER.md",
+      "bytes": 5478,
+      "sha256": "83a3fc3915315f35b481666eeaa5aeb518b76bfdeecba166a2f69d4ad6add7ee"
+    },
+    {
+      "path": "plans/007-REVIEW.md",
+      "bytes": 7082,
+      "sha256": "020ec7df27a61b46d19f4edfcdbabc886a7ba30ccb8abf9539ae5dcaf99fc97d"
+    },
+    {
+      "path": "plans/007-starter-visual-system.md",
+      "bytes": 20210,
+      "sha256": "ca19ec090f521ebc3c96224de1f6e1d8458e01acda1aeb3eaa03c1b06acf6f0f"
+    },
+    {
+      "path": "plans/008-IMPLEMENTATION-LEDGER.md",
+      "bytes": 128411,
+      "sha256": "c7d09a5ce5272bb26dd8c64ccac9d24b67cf97e464e9f065d969feaaf942ea87"
+    },
+    {
+      "path": "plans/008-branding-and-login-update.md",
+      "bytes": 7953,
+      "sha256": "633e85dd4d34e361f5529d1543aa14dcfb1f654c92f4dc578c9a3838fa148503"
+    },
+    {
+      "path": "plans/008-starter-product-experience.md",
+      "bytes": 20006,
+      "sha256": "6d25f384c82abeaf807da98bf381b3e0fb17b421d6b6dbbadbc6b0cf6e609aa1"
+    },
+    {
+      "path": "plans/009-IMPLEMENTATION-LEDGER.md",
+      "bytes": 164796,
+      "sha256": "fe98591537a4151b569b9003a756cba48157ecb9a3ef2a2b08c8b474a420dd19"
+    },
+    {
+      "path": "plans/009-REVIEW.md",
+      "bytes": 9246,
+      "sha256": "fc873b2086fc6eaa24a3c78b358e3c374ba41f6180a03c8d6856be62e9425136"
+    },
+    {
+      "path": "plans/010-IMPLEMENTATION-LEDGER.md",
+      "bytes": 28715,
+      "sha256": "1ee9ed5119ead5cac74c8c32fc74e7ef03dbc59201f891b39dacb0cdbf4697f6"
+    },
+    {
+      "path": "plans/010-ci-throughput.md",
+      "bytes": 9965,
+      "sha256": "f51e0935ef0f33dff35b13da02f38f14c09bc15d4c2468e87b06e424e4989065"
+    },
+    {
+      "path": "plans/011-starter-shell-simplification.md",
+      "bytes": 18104,
+      "sha256": "cdefec9b15ab734f21a179f17d5f5866677537713f9ca06be3996428d274e772"
+    },
+    {
+      "path": "plans/EXPERIMENT-FOLLOWUP.md",
+      "bytes": 7278,
+      "sha256": "e1d5208e379ace2392181a468b1cd1c4ba79b6e9cd50860701ca5eb4ca994743"
+    },
+    {
+      "path": "plans/FRONTEND-MIGRATION-ASSESSMENT.md",
+      "bytes": 8196,
+      "sha256": "d538734ef2c9d2faa5db0d257ce1bed64b3ebe508a741a264970acd3b01e8695"
+    },
+    {
+      "path": "plans/PREVIEW-IMPLEMENTATION-LEDGER.md",
+      "bytes": 42950,
+      "sha256": "9f9673e98a975d028993480df3833774827e0f90e4ab6c954364c36bb26a9585"
+    },
+    {
+      "path": "plans/README.md",
+      "bytes": 3876,
+      "sha256": "17d5272b847e4ffdc987a2282d45f54cd67388bc7bbe4cd8b518cc8b4ff960c3"
+    },
+    {
+      "path": "plans/TUNNEL-ADVANCED-MODULE-FEASIBILITY.md",
+      "bytes": 10569,
+      "sha256": "7495223015348b7e2018b947f905e47046f23f9085176f66f1fa35f9b6a0e4c4"
+    },
+    {
+      "path": "plans/VISUAL-PROTOTYPE-LEDGER.md",
+      "bytes": 6742,
+      "sha256": "001274527fd9fff664340891d87eb723e40370c62886f9f9b6b0b3e3d6e00c58"
+    }
+  ]
+}

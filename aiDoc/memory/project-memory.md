@@ -22,6 +22,8 @@
 
 ## 读取建议
 
+界面迭代先读[可见产品进展与适度验证](long-term/visible-progress-and-validation.md)。
+
 1. 先看 `long-term/` 中与用户偏好、协作方式相关的内容
 2. 再看 `business/` 中当前活跃或已完成的业务需求记录
 3. 如果某条业务需求已经演变为稳定规则，再回写到 `long-term/` 或对应模块文档

@@ -1,10 +1,13 @@
 # Starter 设计与实施记录
 
-当前交付基线 `b1fe4e6f28c833450c38dcab9b7f9512b0cf4eaa`；2026-12-06。
+接手以 [Starter 总览](../docs/starter/README.md)及当前维护手册为准。
+原交接分支的 [实验与决策归档](archive/starter-handoff/README.md)保留 004/005 结论、006–011 合并事实与证据边界。
+
+以下早期设计的历史基线 `b1fe4e6f28c833450c38dcab9b7f9512b0cf4eaa`；2026-12-06。
 统一业务应用已由 [PR #19](https://github.com/XUJiahua/gin-vue-admin-v2/pull/19)交付，
 独立运行时/受限本地RBAC已由 [PR #20](https://github.com/XUJiahua/gin-vue-admin-v2/pull/20)交付；
 [该main CI](https://github.com/XUJiahua/gin-vue-admin-v2/actions/runs/47656515587)为14/14成功。
-接手使用 [当前交接](../docs/starter/handoff.md)与docs/starter当前维护文档；以下方案与review保留设计过程，不代表尚未实现。
+[早期交接](../docs/starter/handoff.md)保留为历史快照；接手使用 docs/starter 当前维护文档；以下方案与review保留设计过程，不代表尚未实现。
 
 | 文档 | 状态 |
 | --- | --- |

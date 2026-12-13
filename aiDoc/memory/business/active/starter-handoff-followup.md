@@ -1,21 +1,21 @@
-# Starter 交接后续
+# Starter 交接后续（已退休）
 
-- 来源：用户要求同步交接资料，并质疑再建“对话平台”的复杂度。
-- 更新：2026-12-06（Asia/Shanghai）；本条记录当前阶段，不代表新业务/平台建设已启动。
-- 当前代码基线：b1fe4e6f28c833450c38dcab9b7f9512b0cf4eaa；#19统一业务应用、#20独立运行时/受限本地RBAC均已合并。
-- 该main实际CI：14/14成功；代码与隔离验收已交付，真实业务/部署/容量仍待验证。
-- 单一交接入口：[当前交接](../../../../docs/starter/handoff.md)；
-  协调记录：[Issue #14](https://github.com/XUJiahua/gin-vue-admin-v2/issues/14)。
-- 当前约束：Go/Gin/GORM + Vue/Element Plus，保留上游Go module名称；许可证/署名/品牌按当前任务维护，不设不可改或必须展示保护；独立worktree、普通源码、PR/review/CI；不直接推main。
-- 当前格式：v3 bundle/base lock、tenant-permissions-v1；生成8文件、28+14角色断言，两当前下游共84项；历史112/112与旧npm计数不作为现状。
-- 已有共享access/audit、动态业务角色/矩阵/绑定、固定行政profile、显式Manager；旧“公共授权/审计待抽取”不再是准确待办。
-- 建议而非已批准实施：先用现有对话/Coding Agent、Git/PR/CI与交付脚本完成真实业务试点，技术人员负责审阅/部署；
-  根据实际重复步骤补薄自动化，完整对话平台不作为Starter前置。
-- 用户本轮授权为资料同步；不合并/部署、不关闭旧PR、不新增Agent控制面。
-- 独立库存实验#18仍Draft/DO NOT MERGE：领域80/80经两次修复通过，整体CI12/14失败，未合入当前main。
+2026-12-13。用户授权保全原协调分支，再从最新 main 筛选归档并关闭旧 PR17。
+旧 `docs/starter-handoff-closeout` 不再作为开发或当前产品接手入口。
+原分支、工作区、Git 历史及 36 份独有/未提交文档均保留；没有删除数据库、预览、密钥、制品或外部证据。
 
-## 历史上下文
+归档基于 main `12549e95c75d84a3ce117a2c1dd0d67e9f7b8c10`，
+[归档入口](../../../../plans/archive/starter-handoff/README.md)收录 004/005 实验教训、
+006–011 关键决策、已核对合并状态与原件 SHA256 清单。
+[长期偏好](../../long-term/visible-progress-and-validation.md)保留可见进展与适度验证要求。
+归档交付通过独立分支/PR 审阅，不表示已合入 main 或已部署。
 
-早期d358e38b基线的接手修复、#1–#13阶段链、pnpm统一与嵌入式交付已集成；不再逐阶段重做。
-只支持当前安装与追加迁移，不恢复历史产品/旧role/旧receipt兼容；旧SQL字节与原始证据保留。
-真实staging仍需目标/secret引用/备份责任人；不猜测部署环境。
+历史来源为 [Issue14](https://github.com/XUJiahua/starter/issues/14)与
+[PR17](https://github.com/XUJiahua/starter/pull/17)。此文件路径为兼容旧引用保留，任务在需求索引归 Done。
+旧固定授权/Manager/profile/generation、工具链、生成计数及未合并状态不作为当前契约。
+当前行为从 [Starter 总览](../../../../docs/starter/README.md)及维护手册接手；
+[handoff](../../../../docs/starter/handoff.md)的 2026-12-06 正文保留为历史快照。
+
+本次纯文档，本地验证为 diff、链接、一致性、bundle 及文档快照哈希；
+未重跑历史 runtime、PG、Keycloak、浏览器或完整 verify，未重新证明原外部证据。
+最终提交、CI 实际状态、旧 PR 关闭结果与私有备份位置记录在归档 PR 中。

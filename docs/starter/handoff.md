@@ -1,6 +1,8 @@
-# Starter 当前交接
+# Starter 交接历史快照（2026-12-06）
 
-本文件是当前代码状态与后续建议的版本化入口；协调与后续更新见 [Issue #14](https://github.com/XUJiahua/gin-vue-admin-v2/issues/14)。历史任务/设计/实验保留原始证据，以本文件的明确基线区分现状。
+本文件正文冻结于下述早期基线，旧身份模型、计数、待办和未实现状态不代表当前产品。
+接手使用 [Starter 总览](README.md)、[架构](architecture.md)与[操作](operations.md)。
+后续实验与合并事实见[交接归档](../../plans/archive/starter-handoff/README.md)；原协调入口为 [Issue #14](https://github.com/XUJiahua/starter/issues/14)。
 
 ## 当前交接状态（2026-12-06，Asia/Shanghai）
 
