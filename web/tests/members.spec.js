@@ -87,3 +87,35 @@ test('fault-injected-live committed membership create with gateway 502 keeps the
   expect(writes).toBe(1)
   expect((await json(page.request, tenantBase + '/members', headers)).filter(row => row.accountId === account.id)).toHaveLength(1)
 })
+
+test('fault-injected-live member state waits for row reload before the next audited action', async ({ page }) => {
+  const headers = await signIn(page, 'alice', '/starter/members?tenant=alpha')
+  const account = await freshAccount(page, headers, 'pending')
+  const member = await json(page.request, tenantBase + '/members', headers, 'post', { accountId: account.id, roleIds: [], reason: 'prepare pending state regression' })
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await memberRow(page, account.displayName).getByRole('button', { name: '成员详情' }).click()
+  const drawer = page.getByRole('dialog', { name: '成员详情', exact: true })
+  let release, arrived, held = false, completed = false
+  const pending = new Promise(resolve => { release = resolve }), reached = new Promise(resolve => { arrived = resolve })
+  const pattern = '**/api/starter/tenants/alpha/members?*'
+  await page.route(pattern, async route => {
+    if (held || route.request().method() !== 'GET') return route.continue()
+    held = true
+    const response = await route.fetch(); expect(response.status()).toBe(200)
+    arrived(); await pending; await route.fulfill({ response })
+  })
+  const changing = memberState(page, drawer, '停用成员').then(() => { completed = true })
+  try {
+    await reached
+    await expect(drawer.getByRole('button', { name: '启用成员', exact: true })).toBeDisabled()
+    expect((await json(page.request, tenantBase + '/members', headers)).find(row => row.id === member.id).enabled).toBe(false)
+    // A browser round trip flushes the helper's confirmation-click promise.
+    await page.evaluate(() => document.documentElement.tagName)
+    expect(completed, 'state action must not return while its row reload is pending').toBe(false)
+  } finally {
+    release(); await changing; await page.unrouteAll({ behavior: 'wait' })
+  }
+  await expect(drawer.getByRole('button', { name: '启用成员', exact: true })).toBeEnabled()
+  await memberState(page, drawer, '启用成员')
+  expect((await json(page.request, tenantBase + '/members', headers)).find(row => row.id === member.id).enabled).toBe(true)
+})

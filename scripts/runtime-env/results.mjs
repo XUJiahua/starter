@@ -1,6 +1,7 @@
 // Reporting classification never changes test selection or assertions.
 const mockedProjects=new Set(['frontend-integration','presentation'])
 const injectedTitles=new Set([
+ 'fault-injected-live member state waits for row reload before the next audited action',
  'fault-injected-live tunnel keyboard focus canonical navigation and lost registration response',
  '008-B fault-injected-live delayed login chrome still opens the mobile language control',
  '008-B fault-injected-live configured logo 404 falls back in both public consumers',
