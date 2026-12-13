@@ -26,3 +26,5 @@ export const saveSetup = (tenant, input) => request({ url: `${base(tenant)}/setu
 export const editSetup = (tenant, id, input) => request({ url: `${base(tenant)}/setups/${encodeURIComponent(id)}`, method: 'patch', data: input })
 
 export const diagnoseApplication = (tenant, id, signal) => request({ url: `${resource(tenant, 'applications', id)}/diagnostics`, signal })
+
+export const getApplication = (tenant, id, signal) => request({ url: resource(tenant, 'applications', id), signal })

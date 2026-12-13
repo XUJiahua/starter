@@ -54,7 +54,7 @@ export async function startTunnel(manager,d,request){
  const networks={};for(const key of ['public','control','edge-a','edge-b','egress-a','egress-b','browser-setup'])networks[key]=await resources.network(key,{internal:key!=='public'})
  const materials=new TunnelMaterials(d);resources.materials=materials
  await materials.initialize({front:hostNames,...(oidc?{idp:['idp.tunnel.test']}:{}),'edge-a':['app-a.internal'],'edge-b':['app-b.internal'],'pg-control':['pg-control','localhost','127.0.0.1'],'pg-a':['pg-a','localhost','127.0.0.1'],'pg-b':['pg-b','localhost','127.0.0.1']})
- const people={};for(const name of ['alice','reader','manager','connector','foreignowner','operator','nomember','unbound','governor'])people[name]={sub:uuid(),username:'tunnel-'+name,password:random()}
+ const people={};for(const name of ['alice','reader','manager','connector','foreignowner','operator','nomember','unbound','governor',...(!oidc?['preparer','registrar']:[])])people[name]={sub:uuid(),username:'tunnel-'+name,password:random()}
  const config={runtimeEnvironments:{},format:'starter-tunnel-private/v1',authentication:profile.authentication,instanceId:d.instanceId,allocationId:d.allocationId,source:d.source,buildId:b.buildId,origins,people,clients:{},databases:{},subjects:{control:{},a:{},b:{}},fixtureOperators:{}}
  if(oidc){
  Object.assign(config,{realm:'tunnel-'+d.dataset.datasetId,realmId:uuid(),idpAdmin:{username:'task-admin',password:random()}})
@@ -101,7 +101,7 @@ export async function startTunnel(manager,d,request){
   for(const name of ['runtime-grants.sql',...(key==='control'?['tunnel-grants.sql']:[])])await resources.exec(ref,['psql','-X','-U','operator','-d','business','-v','ON_ERROR_STOP=1','-v','app_role=app'],{input:await fs.readFile(releasePath(b,name))})
   config.databases[key]={containerId:ref.id,dataDirectory,ownerDSN,appDSN,systemIdentifier:(await sql('SELECT system_identifier FROM pg_control_system();')).toString().trim(),objectIdentity:(await sql("SELECT datname||':'||oid FROM pg_database WHERE datname='business' UNION ALL SELECT rolname||':'||oid FROM pg_roles WHERE rolname IN ('owner','app') ORDER BY 1;")).toString()}
   config.fixtureOperators[key]={temporary:random(),password:random()};config.fixtureOperators[key].subject=await seedDatabase(resources,ref,key,ownerDSN,config.fixtureOperators[key]);delete config.fixtureOperators[key].temporary
-  if(!oidc)for(const name of key==='control'?Object.keys(people):['alice','connector']){
+  if(!oidc)for(const name of key==='control'?Object.keys(people).filter(name=>!['preparer','registrar'].includes(name)):['alice','connector']){
    const person=people[name],result=JSON.parse(await resources.exec(ref,['/release/tunnel-fixture','-identity-stdin'],{environment:{STARTER_DATABASE_DSN:ownerDSN,FIXTURE_OPERATOR_PASSWORD:config.fixtureOperators[key].password,FIXTURE_PERSONA_PASSWORD:person.password},input:JSON.stringify({mode:'identity',identity:{action:'local-persona',component:key,name}})}))
    if(!/^gva:[a-f0-9-]{36}$/.test(result.subject))fail('local fixture persona identity missing')
    config.subjects[key][name]=result.subject

@@ -31,6 +31,7 @@ type Change struct {
 	Generation, Version  int64
 	DisplayOnly          bool
 	SafetyRevision       int64
+	ApprovalRevision     int64
 }
 type ServiceOptions struct {
 	ConsoleURL   string

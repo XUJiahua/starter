@@ -189,6 +189,10 @@ func TestAgentApprovalVersionedWithdrawalAndOfflineResets(t *testing.T) {
 	if err = f.s.revokeApproval(f.alice, "alpha", agent.ID, approval.Version); err != nil {
 		t.Fatal(err)
 	}
+	change := f.changes[len(f.changes)-1]
+	if change.Resource != "approvals" || change.ID != agent.ID || change.SiteID != site.ID || change.Generation != agent.Generation || change.ApprovalRevision != approval.Version+1 {
+		t.Fatal("withdrawal event not bound to committed agent generation and approval revision")
+	}
 	id := AgentIdentity{TenantID: "alpha", SiteID: site.ID, AgentID: agent.ID, Generation: agent.Generation}
 	if _, err = f.s.approvedConfig(context.Background(), id, hello); err == nil {
 		t.Fatal("withdrawn approval usable")
@@ -215,5 +219,31 @@ func TestAgentApprovalVersionedWithdrawalAndOfflineResets(t *testing.T) {
 	retained, err := f.s.GetAgent(f.alice, "alpha", agent.ID)
 	if err != nil || retained.CredentialHash == "" || retained.Generation != agent.Generation {
 		t.Fatal("profile reset destroyed unrelated registration")
+	}
+}
+
+func TestAgentApprovalWithdrawalAuditRollbackDoesNotPublishChange(t *testing.T) {
+	f, _, agent, _ := registeredApprovalFixture(t)
+	start, err := f.s.captureApproval(f.alice, "alpha", agent.ID, VerifyInput{agent.Version, 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	approved, err := f.s.commitApproval(f.alice, start, testConnectionHello(), func() bool { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseline := len(f.changes)
+	if err = f.db.Migrator().DropTable(&audit.Event{}); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.s.revokeApproval(f.alice, "alpha", agent.ID, approved.Version); err == nil {
+		t.Fatal("unaudited withdrawal committed")
+	}
+	var current agentApproval
+	if err = f.db.Where("agent_id = ?", agent.ID).Take(&current).Error; err != nil || !current.Approved || current.Version != approved.Version {
+		t.Fatal("failed withdrawal did not roll back")
+	}
+	if len(f.changes) != baseline {
+		t.Fatal("rollback published withdrawal event")
 	}
 }

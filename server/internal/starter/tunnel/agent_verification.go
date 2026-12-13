@@ -14,13 +14,14 @@ import (
 )
 
 type VerificationResult struct {
-	State           string `json:"state"`
-	Code            string `json:"code"`
-	Stage           string `json:"stage"`
-	RequestID       string `json:"requestId"`
-	NextAction      string `json:"nextAction"`
-	AgentVersion    int64  `json:"agentVersion"`
-	ApprovalVersion int64  `json:"approvalVersion"`
+	State                string `json:"state"`
+	Code                 string `json:"code"`
+	Stage                string `json:"stage"`
+	RequestID            string `json:"requestId"`
+	NextAction           string `json:"nextAction"`
+	AgentVersion         int64  `json:"agentVersion"`
+	ApprovalVersion      int64  `json:"approvalVersion"`
+	FailureApplicationID string `json:"failureApplicationId,omitempty"`
 }
 
 func (m *Module) approvedConnection(ctx context.Context, app Application) (connectionSnapshot, error) {
@@ -120,7 +121,8 @@ func (m *Module) verifyAgent(parent context.Context, tenant, id string, input Ve
 		if code != "target_reachable" {
 			result.Code = code
 			result.Stage = stage
-			result.NextAction = "run_local_diagnose"
+			result.NextAction = "diagnose_failed_application"
+			result.FailureApplicationID = app.ID
 			return result, nil
 		}
 	}
@@ -143,15 +145,7 @@ func (m *Module) verifyAgent(parent context.Context, tenant, id string, input Ve
 }
 
 func (m *Module) unapproveAgent(ctx context.Context, tenant, id string, version int64) error {
-	agent, err := m.service.GetAgent(ctx, tenant, id)
-	if err != nil {
-		return err
-	}
-	if err = m.service.revokeApproval(ctx, tenant, id, version); err != nil {
-		return err
-	}
-	m.changed(Change{Resource: "applications", SiteID: agent.SiteID})
-	return nil
+	return m.service.revokeApproval(ctx, tenant, id, version)
 }
 
 // Only an authorized, fixed DB target may reach this method. No request-supplied

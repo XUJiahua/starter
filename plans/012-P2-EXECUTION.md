@@ -363,3 +363,65 @@ root service CLI、三步向导与原UI case续段、独占原生job接缝。Sou
 完整本地/PG/全CI缺口保持，旧nested本机race未明。无新fixture/后台进程资源需停止；
 Go/Node局部临时fixture已自行清理；本任务0700 root保留0600日志和失败证据。后续从此
 checkpoint继续反馈，不把其当P2通过或P0–P7完成。
+
+
+## 385 checkpoint 独立双轴 review 集中修复
+
+父汇总原Standards/Spec对4dd..385只读源码审查：R1迟到撤准入回调未绑定已commit批准
+修订，会清新proof/取消新长流；R2下载与credential互补人员无法显式确认他人准备并
+继续材料；R3完整目标失败仅有限code无失败app引用，当前setup正常时诊断错目标。
+本轮只修这三项；对应版本fencing/审计与P2-01/04、AC12、P2-07/完整目标故障闭环。
+不改agent停用/换代、第三方旧探针、原11+9/180秒/预算或P1。schema无新增DDL；原
+canonical/逐动作权限和事务审计不变，失败引用不授diagnostics/read或暴露地址。
+
+先真实SQLite提交顺序/实际WSS+长流barrier红→绿，绑定撤准入commit的agent/generation/
+approval修订，保留旧批准流真实终止；新批准与新流不受迟到事件影响。R2补互补真实
+persona来源及原UI case回归；R3补A正常/B故障引用、独立diagnostics授权和修正/有权停用
+后完整重验。UI新增真实browser未执行仍明确待运行，不用静态测试充作browser。
+本轮命令只相关Go/race/vet、Node安全/语法与UI lint；不全gate/push/新资源/反复budget。
+集中修复后单一clean增量；可规划既有ci-lanes: agent-native,tunnel，仅供review通过后
+诊断，依赖release由原resolveJobs补齐；当前不触发CI，不是合并证据。
+
+
+### 三项集中修复结果与证据归属（待增量复审）
+
+R1：revoke在同事务审计成功后，由service既有OnChange交付精确agent/site/generation与
+已commit approvalRevision事件，不再借application/siteRevision0作通配。活动请求记录
+捕获的approvalVersion，只终止该代旧批准流；连接单独单调approval floor拒绝旧发布，
+不推进通用配置fence误伤后来commit/publication，不清较新proof。设备停用/换代不改。
+实际TLS/WSS/旧与新长流、真实SQLite COMMIT后barrier：原385红为“late withdrawal
+ erased newer committed connection proof”（3.077s），修复后旧流终止而新流实际继续，
+定向绿4.045s。另测错site/gen、重复迟到事件、旧publication、后来commit未publication
+及audit rollback不通知/持久状态回滚；原in-flight withdrawal与commit-before-publication
+竞争回归保留。不是只比较内存字段或修改第三方协议探针。
+
+R2：明确准备确认移出artifact分支，credential人员可确认本人/有权同事已完成准备，
+默认未勾选、不持久化、不自动grant/发材料。新增core-only preparer/registrar有限真实
+persona，均仅关联tenant read加一个独立artifact/credential key，无owner/CRUD/probe/
+verify/connect；只原UI case用时显式私有fixture治理再真实密码登录，不增加其他case
+开户负担或OIDC realm人员。服务级两位真实本地Principal经正式角色/分配验证互补权限；
+真实browser代码断言准备人不能rotate、凭据人不能下载、准备未确认不发材料，确认后
+签发并私有CLI注册，再换有权验证者继续；未运行，不把服务测试当browser通过。
+
+R3：完整read/probe检查之后才返回失败applicationId与固定nextAction，不返回地址/IP/
+原异常；未登录/无全集权限仍整体拒绝，diagnostics另查权。UI不再把B失败诊断成setup A：
+重新按现有application GET查当前可见owner/title以显示动作，diagnostic endpoint独立
+canonical+read+diagnostics；不可见/缺权限只交接失败UUID，不fallback到A。实际WSS测试
+A健康/B本机ACL拒绝，原385红为缺失败B引用（2.677s），修复后明确B、缺diag拒绝、显式
+有权停用B后完整集准入、撤probe后无引用泄露。原UI case续段加入实际B故障→B诊断→
+明确停用→完整重验，原11+9及180秒不变，browser未运行。
+
+开发过程另保留review-r3-green.log一次“first target not actually healthy”前置失败，
+该次未记录code/stage，不能归因于本次需求或伪称根因已修复；增加有限code/stage/
+capacity区分字段后的最小诊断同例通过，随后三项集中定向race9.384s、含audit/既有
+竞争/完整集与互补权限的受影响race44.746s均通过，未放宽deadline/重试断言。后续若
+现场重现按已有有限字段定位，原失败保留不覆盖。此记录与旧nested本机race分别归属。
+
+实际命令：`go -C server test -race ./internal/starter/tunnel -run`限本节AgentApproval/
+ApprovalWithdrawalFloor/ModuleDelayedWithdrawal/ExplicitWithdrawal/CommittedApproval/
+VerificationReferences/PreparationAndCredentialHandoff/DelayedSafetyChange；相关包vet、
+Node语法/原profile与attribution回归、修改Vue/API的eslint通过（详私有logs/review-*）。
+本机未重核budget、未创建受管build/fixture/browser/native/PG、未全gate/CI。Go/Node
+局部临时fixture均自身清理，日志/原红证据保留0600。旧P1及human preview不操作。
+后续新固定提交规划`ci-lanes: agent-native,tunnel`，原resolveJobs给release/tunnel/
+agent-native；当前不push，先由父安排385..新HEAD增量复审，partial仍非merge证据。

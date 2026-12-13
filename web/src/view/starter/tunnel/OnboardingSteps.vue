@@ -31,8 +31,9 @@
         <p>已有有效运行凭据可以保留；普通重启或同批二进制升级不需要重新注册。新增目标时，在本机保留其他批准规则并追加所需 ACL，不能用单目标样例覆盖现有配置。</p>
         <p>配置样例：<code>{{ preparation.config.caFile }}</code> 为控制面 CA，运行凭据使用独立私有文件 <code>{{ preparation.config.credentialFile }}</code>。文件和凭据都应由本机操作者按交付步骤设置权限。</p>
         <details v-if="preparation.artifact"><summary>Ubuntu 24.04 / systemd 本机安装步骤（原生 runner 待验）</summary><p>首次安装 version=0；已有安装先 stop，并使用 status 返回的精确版本，保留有效凭据。准备不会启动服务、签发材料或注册。未知结果先 status，不自动重放 install。安装助手最多保留两个 slot；未发布失败目录按 status 的精确 slot 引用清理，未知文件拒绝清理。</p><pre class="tunnel-command"><code>{{ installCommands }}</code></pre><p>当前共享控制宿主不提供本机安装试运行。请只在自己明确授权的 Agent 主机执行；原生 systemd 支持尚待独占 runner 验证，不能用容器结果替代。</p></details>
-        <div class="tunnel-checkbox"><input :id="`${id}-prepared`" v-model="localPrepared" name="localPrepared" type="checkbox" :disabled="!usable || busy" /><label :for="`${id}-prepared`">已在 Agent 主机完成下载校验、CA、ACL 与运行准备</label></div>
       </template>
+      <div v-if="can('agents', 'credential', setup.agent)" class="tunnel-checkbox"><input :id="`${id}-prepared`" v-model="localPrepared" name="localPrepared" type="checkbox" :disabled="!usable || busy || reading || !!unknown" /><label :for="`${id}-prepared`">我已核对本人或有权同事完成本机下载校验、CA、ACL 与运行准备</label></div>
+      <p v-if="can('agents', 'credential', setup.agent)">准备可由有下载权限的同事完成；此确认不会授予下载权限或自动确认准备，也不会自动签发材料。</p>
       <el-button native-type="button" :disabled="busy || !available" @click="changeStep(2)">下一步：注册与上线</el-button>
     </article>
     <article v-if="step === 2">
@@ -55,8 +56,9 @@
       <p v-if="!can('agents', 'verify', setup.agent)">需要指定验证及完整目标读取/探测权限。请将设备标识 <EntityId :value="setup.agent.id" /> 交给有权同事；来源登录或租户所有者名称都不会替代这些权限。</p>
       <p v-if="verification">{{ verification.state === 'admitted' ? '当前连接已验证。' : '仍待验证。' }} {{ verification.code }} / {{ verification.stage }}；关联标识 <EntityId :value="verification.requestId" />。</p>
       <p v-if="verification && verification.state !== 'admitted'">请在 Agent 主机对已批准目标运行 starteredge diagnose，按有限 code/stage 修正本机 ACL、DNS 或 TLS，再显式验证。诊断不会自动放宽规则。</p>
-      <p v-if="diagnosis">诊断：{{ diagnosis.code }} / {{ diagnosis.stage }}；关联标识 <EntityId :value="diagnosis.requestId" />。{{ diagnosis.reachable ? '目标可达；业务健康仍需单独检查。' : '按本机诊断核对已批准目标，不自动扩大 ACL。' }}</p>
-      <div class="tunnel-actions"><el-button v-if="can('applications', 'diagnostics', setup.application)" native-type="button" :disabled="!usable || busy || reading || !!unknown" @click="diagnose">查看分层诊断</el-button><el-button v-if="can('agents', 'verify', setup.agent)" native-type="button" :disabled="!usable || busy || reading || !!unknown || !status?.online" @click="verify">指定验证并准入</el-button><el-button v-if="can('applications', 'connect', setup.application)" native-type="button" type="primary" :disabled="!usable || busy || reading || !!unknown || status?.state !== 'admitted'" @click="launch">打开应用</el-button></div>
+      <div v-if="verification?.failureApplicationId" class="tunnel-failure" role="group" aria-label="失败应用"><p>站点完整目标集中的失败应用：<EntityId :value="verification.failureApplicationId" /><span v-if="failureApplication"> · {{ failureApplication.title }}</span>。当前接入应用正常也不能略过它。</p><p v-if="!diagnosticTarget || !can('applications', 'diagnostics', diagnosticTarget)">需要该应用的独立诊断权限；请将此标识交给有权同事核对、修正，或由有权人员明确停用故障目标后重新验证。</p></div>
+      <p v-if="diagnosis">诊断应用：<EntityId :value="diagnosis.applicationId" />；诊断：{{ diagnosis.code }} / {{ diagnosis.stage }}；关联标识 <EntityId :value="diagnosis.requestId" />。{{ diagnosis.reachable ? '目标可达；业务健康仍需单独检查。' : '按本机诊断核对已批准目标，不自动扩大 ACL。' }}</p>
+      <div class="tunnel-actions"><el-button v-if="diagnosticTarget && can('applications', 'diagnostics', diagnosticTarget)" native-type="button" :disabled="!usable || busy || reading || !!unknown" @click="diagnose">{{ verification?.failureApplicationId ? '查看失败应用诊断' : '查看分层诊断' }}</el-button><el-button v-if="can('agents', 'verify', setup.agent)" native-type="button" :disabled="!usable || busy || reading || !!unknown || !status?.online" @click="verify">指定验证并准入</el-button><el-button v-if="can('applications', 'connect', setup.application)" native-type="button" type="primary" :disabled="!usable || busy || reading || !!unknown || status?.state !== 'admitted'" @click="launch">打开应用</el-button></div>
       <p>短断线后先复验固定批准目标再恢复；目标或安全配置变化需要重新批准，不重放原业务写入。边缘业务应用仍使用自己的认证与权限。</p>
       <el-button native-type="button" :disabled="busy" @click="changeStep(2)">返回注册与上线</el-button>
     </article>
@@ -69,16 +71,17 @@ import EntityId from '@/components/starter/EntityId.vue'
 import { canAct } from '@/starter/permissions'
 import { session } from '@/starter/session'
 import { confirmAction, errorText, usePageContext, usePageLoader } from '@/starter/page'
-import { agentPreparation, agentArtifact, agentStatus, registrationStatus, rotateAgent, verifyAgent, launchApplication, diagnoseApplication } from '@/api/starter/tunnel'
+import { agentPreparation, agentArtifact, agentStatus, registrationStatus, rotateAgent, verifyAgent, launchApplication, diagnoseApplication, getApplication } from '@/api/starter/tunnel'
 import EnrollmentDialog from './EnrollmentDialog.vue'
 const props = defineProps({ setup: { type: Object, required: true }, blocked: Boolean })
 const emit = defineEmits(['dirty'])
 const { tenant, principal, available } = usePageContext(), id = useId()
 const step = ref(1), stepHeading = ref(null), errorSummary = ref(null), materialDialog = ref(null)
-const preparation = ref(null), status = ref(null), registration = ref(null), verification = ref(null), diagnosis = ref(null)
+const preparation = ref(null), status = ref(null), registration = ref(null), verification = ref(null), diagnosis = ref(null), failureApplication = ref(null)
 const busy = ref(false), reading = ref(false), unknown = ref(''), error = ref(''), message = ref('')
 const cidr = ref(''), localACL = ref(false), localPrepared = ref(false), artifactChecked = ref(false)
 const steps = [{ id: 1, title: '下载与本机准备' }, { id: 2, title: '注册与上线' }, { id: 3, title: '指定验证与访问' }]
+const diagnosticTarget = computed(() => verification.value?.failureApplicationId ? (failureApplication.value?.id === verification.value.failureApplicationId ? failureApplication.value : null) : props.setup.application)
 const usable = computed(() => available.value && !props.blocked)
 const preparationAction = computed(() => `/api/starter/tenants/${encodeURIComponent(tenant.value)}/tunnel/setups/${encodeURIComponent(props.setup.setup.id)}/preparation`)
 const can = (kind, action, row) => canAct('tunnel', `${kind}.${action}`, row)
@@ -149,11 +152,22 @@ async function issueMaterial(event) {
 async function verify() {
   if (!can('agents', 'verify', props.setup.agent) || !status.value?.online) return
   const input = { agentVersion: status.value.agentVersion, approvalVersion: status.value.approvalVersion }
-  await action(signal => verifyAgent(tenant.value, props.setup.agent.id, input, signal), async (result, own) => { const current = await agentStatus(tenant.value, props.setup.agent.id, own.abort.signal); if (owns(own)) { verification.value = result.data; status.value = current.data } }, 'verify')
+  await action(signal => verifyAgent(tenant.value, props.setup.agent.id, input, signal), async (result, own) => {
+    const current = await agentStatus(tenant.value, props.setup.agent.id, own.abort.signal)
+    if (!owns(own)) return
+    verification.value = result.data; status.value = current.data; failureApplication.value = null; diagnosis.value = null
+    if (result.data.failureApplicationId) {
+      // The finite reference is only a selector. Read and diagnostics each use
+      // their own live server authorization; never infer B's owner from setup A.
+      try { const failed = await getApplication(tenant.value, result.data.failureApplicationId, own.abort.signal); if (owns(own) && failed.data.siteId === props.setup.site.id) failureApplication.value = failed.data }
+      catch { if (owns(own)) message.value = '无法确认失败应用的当前可见信息，请凭失败标识交接核对；不会改为诊断当前应用。' }
+    }
+  }, 'verify')
 }
 async function diagnose() {
-  if (!can('applications', 'diagnostics', props.setup.application)) return
-  await action(signal => diagnoseApplication(tenant.value, props.setup.application.id, signal), result => { diagnosis.value = result.data })
+  const target = diagnosticTarget.value
+  if (!target || !can('applications', 'diagnostics', target)) return
+  await action(signal => diagnoseApplication(tenant.value, target.id, signal), result => { diagnosis.value = { ...result.data, applicationId: target.id } })
 }
 const installCommands = computed(() => {
   if (!preparation.value?.artifact) return ''
@@ -181,7 +195,7 @@ async function launch() {
   await action(() => launchApplication(tenant.value, props.setup.application), response => { const url = new URL(response.data.entryURL); if (url.protocol !== 'https:' || url.host !== props.setup.application.publicHost || url.pathname !== '/_starter/entry' || url.username || url.password) throw new Error('应用入口与批准主机不匹配'); popup.location.replace(url.href); opened = true })
   if (!opened) popup.close()
 }
-function reset() { sequence++; revision++; operation?.abort.abort(); operation = null; busy.value = false; preparation.value = null; status.value = null; registration.value = null; verification.value = null; diagnosis.value = null; unknown.value = ''; cidr.value = ''; baseline = ''; localACL.value = false; localPrepared.value = false; artifactChecked.value = false; step.value = 1; materialDialog.value?.close(); clearURL(); emit('dirty', false); refresh() }
+function reset() { sequence++; revision++; operation?.abort.abort(); operation = null; busy.value = false; preparation.value = null; status.value = null; registration.value = null; verification.value = null; diagnosis.value = null; failureApplication.value = null; unknown.value = ''; cidr.value = ''; baseline = ''; localACL.value = false; localPrepared.value = false; artifactChecked.value = false; step.value = 1; materialDialog.value?.close(); clearURL(); emit('dirty', false); refresh() }
 watch(cidr, value => emit('dirty', !!preparation.value && value !== baseline))
 watch([tenant, principal, () => props.setup.setup.id, () => props.setup.application.routingRevision], reset)
 usePageLoader(refresh)

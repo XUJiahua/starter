@@ -14,11 +14,12 @@ var ErrCapacity = errors.New("tunnel device capacity reached")
 var ErrDraining = errors.New("tunnel is draining")
 
 type deviceConnection struct {
-	binding      connectionBinding
-	proof        connectionProof
-	fence        uint64
-	recoverAfter time.Time
-	close        func()
+	binding       connectionBinding
+	proof         connectionProof
+	fence         uint64
+	approvalFloor int64
+	recoverAfter  time.Time
+	close         func()
 }
 
 // A binding is minted only after credential authentication. Nonce is unique
@@ -113,7 +114,7 @@ func (c *Connections) publish(start connectionSnapshot, proof connectionProof) b
 	id := start.Binding.Identity.AgentID
 	current, ok := c.devices[id]
 	if !ok || c.draining || current.binding != start.Binding || current.fence != start.Fence ||
-		!start.Binding.Hello.Valid() || proof.ApprovalVersion < 1 || proof.SiteRevision < 1 || proof.SiteRevision < start.Binding.SiteRevision ||
+		!start.Binding.Hello.Valid() || proof.ApprovalVersion <= current.approvalFloor || proof.ApprovalVersion < current.proof.ApprovalVersion || proof.ApprovalVersion < 1 || proof.SiteRevision < 1 || proof.SiteRevision < start.Binding.SiteRevision ||
 		proof.ConfigHash != start.Binding.Hello.ConfigHash || !agentmeta.Digest(proof.TargetsHash, 32) {
 		return false
 	}
@@ -139,6 +140,25 @@ func (c *Connections) invalidateBeforeRevision(agentID string, revision int64) {
 		current.fence++
 		c.devices[agentID] = current
 	}
+}
+
+// A committed withdrawal establishes a monotonic floor, separate from the
+// configuration fence. It blocks old publication without fencing a newer
+// approval that committed before this delayed callback reached memory.
+func (c *Connections) invalidateApproval(agent, site string, generation, revision int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	current, ok := c.devices[agent]
+	if !ok || revision < 1 || current.binding.Identity.SiteID != site || current.binding.Identity.Generation != generation {
+		return
+	}
+	if current.approvalFloor < revision {
+		current.approvalFloor = revision
+	}
+	if current.proof.ApprovalVersion <= revision {
+		current.proof = connectionProof{}
+	}
+	c.devices[agent] = current
 }
 
 func (c *Connections) revokeBinding(binding connectionBinding) {

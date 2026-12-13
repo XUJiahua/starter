@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {humanRequest} from './tunnel-local.mjs'
 import * as fs from 'node:fs/promises'
 import {join} from 'node:path'
-import {hash} from './core.mjs'
+import {hash,write} from './core.mjs'
 import {restart} from './tunnel-reconnect.mjs'
 // Hold only the first matching *real* response in the fixture browser. Later
 // background reads still reach the server; no auth/body is supplied by the test.
@@ -203,7 +203,12 @@ async function continueAgentSetup(h,expect,oldSetup){
  await page.getByRole('combobox',{name:'已批准业务入口（必填）',exact:true}).selectOption(h.c.onboardingEntry.id)
  await page.getByRole('combobox',{name:'接入位置',exact:true}).selectOption(h.sites.a.site.id)
  await page.getByText('复用已有设备：'+h.sites.a.agent.title,{exact:true}).waitFor()
+ const saving=page.waitForResponse(r=>new URL(r.url()).pathname===path+'/setups'&&r.request().method()==='POST')
  await page.getByRole('button',{name:'保存接入配置',exact:true}).click()
+ const saved=await (await saving).json();assert.equal(saved.code,0)
+ await page.getByRole('heading',{name:'接入配置已保存',exact:true}).waitFor()
+ await prepareHandoffPersonas(h)
+ await h.login('preparer');await page.goto(root+'/#/starter/tunnel/onboarding?tenant=alpha&setup='+saved.data.setup.id)
  await page.getByRole('heading',{name:'接入配置已保存',exact:true}).waitFor()
  const section=page.locator('.tunnel-onboarding-steps'),state=join(h.d.root,'private/tunnel-data/agent-a')
  await section.getByText(h.d.build.manifest.files.starteredge,{exact:true}).waitFor()
@@ -222,7 +227,20 @@ async function continueAgentSetup(h,expect,oldSetup){
  const ref=h.d.tunnel.containers.find(r=>r.key==='agent-a')
  const local=JSON.parse(await h.resources.exec(ref,['/release/starteredge','diagnose','-config','/fixture/edge.json','-target','http://echo-a.internal:8081']))
  assert.equal(local.reachable,true)
- await section.getByLabel('已在 Agent 主机完成下载校验、CA、ACL 与运行准备',{exact:true}).check()
+ await section.getByRole('button',{name:'下一步：注册与上线',exact:true}).click()
+ assert.equal(await section.getByRole('button',{name:'生成 / 轮换一次性材料',exact:true}).count(),0)
+ const agentRecord=await humanRequest(page,path+'/agents/'+h.sites.a.agent.id);assert.equal(agentRecord.status,200)
+ assert.equal((await humanRequest(page,path+'/agents/'+h.sites.a.agent.id+'/rotate','POST',{version:agentRecord.body.data.version})).status,403)
+ await h.login('registrar');await page.goto(root+'/#/starter/tunnel/onboarding?tenant=alpha&setup='+saved.data.setup.id)
+ await page.getByRole('heading',{name:'接入配置已保存',exact:true}).waitFor()
+ assert.equal(await section.getByRole('button',{name:'下载并校验 Agent',exact:true}).count(),0)
+ assert.equal((await humanRequest(page,path+'/agents/'+h.sites.a.agent.id+'/artifact')).status,403)
+ await section.getByRole('button',{name:'下一步：注册与上线',exact:true}).click()
+ const issue=section.getByRole('button',{name:'生成 / 轮换一次性材料',exact:true})
+ assert.equal(await issue.isDisabled(),true)
+ await section.getByRole('button',{name:'返回下载与本机准备',exact:true}).click()
+ const confirmation=section.getByLabel('我已核对本人或有权同事完成本机下载校验、CA、ACL 与运行准备',{exact:true})
+ assert.equal(await confirmation.isChecked(),false);await confirmation.check()
  await section.getByRole('button',{name:'下一步：注册与上线',exact:true}).click()
  await expect(section.getByRole('heading',{name:'注册与上线',exact:true})).toBeFocused()
  const rotate=page.waitForResponse(r=>new URL(r.url()).pathname===path+'/agents/'+h.sites.a.agent.id+'/rotate'&&r.request().method()==='POST')
@@ -250,16 +268,57 @@ async function continueAgentSetup(h,expect,oldSetup){
   if(Date.now()>=deadline)assert.fail('wizard real compatible agent did not connect')
  }
  await section.getByRole('button',{name:'下一步：指定验证',exact:true}).click()
+ assert.equal(await section.getByRole('button',{name:'指定验证并准入',exact:true}).count(),0)
+ assert.equal(await section.getByRole('button',{name:'打开应用',exact:true}).count(),0)
+ await h.login('alice');await page.goto(root+'/#/starter/tunnel/onboarding?tenant=alpha&setup='+saved.data.setup.id)
+ await page.getByRole('heading',{name:'接入配置已保存',exact:true}).waitFor()
+ await section.getByRole('button',{name:'3. 指定验证与访问',exact:true}).click()
  const verify=page.waitForResponse(r=>new URL(r.url()).pathname===path+'/agents/'+h.sites.a.agent.id+'/verify'&&r.request().method()==='POST')
  await section.getByRole('button',{name:'指定验证并准入',exact:true}).click()
  const result=await verify;assert.equal(result.status(),200);assert.equal((await result.json()).data.state,'admitted')
  await section.getByText(/当前连接已验证/).waitFor()
  await section.getByRole('button',{name:'查看分层诊断',exact:true}).click();await section.getByText(/诊断：target_reachable/).waitFor()
+ // A is healthy, but a different enabled app B is now outside the Agent's
+ // locally approved port. The complete-set result must point at B, never A.
+ const broken=h.sites.a.applications.find(app=>!app.transport)
+ const existing=await humanRequest(page,path+'/applications/'+broken.id);assert.equal(existing.status,200)
+ const input={title:existing.body.data.title,enabled:true,publicHost:existing.body.data.publicHost,targetURL:'http://app-a.internal:8081',version:existing.body.data.version}
+ const changed=await humanRequest(page,path+'/applications/'+broken.id,'PATCH',input);assert.equal(changed.status,200)
+ await section.getByRole('button',{name:'刷新接入状态',exact:true}).click()
+ let failure=page.waitForResponse(r=>new URL(r.url()).pathname===path+'/agents/'+h.sites.a.agent.id+'/verify'&&r.request().method()==='POST')
+ await section.getByRole('button',{name:'指定验证并准入',exact:true}).click()
+ const failed=await (await failure).json();assert.equal(failed.data.state,'pending');assert.equal(failed.data.failureApplicationId,broken.id)
+ await section.getByRole('group',{name:'失败应用',exact:true}).getByText(broken.id,{exact:true}).waitFor()
+ const diagnostic=page.waitForResponse(r=>new URL(r.url()).pathname===path+'/applications/'+broken.id+'/diagnostics')
+ await section.getByRole('button',{name:'查看失败应用诊断',exact:true}).click()
+ assert.equal((await (await diagnostic).json()).data.reachable,false)
+ await section.getByText(/诊断：target_unreachable/).waitFor()
+ // An explicitly authorized disable removes B from the complete enabled set.
+ assert.equal((await humanRequest(page,path+'/applications/'+broken.id,'PATCH',{...input,enabled:false,version:changed.body.data.version})).status,200)
+ await section.getByRole('button',{name:'刷新接入状态',exact:true}).click()
+ failure=page.waitForResponse(r=>new URL(r.url()).pathname===path+'/agents/'+h.sites.a.agent.id+'/verify'&&r.request().method()==='POST')
+ await section.getByRole('button',{name:'指定验证并准入',exact:true}).click()
+ assert.equal((await (await failure).json()).data.state,'admitted')
+ await section.getByText(/当前连接已验证/).waitFor()
+
  pending=h.context.waitForEvent('page');await section.getByRole('button',{name:'打开应用',exact:true}).click()
  const target=await pending;h.owned.push(target);await target.waitForURL(h.c.origins.onboarding+'/**')
  const access=await target.evaluate(async()=>{const r=await fetch('/one-kib');return {status:r.status,edge:r.headers.get('x-tunnel-fixture-edge'),size:(await r.arrayBuffer()).byteLength}})
  assert.deepEqual(access,{status:200,edge:'a',size:1024})
  await section.getByRole('button',{name:'1. 下载与本机准备',exact:true}).click()
  await section.locator('summary').first().click()
- h.steps.push({step:'P2 real wizard: approved immutable download SHA/local explicit ACL preparation, one-time UI material/private CLI registration, current connection admission, read-only diagnosis and actual gateway target access',passed:true,nativeSystemd:'not-exercised',generation:material.generation,binarySHA256:h.d.build.manifest.files.starteredge})
+ h.steps.push({step:'P2 real wizard: approved immutable download SHA/local explicit ACL preparation, one-time UI material/private CLI registration, current connection admission, read-only diagnosis and actual gateway target access',passed:true,nativeSystemd:'not-exercised',handoff:'complementary actual preparer and registrar; no automatic permissions or confirmation',failedTarget:'other enabled app reference and explicit authorized disable before complete verification',generation:material.generation,binarySHA256:h.d.build.manifest.files.starteredge})
+}
+
+// Delayed explicit private fixture governance for two finite local personas.
+// Their password logins and all UI/API operations remain real canonical auth.
+async function prepareHandoffPersonas(h){
+ assert.equal(h.c.authentication,'local')
+ const pg=h.d.tunnel.containers.find(ref=>ref.key==='pg-control')
+ for(const name of ['preparer','registrar']){
+  assert.equal(h.c.subjects.control[name],undefined)
+  const result=JSON.parse(await h.resources.exec(pg,['/release/tunnel-fixture','-identity-stdin'],{environment:{STARTER_DATABASE_DSN:h.c.databases.control.ownerDSN,FIXTURE_OPERATOR_PASSWORD:h.c.fixtureOperators.control.password,FIXTURE_PERSONA_PASSWORD:h.c.people[name].password},input:JSON.stringify({mode:'identity',identity:{action:'local-persona',component:'control',name}})}))
+  assert.match(result.subject,/^gva:[a-f0-9-]{36}$/);h.c.subjects.control[name]=result.subject
+ }
+ await write(join(h.d.root,'private/tunnel/config.json'),h.c)
 }

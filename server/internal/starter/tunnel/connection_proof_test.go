@@ -141,3 +141,46 @@ func TestDelayedSafetyChangeCannotInvalidateNewerConnectionOrProof(t *testing.T)
 		t.Fatal("new security event retained old proof")
 	}
 }
+
+func TestApprovalWithdrawalFloorFencesOldPublicationWithoutFencingNewCommit(t *testing.T) {
+	c := NewConnections()
+	defer c.Close()
+	id := AgentIdentity{TenantID: "alpha", SiteID: "site", AgentID: "device", Generation: 1}
+	hello := testConnectionHello()
+	_, _, err := c.attachAtRevision(id, hello, 1, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	captured, _ := c.snapshot(id.AgentID)
+	proof := connectionProof{1, 1, hello.ConfigHash, strings.Repeat("d", 64)}
+	if !c.publish(captured, proof) {
+		t.Fatal("initial proof failed")
+	}
+	c.invalidateApproval(id.AgentID, "other-site", 1, 2)
+	c.invalidateApproval(id.AgentID, id.SiteID, 2, 2)
+	present, _ := c.snapshot(id.AgentID)
+	if present.Proof != proof {
+		t.Fatal("wrong ancestry or generation withdrew proof")
+	}
+	c.invalidateApproval(id.AgentID, id.SiteID, 1, 2)
+	if c.publish(captured, proof) {
+		t.Fatal("old committed publication crossed withdrawal floor")
+	}
+	// New approval may have committed before publication while the callback was
+	// delayed. It must not require an artificial configuration fence retry.
+	proof.ApprovalVersion = 3
+	if !c.publish(captured, proof) {
+		t.Fatal("withdrawal incorrectly fenced later committed publication")
+	}
+	c.invalidateApproval(id.AgentID, id.SiteID, 1, 2)
+	c.invalidateApproval(id.AgentID, id.SiteID, 1, 1)
+	now, _ := c.snapshot(id.AgentID)
+	if now.Proof != proof {
+		t.Fatal("late duplicate withdrawal erased newer proof")
+	}
+	stale := proof
+	stale.ApprovalVersion = 2
+	if c.publish(captured, stale) {
+		t.Fatal("stale publication replaced newer proof")
+	}
+}

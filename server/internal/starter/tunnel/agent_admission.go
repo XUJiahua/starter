@@ -189,6 +189,7 @@ func approvalProof(p agentApproval) connectionProof {
 }
 
 func (s *Service) revokeApproval(ctx context.Context, tenant, id string, version int64) error {
+	var changed Change
 	if version < 1 {
 		return ErrInvalid
 	}
@@ -218,8 +219,15 @@ func (s *Service) revokeApproval(ctx context.Context, tenant, id string, version
 		if r.RowsAffected != 1 {
 			return ErrConflict
 		}
-		return writeAudit(tx, tenant, d.Principal().Subject, "agents.unapprove", id)
+		if err = writeAudit(tx, tenant, d.Principal().Subject, "agents.unapprove", id); err != nil {
+			return err
+		}
+		changed = Change{Resource: "approvals", ID: id, SiteID: agent.SiteID, Generation: agent.Generation, ApprovalRevision: version + 1}
+		return nil
 	})
+	if err == nil && s.options.OnChange != nil {
+		s.options.OnChange(changed)
+	}
 	return err
 }
 

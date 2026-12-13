@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testfixture"
 )
 
 func TestAgentPreparationIsNonSecretAndDoesNotExpandLocalHostnameACL(t *testing.T) {
@@ -84,5 +86,46 @@ func TestRegistrationConfirmationNeverReissuesOneTimeMaterial(t *testing.T) {
 	status, err = f.s.RegistrationStatus(f.alice, "alpha", agent.ID)
 	if err != nil || status.State != "registered" || status.AgentVersion != next.Version+1 {
 		t.Fatal("server result did not distinguish registered from local file success")
+	}
+}
+
+func TestPreparationAndCredentialHandoffUseComplementaryLivePermissions(t *testing.T) {
+	f := setupService(t)
+	saved, err := f.s.CreateSetup(f.alice, "alpha", setupInput(registerEntries(t, f)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := access.CoreCatalog()
+	catalog.Modules = append(catalog.Modules, Spec)
+	reads := func() map[string]string {
+		return map[string]string{"tunnel.sites.read": "tenant", "tunnel.agents.read": "tenant", "tunnel.applications.read": "tenant"}
+	}
+	preparer := reads()
+	preparer["tunnel.agents.artifact"] = "tenant"
+	registrar := reads()
+	registrar["tunnel.agents.credential"] = "tenant"
+	first, _ := identity.FromContext(f.alice)
+	second, _ := identity.FromContext(f.bob)
+	if _, err = testfixture.SetPermissions(f.alice, f.db, catalog, "alpha", first.Subject, preparer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = testfixture.SetPermissions(f.bob, f.db, catalog, "alpha", second.Subject, registrar); err != nil {
+		t.Fatal(err)
+	}
+	m := &Module{service: f.s, options: ModuleOptions{ConsoleURL: f.s.options.ConsoleURL, Build: testConnectionHello().Info}}
+	if _, err = m.prepareAgent(f.alice, "alpha", saved.Setup.ID); err != nil {
+		t.Fatal("preparer cannot prepare without credential", err)
+	}
+	if _, err = f.s.RotateAgent(f.alice, "alpha", saved.Agent.ID, saved.Agent.Version); !errors.Is(err, ErrForbidden) {
+		t.Fatal("preparation granted credential authority")
+	}
+	if _, err = m.prepareAgent(f.bob, "alpha", saved.Setup.ID); !errors.Is(err, ErrForbidden) {
+		t.Fatal("credential authority granted artifact permission")
+	}
+	if _, err = f.s.RegistrationStatus(f.bob, "alpha", saved.Agent.ID); err != nil {
+		t.Fatal("registrar cannot confirm material state", err)
+	}
+	if _, err = f.s.RotateAgent(f.bob, "alpha", saved.Agent.ID, saved.Agent.Version); err != nil {
+		t.Fatal("complementary registrar cannot independently issue material", err)
 	}
 }

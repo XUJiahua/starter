@@ -485,3 +485,180 @@ func TestModuleReadOnlyDiagnosticsDoesNotRequireCredentialProbeOrGrantAdmission(
 		t.Fatal("unauthorized diagnostics reached target")
 	}
 }
+
+func TestModuleDelayedWithdrawalCannotCancelNewApprovalOrNewLongStream(t *testing.T) {
+	commands := make(chan struct{}, 1)
+	a := newAgentRuntime(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			w.WriteHeader(200)
+			return
+		}
+		w.Write([]byte("x"))
+		w.(http.Flusher).Flush()
+		if r.URL.Path == "/new" {
+			select {
+			case <-commands:
+				w.Write([]byte("live"))
+				w.(http.Flusher).Flush()
+			case <-r.Context().Done():
+				return
+			}
+		}
+		<-r.Context().Done()
+	})
+	// A second owned SQLite connection permits a real new transaction while the
+	// first transaction's COMMIT callback is paused after releasing its DB lock.
+	if a.f.db.Dialector.Name() != "sqlite" {
+		t.Skip("controlled SQLite post-COMMIT barrier; PostgreSQL final acceptance remains separate")
+	}
+	pool, e := a.f.db.DB()
+	if e != nil {
+		t.Fatal(e)
+	}
+	pool.SetMaxOpenConns(2)
+	a.start(t)
+	first, e := a.m.verifyAgent(a.f.alice, "alpha", a.agent.ID, VerifyInput{a.agent.Version, 0})
+	if e != nil || first.State != "admitted" {
+		t.Fatal("first actual approval failed")
+	}
+	cookie := a.gatewayCookie(t)
+	streamClient := *a.client
+	streamClient.Timeout = 0
+	open := func(path string) *http.Response {
+		t.Helper()
+		request, _ := http.NewRequest(http.MethodGet, "https://"+a.app.PublicHost+path, nil)
+		request.AddCookie(cookie)
+		response, e := streamClient.Do(request)
+		if e != nil || response.StatusCode != 200 {
+			t.Fatal("actual long stream did not open")
+		}
+		t.Cleanup(func() { response.Body.Close() })
+		var initial [1]byte
+		if _, e = io.ReadFull(response.Body, initial[:]); e != nil || initial[0] != 'x' {
+			t.Fatal("long stream target not reached")
+		}
+		return response
+	}
+	old := open("/old")
+	committed := make(chan struct{})
+	release := make(chan struct{})
+	var paused atomic.Bool
+	var once sync.Once
+	defer once.Do(func() { close(release) })
+	if e = a.f.db.Callback().Raw().After("gorm:raw").Register("test:hold_committed_withdrawal", func(tx *gorm.DB) {
+		if tx.Error == nil && tx.Statement.SQL.String() == "COMMIT" && paused.CompareAndSwap(false, true) {
+			close(committed)
+			<-release
+		}
+	}); e != nil {
+		t.Fatal(e)
+	}
+	done := make(chan error, 1)
+	go func() { done <- a.m.unapproveAgent(a.f.alice, "alpha", a.agent.ID, first.ApprovalVersion) }()
+	select {
+	case <-committed:
+	case <-time.After(time.Second):
+		t.Fatal("withdrawal did not reach real post-COMMIT barrier")
+	}
+	newer, e := a.m.verifyAgent(a.f.alice, "alpha", a.agent.ID, VerifyInput{a.agent.Version, first.ApprovalVersion + 1})
+	if e != nil || newer.State != "admitted" || newer.ApprovalVersion != first.ApprovalVersion+2 {
+		t.Fatal("new actual approval did not commit during delayed callback", e)
+	}
+	current := open("/new")
+	once.Do(func() { close(release) })
+	select {
+	case e = <-done:
+		if e != nil {
+			t.Fatal(e)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("withdrawal callback did not finish")
+	}
+	var approved agentApproval
+	if e = a.f.db.Where("agent_id = ?", a.agent.ID).Take(&approved).Error; e != nil || !approved.Approved || approved.Version != newer.ApprovalVersion {
+		t.Fatal("fixture lost the new durable approval")
+	}
+	proof, ok := a.m.devices.snapshot(a.agent.ID)
+	if !ok || proof.Proof.ApprovalVersion != newer.ApprovalVersion {
+		t.Fatal("late withdrawal erased newer committed connection proof")
+	}
+	oldEnded := make(chan error, 1)
+	go func() { var b [1]byte; _, e := old.Body.Read(b[:]); oldEnded <- e }()
+	select {
+	case e = <-oldEnded:
+		if e == nil {
+			t.Fatal("old approved stream remained usable")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("explicit withdrawal did not end old stream")
+	}
+	commands <- struct{}{}
+	alive := make(chan bool, 1)
+	go func() {
+		var b [4]byte
+		_, e := io.ReadFull(current.Body, b[:])
+		alive <- e == nil && string(b[:]) == "live"
+	}()
+	select {
+	case ok := <-alive:
+		if !ok {
+			t.Fatal("late withdrawal canceled newer actual long stream")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("newer long stream did not make progress")
+	}
+}
+
+func TestModuleVerificationReferencesFailedMemberOfCompleteTargetSet(t *testing.T) {
+	a := newAgentRuntime(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
+	otherHost := strings.Replace(a.app.PublicHost, "127.0.0.2", "127.0.0.3", 1)
+	a.m.options.ApplicationHosts = append(a.m.options.ApplicationHosts, otherHost)
+	a.f.s.options.AllowedHosts = append(a.f.s.options.AllowedHosts, otherHost)
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }))
+	defer bad.Close()
+	// The second target's owned port is intentionally outside the actual Agent's
+	// locally approved ACL. The first target remains healthy and diagnosable.
+	broken, e := a.f.s.CreateApplication(a.f.alice, "alpha", a.site.ID, ApplicationInput{Title: "second target needs local correction", Enabled: true, ParentVersion: a.site.Version, PublicHost: otherHost, TargetURL: bad.URL})
+	if e != nil {
+		t.Fatal(e)
+	}
+	a.start(t)
+	healthy, e := a.m.diagnoseApplication(a.f.alice, "alpha", a.app.ID)
+	if e != nil || !healthy.Reachable {
+		t.Fatalf("first target precondition: code=%s stage=%s capacity=%t", healthy.Code, healthy.Stage, errors.Is(e, ErrCapacity))
+	}
+	failed, e := a.m.verifyAgent(a.f.alice, "alpha", a.agent.ID, VerifyInput{a.agent.Version, 0})
+	if e != nil || failed.State != "pending" {
+		t.Fatal("complete target set did not fail")
+	}
+	encoded, _ := json.Marshal(failed)
+	var fields map[string]any
+	json.Unmarshal(encoded, &fields)
+	if fields["failureApplicationId"] != broken.ID {
+		t.Fatal("verification omitted the failed second application reference")
+	}
+	if fields["nextAction"] != "diagnose_failed_application" || strings.Contains(string(encoded), bad.URL) || strings.Contains(string(encoded), a.app.TargetURL) {
+		t.Fatal("failure reference leaked address or lacks bounded next action")
+	}
+	a.f.removePermission(t, "tunnel.applications.diagnostics")
+	if _, e = a.m.diagnoseApplication(a.f.alice, "alpha", broken.ID); !errors.Is(e, ErrForbidden) {
+		t.Fatal("failure reference granted independent diagnostics")
+	}
+	// A separately authorized explicit disable changes the complete safety set.
+	_, e = a.f.s.UpdateApplication(a.f.alice, "alpha", broken.ID, ApplicationInput{Title: broken.Title, Enabled: false, PublicHost: broken.PublicHost, TargetURL: broken.TargetURL}, broken.Version)
+	if e != nil {
+		t.Fatal(e)
+	}
+	fixed, e := a.m.verifyAgent(a.f.alice, "alpha", a.agent.ID, VerifyInput{a.agent.Version, 0})
+	if e != nil || fixed.State != "admitted" {
+		t.Fatal("complete healthy remainder did not admit after explicit disable", e)
+	}
+	a.f.removePermission(t, "tunnel.applications.probe")
+	refused, e := a.m.verifyAgent(a.f.alice, "alpha", a.agent.ID, VerifyInput{a.agent.Version, fixed.ApprovalVersion})
+	encoded, _ = json.Marshal(refused)
+	fields = map[string]any{}
+	json.Unmarshal(encoded, &fields)
+	if !errors.Is(e, ErrForbidden) || fields["failureApplicationId"] != nil {
+		t.Fatal("incomplete target authorization leaked a target reference")
+	}
+}

@@ -60,6 +60,7 @@ type activeRequest struct {
 	application, site, agent string
 	version, generation      int64
 	safetyRevision           int64
+	approvalVersion          int64
 	cancel                   context.CancelFunc
 }
 type activeDevice struct {
@@ -665,9 +666,10 @@ func (m *Module) watch(ctx context.Context, app Application, agent AgentIdentity
 	if len(pinned) > 1 {
 		return nil, ErrInvalid
 	}
-	var safetyRevision int64
+	var safetyRevision, approvalVersion int64
 	if len(pinned) == 1 {
 		safetyRevision = pinned[0].Proof.SiteRevision
+		approvalVersion = pinned[0].Proof.ApprovalVersion
 	}
 	for {
 		m.mu.Lock()
@@ -685,7 +687,7 @@ func (m *Module) watch(ctx context.Context, app Application, agent AgentIdentity
 		if len(m.requests) < 16 && m.perSite[app.SiteID] < 8 {
 			m.next++
 			id := m.next
-			m.requests[id] = activeRequest{application: app.ID, site: app.SiteID, agent: agent.AgentID, version: app.RoutingRevision, generation: agent.Generation, cancel: cancel, safetyRevision: safetyRevision}
+			m.requests[id] = activeRequest{application: app.ID, site: app.SiteID, agent: agent.AgentID, version: app.RoutingRevision, generation: agent.Generation, cancel: cancel, safetyRevision: safetyRevision, approvalVersion: approvalVersion}
 			m.perSite[app.SiteID]++
 			m.mu.Unlock()
 			return func() {
@@ -723,6 +725,26 @@ func (m *Module) watch(ctx context.Context, app Application, agent AgentIdentity
 }
 
 func (m *Module) changed(change Change) {
+	// Approval withdrawal is independent of target-set revision. A delayed event
+	// must only fence versions through its exact committed approval revision.
+	if change.Resource == "approvals" {
+		if change.ApprovalRevision < 1 || change.Generation < 1 || change.ID == "" || change.SiteID == "" {
+			return
+		}
+		m.mu.Lock()
+		var cancels []context.CancelFunc
+		for _, r := range m.requests {
+			if r.agent == change.ID && r.site == change.SiteID && r.generation == change.Generation && r.approvalVersion <= change.ApprovalRevision {
+				cancels = append(cancels, r.cancel)
+			}
+		}
+		m.mu.Unlock()
+		for _, cancel := range cancels {
+			cancel()
+		}
+		m.devices.invalidateApproval(change.ID, change.SiteID, change.Generation, change.ApprovalRevision)
+		return
+	}
 	if change.DisplayOnly {
 		return
 	}
