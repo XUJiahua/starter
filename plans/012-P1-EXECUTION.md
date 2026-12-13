@@ -6,7 +6,7 @@
 
 实际实现：追加0017入口及setup schema；operator显式离线catalog plan/apply和旧行映射；只读批准入口；原子创建应用/必要站点/单Agent；读取/确认原请求、保存后编辑目标/标题的version+audit事务；最小Vue“接入应用”与恢复保存入口。独立hostname保留，shared/restricted/交互代理默认未启用。保留原host唯一/单Agent约束，无新worker/网络出口/自动发注册材料。
 
-允许改动：`server/internal/starter/tunnel/{onboarding,entry_catalog,models,service,gateway_store,http,schema}*.go`、仅追加`migrate/sql/0017_tunnel_onboarding.sql`、`server/cmd/starterctl/{main,tunnel_entries}*.go`、`deploy/starter/tunnel-grants.sql`；Vue `web/src/{api/starter/tunnel.js,starter/modules/tunnel/index.js,view/starter/tunnel/**}`；现有tunnel browser fixture及case的必要适配/受影响grants、disabled、restore与delivery验收；本包plans及维护文档。其他生产认证/Agent协议默认值不变。原子保存不需要新增permission key或自动授予已有角色。
+允许改动：`server/internal/starter/tunnel/{onboarding,entry_catalog,models,service,gateway_store,http,schema,quota}*.go`、仅追加`migrate/sql/0017_tunnel_onboarding.sql`、`server/cmd/starterctl/{main,tunnel_entries}*.go`、`deploy/starter/tunnel-grants.sql`；Vue `web/src/{api/starter/tunnel.js,starter/modules/tunnel/index.js,view/starter/tunnel/**}`；现有tunnel browser fixture及case的必要适配/受影响grants、disabled、restore与delivery验收；本包plans及维护文档。其他生产认证/Agent协议默认值不变。原子保存不需要新增permission key或自动授予已有角色。
 
 排除：P2完整安装向导/指定准入/diagnose、P3历史/preview生命周期、P4真实共享context、P5/P6 OIDC/SSO/OTP、P7完整产品收口。不动夜莺，不移植PoC身份、JSON allowlist或manager。SSO容器、无安装无手机的OTP真实来源、受限共享canonical后端通路仍是未证高风险，阻塞各自后续包而不阻塞本包普通接入保存。
 
@@ -16,6 +16,7 @@
 - Application保留原ID/tenant/owner/site/target/enabled，新增nullable entry_id；不删除global live hostname唯一，entry live绑定也唯一。旧行不自动合并：catalog须明确逐个applicationID/version→entryID映射，authority必须一致；未映射live旧行时apply拒绝。变更采用停机ack、DB锁/规范snapshot plan hash、事务审计，旧绑定version推进且旧gateway信任清理，失败全回滚。
 - setup UUID与request UUID分开；唯一(tenant,actor,requestID)，规范输入摘要固定。相同输入确认返回既有绑定，不重复创建/补发材料；不同输入409。保留确认记录及引用（包括soft-deleted目标），不按TTL删去幂等证明。目标已删除/不可见时返回明确拒绝而非重建。永久业务/审计行保留与当前主线一致，P1没有后台清理器或内存队列。
 - 新site/newAgent/新app/setup一次事务：一次AuthorizeAll读取此次所需全部keys、相同Decision scoped父子读写，actor赋owner。已有site与Agent必须显式ID/version复用；不暗创替代Agent。记录当前enabled但未注册/未上线，保存成功不等于可连接。
+- PG保存锁顺序owner quota→entry advisory namespace→site→application；沿用原advisory函数EXECUTE，不授予entry UPDATE。真实最小runtime浏览器发现FOR UPDATE也要求目录UPDATE，故以独立entry命名空间替代；目录SELECT与离线apply独占表锁仍相斥。hash碰撞只额外串行，不扩大权限；无新网络/worker。
 - PATCH setup仅更改当前绑定app的标题/目标，必须setup version和application version；entry/site/agent不变。创建请求digest不被编辑改变，迟到的原创建确认只能读当前结果、不能重放原值。变更调用原OnChange于commit之后以失效旧路由/会话；display稳定身份的进一步优化归P2。
 - catalog最多256条；body原8KiB；setup沿原每站点32app与单Agent约束；无TTL任务、额外worker/连接池/IdP请求，原2edge/global16/edge8/pending16/2秒准入和原传输预算不变。附加状态是DB业务行，不在内存无限积累。
 

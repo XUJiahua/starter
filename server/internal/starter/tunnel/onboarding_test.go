@@ -3,12 +3,19 @@ package tunnel
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/audit"
 	"github.com/google/uuid"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 func registerEntries(t *testing.T, f *serviceFixture) EntryCatalog {
@@ -149,9 +156,14 @@ func TestOnboardingCompetingRequestsDoNotDuplicate(t *testing.T) {
 	var wg sync.WaitGroup
 	results := make(chan error, 2)
 	start := make(chan struct{})
+	peer := onboardingPeer(t, f)
 	for i := 0; i < 2; i++ {
+		service := f.s
+		if i == 1 {
+			service = peer
+		}
 		wg.Add(1)
-		go func() { defer wg.Done(); <-start; _, e := f.s.CreateSetup(f.alice, "alpha", input); results <- e }()
+		go func() { defer wg.Done(); <-start; _, e := service.CreateSetup(f.alice, "alpha", input); results <- e }()
 	}
 	close(start)
 	wg.Wait()
@@ -166,6 +178,79 @@ func TestOnboardingCompetingRequestsDoNotDuplicate(t *testing.T) {
 		f.db.Model(m).Count(&n)
 		if n != 1 {
 			t.Fatal("duplicate resource")
+		}
+	}
+}
+
+// A second actual PG connection targets the same generated schema. Increasing
+// testutil's single-connection pool would lose its connection-local search_path.
+func onboardingPeer(t *testing.T, f *serviceFixture) *Service {
+	t.Helper()
+	if f.db.Dialector.Name() != "postgres" {
+		return f.s
+	}
+	var schema string
+	if e := f.db.Raw("SELECT current_schema()").Scan(&schema).Error; e != nil {
+		t.Fatal(e)
+	}
+	u, e := url.Parse(os.Getenv("STARTER_TEST_POSTGRES_DSN"))
+	if e != nil {
+		t.Fatal("owned PG test DSN unavailable")
+	}
+	query := u.Query()
+	query.Set("search_path", fmt.Sprintf("%q", schema))
+	u.RawQuery = query.Encode()
+	db, e := gorm.Open(postgres.Open(u.String()), &gorm.Config{Logger: logger.Discard})
+	if e != nil {
+		t.Fatal("owned PG peer connection unavailable")
+	}
+	pool, e := db.DB()
+	if e != nil {
+		t.Fatal(e)
+	}
+	pool.SetMaxOpenConns(1)
+	t.Cleanup(func() { pool.Close() })
+	var first, second int
+	if e = f.db.Raw("SELECT pg_backend_pid()").Scan(&first).Error; e != nil {
+		t.Fatal(e)
+	}
+	if e = db.Raw("SELECT pg_backend_pid()").Scan(&second).Error; e != nil || first == second {
+		t.Fatal("competition did not use distinct PG connections", e)
+	}
+	return NewService(db, f.s.options)
+}
+
+func TestOnboardingDifferentOwnersCompeteForOneEntry(t *testing.T) {
+	f := setupService(t)
+	c := registerEntries(t, f)
+	peer := onboardingPeer(t, f)
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for i, ctx := range []context.Context{f.alice, f.bob} {
+		service := f.s
+		if i == 1 {
+			service = peer
+		}
+		go func() { <-start; _, e := service.CreateSetup(ctx, "alpha", setupInput(c)); results <- e }()
+	}
+	close(start)
+	passed, conflicted := 0, 0
+	for _, e := range []error{<-results, <-results} {
+		if e == nil {
+			passed++
+		} else if errors.Is(e, ErrConflict) {
+			conflicted++
+		} else {
+			t.Fatal("unclassified competing deployment failure", e)
+		}
+	}
+	if passed != 1 || conflicted != 1 {
+		t.Fatal("entry admitted more than one deployment")
+	}
+	for _, resource := range []any{&Site{}, &Agent{}, &Application{}, &Setup{}} {
+		var count int64
+		if e := f.db.Model(resource).Count(&count).Error; e != nil || count != 1 {
+			t.Fatal("competing request left partial or duplicate resources", e)
 		}
 	}
 }
@@ -190,6 +275,61 @@ func TestOnboardingEditAuditRollbackPreservesBothVersions(t *testing.T) {
 	}
 	if len(f.changes) != 0 {
 		t.Fatal("failed edit invalidated live resources before commit")
+	}
+}
+
+func TestOnboardingPostgresReadOnlyCatalogueRole(t *testing.T) {
+	f := setupService(t)
+	if f.db.Dialector.Name() != "postgres" {
+		t.Skip("requires disposable PostgreSQL role fixture")
+	}
+	c := registerEntries(t, f)
+	role := "onboarding_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	var schema string
+	if e := f.db.Raw("SELECT current_schema()").Scan(&schema).Error; e != nil {
+		t.Fatal(e)
+	}
+	exec := func(query string) {
+		t.Helper()
+		if e := f.db.Exec(query).Error; e != nil {
+			t.Fatal("owned role fixture setup failed", e)
+		}
+	}
+	exec("CREATE ROLE " + role + " NOSUPERUSER NOINHERIT NOCREATEDB NOCREATEROLE")
+	t.Cleanup(func() {
+		for _, query := range []string{"DROP OWNED BY " + role, "DROP ROLE " + role} {
+			if e := f.db.Exec(query).Error; e != nil {
+				t.Error("owned role cleanup failed")
+			}
+		}
+	})
+	// Read-only identity/entry dependencies, business DML and audit INSERT.
+	// These statements touch only this test's generated schema and role.
+	exec(fmt.Sprintf("GRANT USAGE ON SCHEMA %q TO %s", schema, role))
+	exec(fmt.Sprintf("GRANT SELECT ON ALL TABLES IN SCHEMA %q TO %s", schema, role))
+	exec("GRANT INSERT,UPDATE ON starter_tunnel_sites,starter_tunnel_agents,starter_tunnel_applications,starter_tunnel_setups TO " + role)
+	exec("GRANT INSERT ON starter_audit_events TO " + role)
+	exec("GRANT EXECUTE ON FUNCTION " + quotaLockFunction + " TO " + role)
+	e := f.db.Transaction(func(tx *gorm.DB) error {
+		if e := tx.Exec("SET LOCAL ROLE " + role).Error; e != nil {
+			return e
+		}
+		var actor string
+		if e := tx.Raw("SELECT current_user").Scan(&actor).Error; e != nil || actor != role {
+			return fmt.Errorf("runtime test role not active")
+		}
+		for _, privilege := range []string{"INSERT", "UPDATE", "DELETE"} {
+			var allowed bool
+			if e := tx.Raw("SELECT has_table_privilege(current_user,'starter_tunnel_entries',?)", privilege).Scan(&allowed).Error; e != nil || allowed {
+				return fmt.Errorf("catalogue write privilege expanded")
+			}
+		}
+		service := NewService(tx, f.s.options)
+		_, e := service.CreateSetup(f.alice, "alpha", setupInput(c))
+		return e
+	})
+	if e != nil {
+		t.Fatal("read-only catalogue runtime could not save setup", e)
 	}
 }
 func TestEntryCatalogueExplicitMappingAndRollback(t *testing.T) {

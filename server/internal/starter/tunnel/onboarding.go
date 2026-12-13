@@ -193,16 +193,12 @@ func (s *Service) CreateSetup(ctx context.Context, tenant string, input SetupInp
 		if !errors.Is(found, gorm.ErrRecordNotFound) {
 			return found
 		}
+		if e = lockEntryQuota(tx, input.EntryID); e != nil {
+			return e
+		}
 		entry, e := s.entry(ctx, tx, input.EntryID)
 		if e != nil {
 			return e
-		}
-		// Catalogue entry serializes competing deployments at different sites.
-		if e = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", entry.ID).Take(&entry).Error; e != nil {
-			return e
-		}
-		if !entry.Enabled || entry.Profile != "website-independent" {
-			return ErrConflict
 		}
 		target, e := s.applicationTarget(ApplicationInput{PublicHost: entry.PublicHost, TargetURL: input.TargetURL})
 		if e != nil {
