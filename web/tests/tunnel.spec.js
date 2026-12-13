@@ -1,4 +1,4 @@
-import {test} from '@playwright/test'
+import {test,expect} from '@playwright/test'
 import {readFileSync} from 'node:fs'
 import {dirname} from 'node:path'
 import {onboarding} from '../../scripts/runtime-env/tunnel-onboarding.mjs'
@@ -19,7 +19,7 @@ test('fault-injected-live tunnel keyboard focus canonical navigation and lost re
  let status='failed'
  // ui() ends by expiring the real source session. Start onboarding only after
  // an explicit new password login; its expiry/no-fallback assertions stay intact.
- try{await harness.login();await harness.seedEdges();await harness.ui();await harness.login();await onboarding(harness);status='passed'}
+ try{await harness.login();await harness.seedEdges();await harness.ui();await harness.login();await onboarding(harness,expect);status='passed'}
  finally{await harness.report(status);await harness.close()}
 })
 

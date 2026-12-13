@@ -2,10 +2,65 @@
 // No mock auth, new manager, fixture HTTP seed, or KC dependency.
 import assert from 'node:assert/strict'
 import {humanRequest} from './tunnel-local.mjs'
-export async function onboarding(h){
+// Hold only the first matching *real* response in the fixture browser. Later
+// background reads still reach the server; no auth/body is supplied by the test.
+async function heldResponse(h,method,pathname,start,during){
+ const cdp=await h.context.newCDPSession(h.page)
+ let paused,resolve,reject,timer
+ const entered=new Promise((yes,no)=>{resolve=yes;reject=no})
+ cdp.on('Fetch.requestPaused',event=>{
+  if(paused||event.request.method!==method||new URL(event.request.url).pathname!==pathname){void cdp.send('Fetch.continueRequest',{requestId:event.requestId}).catch(reject);return}
+  paused=event.requestId;resolve()
+ })
+ await cdp.send('Fetch.enable',{patterns:[{urlPattern:h.c.origins.control+pathname+'*',requestStage:'Response'}]})
+ try{
+  timer=setTimeout(()=>reject(new Error('bounded onboarding response pause unavailable')),10000)
+  await start();await entered;clearTimeout(timer);await during()
+ }finally{
+  clearTimeout(timer)
+  if(paused)await cdp.send('Fetch.continueRequest',{requestId:paused})
+  await cdp.send('Fetch.disable');await cdp.detach()
+ }
+}
+async function backgroundRefresh(h,expect){
+ const page=h.page,capabilities=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/starter/capabilities')
+ const lists=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/starter/tenants/alpha/tunnel/setups'&&r.request().method()==='GET')
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')))
+ const caps=await (await capabilities).json();assert.equal(caps.data.fingerprint,h.onboardingFingerprint)
+ await (await lists).finished()
+ await expect(page.getByText('正在核对接入记录…',{exact:true})).toHaveCount(0)
+}
+async function reloadPage(page){
+ const accept=dialog=>dialog.accept();page.on('dialog',accept)
+ try{await page.reload()}finally{page.off('dialog',accept)}
+ await page.getByRole('heading',{name:/保存应用接入|接入配置已保存/,exact:true}).first().waitFor()
+}
+export async function onboarding(h,expect){
  const page=h.page,root=h.c.origins.control,path='/api/starter/tenants/alpha/tunnel/setups'
+ h.onboardingFingerprint=(await humanRequest(page,'/api/starter/capabilities')).body.data.fingerprint
+ const failures=[]
+ const check=async(name,work)=>{
+  try{await work();h.steps.push({step:name,passed:true})}
+  catch(error){failures.push({name,message:error.message});h.steps.push({step:name,passed:false})}
+ }
  await page.goto(root+'/#/starter/tunnel/onboarding?tenant=alpha')
  await page.getByRole('heading',{name:'保存应用接入',exact:true}).waitFor()
+ await page.getByRole('textbox',{name:'应用名称（必填）',exact:true}).fill('接入保存恢复事项')
+ await page.getByRole('textbox',{name:'内网应用地址（必填）',exact:true}).fill('http://private.example:8080')
+ await page.getByRole('combobox',{name:'已批准业务入口（必填）',exact:true}).selectOption(h.c.onboardingEntry.id)
+ await check('onboarding held selectSite survives same-fingerprint refresh without permanent busy or mutation',async()=>{
+  const button=page.getByRole('button',{name:'保存接入配置',exact:true})
+  let writes=0
+  const record=r=>{if(r.method()==='POST'&&new URL(r.url()).pathname===path)writes++};page.on('request',record)
+  try{
+   await heldResponse(h,'GET','/api/starter/tenants/alpha/tunnel/sites/'+h.sites.a.site.id+'/agents',()=>page.getByRole('combobox',{name:'接入位置',exact:true}).selectOption(h.sites.a.site.id),async()=>{await backgroundRefresh(h,expect);assert.equal(await button.isDisabled(),true)})
+   await expect(button).toBeEnabled({timeout:2000});assert.equal(writes,0)
+   await expect(page.getByText('复用已有设备：'+h.sites.a.agent.title,{exact:true})).toBeVisible()
+  }finally{page.off('request',record)}
+ })
+ // Explicitly discard this selection-only fixture draft before the original
+ // new-site save. This also lets one red run record both independent findings.
+ await reloadPage(page)
  await page.getByRole('textbox',{name:'应用名称（必填）',exact:true}).fill('接入保存恢复事项')
  await page.getByRole('textbox',{name:'内网应用地址（必填）',exact:true}).fill('http://private.example:8080')
  await page.getByRole('combobox',{name:'已批准业务入口（必填）',exact:true}).selectOption(h.c.onboardingEntry.id)
@@ -53,9 +108,53 @@ export async function onboarding(h){
  const bad=await humanRequest(page,path,'POST',{...original,publicHost:'forged.example'})
  assert.equal(bad.status,400)
  h.steps.push({step:'real atomic application-first save; lost committed response recovered without duplicate or material; reload edit and original confirmation do not replay old target; stale version and forged host refused',passed:true,postCount:posts,setupVersion:recovered.body.data.setup.version,applicationVersion:recovered.body.data.application.version})
+ await check('onboarding background refresh preserves saved-setup draft, focus and dirty navigation guard',async()=>{
+  const title=page.getByRole('textbox',{name:'应用名称（必填）',exact:true}),target=page.getByRole('textbox',{name:'内网应用地址（必填）',exact:true})
+  await title.fill('未提交名称草稿');await target.fill('http://draft.example:8080')
+  await backgroundRefresh(h,expect)
+  assert.equal(await title.inputValue(),'未提交名称草稿');assert.equal(await target.inputValue(),'http://draft.example:8080')
+  assert.equal(await target.evaluate(el=>el===document.activeElement),true)
+  await page.getByRole('link',{name:'返回应用接入与站点管理',exact:true}).click()
+  await page.locator('.el-message-box').getByRole('button',{name:'继续编辑',exact:true}).click()
+  assert.ok(new URL(page.url()).hash.includes('/onboarding'));assert.equal(await title.inputValue(),'未提交名称草稿')
+ })
+ await check('onboarding explicit saved reload owns its busy lock across background refresh',async()=>{
+  const button=page.getByRole('button',{name:'重新读取已保存配置',exact:true})
+  await heldResponse(h,'GET',path+'/'+committed.setup.id,()=>button.click(),async()=>{await backgroundRefresh(h,expect);assert.equal(await button.isDisabled(),true)})
+  await expect(button).toBeEnabled({timeout:2000})
+  assert.equal(await page.getByRole('textbox',{name:'内网应用地址（必填）',exact:true}).inputValue(),'https://edited.example:8443')
+ })
+ await reloadPage(page)
+ await check('onboarding committed edit response survives background refresh, unlocks once and never replays mutation',async()=>{
+  const button=page.getByRole('button',{name:'保存应用修改',exact:true});let writes=0
+  const record=r=>{if(r.method()==='PATCH'&&new URL(r.url()).pathname===path+'/'+committed.setup.id)writes++};page.on('request',record)
+  await page.getByRole('textbox',{name:'应用名称（必填）',exact:true}).fill('后台刷新期间保存')
+  try{
+   await heldResponse(h,'PATCH',path+'/'+committed.setup.id,()=>button.click(),async()=>{await backgroundRefresh(h,expect);assert.equal(await button.isDisabled(),true)})
+   await expect(button).toBeEnabled({timeout:2000});assert.equal(writes,1)
+   const found=await humanRequest(page,path+'/'+committed.setup.id)
+   assert.equal(found.body.data.application.title,'后台刷新期间保存')
+   await expect(page.getByText('已保存。设备上线和目标可达仍需后续确认。',{exact:true})).toBeVisible()
+  }finally{page.off('request',record)}
+ })
+ await reloadPage(page)
+ await page.goto(root+'/#/starter/tunnel/onboarding?tenant=alpha&request='+crypto.randomUUID())
+ await page.getByRole('button',{name:'核对原请求',exact:true}).waitFor()
+ await check('onboarding explicit request confirmation survives background refresh and remains retryable without writes',async()=>{
+  const request=new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('request'),button=page.getByRole('button',{name:'核对原请求',exact:true});let writes=0
+  const record=r=>{if(['POST','PATCH'].includes(r.method())&&new URL(r.url()).pathname.startsWith(path))writes++};page.on('request',record)
+  try{
+   await heldResponse(h,'GET','/api/starter/tenants/alpha/tunnel/setup-requests/'+request,()=>button.click(),async()=>{await backgroundRefresh(h,expect);assert.equal(await button.isDisabled(),true)})
+   await expect(button).toBeEnabled({timeout:2000});assert.equal(writes,0)
+   await expect(page.getByRole('alert').filter({hasText:'未找到当前可见的原请求'})).toBeVisible()
+  }finally{page.off('request',record)}
+ })
+ await page.goto(root+'/#/starter/tunnel/onboarding?tenant=alpha&setup='+committed.setup.id)
+ await page.getByRole('heading',{name:'接入配置已保存',exact:true}).waitFor()
  for(const width of [1440,390,320]){
   await page.setViewportSize({width,height:1000})
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
   await page.screenshot({path:h.evidence+'/onboarding-'+width+'.png',fullPage:true})
  }
+ assert.deepEqual(failures,[],'onboarding review regressions')
 }

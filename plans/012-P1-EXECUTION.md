@@ -47,3 +47,11 @@
 a783f6f7完整PG backend/vet/race/build与全部其余浏览器case通过，但members首例在CI及本地触发原30秒超时（启用时原因为空）；单例不稳定复现。新增受控“状态已提交、行reload仍暂停”回归在cf676048约4秒稳定失败：旧`memberState` helper只等确认点击就返回，下一步在未就绪状态填原因；原原因输入也未锁定。允许附带最小修正：`web/src/view/starter/members.vue`原因字段仅增加busy禁用，`web/tests/helpers/identity.js`等待真实响应200/确认关闭/下一状态可操作，`web/tests/members.spec.js`增加独立held-reload回归，`scripts/runtime-env/results.mjs`只登记该新case的fault-injected-live分类。无身份后端/授权/DDL变更，无超时或断言放宽；新members完整分母为6，其他suite不减少。原a783证据不计新HEAD通过，旧CI精确取消后等待新候选完整验证。其旧日志、红例与精确资源cleanup保留在本任务private root。
 
 c79d85af的受控回归和members完整6例均已通过；该CI另正确拒绝未登记的新case。本包允许在`scripts/preview-case-map.mjs`明确新增项清单增加此唯一精确title/project/fault分类，保留原map全部行、原denominator、严格相等和Source绑定，不修改`PREVIEW-CASE-MAP.json`。原命令本地先红复现后再验证登记；这是验收清单维护，不删case/跳断言或扩大允许范围。c79本地完整运行在该已知清单修复前停止，仅终止核验了cwd、task环境及进程归属的本任务verify树；临时PG最终按原allocation整体清理，旧human不操作。
+
+### 3d952a09 独立双轴 review 后集中修复
+
+父会话安排的 Standards/Spec 独立只读审查尚未通过：两轴去重后确认两个页面生命周期缺陷。(R1) same-fingerprint 权限背景刷新触发 load/accept，静默覆盖已保存 setup 的未提交 title/target 并重置 dirty；(R2) load 改变读取 sequence，导致旧 selectSite/submit/recover/reload 的 finally 无法释放其 busy，界面永久锁定。
+
+本次仅允许修正 `onboarding.vue` 中背景读取、显式采用服务器版本、操作归属及过期响应防护，并在既有真实 tunnel UI case/helper 中补充受控重叠回归；不开始 P2，不强制 remount、不移除 session/view 防护，不无条件清除其他操作锁，不自动重放 mutation。对应 AC08/14–17/20 的本包恢复子集与 frontend-application 草稿合同。权限、DDL、后端协议、预算和原 case 分母不变。优先在现有 case 中证明草稿/dirty 保留、挂起读取/保存/恢复与真实权限刷新交错后的可操作性及单次写入；保留已提交未知结果的确认行为。
+
+按 runtime/UI 安全影响选择严格验收：先定向真实浏览器红绿与 state/lint/build；汇总修改、冻结新 clean SHA 后再运行完整 verify（显式新 owned PG）、适用 tunnel 专项与完整 CI/starter-gate。3d952a09 及旧源码证据保持原归属，不计新 HEAD 通过。独立 reviewer 由父会话安排只复查最终增量，实施者不能宣布 review 通过。未改 nested remotedialer 的本机 race 差异继续原样披露，不改探针/断言/超时。旧 human allocation 六容器与 loopback 不操作；新诊断资源独立 owned，最终精确清理。
