@@ -33,6 +33,7 @@ const filePolicies=policies()
 export function componentFilePolicy(component,name,authentication='oidc'){
  if(authentication==='local'&&(component==='idp'||name==='idp-ca.crt'||name==='tls/idp-ca.crt'||name==='oidc.json'))return null
  if(!componentKeys.has(component))return null
+ if(component==='pg-control'&&name==='entry-catalog.json')return 'seed:pg-control:entry-catalog.json'
  if(component.startsWith('pg-')){const key=component.slice(3);if(new RegExp('^'+key+'-(account-[a-z]+|access-(alpha|beta))\\.json$').test(name))return 'seed:'+component+':'+name}
  return filePolicies[component]?.[name]||null
 }

@@ -135,7 +135,7 @@ func restoreRows(t *testing.T, db *gorm.DB) map[string]string {
 	t.Helper()
 	var names []string
 	restoreRequire(t, db.Raw("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename").Scan(&names).Error, "whole table inventory")
-	required := []string{"starter_v2_schema_migrations", "starter_projects", "starter_workorders", "starter_customers", "starter_customer_imports", "starter_attachments", "starter_attachment_blobs", "starter_attachment_imports", "starter_audit_events", "starter_accounts", "starter_password_credentials", "starter_tenants", "starter_tenant_members", "starter_roles", "starter_role_permissions", "starter_platform_assignments", "starter_tenant_assignments", "starter_oidc_providers", "starter_oidc_provider_checks", "starter_external_identities", "starter_sessions", "starter_oidc_flows", "starter_identity_audit_events", "starter_identity_settings", "starter_tunnel_sites", "starter_tunnel_agents", "starter_tunnel_applications", "starter_tunnel_enrollments", "starter_tunnel_tickets", "starter_tunnel_sessions"}
+	required := []string{"starter_v2_schema_migrations", "starter_projects", "starter_workorders", "starter_customers", "starter_customer_imports", "starter_attachments", "starter_attachment_blobs", "starter_attachment_imports", "starter_audit_events", "starter_accounts", "starter_password_credentials", "starter_tenants", "starter_tenant_members", "starter_roles", "starter_role_permissions", "starter_platform_assignments", "starter_tenant_assignments", "starter_oidc_providers", "starter_oidc_provider_checks", "starter_external_identities", "starter_sessions", "starter_oidc_flows", "starter_identity_audit_events", "starter_identity_settings", "starter_tunnel_sites", "starter_tunnel_agents", "starter_tunnel_applications", "starter_tunnel_enrollments", "starter_tunnel_tickets", "starter_tunnel_sessions", "starter_tunnel_entries", "starter_tunnel_setups"}
 	for _, expected := range required {
 		found := false
 		for _, name := range names {
@@ -387,17 +387,20 @@ func TestDedicatedPostgresWholeRestoreQuarantinesTrust(t *testing.T) {
 		return tunnel.NewService(db, tunnel.ServiceOptions{ConsoleURL: console, AllowedHosts: []string{host}})
 	}
 	ts := service(source)
-	site, e := ts.CreateSite(human, "alpha", tunnel.SiteInput{Title: "Retained restored site", Enabled: true})
-	restoreRequire(t, e, "site")
-	agent, e := ts.CreateAgent(human, "alpha", site.ID, tunnel.AgentInput{Title: "Retained restored device", Enabled: true, ParentVersion: site.Version})
-	restoreRequire(t, e, "device")
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Recovery-Proof", "fresh-approved-WSS")
 		io.WriteString(w, "restored application")
 	}))
 	defer upstream.Close()
-	app, e := ts.CreateApplication(human, "alpha", site.ID, tunnel.ApplicationInput{Title: "Retained app", Enabled: true, ParentVersion: site.Version, PublicHost: host, TargetURL: upstream.URL})
-	restoreRequire(t, e, "application")
+	catalogue := tunnel.EntryCatalog{ConsoleURL: console, Entries: []tunnel.EntryDefinition{{ID: uuid.NewString(), PublicHost: host}}}
+	entryPlan, e := tunnel.PlanEntries(ctx, source, catalogue)
+	restoreRequire(t, e, "offline catalogue plan")
+	_, e = tunnel.ApplyEntries(ctx, source, catalogue, entryPlan.SHA256, true)
+	restoreRequire(t, e, "offline catalogue apply")
+	setupInput := tunnel.SetupInput{RequestID: uuid.NewString(), EntryID: catalogue.Entries[0].ID, Title: "Retained app", TargetURL: upstream.URL}
+	setup, e := ts.CreateSetup(human, "alpha", setupInput)
+	restoreRequire(t, e, "durable application setup")
+	site, agent, app := setup.Site, setup.Agent, setup.Application
 	material, e := ts.RotateAgent(human, "alpha", agent.ID, agent.Version)
 	restoreRequire(t, e, "original approval")
 	credential, e := ts.RegisterAgent(ctx, "alpha", site.ID, agent.ID, material.Token)
@@ -526,6 +529,11 @@ func TestDedicatedPostgresWholeRestoreQuarantinesTrust(t *testing.T) {
 			}
 
 		}
+	}
+	recoveredSetup, e := restored.CreateSetup(human, "alpha", setupInput)
+	restoreRequire(t, e, "confirm restored setup without replay")
+	if !recoveredSetup.Replayed || recoveredSetup.Setup.ID != setup.Setup.ID || recoveredSetup.Application.ID != app.ID {
+		t.Fatal("restore lost durable setup confirmation")
 	}
 	retained, e := restored.GetApplication(human, "alpha", app.ID)
 	restoreRequire(t, e, "retained topology read")

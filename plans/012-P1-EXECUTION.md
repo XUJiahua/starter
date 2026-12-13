@@ -29,4 +29,6 @@
 
 本包覆盖AC01–AC10、AC11/12/14–AC18的保存/恢复子集；AC13/19/20完整向导/安装等后续范围明确不算通过。AC69/70本包适用门禁执行但不等于P7整期通过。定向：service/HTTP/CLI、未登录/foreign tenant/foreign owner/readonly/撤权/forged DTO、竞争/未知响应确认、stale version、audit rollback、旧映射/最小PG grants；最小真实Vue保存/恢复/编辑。最终clean SHA完整`bash scripts/verify.sh`及显式新owned PG `STARTER_TEST_POSTGRES_DSN`。不改变身份协议，KC只按原完整门禁要求，不额外声称新SSO验收。
 
-实际命令/结果、candidate SHA/CI/PR/cleanup在收敛后追加此文档；独立review由父会话安排，不把自查叫独立review。
+首候选a189f866的定向service/CLI/race、前端52项state/lint/build通过，已推送draft [PR #53](https://github.com/XUJiahua/starter/pull/53)。完整verify首轮在backend发现：(1)测试Dataset owner无CREATE ROLE，属测试DSN前置选择错误，改用同一owned一次性集群的operator测试账号，不改变实际runtime grants；(2)disabled-tunnel测试需先删除新增setup外键表，保持其“不存在任何optional表也可启动”的原断言。两例最小PG/race复现修正后通过；首轮原日志私有保留，不计完整门禁通过。
+
+验证使用任务私有root `/tmp/starter-tunnel-p1-04xch356`、owner标签`starter-tunnel-p1-04xch356`，与旧human preview无关。最终实际source/build、各命令结果及cleanup在PR记录；证据不包含DSN/原始认证正文。独立review由父会话安排，不把自查叫独立review。首包不替代全局AC与P7最终产品验收。
