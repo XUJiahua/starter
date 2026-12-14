@@ -109,11 +109,6 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 	var slots []string
 	var version int64
 	var lastInstall *nativeInstallObservation
-	absentParents := map[string]bool{}
-	for _, path := range []string{"/opt/starteredge", "/var/lib/starteredge"} {
-		_, e := os.Lstat(path)
-		absentParents[path] = os.IsNotExist(e)
-	}
 	invoke := func(verb string, args ...string) (edgeservice.Result, error) {
 		command := exec.CommandContext(opCtx, "sudo", append([]string{"-n", "--", binary, verb, "-instance", id}, args...)...)
 		b, commandErr := command.Output()
@@ -244,6 +239,10 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 			stopped = e == nil
 		}
 		if stopped {
+			stoppedState := nativeFixedNamespaces(cleanupCtx, id)
+			stopped = stoppedState.Unit == "absent" && stoppedState.Wants == "absent" && stoppedState.Service == "absent"
+		}
+		if stopped {
 			for _, slot := range slots {
 				if _, e := invoke("service-clean-preparation", "-slot", slot); e != nil {
 					stopped = false
@@ -251,38 +250,9 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 			}
 		}
 		if stopped {
-			// State contains only the one fixture-generated credential. A symlink or
-			// extra file makes rmdir/inspection fail; no recursive deletion is used.
-			if u, e := user.Lookup(account); e == nil && u.Name == "Starter edge "+id {
-				if root("/usr/bin/rm", "--", state+"/credential.json") != nil || root("/usr/bin/rmdir", "--", state) != nil || root("/usr/sbin/userdel", "--", account) != nil {
-					stopped = false
-				}
-				// userdel may already remove the same-named private primary group.
-				if _, e = user.LookupGroup(account); e == nil && root("/usr/sbin/groupdel", "--", account) != nil {
-					stopped = false
-				}
-			} else {
-				stopped = false
-			}
-			if root("/usr/bin/rmdir", "--", base) != nil || root("/usr/bin/rm", "--", "/run/starteredge-"+id+".lock") != nil {
-				stopped = false
-			}
+			stopped = nativeCleanupExact(cleanupCtx, id, platform.NamespaceBefore)
 		}
-		if stopped {
-			for path, absent := range absentParents {
-				if absent && root("/usr/bin/rmdir", "--", path) != nil {
-					stopped = false
-				}
-			}
-			for _, path := range []string{base, state, "/etc/systemd/system/" + unit, "/etc/systemd/system/multi-user.target.wants/" + unit, "/run/starteredge-" + id + ".lock"} {
-				if _, e := os.Lstat(path); !os.IsNotExist(e) {
-					stopped = false
-				}
-			}
-			if _, e := user.Lookup(account); e == nil {
-				stopped = false
-			}
-		}
+
 		if stopped {
 			evidence.Cleanup = "success"
 		} else {

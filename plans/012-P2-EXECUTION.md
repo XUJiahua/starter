@@ -950,3 +950,55 @@ mode/过长/已关闭拒绝与所有namespace字段unknown/present拒绝；Node�
 没有实际native、root操作、managed build、browser、PG、完整local/CI；此commit为
 具体安全前置实现待review/未来实机验证，不是旧CI祖先已知或AC22完成。父已要求在
 下一native前以第二独立commit修正已知partial-cleanup，当前原cleanup暂逐字保留。
+
+## 原生阶段性精确清理（独立增量二，生产 helper 不变）
+
+Scope仅原native test清理与其纯状态/owned文件回归；平台增量基线2f73e5f6固定，
+不混合安装首因。权限/schema/DDL零变化；仍仅原专属独占VM、已核SourceBuild/固定
+UUID/事前全缺席。原20s cleanup/5s restore/150s整体不变，不新增root生产helper、
+可变root/递归删除/重试/扫描器，不在共享host运行任何root命令。
+
+AC22-CLEAN-01：先原versioned service-uninstall（若有发布版本），随后独立精确
+unit/wants/service absence；未发布时同样确认stopped/not-found，无确认不删对象。
+AC22-CLEAN-02：仅typed UnknownUser/UnknownGroup或明确Lstat NotExist视缺席；其余
+error均unknown。原slot继续由原marker/完整闭包service-clean-preparation验证，未获
+合法slot或失败保留。缺账号+缺group时允许清理已证归属的空root父/base/lock；已建
+账号/state但无credential时允许清理空state及精确GECOS/UID/GID账号和同名private
+primary group，不能因未注册credential不存在阻断其余owned清理。
+AC22-CLEAN-03：固定双父只能为空或仅本UUID；base在原合法slot清理后必须空，state
+只能为空或仅credential.json。所有当前对象nonlink、精确owner/group/mode，file
+nlink1/有限size；每次删除前再核同inode/dev/owner/mode/有限封闭内容，账号再次核
+同GECOS/UID/GID。只unlink已证普通文件或rmdir已证空目录；不解析/发布credential
+正文。普通root目录0700只允许事前明确缺席且installer mkdir后chown/chmod中断的空
+部分对象；state若包含credential必须为专属UID/GID/0700。
+AC22-CLEAN-04：unknown/foreign/extra/symlink/身份改变失败保留，不rm-f/RemoveAll或
+忽略错误。最终全namespace/account/group/unit/lock再次独立确认absence才success，
+再由独立platform恢复核对；runner销毁/manager成功不代替精确证明。
+
+开发入口：Go1.27.2所选NativeCleanup纯状态+owned目录/元数据测试、原NativePlatform
+policy与Node strict report回归；无受管build/browser/native/PG/fullgate/CI。纯状态
+先复现缺账号/缺credential误拒，再有限policy修正；未运行真实root清理不可算AC22过。
+
+本增量实现：仅test文件中的固定UUID对象policy/有限stat与单层ls读取；1024字节
+stdout上限、stderr丢弃、固定PATH/LC_ALL，无配置正文/用户名/路径进入普通report。
+目录缺席来自直接Lstat NotExist，受限leaf子项来自已核可信父的精确空列表；stat
+命令失败绝不推成缺席。目录身份删除前再核dev/ino/UID/GID/mode，普通文件额外核
+nlink/size；userdel前重核精确账号/组，userdel自动删除同名primary group时只接受
+typed缺席，否则再核原GID后显式groupdel。原合法slot清理不改；事前独立确认service/
+unit/wants缺席后才执行slot/其余清理，最后再次完整namespace缺席证明。
+
+最小纯状态红：将原inline“账号必须存在且credential必须存在”的拒绝条件提取到
+拟用policy接缝，`TestNativeCleanupMissingAccountAndPreRegistrationAreRecoverable`
+两条精确报错（不是原root cleanup实机执行）。修正policy后同命令绿；再跑Go1.27.2
+`go test -mod=readonly -count=1 -run '^TestNative(Cleanup|Platform)'
+./internal/starter/tunnel` 六项通过，Node原strict evidence三项通过、gofmt/diff过。
+owned文件只用于metadata投影/不变字节校验；没有调用任何sudo/systemctl/user/固定根
+采集或真实删除。超界stat、非canonical值/overflow、命令错误、foreign link及闭包
+负例失败保留。开发首条命令误用server工作目录导致文件写入未发生并仅零匹配Go
+退出0，已排除，不计红绿或产品通过；实际红/绿日志另明确保留。
+
+平台2f73独立review尚未通过：Standards R5发现nativeFact遗漏GID，而Spec纯Go3/
+Node3通过但不是总体通过；本cleanup不修改平台冻结来源。下一独立R5修复将补显式
+UID/GID和same-identity合同，原2f73 runtime仍0。当前cleanup仅开发定向结果，不计
+AC22 native lifecycle/exactcleanup/platformrestore成功；等待分别增量review后才安排
+同批真实native，旧各run cleanupfailed/unconfirmed/P1/human/截图/R3/nested保持。
