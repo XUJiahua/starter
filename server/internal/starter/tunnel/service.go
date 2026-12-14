@@ -3,6 +3,7 @@ package tunnel
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -10,6 +11,7 @@ import (
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/audit"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -27,6 +29,9 @@ var (
 type Change struct {
 	Resource, ID, SiteID string
 	Generation, Version  int64
+	DisplayOnly          bool
+	SafetyRevision       int64
+	ApprovalRevision     int64
 }
 type ServiceOptions struct {
 	ConsoleURL   string
@@ -180,7 +185,7 @@ func lockParent(tx *gorm.DB, d access.Decision, siteID string, version int64, re
 }
 func (s *Service) CreateSite(ctx context.Context, tenant string, input SiteInput) (Site, error) {
 	var row Site
-	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	e := identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
 		d, e := permission(ctx, tx, tenant, "sites", "create")
 		if e != nil {
 			return e
@@ -189,7 +194,7 @@ func (s *Service) CreateSite(ctx context.Context, tenant string, input SiteInput
 		if e != nil {
 			return e
 		}
-		row = Site{newRecord(d, clean, input.Enabled)}
+		row = Site{Record: newRecord(d, clean, input.Enabled)}
 		row.TenantID = tenant
 		if e = tx.Create(&row).Error; e != nil {
 			return e
@@ -203,7 +208,7 @@ func (s *Service) CreateSite(ctx context.Context, tenant string, input SiteInput
 }
 func (s *Service) CreateAgent(ctx context.Context, tenant, siteID string, input AgentInput) (Agent, error) {
 	var row Agent
-	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	e := identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
 		d, e := permission(ctx, tx, tenant, "agents", "create")
 		if e != nil {
 			return e
@@ -245,7 +250,8 @@ func (s *Service) applicationTarget(input ApplicationInput) (Target, error) {
 }
 func (s *Service) CreateApplication(ctx context.Context, tenant, siteID string, input ApplicationInput) (Application, error) {
 	var row Application
-	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var safetyRevision int64
+	e := identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
 		d, e := permission(ctx, tx, tenant, "applications", "create")
 		if e != nil {
 			return e
@@ -287,10 +293,19 @@ func (s *Service) CreateApplication(ctx context.Context, tenant, siteID string, 
 		if e = tx.Create(&row).Error; e != nil {
 			return e
 		}
+		if e = advanceSiteSafety(tx, siteID); e != nil {
+			return e
+		}
+		if e = tx.Model(&Site{}).Where("id = ?", siteID).Select("safety_revision").Scan(&safetyRevision).Error; e != nil {
+			return e
+		}
 		return writeAudit(tx, tenant, d.Principal().Subject, "applications.create", row.ID)
 	})
 	if e != nil {
 		return Application{}, e
+	}
+	if s.options.OnChange != nil {
+		s.options.OnChange(Change{Resource: "applications", ID: row.ID, SiteID: siteID, SafetyRevision: safetyRevision})
 	}
 	return row, nil
 }
@@ -299,7 +314,7 @@ func (s *Service) CreateApplication(ctx context.Context, tenant, siteID string, 
 // Parent is always locked first; immutable site ancestry makes the pre-read safe.
 func (s *Service) mutate(ctx context.Context, tenant, resource, id, action string, version int64, run func(*gorm.DB, access.Decision, Record, string) (Change, error)) error {
 	var changed Change
-	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	e := identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
 		d, e := permission(ctx, tx, tenant, resource, action)
 		if e != nil {
 			return e
@@ -329,6 +344,11 @@ func (s *Service) mutate(ctx context.Context, tenant, resource, id, action strin
 		if e != nil {
 			return e
 		}
+		if !changed.DisplayOnly && (resource == "sites" || resource == "applications") {
+			if e = tx.Model(&Site{}).Where("id = ?", siteID).Select("safety_revision").Scan(&changed.SafetyRevision).Error; e != nil {
+				return e
+			}
+		}
 		return writeAudit(tx, tenant, d.Principal().Subject, resource+"."+action, id)
 	})
 	if e == nil && s.options.OnChange != nil {
@@ -348,6 +368,23 @@ func updateRecord(tx *gorm.DB, d access.Decision, resource string, row Record, v
 	}
 	return nil
 }
+
+// advanceSiteSafety is used only with the parent row already locked. It does
+// not advance the display/version field; returning to old targets cannot reuse
+// an earlier approval, while rename-only operations keep their safety identity.
+func sameEntry(a, b *string) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
+
+func advanceSiteSafety(tx *gorm.DB, siteID string) error {
+	r := tx.Model(&Site{}).Where("id = ? AND safety_revision < ?", siteID, int64(math.MaxInt64)).UpdateColumn("safety_revision", gorm.Expr("safety_revision+1"))
+	if r.Error != nil {
+		return r.Error
+	}
+	if r.RowsAffected != 1 {
+		return ErrConflict
+	}
+	return nil
+}
+
 func (s *Service) UpdateSite(ctx context.Context, tenant, id string, input SiteInput, version int64) (Site, error) {
 	var result Site
 	e := s.mutate(ctx, tenant, "sites", id, "update", version, func(tx *gorm.DB, d access.Decision, row Record, site string) (Change, error) {
@@ -355,11 +392,16 @@ func (s *Service) UpdateSite(ctx context.Context, tenant, id string, input SiteI
 		if e != nil {
 			return Change{}, e
 		}
+		if row.Enabled != input.Enabled {
+			if e = advanceSiteSafety(tx, id); e != nil {
+				return Change{}, e
+			}
+		}
 		e = updateRecord(tx, d, "sites", row, map[string]any{"title": clean, "enabled": input.Enabled})
 		if e == nil {
 			e = scopedResource(tx, d, "sites").Where("id = ?", id).Take(&result).Error
 		}
-		return Change{Resource: "sites", ID: id, SiteID: site, Version: row.Version}, e
+		return Change{Resource: "sites", ID: id, SiteID: site, Version: row.Version, DisplayOnly: row.Enabled == input.Enabled}, e
 	})
 	if e != nil {
 		return Site{}, e
@@ -378,7 +420,7 @@ func (s *Service) UpdateAgent(ctx context.Context, tenant, id string, input Agen
 			return Change{}, e
 		}
 		values := map[string]any{"title": clean, "enabled": input.Enabled}
-		if !input.Enabled {
+		if agent.Enabled && !input.Enabled {
 			values["generation"] = agent.Generation + 1
 			values["credential_hash"] = ""
 			if e = tx.Where("agent_id = ?", id).Delete(&enrollment{}).Error; e != nil {
@@ -389,7 +431,7 @@ func (s *Service) UpdateAgent(ctx context.Context, tenant, id string, input Agen
 		if e == nil {
 			e = scopedResource(tx, d, "agents").Where("id = ?", id).Take(&result).Error
 		}
-		return Change{Resource: "agents", ID: id, SiteID: site, Generation: agent.Generation, Version: row.Version}, e
+		return Change{Resource: "agents", ID: id, SiteID: site, Generation: agent.Generation, Version: row.Version, DisplayOnly: agent.Enabled == input.Enabled}, e
 	})
 	if e != nil {
 		return Agent{}, e
@@ -422,11 +464,22 @@ func (s *Service) UpdateApplication(ctx context.Context, tenant, id string, inpu
 		if e != nil {
 			return Change{}, e
 		}
-		e = updateRecord(tx, d, "applications", row, map[string]any{"entry_id": entryID, "title": clean, "enabled": input.Enabled, "public_host": input.PublicHost, "public_hostname": target.public.Hostname(), "target_url": input.TargetURL})
+		displayOnly := original.Enabled == input.Enabled && original.PublicHost == input.PublicHost && original.TargetURL == input.TargetURL && sameEntry(original.EntryID, entryID)
+		values := map[string]any{"entry_id": entryID, "title": clean, "enabled": input.Enabled, "public_host": input.PublicHost, "public_hostname": target.public.Hostname(), "target_url": input.TargetURL}
+		if !displayOnly {
+			if original.RoutingRevision == math.MaxInt64 {
+				return Change{}, ErrConflict
+			}
+			values["routing_revision"] = original.RoutingRevision + 1
+			if e = advanceSiteSafety(tx, site); e != nil {
+				return Change{}, e
+			}
+		}
+		e = updateRecord(tx, d, "applications", row, values)
 		if e == nil {
 			e = scopedResource(tx, d, "applications").Where("id = ?", id).Take(&result).Error
 		}
-		return Change{Resource: "applications", ID: id, SiteID: site, Version: row.Version}, e
+		return Change{Resource: "applications", ID: id, SiteID: site, Version: row.Version, DisplayOnly: displayOnly}, e
 	})
 	if e != nil {
 		return Application{}, e
@@ -463,6 +516,9 @@ func (s *Service) DeleteAgent(ctx context.Context, tenant, id string, version in
 }
 func (s *Service) DeleteApplication(ctx context.Context, tenant, id string, version int64) error {
 	return s.mutate(ctx, tenant, "applications", id, "delete", version, func(tx *gorm.DB, d access.Decision, row Record, site string) (Change, error) {
+		if e := advanceSiteSafety(tx, site); e != nil {
+			return Change{}, e
+		}
 		e := updateRecord(tx, d, "applications", row, map[string]any{"deleted": true, "enabled": false})
 		return Change{Resource: "applications", ID: id, SiteID: site, Version: row.Version}, e
 	})

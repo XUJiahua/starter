@@ -13,7 +13,10 @@ type Record struct {
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
-type Site struct{ Record }
+type Site struct {
+	Record
+	SafetyRevision int64 `json:"safetyRevision" gorm:"default:1"`
+}
 
 func (Site) TableName() string { return "starter_tunnel_sites" }
 
@@ -29,13 +32,31 @@ func (Agent) TableName() string { return "starter_tunnel_agents" }
 type Application struct {
 	EntryID *string `json:"entryId,omitempty"`
 	Record
-	SiteID         string `json:"siteId"`
-	PublicHost     string `json:"publicHost"`
-	PublicHostname string `json:"-"`
-	TargetURL      string `json:"targetURL"`
+	RoutingRevision int64  `json:"routingRevision" gorm:"default:1"`
+	SiteID          string `json:"siteId"`
+	PublicHost      string `json:"publicHost"`
+	PublicHostname  string `json:"-"`
+	TargetURL       string `json:"targetURL"`
 }
 
 func (Application) TableName() string { return "starter_tunnel_applications" }
+
+// agentApproval persists a reviewed safety configuration, never an active
+// connection proof. AuthorityVersion fences its creation only; it is not a
+// permanent dependency on the verifier's employment or browser session.
+type agentApproval struct {
+	AgentID                                         string `gorm:"primaryKey"`
+	TenantID, OwnerID, SiteID                       string
+	Generation, SiteRevision                        int64
+	ConfigHash, TargetsHash                         string
+	BuildID, SourceHash, SourceRevision, Capability string
+	Approved                                        bool
+	ApprovedBy, AuthorityVersion                    string
+	Version                                         int64
+	ApprovedAt, UpdatedAt                           time.Time
+}
+
+func (agentApproval) TableName() string { return "starter_tunnel_agent_approvals" }
 
 type enrollment struct {
 	TokenHash                          string `gorm:"primaryKey"`

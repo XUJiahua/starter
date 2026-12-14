@@ -262,6 +262,7 @@ func TestOnboardingEditAuditRollbackPreservesBothVersions(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	beforeChanges := len(f.changes) // saved target already emitted its safety invalidation
 	if e = f.db.Migrator().DropTable(&audit.Event{}); e != nil {
 		t.Fatal(e)
 	}
@@ -273,7 +274,7 @@ func TestOnboardingEditAuditRollbackPreservesBothVersions(t *testing.T) {
 	if e != nil || current.Setup.Version != saved.Setup.Version || current.Application.Version != saved.Application.Version || current.Application.Title != saved.Application.Title || current.Application.TargetURL != saved.Application.TargetURL {
 		t.Fatal("partial edit survived audit rollback", e)
 	}
-	if len(f.changes) != 0 {
+	if len(f.changes) != beforeChanges || current.Site.SafetyRevision != saved.Site.SafetyRevision {
 		t.Fatal("failed edit invalidated live resources before commit")
 	}
 }
@@ -310,6 +311,10 @@ func TestOnboardingPostgresReadOnlyCatalogueRole(t *testing.T) {
 	exec("GRANT INSERT,UPDATE ON starter_tunnel_sites,starter_tunnel_agents,starter_tunnel_applications,starter_tunnel_setups TO " + role)
 	exec("GRANT INSERT ON starter_audit_events TO " + role)
 	exec("GRANT EXECUTE ON FUNCTION " + quotaLockFunction + " TO " + role)
+	// PostgreSQL SELECT FOR UPDATE needs UPDATE on at least one lock-row column.
+	// The production runtime already has SELECT,UPDATE on this singleton; this
+	// narrow fixture only needs its version column, never catalogue DML or DDL.
+	exec("GRANT UPDATE(version) ON starter_identity_settings TO " + role)
 	e := f.db.Transaction(func(tx *gorm.DB) error {
 		if e := tx.Exec("SET LOCAL ROLE " + role).Error; e != nil {
 			return e
@@ -317,6 +322,14 @@ func TestOnboardingPostgresReadOnlyCatalogueRole(t *testing.T) {
 		var actor string
 		if e := tx.Raw("SELECT current_user").Scan(&actor).Error; e != nil || actor != role {
 			return fmt.Errorf("runtime test role not active")
+		}
+
+		var lockColumn, otherColumn bool
+		if e := tx.Raw("SELECT has_column_privilege(current_user,'starter_identity_settings','version','UPDATE')").Scan(&lockColumn).Error; e != nil || !lockColumn {
+			return fmt.Errorf("governance lock column privilege missing")
+		}
+		if e := tx.Raw("SELECT has_column_privilege(current_user,'starter_identity_settings','singleton','UPDATE')").Scan(&otherColumn).Error; e != nil || otherColumn {
+			return fmt.Errorf("governance fixture lock grant expanded")
 		}
 		for _, privilege := range []string{"INSERT", "UPDATE", "DELETE"} {
 			var allowed bool

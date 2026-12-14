@@ -14,7 +14,7 @@
         <p>站点：{{ saved.site.title }} · 设备：{{ saved.agent.title }} · 应用：{{ saved.application.title }}</p>
         <p>应用入口：{{ saved.application.publicHost }} · 内网目标：{{ saved.application.targetURL }}</p>
         <p>保存不表示设备已在线或目标可达；注册材料、探测和打开应用仍分别需要授权。</p>
-        <RouterLink :to="{ name: 'StarterTunnelSite', params: { id: saved.site.id }, query: { tenant } }">继续设备注册与目标探测</RouterLink>
+        <el-button native-type="button" :disabled="busy || !available" @click="installation?.showPreparation()">继续下载、注册与指定验证</el-button>
         <el-button :disabled="busy || !available" @click="reloadSaved">重新读取已保存配置</el-button>
       </section>
       <p v-if="!saved && !entries.length">尚无可用的已批准业务入口。请部署人员使用离线入口登记命令；此页面不能新增公网域名。</p>
@@ -33,6 +33,7 @@
         <p v-if="!writable" role="status">当前权限只允许查看。创建新位置、设备或修改应用需要分别获得对应权限。</p>
         <div class="tunnel-actions"><el-button native-type="submit" type="primary" :disabled="!writable || !available || busy || unknown" :loading="busy">{{ saved ? '保存应用修改' : '保存接入配置' }}</el-button></div>
       </form>
+      <OnboardingSteps v-if="saved" ref="installation" :setup="saved" :blocked="busy || unknown || dirty" @dirty="installationDirty = $event" />
       <section v-if="recent.length" :aria-labelledby="`${id}-recent`"><h2 :id="`${id}-recent`">最近保存的接入</h2><ul><li v-for="row in recent" :key="row.id"><RouterLink :to="{ name: 'StarterTunnelOnboarding', query: { tenant, setup: row.id } }">继续接入 <EntityId :value="row.applicationId" /></RouterLink></li></ul></section>
     </template>
   </PageContainer>
@@ -47,16 +48,19 @@ import { usePageContext, usePageLoader, useDirty, errorText } from '@/starter/pa
 import { session } from '@/starter/session'
 import { listEntries, listSetups, listSites, listChildren, getSite, getSetup, confirmSetup, saveSetup, editSetup } from '@/api/starter/tunnel'
 import './tunnel.css'
+import OnboardingSteps from './OnboardingSteps.vue'
 const { tenant, principal, available } = usePageContext(), route = useRoute(), router = useRouter(), id = useId()
 const loading = ref(true), initialized = ref(false), busy = ref(false), unknown = ref(false), error = ref(''), notice = ref(''), errorSummary = ref(null), form = ref(null)
 const entries = ref([]), sites = ref([]), recent = ref([]), saved = ref(null), selectedAgent = ref(null), requestId = ref('')
 const fields = reactive({ title: '', targetURL: '', entryId: '', siteId: '' })
 let mounted = true, sequence = 0, revision = 0, operation = null
 const baseline = ref(JSON.stringify(fields)), dirty = computed(() => JSON.stringify(fields) !== baseline.value)
+const installationDirty = ref(false)
+const installation = ref(null)
 const readable = computed(() => ['sites', 'agents', 'applications'].every(kind => canAct('tunnel', `${kind}.read`)))
 const writable = computed(() => saved.value ? canAct('tunnel', 'applications.update', saved.value.application) : canAct('tunnel', 'applications.create') && (fields.siteId || canAct('tunnel', 'sites.create')) && (selectedAgent.value || canAct('tunnel', 'agents.create')))
 const formAction = computed(() => `/api/starter/tenants/${encodeURIComponent(tenant.value)}/tunnel/setups${saved.value ? `/${saved.value.setup.id}` : ''}`)
-useDirty(() => !busy.value && dirty.value)
+useDirty(() => (!busy.value && dirty.value) || installationDirty.value)
 const current = (seq, stamp) => mounted && seq === sequence && session.current(stamp)
 // Reads supersede reads. An operation owns its lock independently, so an
 // ordinary permission refresh cannot strand it or release a different action.

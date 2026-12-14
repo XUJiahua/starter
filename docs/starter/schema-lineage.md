@@ -24,3 +24,14 @@ setup确认记录/复合祖先FK，不改变原live hostname/单Agent唯一约�
 旧数据的批准入口映射由显式离线plan/apply完成，不在migrate/HTTP/startup自动登记。
 HTTP runtime新增entry只读与setup有限DML需单独tunnel-grants，基础grants不扩大。
 参见[应用接入保存](tunnel.md#应用优先接入保存012-p1)。
+
+
+`0018_tunnel_agent_admission.sql`追加站点safety_revision、应用routing_revision与私有
+agent_approvals。旧app routing_revision精确回填旧version；旧ID/owner/target/enable、
+机器generation/有效凭据和历史checksum不变，不seed批准。显示改名只推进display version；
+目标/入口/启停/新增删除推进安全修订。gateway原application_version字段改存安全
+routing_revision，保留迁移前值映射。新增表使用独立tunnel-grants有限SELECT/INSERT/UPDATE。
+既有owner新增key仅明确离线plan/apply，不在生产HTTP/startup自动授予。旧Agent升级同批
+binary后保留有效机器凭据进入pending，再指定验证；旧capability不fallback。restore/
+profile reset撤持久批准并审计，普通同Build重启仅丢瞬态证明，新连接固定目标复验后恢复。
+实施与未验项见[012 P2](../../plans/012-P2-EXECUTION.md)。

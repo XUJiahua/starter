@@ -6,10 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math"
 	"time"
 
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -160,7 +162,7 @@ func (s *Service) CreateSetup(ctx context.Context, tenant string, input SetupInp
 	if input.AgentID == "" {
 		keys = append(keys, "tunnel.agents.create")
 	}
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
 		d, e := setupDecision(ctx, tx, tenant, keys)
 		if e != nil {
 			return e
@@ -213,7 +215,7 @@ func (s *Service) CreateSetup(ctx context.Context, tenant string, input SetupInp
 		}
 		var site Site
 		if input.SiteID == "" {
-			site = Site{newRecord(d, input.Title, true)}
+			site = Site{Record: newRecord(d, input.Title, true)}
 			site.TenantID = tenant
 			if e = tx.Create(&site).Error; e != nil {
 				return e
@@ -264,6 +266,10 @@ func (s *Service) CreateSetup(ctx context.Context, tenant string, input SetupInp
 		if e = tx.Create(&app).Error; e != nil {
 			return e
 		}
+		if e = advanceSiteSafety(tx, site.ID); e != nil {
+			return e
+		}
+		site.SafetyRevision++
 		if e = writeAudit(tx, tenant, d.Principal().Subject, "applications.create", app.ID); e != nil {
 			return e
 		}
@@ -284,12 +290,15 @@ func (s *Service) CreateSetup(ctx context.Context, tenant string, input SetupInp
 	if err != nil {
 		return SetupView{}, err
 	}
+	if !out.Replayed && s.options.OnChange != nil {
+		s.options.OnChange(Change{Resource: "applications", ID: out.Application.ID, SiteID: out.Site.ID, SafetyRevision: out.Site.SafetyRevision})
+	}
 	return out, nil
 }
 func (s *Service) UpdateSetup(ctx context.Context, tenant, id string, input SetupEdit) (SetupView, error) {
 	var out SetupView
 	var changed Change
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
 		d, e := setupDecision(ctx, tx, tenant, append(append([]string{}, setupReadKeys...), "tunnel.applications.update"))
 		if e != nil {
 			return e
@@ -332,7 +341,18 @@ func (s *Service) UpdateSetup(ctx context.Context, tenant, id string, input Setu
 		if _, e = s.entry(ctx, tx, *app.EntryID); e != nil {
 			return e
 		}
-		if e = updateRecord(tx, d, "applications", app.Record, map[string]any{"title": clean, "target_url": input.TargetURL}); e != nil {
+		displayOnly := app.TargetURL == input.TargetURL
+		values := map[string]any{"title": clean, "target_url": input.TargetURL}
+		if !displayOnly {
+			if app.RoutingRevision == int64(math.MaxInt64) {
+				return ErrConflict
+			}
+			values["routing_revision"] = app.RoutingRevision + 1
+			if e = advanceSiteSafety(tx, app.SiteID); e != nil {
+				return e
+			}
+		}
+		if e = updateRecord(tx, d, "applications", app.Record, values); e != nil {
 			return e
 		}
 		update := setupQuery(tx, d).Where("id = ? AND version = ?", row.ID, row.Version).Updates(map[string]any{"version": row.Version + 1, "updated_at": time.Now().UTC()})
@@ -352,7 +372,7 @@ func (s *Service) UpdateSetup(ctx context.Context, tenant, id string, input Setu
 			return e
 		}
 		out, e = s.setupView(ctx, tx, d, row)
-		changed = Change{Resource: "applications", ID: app.ID, SiteID: app.SiteID, Version: app.Version}
+		changed = Change{Resource: "applications", ID: app.ID, SiteID: app.SiteID, Version: app.Version, DisplayOnly: displayOnly, SafetyRevision: out.Site.SafetyRevision}
 		return e
 	})
 	if err != nil {

@@ -20,6 +20,8 @@ func (g *Guard) On(tx *gorm.DB) *Guard             { return NewGuard(tx, g.spec)
 type Decision struct {
 	subject, tenant, dataRange string
 	keys                       []string
+	authorityVersion           string
+	authorityError             error
 }
 
 func (d Decision) Range() string                 { return d.dataRange }
@@ -114,5 +116,6 @@ func (g *Guard) AuthorizeAll(ctx context.Context, tenant string, required []stri
 	if tenant == "" {
 		scope = "platform"
 	}
-	return Decision{p.Subject, tenant, scope, append([]string(nil), required...)}, nil
+	version, versionError := snapshotAuthority(rows, required)
+	return Decision{subject: p.Subject, tenant: tenant, dataRange: scope, keys: append([]string(nil), required...), authorityVersion: version, authorityError: versionError}, nil
 }

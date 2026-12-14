@@ -212,6 +212,39 @@ Agent 不要求安装中控、数据库或 Vue。先校验整个发布清单，�
 仅选择 OIDC 的中控或目标应用另需各自到提供方的路由，Agent 本身不登录 IdP。
 不能用任意 IdP 反代补足网络前提。所有应用流量由中控解密并转发，部署者须信任中控并按冻结预算验收容量。
 
+### 注册前的本机预检
+
+`starteredge diagnose` 读取本机配置，不读取或创建运行凭据，因此尚未注册、控制面离线时
+也能检查一个明确的内网目标。先准备本机批准的 host/CIDR/port 规则；这个命令不会替你
+扩大 ACL、修改 DNS 或注册设备：
+
+```sh
+starteredge diagnose -config /etc/starteredge/edge.json -target http://app.internal:8080
+# 私有目标 CA 与 caFile（中控 CA）用途不同，不能互相代替。
+starteredge diagnose -config /etc/starteredge/edge.json -target https://app.internal:8443 -target-ca-file /etc/starteredge/target-ca.crt
+# 不给 target 时，只预检中控 TLS 及受保护 WSS 路由的匿名响应。
+starteredge diagnose -config /etc/starteredge/edge.json
+```
+
+输出固定 `starter-edge-diagnostic/v1` JSON，含本次本机生成的关联 ID、阶段、有限 code、
+nextAction 和静态建议。默认不含内网地址、路径、原异常、响应正文或秘密；本地操作者
+显式 `-details` 才包含最多8个 DNS 答案，含详情的输出应仅保存在其私有文件中。
+配置中的 controlURL 和目标都不接受请求方任意路径/redirect；目标仅允许 HTTP/HTTPS
+origin。默认输出 `online:null`、`healthy:null`，不把预检成功当作注册、准入或业务健康。
+
+目标预检使用与 Agent 转发同一 DNS/ACL 判定，任何混合允许/禁止答案都在拨号前拒绝；
+用批准的同一解析集 pin socket，不再解析第二次。总截止5秒、响应头最多8193字节、不带
+Cookie/Authorization、不跟随重定向、不使用环境代理。HTTPS 正常验证 CA 与 hostname。
+目标返回401/503仍可为 `target_reachable`，只有 HTTP 可达，不能据此宣称业务登录成功。
+无目标的预检返回 `control_authentication_required` 时，仅表示 TLS 正常且该路由要求认证，
+**尚未完成已认证 WSS 握手**；继续按注册、运行服务和控制台设备状态核对真实上线。
+
+`register` 失败现在另外输出原 `RegisterObserved` 的有限 stage/code/httpStatus，不改变
+单次交换、材料消费或凭据写入语义。网络交换前的本地配置/私有路径错误先修正本机；
+交换后响应未知、格式异常或凭据落盘失败，先核对设备当前状态，再由有 credential 权限
+者显式按版本轮换、使用新私有路径恢复。不要自动重试原注册或覆盖已有 credential。
+该预检不是新在线 diagnostics 权限通路，也不是 P2 全部安装/准入旅程已交付的证明。
+
 ## 固定准入预算
 
 声明中的 `pendingRequests:16` 是预准入等待请求名额，`admissionMilliseconds:2000`
@@ -345,3 +378,55 @@ HTTP最小角色只SELECT入口目录，不能INSERT/UPDATE/DELETE；setup可SEL
 新位置/设备分别额外检查原create键，复用对象检查ID/version/父scope；不扩大任何角色。
 保持code/data/msg envelope、400非法DTO、401未登录、403无权、404不可见/删除、409版本或原请求内容冲突、
 429容量、503不可用。独立credential/probe/connect不隐含。详见[首包记录](../../plans/012-P1-EXECUTION.md)。
+
+
+## 指定连接准入与安装准备（012 P2）
+
+本增量开发中，原生Ubuntu/systemd生命周期尚待独占runner验收，下面命令或容器在线
+不算AC22通过。核心不依赖Keycloak；共享域名/SSO不在本包。保存后向导三步是下载与
+本机ACL准备、注册上线、指定验证与访问。下载独立agents.artifact，材料独立credential，
+指定verify需agents.verify和完整启用应用集read/probe，访问仍独立connect。缺权可交接
+资源ID，不补权/放宽ACL/代发材料。已有owner新增key只用离线
+`tunnel-owner-permission-plan/apply -tenant ...`，apply需ack-stopped及精确plan-sha256；
+自定义角色不自动授予，已有较小range不扩大。
+
+operator静态agentBundleDirectory选择同批发布bundle，默认可不配；HTTP不能选择路径/
+URL/版本。构造核实际平台/GoInfo/Source/Build/protocol/capability/SHA与唯一完整stamp，
+冻结≤16MiB单份快照，最多2并发/15秒。ReleaseStamp只是兼容声明，信任来自受信manifest
+和精确binary SHA。浏览器缺WebCrypto时要求本机核SHA，不伪称已校验。DNS目标不猜宽
+CIDR，必须本机确认；单目标样例不能覆盖已有其他批准ACL。
+
+先完成下载校验、受信CA、ACL与服务准备，再生成当前两分钟材料。首期有限CLI语法：
+
+```bash
+sha256sum ./starteredge
+chmod 0755 ./starteredge
+# AGENT_UUID/SHA来自受信本次交付；路径替换为实际绝对路径。
+sudo ./starteredge service-install -instance AGENT_UUID -version 0 -config /absolute/prepared.json -ca-file /absolute/control-ca.pem -binary-sha256 APPROVED_SHA256 -approve-local-acl
+sudo ./starteredge service-status -instance AGENT_UUID
+# 只有准备成功后才生成材料，私有文件600；N是status返回的安装version。
+sudo ./starteredge service-register -instance AGENT_UUID -version N -enrollment-file /private/enrollment.json
+sudo ./starteredge service-start -instance AGENT_UUID -version N
+```
+
+仅Ubuntu24.04 Linux/amd64/root/systemd；固定UUID安装slot、专用低权UID、700状态目录与
+600凭据。install只原子发布unit，不注册/启动；明确start启用此unit开机启动。普通同批
+升级先stop并用status精确version安装，保留有效凭据、不轮换。uninstall停用并移除unit，
+保留UID/slot/私有state；完整跨批升级回退矩阵由P3交付，保留slot不等于验证过回退。
+
+未知结果先status和网页“核对注册记录”。服务器已注册/消费不证明本机落盘成功；丢失/
+过期/本地写失败需显式versioned轮换、新私有credential文件名再准备，不重放register。
+`service-clean-preparation -instance AGENT_UUID -slot SLOT_UUID`只清明确且未发布、停用
+状态的准备slot；预验固定普通文件、拒绝未知项/symlink、逐个移除，不碰state或凭据。
+未确认目录需本机审阅，不自动改权限或RemoveAll。
+
+在线分pending/recovering/admitted。verify绑定服务端当前nonce、完整目标集与安全修订，
+网络期无DB锁，最后重核实际授权版本/代次并事务审计，commit后CAS发布。旧nonce结果
+不能绑新连接；缺全集权限整体拒绝，空集不产生证明。故障目标需本机修正或有权停用后
+重验，不自动忽略；401/503可达不等于业务健康。验证者离职不撤全站批准，撤准入是显式
+versioned动作，访问者仍各自canonical/liveLease。
+
+短断线固定已批准目标集复验成功后自动恢复，不重安装/轮换或重放业务写；安全配置/
+目标/代次/build变化需新验证，改名不强制重批。只读分层诊断仅diagnostics+关联read，
+不需credential/write/probe；普通状态只有限code/stage/关联ID/建议，本机diagnose再核
+DNS/ACL/TCP/TLS。原生服务和完整向导实际验收状态见[012 P2](../../plans/012-P2-EXECUTION.md)。
