@@ -231,13 +231,13 @@ test('actual cold initial page records exact edge launch or login wait and rethr
 })
 
 
-function personaPageFixture({fault = 'heading', snapshot = 'normal'} = {}) {
+function personaPageFixture({fault = 'heading', snapshot = 'normal', visibility = 'visible', hasRects = true, headingText} = {}) {
  const id='00000000-0000-4000-8000-000000000003',sentinel=Error('locator.waitFor: hidden https://private.invalid/?code=secret')
  sentinel.name='TimeoutError';sentinel.stack='TimeoutError: hidden\n at /owned/scripts/runtime-env/tunnel-personas.mjs:51:82'
  const pages={},counters={closed:0,domReads:0,forbiddenReads:0},origins={control:'https://control.fixture.test',a:'https://a.fixture.test',b:'https://b.fixture.test',idp:'https://idp.fixture.test'}
  const request=(origin,path='/api/starter/me',method='GET')=>Object.defineProperties({url:()=>origin+path,method:()=>method},{headers:{get(){counters.forbiddenReads++;throw Error('secret')}},postData:{get(){counters.forbiddenReads++;throw Error('secret')}}})
  const makePage=key=>{
-  const page=new EventEmitter(),heading={textContent:key==='b'?'我的账号':'工作台',getClientRects:()=>[{}]},document={readyState:'complete',querySelector:selector=>selector==='main h1'?heading:null,querySelectorAll:selector=>selector.includes('main h1')?[heading]:selector==='[role=alert]'?[{getClientRects:()=>[{}]}]:[]}
+  const page=new EventEmitter(),heading={textContent:headingText||(key==='b'?'我的账号':'工作台'),getClientRects:()=>hasRects?[{}]:[]},document={readyState:'complete',querySelector:selector=>selector==='main h1'?heading:null,querySelectorAll:selector=>selector.includes('main h1')?[heading]:selector==='[role=alert]'?[{getClientRects:()=>hasRects?[{}]:[]}]:[]}
   page.url=()=>origins[key]+'/#/starter/account?credential=secret'
   page.getByRole=role=>role==='main'?{getByRole:()=>({waitFor:async()=>{if(key==='b'&&fault==='heading')throw sentinel}})}:{click:async()=>{
    for(const bad of [request('https://private.invalid'),request(origins[key],'/api/starter/me?token=secret'),request(origins[key],'/api/starter/me','POST'),request(origins[key],'/api/starter/me/extra')])page.emit('request',bad)
@@ -250,7 +250,7 @@ function personaPageFixture({fault = 'heading', snapshot = 'normal'} = {}) {
    if(snapshot==='reject')throw Error('private snapshot failed')
    if(snapshot==='timeout')return new Promise(()=>{})
    if(snapshot==='getters')return Object.defineProperties({},{documentReady:{get(){counters.forbiddenReads++;return 'secret'}},workbenchHeading:{get(){counters.forbiddenReads++;return true}}})
-   return vm.runInNewContext('('+fn.toString()+')',{document,location:{hash:'#/starter/account?code=secret'}})(arg)
+   return vm.runInNewContext('('+fn.toString()+')',{document,location:{hash:'#/starter/account?code=secret'},getComputedStyle:()=>{if(visibility==='throw')throw Error('private computed style failure');return {visibility}}})(arg)
   }
   return page
  }
@@ -338,4 +338,30 @@ test('failed request observation attaches no surviving listeners and cannot abor
  await assert.rejects(prepareEdgePersonas(h),e=>e===sentinel)
  const row=h.attribution.find(v=>v.phase==='edge-persona-failure-view');assert.equal(row.requestsStatus,'unavailable');assert.equal(counters.closed,1)
  for(const page of Object.values(pages))for(const event of ['request','response','requestfinished','requestfailed'])assert.equal(page.listenerCount(event),0)
+})
+
+
+for(const visibility of ['hidden','collapse'])test(`actual failure closure excludes ${visibility} headings and alerts even with layout rectangles`,async()=>{
+ for(const headingText of ['工作台','我的账号']){
+  const {h,sentinel}=personaPageFixture({visibility,headingText});await assert.rejects(prepareEdgePersonas(h),e=>e===sentinel)
+  const row=h.attribution.find(v=>v.phase==='edge-persona-failure-view')
+  assert.equal(row.status,'recorded');assert.equal(row.workbenchHeading,false);assert.equal(row.accountHeading,false);assert.equal(row.visibleAlerts,0)
+ }
+})
+
+test('actual failure closure keeps visible positive observations and excludes display-none rectangles',async()=>{
+ for(const headingText of ['工作台','我的账号'])for(const hasRects of [true,false]){
+  const {h,sentinel}=personaPageFixture({visibility:'visible',headingText,hasRects});await assert.rejects(prepareEdgePersonas(h),e=>e===sentinel)
+  const row=h.attribution.find(v=>v.phase==='edge-persona-failure-view')
+  assert.equal(row.status,'recorded');assert.equal(row.workbenchHeading,hasRects&&headingText==='工作台');assert.equal(row.accountHeading,hasRects&&headingText==='我的账号');assert.equal(row.visibleAlerts,hasRects?1:0)
+ }
+})
+
+test('computed style throw or unknown value preserves unavailable nulls and the primary error',async()=>{
+ for(const visibility of ['throw','private-unknown-style']){
+  const {h,sentinel,counters}=personaPageFixture({visibility});await assert.rejects(prepareEdgePersonas(h),e=>e===sentinel)
+  const row=h.attribution.find(v=>v.phase==='edge-persona-failure-view')
+  assert.equal(row.status,'unavailable');assert.equal(row.workbenchHeading,null);assert.equal(row.accountHeading,null);assert.equal(row.visibleAlerts,null);assert.equal(counters.closed,1)
+  assert.doesNotMatch(JSON.stringify(h.attribution),/private-unknown-style|private computed style failure/)
+ }
 })

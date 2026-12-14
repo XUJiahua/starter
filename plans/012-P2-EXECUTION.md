@@ -1562,3 +1562,15 @@ CPU/Mem/9分母/180s/retry0/10s。受影响Node30/30、脚本语法/diff通过�
 产品红；未关lint规则）。本批无budget/镜像检查/browser/build/PG/full/CI/push。
 下一步只提交父461..后继小增量复查；尾注tunnel-oidc供审核后唯一原9定向CI，
 不先执行、不用partial或本机诊断绿替换461完整CI失败/未知因果，全部human保留。
+
+cf606b增量复审：Standards0（独立30/30）；Spec1 P2阻断（源码推导，非browser红）：
+failure模式只按rect判可见，visibility:hidden/collapse仍有rect，可产生heading/alert
+假阳性。本独立修复仅可见性谓词+现有实际闭包VM负例及此记录，权限/schema/API0；
+保留rect处理display:none，computed visibility排除hidden/collapse，样式不可得仍
+unknown/null且原Error不变。先VM hidden/collapse红→绿/visible与style throw回归，
+原30项保持；无browser/build/budget/CI/push/等待或资源变更。仅cf..后继固定源供
+父复核，原cf Specblocked历史保留，诊断footer仍tunnel-oidc，不冒原461gate通过。
+实际闭包VM先红34项31pass/3fail（hidden、collapse、style throw/未知值）；单一
+可见性谓词修复后34/34，原30项不减。visible与display:none空rect正反例保持，
+样式读取throw/未知computed值仍unavailable/null，主Error恒等/context close保留。
+受影响ESLint/语法/diff通过；这是Node VM证据，不是browser复现或原CI根因修复。
