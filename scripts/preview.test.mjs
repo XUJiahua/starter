@@ -578,7 +578,7 @@ async function retentionRegisteredFixture(t){
  const source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files,sourceHash:hash(JSON.stringify(files))}
  async function make(directory,id){
   const release=join(directory,'release');await mkdir(release);await mkdir(join(directory,'source'))
-  for(const [path,bytes] of content){const target=join(directory,'source',path);await mkdir(join(target,'..'));await fs.writeFile(target,bytes,{mode:0o644})}
+  for(const [path,bytes] of content){const target=join(directory,'source',path);await mkdir(join(target,'..'));await fs.writeFile(target,bytes,{mode:0o644});await fs.chmod(target,0o644)} // match the real snapshot producer, independent of caller umask
   await write(join(directory,'source.json'),source)
   const manifest={format:'starter-release/v1',revision:source.commit,sourceDateEpoch:1,buildId:id,sourceHash:source.sourceHash,toolchain:{go:'go version go1.27.2 linux/amd64'},files:{},modes:{}}
   const info={revision:source.commit,sourceHash:source.sourceHash,buildId:id,goos:'linux',goarch:'amd64',protocol:'starter-tunnel/1',capability:'starter-edge-admission/1'},binary=Buffer.from('unit binary metadata only '+id)
@@ -609,6 +609,11 @@ test('retention control keeps future shared input protected and only plans expir
   await visit(directory);return result
  }
  const f=await retentionRegisteredFixture(t),sharedBytes=await fs.readFile(join(f.shared.releaseDirectory,'manifest.json')),cacheBytes=await fs.readFile(f.cache),stateBytes=await fs.readFile(join(f.privateBuild.directory,'state.json'))
+ for(const build of [f.shared,f.privateBuild])for(const file of build.source.files){
+  const source=join(build.directory,'source'),path=join(source,file.path)
+  assert.equal((await fs.lstat(path)).mode&0o777,file.mode,'fixture source must materialize its declared mode independent of umask')
+  const parts=file.path.split('/');for(let i=0;i<parts.length;i++){const dir=join(source,...parts.slice(0,i)),st=await fs.lstat(dir);assert.ok(st.isDirectory()&&!st.isSymbolicLink());assert.equal(st.uid,process.getuid());assert.equal(st.mode&0o777,0o700)}
+ }
  const sharedTree=await treeBytes(f.shared.directory),privateTree=await treeBytes(f.privateBuild.directory)
  const prepared=await preparePrivateRetention(f.manager,f.target,f.shared,f.peer)
  assert.deepEqual(f.calls,[[f.target.instanceId,f.shared.buildId],[f.peer.instanceId,f.shared.buildId],[f.peer.instanceId,f.shared.buildId]])

@@ -1223,3 +1223,37 @@ instance/allocation/Build/Source/artifact、错误phase/非运行exit、raw/log�
 重写旧bytes也拒。两mjs语法/diff检查绿。R8-selector-red.log和R8-selector-final.log
 在原task私有receipt目录，0600；Node24.22.0，owned临时文件测试finally精确清理。
 本次未运行真实Docker/runtime/CI/build/PG/full，源码独立增量复审仍待父安排。
+
+## fresh-verify 的受控 umask 夹具修复（986 后独立增量）
+
+原986 fullCI的既有public console精确有限summary定位到step11 `preview-tests`、
+exit1/assertion，tail未截断但无具体TAP计数；不等于恢复runner-local stage.log。
+同986的本地foundation显式PG full、exact fresh full及cold单例均过仍是各自证据，
+不追溯解释原CI所有失败。cold console无该summary格式，仍unknown，不扩scope。
+
+范围/AC：仅P2-09/AC69/70的Node测试producer-layout夹具与正例回归；权限/schema/
+生产行为零变化。保持ci-step的umask077、inventory声明mode/hash、Source闭包和
+production loader/ownedObject guard、原断言与超时。只对本次owned TempDir新建
+source文件显式设置既有约定mode；目录仍private0700，不放宽任何生产路径。
+保留原8项retention case分母及主core11/OIDC9，不新build/PG/Docker/browser/native/
+CI/fullverify/宿主root操作，不push；修复后集中一个实质commit交原两轴增量review。
+沿原预算，无新增受管资源，原TempDir t.after精确清理，P1/human均不操作。
+
+开发命令：固定clean986对同一原 `node --test --test-name-pattern='retention control'
+scripts/preview.test.mjs` 仅初始umask022、077各一次；022 exit0，077 exit1，分别
+8/8与两项有效正例失败（其余6项过）。首个真实生产guard断言为retention-control:53
+`modes.includes(st.mode & 0777)`，source路径验证堆栈经closedSource进入；不是auth/
+网络失败。后续先补原正例的实际file-mode/目录mode回归取得数值红，再最小修复；
+修复后同8项在077、022均须绿，加既有source快照低成本回归、语法/diff检查。
+原986及该两受控基线私有日志分属保留，不把局部绿叫最终新HEAD完整验收。
+
+实际数值红：只加原正例的模式回归，未修producer前在077下同一case exit1，
+实际0600（384）!=声明0644（420）；不是仅从umask推算。最小修复在此夹具写完
+新source文件后显式chmod0644，与真实snapshot producer保持一致。原正例同时核
+shared/private两树每个source文件的声明mode、所有父目录ordinary/当前UID/0700。
+修复后同8项在077与022各一次均8/8、0skip；077下另3项既有source snapshot/
+private checkout/artifact路径拒绝回归3/3，node语法/diff绿。Node24.22.0，总耗时
+秒级，无Go/build/PG/Docker/browser/native/CI或新受管资源，原t.after清理全部TempDir。
+已证明该夹具的确定mode缺陷及其红绿；原CI未导出具体subtest/断言，仍不声称解释
+所有preview失败或恢复旧私有日志。cold原未知保留；本增量固定后待独立review与
+新HEAD适用最终验收，当前不push、不跑全套，不挪986已完成结果。
