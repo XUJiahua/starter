@@ -614,7 +614,8 @@ func TestModuleVerificationReferencesFailedMemberOfCompleteTargetSet(t *testing.
 	otherHost := strings.Replace(a.app.PublicHost, "127.0.0.2", "127.0.0.3", 1)
 	a.m.options.ApplicationHosts = append(a.m.options.ApplicationHosts, otherHost)
 	a.f.s.options.AllowedHosts = append(a.f.s.options.AllowedHosts, otherHost)
-	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }))
+	var deniedReads atomic.Int32
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { deniedReads.Add(1); w.WriteHeader(200) }))
 	defer bad.Close()
 	// The second target's owned port is intentionally outside the actual Agent's
 	// locally approved ACL. The first target remains healthy and diagnosable.
@@ -639,6 +640,21 @@ func TestModuleVerificationReferencesFailedMemberOfCompleteTargetSet(t *testing.
 	}
 	if fields["nextAction"] != "diagnose_failed_application" || strings.Contains(string(encoded), bad.URL) || strings.Contains(string(encoded), a.app.TargetURL) {
 		t.Fatal("failure reference leaked address or lacks bounded next action")
+	}
+	local := edge.Diagnose(a.f.alice, a.cfg, edge.DiagnoseInput{TargetURL: broken.TargetURL})
+	if local.Stage != "acl" || local.Code != "acl_denied" || local.Reachable || local.HTTPStatus != 0 {
+		t.Fatal("exact failed target did not retain the local ACL diagnostic")
+	}
+	diagnosis, e := a.m.diagnoseApplication(a.f.alice, "alpha", broken.ID)
+	// CONNECT submission returns before the Agent's asynchronous local dial.
+	// Rejection can reach HTTP Write or Read; neither confirms remote TCP dial.
+	remoteHTTPFailure := diagnosis.Stage == "target_http" && (diagnosis.Code == "target_unreachable" || diagnosis.Code == "target_http_unavailable")
+	if e != nil || !diagnosis.Online || diagnosis.Reachable || diagnosis.Healthy != nil || diagnosis.HTTPStatus != 0 || !remoteHTTPFailure || deniedReads.Load() != 0 {
+		t.Fatalf("pending failed target diagnosis: code=%s stage=%s online=%t reachable=%t error=%t", diagnosis.Code, diagnosis.Stage, diagnosis.Online, diagnosis.Reachable, e != nil)
+	}
+	connection, present := a.m.devices.snapshot(a.agent.ID)
+	if !present || connection.Proof != (connectionProof{}) {
+		t.Fatal("failed target diagnosis lost management connection or granted admission")
 	}
 	a.f.removePermission(t, "tunnel.applications.diagnostics")
 	if _, e = a.m.diagnoseApplication(a.f.alice, "alpha", broken.ID); !errors.Is(e, ErrForbidden) {

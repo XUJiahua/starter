@@ -254,7 +254,10 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 		t.Fatal("native status unavailable")
 	}
 	failed, e := a.m.verifyAgent(a.f.alice, "alpha", id, VerifyInput{status.AgentVersion, status.ApprovalVersion})
-	if e != nil || failed.State != "pending" || failed.Code != "target_unreachable" || actualReads.Load() != 0 {
+	// The remote local dial is asynchronous: its rejection surfaces during HTTP
+	// Write or Read, without a confirmed remote TCP-dial classification.
+	remoteHTTPFailure := failed.Stage == "target_http" && (failed.Code == "target_unreachable" || failed.Code == "target_http_unavailable")
+	if e != nil || failed.State != "pending" || !remoteHTTPFailure || actualReads.Load() != 0 {
 		t.Fatal("real native ACL denial not observed")
 	}
 	diagnostic := exec.CommandContext(ctx, "sudo", "-n", "--", binary, "diagnose", "-config", filepath.Join(base, installed.SlotID, "edge.json"), "-target", a.app.TargetURL)

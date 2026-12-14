@@ -698,3 +698,47 @@ Playwright调用记录确认locator解析到hidden code。真实EntityId组件�
 当visible。schema/权限零变化。独立clean commit，需父只审3c90..新diff；新
 Source/newBuild才重跑同一case，不混用旧artifact Source。原红与全部私有raw保留，
 不导出；R3健康前置/nested不因该driver修正自动关闭。
+
+
+## 7c4 原 case 后继诊断等待的最小定位（开发中）
+
+7c4 newSource/newBuild原release成功；同一原case run664bb608-97e7-4b54-972d-d8801e2840e6
+真实运行53.112s失败，retry0/180s/发现11选1不变，全部cleanup成功。已越过完整B ID
+展开/可见断言和诊断按钮点击，诊断API的reachable=false断言通过；新红点为
+tunnel-onboarding.mjs:298等待诊断文本。当前普通报告未记录该实际响应code/stage，
+不能据源码猜auth/权限故障或把旧session phase当事实。截图context也可能带测试
+源码片段，不能当完整DOM观测来推导返回码。
+
+下一步只在原真实WSS complete-target-set测试补待准入失败后对B的独立诊断合同，
+取得便宜红/绿信号。H1连接/管理诊断在失败后丢失（预期直接WSS诊断online=false或
+code不是target_unreachable）；H2前端未采纳真实结果（Go合同绿但页面不出现）；
+H3文本locator/结构不匹配（API/页面已有相同码但原匹配不见）。这一步仅真实合同
+回归定位，不先改生产auth/状态/预算；未证实问题不凭猜修改。后续源码单独diff。
+
+
+最小真实WSS红：原目标全集测试补B诊断且预期target_unreachable/target_dial，实际
+online=true/reachable=false/target_http_unavailable/target_http（0.354s，exit1）。
+该红证明原阶段假设不成立，不声称恢复了原browser未保存的code。合同核对：
+本机diagnose明确区分DNS/ACL/TCP/TLS；在线只承诺有限code/stage与本机核对建议，
+未承诺跨WSS远端ACL专有码。session.go:serverConnectContext提交CONNECT即返回conn；
+session_serve.go:clientConnect用goroutine执行clientDial，拒绝由Error帧稍后到达；
+checkFixedTarget的HTTP Write失败为target_unreachable/target_http，ReadResponse失败
+为target_http_unavailable/target_http，不能误称远端TCP已确认失败或修改wire迎合测试。
+
+本增量只改测试/driver，不改生产映射/auth/UI/wire/schema/权限。严格仅允许上面
+两个code-stage配对，browser另核scope、online=true、reachable=false、healthy=null、
+无HTTP成功状态，并等待页面显示此次精确配对；原B端点/失败B引用/pending与后继
+有权停用B→重验→真实访问均保留。真实Go测试追加同一个B的本机acl_denied/acl、
+零目标HTTP读取、失败后管理连接仍在且proof为空、独立诊断撤权仍拒绝，再验证
+有权停用后完整健康集合准入。原native专项同一checkFixedTarget错误预期一并修正
+为严格HTTP两配对；保留其本机ACL/低UID/零业务读取/修正恢复断言，当前未跑native。
+这不是接受任意失败、去掉失败码断言或放宽预算；原11/9/180s不动。便宜真实Go红绿
+先完成，再固定newSource/newBuild必要原case一次；不push/CI/fullgate。P1/human/
+旧R3首次健康前置/旧nested风险保持独立。H2/H3仍须真实browser结果确认，不凭
+Go通过认定原browser已通过。
+
+最小修正后实际命令：`go -C server test -count=1 ./internal/starter/tunnel -run
+'^(TestModuleVerificationReferencesFailedMemberOfCompleteTargetSet|TestModuleReadOnlyDiagnosticsDoesNotRequireCredentialProbeOrGrantAdmission)$'`
+两个真实WSS测试通过（exit0）；新增同B本机ACL/无业务proof/零HTTP读取一并通过。
+`node --check scripts/runtime-env/tunnel-onboarding.mjs`、`git diff --check`通过。
+当前未运行新source的browser/native/fullgate，先固定源码以免混用原Build。

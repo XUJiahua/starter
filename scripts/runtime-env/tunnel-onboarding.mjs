@@ -294,8 +294,14 @@ async function continueAgentSetup(h,expect,oldSetup){
  await failedIdentity.getByText(broken.id,{exact:true}).waitFor()
  const diagnostic=page.waitForResponse(r=>new URL(r.url()).pathname===path+'/applications/'+broken.id+'/diagnostics')
  await section.getByRole('button',{name:'查看失败应用诊断',exact:true}).click()
- assert.equal((await (await diagnostic).json()).data.reachable,false)
- await section.getByText(/诊断：target_unreachable/).waitFor()
+ const diagnosed=(await (await diagnostic).json()).data
+ assert.equal(diagnosed.scope,'approved-application');assert.equal(diagnosed.online,true)
+ assert.equal(diagnosed.reachable,false);assert.equal(diagnosed.healthy,null);assert.equal(diagnosed.httpStatus,undefined)
+ // Remote CONNECT is asynchronous. The fixed ACL rejection reaches HTTP
+ // Write or Read; show that exact finite result, not a guessed TCP stage.
+ assert.equal(diagnosed.stage,'target_http')
+ assert.ok(['target_unreachable','target_http_unavailable'].includes(diagnosed.code))
+ await section.getByText(new RegExp('诊断：'+diagnosed.code+' / '+diagnosed.stage)).waitFor()
  // An explicitly authorized disable removes B from the complete enabled set.
  assert.equal((await humanRequest(page,path+'/applications/'+broken.id,'PATCH',{...input,enabled:false,version:changed.body.data.version})).status,200)
  await section.getByRole('button',{name:'刷新接入状态',exact:true}).click()
