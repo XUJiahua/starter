@@ -157,3 +157,114 @@ func TestNativeCleanupStatAndClosedOutputRemainPrivateAndBounded(t *testing.T) {
 		t.Fatal("arbitrary error treated absent")
 	}
 }
+
+func TestNativeCleanupParentIdentitySurvivesOwnedChildRemoval(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"opt-parent", "state-parent"} {
+		parent := filepath.Join(root, name)
+		child := filepath.Join(parent, "owned-child")
+		if os.Mkdir(parent, 0700) != nil || os.Mkdir(child, 0700) != nil {
+			t.Fatal("owned parent child fixture")
+		}
+		st, e := os.Lstat(parent)
+		if e != nil {
+			t.Fatal(e)
+		}
+		before := nativeCleanupFromInfo(st)
+		if os.Remove(child) != nil {
+			t.Fatal("owned child cleanup")
+		}
+		st, e = os.Lstat(parent)
+		if e != nil {
+			t.Fatal(e)
+		}
+		after := nativeCleanupFromInfo(st)
+		if before.Links == after.Links {
+			t.Fatal("fixture did not expose real directory link-count transition")
+		}
+		if !nativeCleanupSame(before, after) {
+			t.Errorf("%s stable directory identity rejected after child cleanup: links %d to %d", name, before.Links, after.Links)
+		}
+	}
+}
+
+func TestNativeCleanupEmptyDirectoryFencePreservesForeignObjects(t *testing.T) {
+	dir := t.TempDir()
+	if os.Chmod(dir, 0700) != nil {
+		t.Fatal("owned private directory")
+	}
+	st, e := os.Lstat(dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	before := nativeCleanupFromInfo(st)
+	foreign := filepath.Join(dir, "foreign")
+	if os.WriteFile(foreign, []byte("retain"), 0600) != nil {
+		t.Fatal("owned foreign marker")
+	}
+	st, e = os.Lstat(dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	after := nativeCleanupFromInfo(st)
+	if !nativeCleanupSame(before, after) {
+		t.Fatal("directory identity unexpectedly changed")
+	}
+	if nativeCleanupEmpty(before, after, "foreign\n", true) || nativeCleanupEmpty(before, after, "", false) {
+		t.Fatal("nonempty or unknown contents accepted")
+	}
+	if os.Remove(dir) == nil {
+		t.Fatal("rmdir accepted nonempty owned fixture")
+	}
+	b, e := os.ReadFile(foreign)
+	if e != nil || string(b) != "retain" {
+		t.Fatal("foreign bytes changed")
+	}
+	for _, edit := range []func(*nativeCleanupObject){func(o *nativeCleanupObject) { o.UID++ }, func(o *nativeCleanupObject) { o.GID++ }, func(o *nativeCleanupObject) { o.Inode++ }, func(o *nativeCleanupObject) { o.Device++ }, func(o *nativeCleanupObject) { o.Mode = 0120777 }, func(o *nativeCleanupObject) { o.Mode = 0040755 }, func(o *nativeCleanupObject) { o.Presence = "unknown" }} {
+		changed := before
+		edit(&changed)
+		if nativeCleanupEmpty(before, changed, "", true) {
+			t.Fatal("foreign identity accepted for directory cleanup")
+		}
+	}
+	f := cleanupFixture(true).Credential
+	double := f
+	double.Links = 2
+	if nativeCleanupSame(double, double) {
+		t.Fatal("multi-link ordinary file accepted")
+	}
+	changed := f
+	changed.Size++
+	if nativeCleanupSame(f, changed) {
+		t.Fatal("ordinary file size identity weakened")
+	}
+	// Follow the actual cleanup order: state and base children first, then both parents.
+	for _, name := range []string{"opt", "state"} {
+		parent := filepath.Join(dir, name)
+		child := filepath.Join(parent, cleanupTestID)
+		if os.Mkdir(parent, 0700) != nil || os.Mkdir(child, 0700) != nil {
+			t.Fatal("owned cleanup sequence")
+		}
+		initial, e := os.Lstat(parent)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if os.Remove(child) != nil {
+			t.Fatal("owned child removal")
+		}
+		current, e := os.Lstat(parent)
+		if e != nil {
+			t.Fatal(e)
+		}
+		entries, e := os.ReadDir(parent)
+		if e != nil || len(entries) != 0 {
+			t.Fatal("owned parent not empty")
+		}
+		if !nativeCleanupEmpty(nativeCleanupFromInfo(initial), nativeCleanupFromInfo(current), "", true) {
+			t.Fatal("empty stable parent blocked")
+		}
+		if os.Remove(parent) != nil {
+			t.Fatal("exact owned empty parent cleanup")
+		}
+	}
+}

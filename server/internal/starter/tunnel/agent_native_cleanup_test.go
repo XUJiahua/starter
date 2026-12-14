@@ -275,7 +275,19 @@ func nativeCleanupInspect(ctx context.Context, id string, initial nativeNamespac
 	return s, nativeCleanupAllowed(s, id)
 }
 func nativeCleanupSame(a, b nativeCleanupObject) bool {
-	return a.Presence == "present" && b.Presence == "present" && a.Mode == b.Mode && a.UID == b.UID && a.GID == b.GID && a.Device == b.Device && a.Inode == b.Inode && a.Links == b.Links && (a.Mode&syscall.S_IFMT == syscall.S_IFDIR || a.Size == b.Size)
+	if a.Presence != "present" || b.Presence != "present" || a.Mode != b.Mode || a.UID != b.UID || a.GID != b.GID || a.Device != b.Device || a.Inode != b.Inode {
+		return false
+	}
+	if a.Mode&syscall.S_IFMT == syscall.S_IFDIR {
+		// Child removal changes directory size/nlink, not its identity. The
+		// caller must independently recheck closed empty contents before rmdir.
+		return true
+	}
+	return a.Mode&syscall.S_IFMT == syscall.S_IFREG && a.Links == 1 && b.Links == 1 && a.Size == b.Size
+}
+
+func nativeCleanupEmpty(original, current nativeCleanupObject, entries string, read bool) bool {
+	return original.Mode&syscall.S_IFMT == syscall.S_IFDIR && nativeCleanupSame(original, current) && read && entries == ""
 }
 
 // Invoked only after original versioned uninstall/slot cleanup. The function
@@ -302,7 +314,7 @@ func nativeCleanupExact(ctx context.Context, id string, initial nativeNamespaceF
 		}
 		now := nativeCleanupStat(ctx, path)
 		entries, read := nativeCleanupList(ctx, path)
-		return nativeCleanupSame(original, now) && read && entries == "" && run("/usr/bin/rmdir", "--", path)
+		return nativeCleanupEmpty(original, now, entries, read) && run("/usr/bin/rmdir", "--", path)
 	}
 	if !nativeCleanupAbsent(s.Credential) {
 		// Recheck the parent leaf/closed set and dedicated account before unlink.

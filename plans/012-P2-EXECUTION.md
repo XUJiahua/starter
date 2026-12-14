@@ -1023,3 +1023,25 @@ Go1.27.2 `-run '^TestNativePlatform'` 五项通过，追加cleanup组合共八�
 strict proof四项通过（含所有snapshot/path字段删缺/字符串/小数/负数/uint32越界/
 NaN/Infinity/GID-only变更）；原requireNativeEvidence仍逐字节不变，语法/gofmt/diff
 通过。本增量未push/CI/native/build/fullgate，R5待独立复查，不能自行标审查通过。
+
+## R6 清理父目录nlink正常变化（独立增量四）
+
+固定2f73..dda4独立两轴各1阻断、去重R6：nativeCleanupSame对目录比较nlink，
+state/base子目录清除后父目录nlink3→2使正确身份也被拒绝，阻断cleanup/restore。
+Scope仅test侧目录身份比较和删除前精确空闭包谓词/真实owned父子目录回归；R5
+54195dd2已独立冻结，不修改dda4/2f73历史。权限/schema/DDL/生产helper/命令/预算
+均不变，不push/CI/build/native/fullgate。AC22-CLEAN-05：目录同type/mode/UID/GID/
+dev/ino，允许已证子项删除所致size/nlink变化；实际删除前仍再核空内容，rmdir不
+空仍失败。普通文件必须regular、nlink1且同原size/nlink；foreign/extra/symlink/
+身份变更继续拒绝。最终runtime/exactcleanup/platformrestore仍须独立原生证据。
+
+R6真实owned普通目录红：双父各创建唯一child、采原metadata、只删除本次child、再采
+metadata；inode/dev/UID/GID/mode稳定且nlink各3→2，原nativeCleanupSame两条断言红
+（native-cleanup-R6-red.log）。目录分支忽略正常size/nlink变化并保留其余身份后同
+命令绿；新增实际caller使用的nativeCleanupEmpty要求已核空闭包。真实非空owned
+目录rmdir仍失败且foreign marker字节不变，owner/group/ino/dev/type/mode/unknown
+变异拒绝，普通文件多link/size变更拒绝；模拟state/base后再删双父顺序全部绿。
+Go1.27.2所选cleanup五项通过；最终R5+R6组合十项通过，gofmt/diff通过；Node四项
+为54195dd2平台修复已有结果，本R6无Node源码变化不机械重跑。无sudo/固定root/
+native/managed build/browser/PG/fullgate/CI，普通owned temp由测试精确自动清理。
+R6仅开发红绿，不自行关闭独立review；2f73原R5、dda4原R6各自审查阻断原属保留。
