@@ -90,14 +90,14 @@ async function onboardingController(t) {
   const setup = source.split('<script setup>')[1].split('</script>')[0].replace(/^import .*$/gm, '')
   const fixture = { status: { online: true, state: 'admitted', agentVersion: 4, approvalVersion: 7 }, allowed: new Set(['agents.verify', 'applications.diagnostics']), calls: [], emitted: [] }
   const props = vue.reactive({ setup: { setup: { id: 'setup' }, agent: { id: 'agent' }, site: { id: 'site' }, application: { id: 'app', siteId: 'site', routingRevision: 2 } }, blocked: false })
-  const scope = vue.effectScope(), stamp = {}, controller = {}
-  const context = { ...vue, defineProps: () => props, defineEmits: () => (key, value) => fixture.emitted.push({ key, value }), defineExpose: () => {}, useId: () => 'unit-onboarding', useModalPause: () => {}, onMounted: () => {}, onBeforeUnmount: () => {}, usePageLoader: () => {}, usePageContext: () => ({ tenant: vue.ref('alpha'), principal: vue.ref('user'), available: vue.ref(true) }),
-    session: { capture: () => stamp, current: value => value === stamp }, canAct: (_module, key) => fixture.allowed.has(key), AbortController, clearTimeout, setTimeout, URL, Blob, document: { createElement: () => ({ click() {} }) },
+  const scope = vue.effectScope(), controller = {}, epochs = vue.reactive({ sessionEpoch: 0, viewEpoch: 0 })
+  const context = { ...vue, epochs, defineProps: () => props, defineEmits: () => (key, value) => fixture.emitted.push({ key, value }), defineExpose: () => {}, useId: () => 'unit-onboarding', useModalPause: () => {}, onMounted: () => {}, onBeforeUnmount: () => {}, usePageLoader: () => {}, usePageContext: () => ({ tenant: vue.ref('alpha'), principal: vue.ref('user'), available: vue.ref(true) }),
+    session: { capture: () => ({ sessionEpoch: epochs.sessionEpoch, viewEpoch: epochs.viewEpoch }), current: value => value.sessionEpoch === epochs.sessionEpoch && value.viewEpoch === epochs.viewEpoch }, canAct: (_module, key) => fixture.allowed.has(key), AbortController, clearTimeout, setTimeout, URL, Blob, document: { createElement: () => ({ click() {} }) },
     agentStatus: async () => { fixture.calls.push('status'); if (fixture.readError) throw fixture.readError; if (fixture.readBarrier) { fixture.readEntered?.resolve(); await fixture.readBarrier } return { data: { ...fixture.status } } }, registrationStatus: async () => ({ data: { state: 'issued', agentVersion: 5, generation: 2 } }), agentPreparation: async () => { fixture.calls.push('preparation'); if (fixture.preparationError) throw fixture.preparationError; throw Error('unexpected artifact requirement') },
-    verifyAgent: async () => { fixture.calls.push('verify'); return { data: fixture.verification || { state: 'admitted', approvalVersion: fixture.status.approvalVersion } } }, diagnoseApplication: async (_tenant, id) => { fixture.calls.push('diagnose:' + id); return { data: { reachable: true } } }, getApplication: async (_tenant, id) => { fixture.calls.push('application:' + id); if (fixture.failureApplication?.id === id) return { data: fixture.failureApplication }; throw Error('not currently visible') }, errorText: () => 'finite failure', controller }
+    verifyAgent: async (_tenant, _id, input) => { fixture.calls.push('verify'); if (fixture.verifyBarrier) { fixture.verifyEntered?.resolve(); await fixture.verifyBarrier } return { data: { agentVersion: input.agentVersion, approvalVersion: fixture.status.approvalVersion, state: 'admitted', ...fixture.verification } } }, diagnoseApplication: async (_tenant, id) => { fixture.calls.push('diagnose:' + id); return { data: { reachable: true } } }, getApplication: async (_tenant, id) => { fixture.calls.push('application:' + id); if (fixture.failureApplication?.id === id) return { data: fixture.failureApplication }; throw Error('not currently visible') }, errorText: () => 'finite failure', controller }
   scope.run(() => vm.runInNewContext(setup + '\nObject.assign(controller,{ refresh, recover, verify, diagnose, action, cancelOperation, changeStep, showOverview, status, statusReady, panel, step, admitted, summary, targetFact, targetObservation, cidr, localPrepared, unknown, busy, message, error, diagnosticTarget, verification, stateText, currentStatus: typeof currentStatus === "undefined" ? undefined : currentStatus });', context))
   t.after(() => scope.stop())
-  return { fixture, props, c: controller, vue }
+  return { fixture, props, c: controller, vue, epochs }
 }
 test('onboarding authoritative admission does not invent reachability or require registration credentials', async t => {
   const { c, fixture } = await onboardingController(t)
@@ -209,17 +209,19 @@ test('onboarding catalogue refresh preserves an explicitly selected authorized s
 })
 
 
-async function setupEditorController(t) {
+async function setupEditorController(t, { creating = false } = {}) {
   const vue = await import('vue')
   const source = await readFile(new URL('../../src/view/starter/tunnel/onboarding.vue', import.meta.url), 'utf8')
   const code = source.split('<script setup>')[1].split('</script>')[0].replace(/^import .*$/gm, '')
   const record = version => ({ setup: { id: 'setup', version }, application: { title: 'stored', targetURL: 'http://target.example', entryId: 'entry', version: version + 10 }, site: { id: 'site' }, agent: { id: 'agent' } })
-  const fixture = { edits: [], record, response: record(1), editError: null, readError: null }, controller = {}, stamp = {}, scope = vue.effectScope()
-  const context = { ...vue, controller, useId: () => 'setup-unit', useRoute: () => ({ query: {} }), useRouter: () => ({}), usePageContext: () => ({ tenant: vue.ref('alpha'), principal: vue.ref('user'), available: vue.ref(true) }), useModalPause: () => {}, useDirty: () => {}, usePageLoader: () => {}, onMounted: () => {}, onBeforeUnmount: () => {}, canAct: () => true, session: { capture: () => stamp, current: s => s === stamp }, errorText: () => 'finite failure',
+  const fixture = { edits: [], creates: [], reads: [], record, response: record(1), editError: null, readError: null, active: true, approved: [{ id: 'entry', enabled: true }], site: { id: 'site', version: 3, enabled: true }, agents: [{ id: 'agent', version: 4 }] }, controller = {}, stamp = {}, scope = vue.effectScope()
+  const context = { ...vue, controller, useId: () => 'setup-unit', useRoute: () => ({ query: {} }), useRouter: () => ({}), usePageContext: () => ({ tenant: vue.ref('alpha'), principal: vue.ref('user'), available: vue.ref(true) }), useModalPause: () => {}, useDirty: () => {}, usePageLoader: () => {}, onMounted: () => {}, onBeforeUnmount: () => {}, canAct: () => true, session: { capture: () => stamp, current: s => s === stamp && fixture.active }, errorText: () => 'finite failure',
+    confirmSetup: async (_tenant, id) => { fixture.reads.push('request:' + id); if (fixture.requestError) throw fixture.requestError; if (fixture.confirmBarrier) { fixture.confirmEntered?.resolve(); await fixture.confirmBarrier } if (fixture.confirmed) return { data: fixture.confirmed }; throw { response: { status: 404 } } }, listEntries: async () => { fixture.reads.push('entries'); if (fixture.catalogError) throw fixture.catalogError; return { data: fixture.approved } }, getSite: async (_tenant, id) => { fixture.reads.push('site:' + id); if (fixture.siteBarrier) { fixture.siteEntered?.resolve(); await fixture.siteBarrier } if (fixture.siteError) throw fixture.siteError; return { data: fixture.site } }, listChildren: async (_tenant, id) => { fixture.reads.push('agents:' + id); if (fixture.agentsError) throw fixture.agentsError; return { data: fixture.agents } }, saveSetup: async (_tenant, input) => { fixture.creates.push(input); if (fixture.editError) throw fixture.editError; return { data: fixture.response } },
     editSetup: async (_tenant, _id, body) => { fixture.edits.push(body); if (fixture.editError) throw fixture.editError; return { data: fixture.response } }, getSetup: async () => { if (fixture.readError) throw fixture.readError; return { data: fixture.response } } }
-  scope.run(() => vm.runInNewContext(code + '\nObject.assign(controller,{accept,submit,reloadSaved,fields,conflict,unknown,busy,dirty,notice});', context))
+  scope.run(() => vm.runInNewContext(code + '\nObject.assign(controller,{accept,submit,reloadSaved,recover,fields,conflict,unknown,busy,dirty,notice,saved,requestId,confirmedRequest,sites,entries,selectedAgent});', context))
   t.after(() => scope.stop())
-  controller.accept(fixture.response)
+  if (creating) { Object.assign(controller.fields, { title: 'draft title', targetURL: 'http://draft.example', entryId: 'entry', siteId: 'site' }); controller.requestId.value = 'original-request'; controller.sites.value = [{ ...fixture.site, version: 1 }]; controller.selectedAgent.value = { ...fixture.agents[0], version: 1 } }
+  else controller.accept(fixture.response)
   return { c: controller, fixture, source }
 }
 
@@ -287,14 +289,21 @@ test('onboarding verification read barrier withdraws old approval and cancellati
   const { c, fixture } = await onboardingController(t)
   await c.refresh(); await c.verify()
   fixture.verification = { state: 'pending', failureApplicationId: 'app-B' }
+  fixture.failureApplication = { id: 'app-B', siteId: 'site', title: 'B' }
   const response = Promise.withResolvers(); fixture.readBarrier = response.promise; fixture.readEntered = Promise.withResolvers()
   const pending = c.verify(); await fixture.readEntered.promise
   assert.equal(c.admitted.value, false); assert.equal(c.statusReady.value, false)
   assert.equal(c.verification.value.failureApplicationId, 'app-B'); assert.equal(c.busy.value, true)
   const writes = fixture.calls.filter(call => call === 'verify').length
   c.cancelOperation(); response.resolve(); await pending
-  assert.equal(c.unknown.value, 'verify'); assert.equal(c.admitted.value, false); assert.equal(c.statusReady.value, false); assert.equal(c.busy.value, false)
+  assert.equal(c.verification.value?.failureApplicationId, 'app-B'); assert.notEqual(c.diagnosticTarget.value?.id, 'app')
+  assert.equal(c.unknown.value, 'verify-status'); assert.equal(c.admitted.value, false); assert.equal(c.statusReady.value, false); assert.equal(c.busy.value, false)
+  fixture.readBarrier = null; fixture.status.state = 'pending'; await c.recover()
+  assert.equal(c.verification.value?.failureApplicationId, 'app-B'); assert.equal(c.diagnosticTarget.value?.id, 'app-B')
+  await c.diagnose(); assert.equal(fixture.calls.includes('diagnose:app-B'), true); assert.equal(fixture.calls.includes('diagnose:app'), false)
+  fixture.allowed.delete('applications.diagnostics'); const count = fixture.calls.length; await c.diagnose(); assert.equal(fixture.calls.length, count)
   assert.equal(fixture.calls.filter(call => call === 'verify').length, writes)
+  fixture.status.agentVersion++; await c.refresh(); assert.equal(c.verification.value, null)
 })
 
 test('onboarding finite failure B remains independently diagnosable when current status cannot be read', async t => {
@@ -307,4 +316,93 @@ test('onboarding finite failure B remains independently diagnosable when current
   assert.equal(fixture.calls.includes('diagnose:app-B'), true); assert.equal(fixture.calls.includes('diagnose:app'), false)
   fixture.allowed.delete('applications.diagnostics'); const count = fixture.calls.length; await c.diagnose()
   assert.equal(fixture.calls.length, count, 'the finite reference must not confer diagnostic permission')
+})
+
+
+test('onboarding driver consumes the actual saved notice at both existing waits', async () => {
+  const page = await readFile(new URL('../../src/view/starter/tunnel/onboarding.vue', import.meta.url), 'utf8')
+  const driver = await readFile(new URL('../../../scripts/runtime-env/tunnel-onboarding.mjs', import.meta.url), 'utf8')
+  const notice = page.match(/editing.value = false; notice.value = '([^']+)'/)[1]
+  const waits = [...driver.matchAll(/page.getByText\('([^']+)'[,]\{exact:true\}\)/g)].map(match => match[1]).filter(text => text.startsWith('已保存。') || text === notice)
+  assert.deepEqual(waits, [notice, notice])
+})
+
+test('create conflict explicit reconciliation preserves draft/request and uses refreshed parent and agent versions only on user submit', async t => {
+  const { c, fixture } = await setupEditorController(t, { creating: true })
+  fixture.editError = { response: { status: 409 } }; await c.submit()
+  assert.equal(c.conflict.value, true); assert.equal(fixture.creates.length, 1)
+  const draft = JSON.stringify(c.fields); fixture.editError = null; await c.recover()
+  assert.equal(c.conflict.value, false); assert.equal(c.requestId.value, 'original-request'); assert.equal(JSON.stringify(c.fields), draft); assert.equal(c.dirty.value, true)
+  assert.equal(fixture.creates.length, 1); assert.deepEqual(fixture.reads, ['request:original-request', 'entries', 'site:site', 'agents:site'])
+  await c.submit(); assert.equal(fixture.creates.length, 2)
+  assert.equal(fixture.creates[1].parentVersion, 3); assert.equal(fixture.creates[1].agentVersion, 4); assert.equal(fixture.creates[1].requestId, 'original-request')
+})
+
+for (const failure of ['request', 'catalog', 'site', 'agents']) test(`create conflict ${failure} read failure never unlocks or discards draft`, async t => {
+  const { c, fixture } = await setupEditorController(t, { creating: true })
+  c.conflict.value = true; const draft = JSON.stringify(c.fields)
+  fixture[failure + 'Error'] = { response: { status: 503 } }; await c.recover(); await c.submit()
+  assert.equal(c.conflict.value, true); assert.equal(c.busy.value, false); assert.equal(JSON.stringify(c.fields), draft); assert.equal(fixture.creates.length, 0)
+})
+
+for (const boundary of ['selection', 'epoch']) test(`create conflict late reconciliation after ${boundary} change cannot unlock or replace draft`, async t => {
+  const { c, fixture } = await setupEditorController(t, { creating: true })
+  c.conflict.value = true; const response = Promise.withResolvers(); fixture.siteBarrier = response.promise; fixture.siteEntered = Promise.withResolvers()
+  const pending = c.recover(); await Promise.race([fixture.siteEntered.promise, pending])
+  if (!fixture.reads.includes('site:site')) { response.resolve(); await pending; assert.fail('explicit create recovery must read the selected site') }
+  if (boundary === 'selection') c.fields.siteId = 'new-selection'
+  else fixture.active = false
+  response.resolve(); await pending
+  assert.equal(c.conflict.value, true); assert.equal(c.busy.value, false); assert.equal(c.fields.title, 'draft title'); assert.equal(c.requestId.value, 'original-request')
+  assert.equal(c.selectedAgent.value.version, 1); assert.equal(fixture.creates.length, 0)
+  if (boundary === 'selection') assert.equal(c.fields.siteId, 'new-selection')
+})
+
+test('create conflict found original request does not overwrite current draft or allow duplicate create', async t => {
+  const { c, fixture } = await setupEditorController(t, { creating: true })
+  c.conflict.value = true; fixture.confirmed = fixture.record(8); const draft = JSON.stringify(c.fields)
+  await c.recover(); await c.submit()
+  assert.equal(c.conflict.value, true); assert.equal(c.saved.value, null); assert.equal(c.confirmedRequest.value, 'setup'); assert.equal(JSON.stringify(c.fields), draft); assert.equal(fixture.creates.length, 0)
+})
+
+for (const boundary of ['view', 'session', 'target', 'approval']) test(`confirmed verification receipt expires on ${boundary} boundary`, async t => {
+  const { c, fixture, props, vue, epochs } = await onboardingController(t)
+  await c.refresh(); fixture.verification = { state: 'pending', failureApplicationId: 'app-B' }; await c.verify()
+  assert.equal(c.verification.value?.failureApplicationId, 'app-B')
+  if (boundary === 'view') epochs.viewEpoch++
+  if (boundary === 'session') epochs.sessionEpoch++
+  if (boundary === 'target') props.setup.application.routingRevision++
+  if (boundary === 'approval') { fixture.status.approvalVersion++; await c.refresh() }
+  await vue.nextTick(); assert.equal(c.verification.value, null)
+})
+
+
+test('cancel before POST confirmation keeps mutation unknown and a new verification discards the previous B receipt', async t => {
+  const { c, fixture } = await onboardingController(t)
+  await c.refresh(); fixture.verification = { state: 'pending', failureApplicationId: 'app-B' }; await c.verify()
+  const response = Promise.withResolvers(); fixture.verifyBarrier = response.promise; fixture.verifyEntered = Promise.withResolvers()
+  const pending = c.verify(); await fixture.verifyEntered.promise
+  assert.equal(c.verification.value, null)
+  c.cancelOperation(); response.resolve(); await pending
+  assert.equal(c.unknown.value, 'verify'); assert.equal(c.verification.value, null); assert.equal(c.admitted.value, false)
+})
+
+for (const dependency of ['entry', 'agent']) test(`create conflict reconciliation refuses unavailable or replaced ${dependency}`, async t => {
+  const { c, fixture } = await setupEditorController(t, { creating: true })
+  c.conflict.value = true
+  if (dependency === 'entry') fixture.approved = []
+  else fixture.agents = [{ id: 'replacement', version: 8 }]
+  await c.recover(); await c.submit()
+  assert.equal(c.conflict.value, true); assert.equal(c.requestId.value, 'original-request'); assert.equal(c.fields.siteId, 'site')
+  assert.equal(c.selectedAgent.value.id, 'agent'); assert.equal(fixture.creates.length, 0)
+})
+
+test('confirmed receipt cannot be reattached by a late authoritative read after the view epoch changes', async t => {
+  const { c, fixture, epochs } = await onboardingController(t)
+  await c.refresh(); fixture.verification = { state: 'pending', failureApplicationId: 'app-B' }
+  const response = Promise.withResolvers(); fixture.readBarrier = response.promise; fixture.readEntered = Promise.withResolvers()
+  const pending = c.verify(); await fixture.readEntered.promise
+  epochs.viewEpoch++; assert.equal(c.verification.value, null)
+  response.resolve(); await pending
+  assert.equal(c.verification.value, null); assert.equal(c.busy.value, false)
 })

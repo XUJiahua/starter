@@ -121,7 +121,7 @@ export async function onboarding(h,expect){
  await page.getByRole('textbox',{name:'应用名称（必填）',exact:true}).fill('接入事项修改后')
  await page.getByRole('textbox',{name:'内网应用地址（必填）',exact:true}).fill('https://edited.example:8443')
  await page.getByRole('button',{name:'保存应用修改',exact:true}).click()
- await page.getByText('已保存。设备上线和目标可达仍需后续确认。',{exact:true}).waitFor()
+ await page.getByText('配置已保存。',{exact:true}).waitFor()
  await page.reload();await page.getByRole('heading',{name:'接入配置已保存',exact:true}).waitFor()
  await editConfiguration(page)
  assert.equal(await page.getByRole('textbox',{name:'内网应用地址（必填）',exact:true}).inputValue(),'https://edited.example:8443')
@@ -172,7 +172,7 @@ export async function onboarding(h,expect){
    await expect(page.getByRole('dialog',{name:'修改接入配置',exact:true})).toBeHidden({timeout:2000});await expect(page.getByRole('button',{name:'修改配置',exact:true})).toBeEnabled();assert.equal(writes,1)
    const found=await humanRequest(page,path+'/'+committed.setup.id)
    assert.equal(found.body.data.application.title,'后台刷新期间保存')
-   await expect(page.getByText('已保存。设备上线和目标可达仍需后续确认。',{exact:true})).toBeVisible()
+   await expect(page.getByText('配置已保存。',{exact:true})).toBeVisible()
   }finally{page.off('request',record)}
  })
  await reloadPage(page)

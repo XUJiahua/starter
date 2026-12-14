@@ -5,7 +5,7 @@
       <p v-if="blocked" class="tunnel-notice">请先保存或核对应用编辑，再继续设备操作。安装准备和注册结果不会自动重放。</p>
       <p v-if="message" role="status" class="tunnel-notice">{{ message }}</p>
       <p v-if="error" ref="errorSummary" class="tunnel-notice is-error" role="alert" tabindex="-1">{{ error }}</p>
-      <div v-if="unknown" class="tunnel-notice"><h3>上次操作结果待核对</h3><p>上次{{ unknown === 'material' ? '材料签发' : '验证或撤准入' }}结果不明确。先核对服务器状态；不会再次提交原操作。</p><el-button native-type="button" :disabled="busy || reading || !available" @click="recover">核对上次操作</el-button></div>
+      <div v-if="unknown" class="tunnel-notice"><h3>上次操作结果待核对</h3><p>上次{{ unknown === 'material' ? '材料签发' : unknown === 'verify-status' ? '验证后的连接状态读取' : '验证或撤准入' }}结果不明确。先核对服务器状态；不会再次提交原操作。</p><el-button native-type="button" :disabled="busy || reading || !available" @click="recover">核对上次操作</el-button></div>
       <section v-if="panel === 'overview'" class="tunnel-card tunnel-overview" :aria-labelledby="`${id}-overview`">
         <div class="tunnel-overview-intro"><span class="tunnel-overview-icon"><el-icon><CircleCheck v-if="admitted" /><Clock v-else /></el-icon></span><div><h2 :id="`${id}-overview`" ref="overviewHeading" tabindex="-1">{{ summary.label }}</h2><p class="tunnel-help">{{ admitted ? '连接验证已完成。通过业务入口打开应用，继续日常工作。' : status ? '配置已保存。继续完成主机准备、连接或验证，不必重新创建应用。' : '正在读取当前接入状态；尚不能确认连接或准入。' }}</p></div></div>
         <div class="tunnel-actions tunnel-main-actions"><el-button v-if="admitted && can('applications', 'connect', setup.application)" type="primary" native-type="button" :disabled="!usable || busy || reading || !!unknown" @click="launch">打开应用 <el-icon><ArrowRight /></el-icon></el-button><el-button :type="admitted && can('applications', 'connect', setup.application) ? undefined : 'primary'" native-type="button" :disabled="busy || !available" @click="changeStep(suggestedStep)">{{ admitted ? '管理接入' : '继续完成接入' }}</el-button></div>
@@ -86,7 +86,7 @@ import StatusBadge from '@/components/starter/StatusBadge.vue'
 import { useModalPause } from '@/starter/presentation'
 import EntityId from '@/components/starter/EntityId.vue'
 import { canAct } from '@/starter/permissions'
-import { session } from '@/starter/session'
+import { epochs, session } from '@/starter/session'
 import { confirmAction, errorText, usePageContext, usePageLoader } from '@/starter/page'
 import { agentPreparation, agentArtifact, agentStatus, registrationStatus, rotateAgent, verifyAgent, launchApplication, diagnoseApplication, getApplication } from '@/api/starter/tunnel'
 import EnrollmentDialog from './EnrollmentDialog.vue'
@@ -113,7 +113,10 @@ const targetFact = computed(() => {
   return { label: seen.reachable ? seen.kind === 'verify' ? '本次验证时可达' : '本次诊断时可达' : '本次诊断未能访问', tone: seen.reachable ? 'success' : 'warning' }
 })
 watch(summary, value => emit('state', value), { immediate: true })
-watch(targetStamp, () => { targetObservation.value = null; verification.value = null; diagnosis.value = null; failureApplication.value = null }, { flush: 'sync' })
+watch(targetStamp, () => { targetObservation.value = null; diagnosis.value = null }, { flush: 'sync' })
+// Finite POST feedback is not a connection proof. Read/unknown transitions may
+// hide current admission, but only these identity/configuration boundaries expire it.
+watch([tenant, principal, () => epochs.sessionEpoch, () => epochs.viewEpoch, () => props.setup.setup.id, () => props.setup.site.id, () => props.setup.agent.id, () => props.setup.application.id, () => props.setup.application.routingRevision, () => status.value?.agentVersion, () => status.value?.approvalVersion], () => { verification.value = null; failureApplication.value = null }, { flush: 'sync' })
 async function copyText(value, label) {
   const stamp = session.capture()
   try { await navigator.clipboard.writeText(value); if (mounted && session.current(stamp)) message.value = `已复制${label}完整原值。` }
@@ -164,7 +167,7 @@ async function recover() {
   finally { if (operation === own) { operation = null; if (mounted) busy.value = false } }
   if (mounted && session.current(own.stamp) && !unknown.value) await refresh()
 }
-function cancelOperation() { if (!operation) return; if (operation.mutation) unknown.value = operation.mutation; operation.abort.abort(); message.value = operation.mutation ? '已取消等待；操作可能已经提交，请核对状态。' : '已取消下载或读取；不会提交写入。' }
+function cancelOperation() { if (!operation) return; if (operation.mutation) unknown.value = operation.confirmed ? 'verify-status' : operation.mutation; operation.abort.abort(); message.value = operation.confirmed ? '验证结果已返回；已取消后续读取，请核对当前连接状态。不会再次提交验证。' : operation.mutation ? '已取消等待；操作可能已经提交，请核对状态。' : '已取消下载或读取；不会提交写入。' }
 async function changeStep(value) { if (busy.value || !available.value) return; const stamp = session.capture(); panel.value = 'steps'; step.value = value; await nextTick(); if (mounted && session.current(stamp)) stepHeading.value?.focus() }
 async function downloadArtifact() {
   if (!can('agents', 'artifact', props.setup.agent) || !preparation.value?.artifact) return
@@ -198,28 +201,31 @@ async function issueMaterial(event) {
 }
 async function verify() {
   if (!can('agents', 'verify', props.setup.agent) || !statusReady.value || !status.value?.online) return
-  targetObservation.value = null
   const input = { agentVersion: status.value.agentVersion, approvalVersion: status.value.approvalVersion }
-  await action(signal => verifyAgent(tenant.value, props.setup.agent.id, input, signal), async (result, own) => {
-    // The mutation result is useful finite feedback, not current admission.
-    // Withdraw the old proof while its authoritative follow-up read is pending.
-    statusReady.value = false; verification.value = result.data
+  await action(signal => {
+    targetObservation.value = null; verification.value = null; failureApplication.value = null; diagnosis.value = null
+    return verifyAgent(tenant.value, props.setup.agent.id, input, signal)
+  }, async (result, own) => {
+    // A confirmed POST receipt survives cancellation of its later read, but
+    // never supplies current admission or a target other than its finite B.
+    own.confirmed = true; statusReady.value = false; verification.value = result.data
+    let failed = null
+    if (result.data.failureApplicationId) {
+      try { const response = await getApplication(tenant.value, result.data.failureApplicationId, own.abort.signal); if (owns(own) && response.data.siteId === props.setup.site.id) { failed = response.data; failureApplication.value = failed } }
+      catch { if (owns(own)) message.value = '无法确认失败应用的当前可见信息，请凭失败标识交接核对；不会改为诊断当前应用。' }
+    }
+    if (!owns(own)) return
     try {
       const current = await agentStatus(tenant.value, props.setup.agent.id, own.abort.signal)
       if (!owns(own)) return
       status.value = current.data; statusReady.value = true
-      if (result.data.state === 'admitted' && current.data.state === 'admitted' && result.data.approvalVersion === current.data.approvalVersion) targetObservation.value = { stamp: targetStamp(), kind: 'verify', reachable: true }
+      if (current.data.agentVersion === result.data.agentVersion && current.data.approvalVersion === result.data.approvalVersion) {
+        verification.value = result.data; failureApplication.value = failed
+        if (result.data.state === 'admitted' && current.data.state === 'admitted') targetObservation.value = { stamp: targetStamp(), kind: 'verify', reachable: true }
+      }
     } catch (err) {
       if (!owns(own)) return
       error.value = errorText(err); await nextTick(); if (owns(own)) errorSummary.value?.focus()
-    }
-    if (!owns(own)) return
-    verification.value = result.data; failureApplication.value = null; diagnosis.value = null
-    if (result.data.failureApplicationId) {
-      // The finite reference is only a selector. Read and diagnostics each use
-      // their own live server authorization; never infer B's owner from setup A.
-      try { const failed = await getApplication(tenant.value, result.data.failureApplicationId, own.abort.signal); if (owns(own) && failed.data.siteId === props.setup.site.id) failureApplication.value = failed.data }
-      catch { if (owns(own)) message.value = '无法确认失败应用的当前可见信息，请凭失败标识交接核对；不会改为诊断当前应用。' }
     }
   }, 'verify')
 }

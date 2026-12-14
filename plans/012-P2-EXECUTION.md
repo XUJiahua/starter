@@ -1478,3 +1478,45 @@ verify后GET404/503保留旧准入、准备503撤掉成功状态。不是浏览�
 有效22项（16pass/6fail）。reviewer原单文件16/16与实施者此前16+CSS2=18口径分开，
 不合并独立review计数。本批未新跑case/browser/build/PG/full/CI，不push，4bd人验
 43629保持原Source/Build；后继源需增量复审与另行必要真实验证，不挪4bd通过证据。
+
+56b增量复审原四触发及notice关闭，但新增/遗漏三项P2，当前批集中修复：
+UX-R5：同步保存notice的原driver两处精确用户文案消费者，rg查旧字串，不改业务
+oracle/时间/分母，不靠昂贵case发现静态契约不一致。
+UX-R6：create与PATCH冲突恢复分开。create409后显式核原request是否已保存，再读
+当前批准entry/所选site和单Agent版本；确认不存在且全部读取成功才允许用户主动
+再提交。title/target/选择/原requestID保留，不自动mutation；读失败/选择改变/epoch
+失效不解除。若原request已有记录，保留草稿并给显式打开该已存接入的路径，禁止
+再次create；PATCH仍仅显式reload成功采用当前双version，不改原unknown恢复合同。
+UX-R7：已确认verify POST有限回执与当前连接proof分离。后续读取取消不得清掉
+同一session/view/目标和Agent版本下的失败B；取消已知POST后的读取与POST本身
+未知分别提示。当前准入仍须权威状态，不保旧proof；B独立读取/诊断不fallbackA。
+新verify、目标/Agent/approval版本和会话/视图边界清旧有限回执，不能无限保留。
+权限矩阵/API/schema均不变，允许现有两Vue页、原driver的两个文案消费者、实际SFC
+测试与此记录。先低成本实际SFC红→绿/语法/lint/SFC/diff；本批无build/browser/case/
+PG/full/CI/push，无新资源或框架，固定一个56b..新HEAD实质commit供原两轴复查。
+43629仍4bd不刷新，原36子step绿/整case截图红与全部旧preview/P1分别保持。
+
+本批实际反馈：56b原脚本+加强/新增actualSFC与文案消费者共35项，27pass/8fail：
+取消后B丢失、旧notice两处等待、新建冲突不能显式核对依赖、两种迟到边界、已有
+原请求覆盖草稿、session/view有限回执未清。首轮新增barrier等待原实现根本不会
+调用的site读取，已精确停本次owned Node父/子（非产品运行），改为race实际核对
+调用与原函数结束：缺读取立即明确红、不引sleep/业务timeout；上述35项红为修正
+后的有效完整结果，0cancel。无浏览器/资源运行。
+修复后actualSFC/消费者41/41+原CSS2/2=43/43。覆盖：create409原requestID不变，
+GET404只表示当前可见未找到；成功核entry/site/单Agent当前版本后保留全部输入和
+dirty，只有用户再点保存才mutation。request/entry/site/agent读取失败不解锁，换
+选择/epoch迟到不改草稿和版本，入口不可用/设备已替换拒绝；找到原请求则保留
+输入/锁，提供原setup显式链接（原dirty导航确认），不直接adopt或重复create。
+PATCH原reload恢复不变。driver仅两精确notice同步，rg scripts/web源码和测试旧
+notice=0，原标题/等待/业务断言/分母不变，不以静态单位冒实际case通过。
+有限verify回执与proof分别失效：已知POST先读取有限B的当前可见元数据，再读
+连接状态；取消后续读为verify-status，取消尚未返回的POST仍verify未知。B保持
+原独立诊断权限，不因当前连接未核对改A；仅GET核对不重放POST。新verify真正
+开始时清旧回执，目标/设备/approval版本、tenant/principal/setup与session/view
+边界同步清B，迟到响应不能再挂回。unknown/statusReady只撤当前proof和可达观察，
+不清同一安全版本已返回的有限回执。无新后端ready/权限/接口或通用workflow。
+受影响两Vue+实际SFC测试ESLint通过，两页script/template编译通过，driver/state
+JS语法和diff通过。driver不在web ESLint适用范围（首次命令明确ignored warning，
+未计driver lint通过）；driver改动仅两个字符串并做语法/精确消费者回归。本批无
+新build/browser/case/PG/full/CI/push；新源码仅供56b..后继HEAD独立增量复查，
+所有4bd preview/旧human/P1与原截图/其它历史失败归属均不变。

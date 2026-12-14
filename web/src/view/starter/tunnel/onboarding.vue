@@ -8,7 +8,8 @@
       <p v-if="loading" class="tunnel-help" role="status">正在核对接入记录…</p>
       <p v-if="error && !editing" ref="errorSummary" class="tunnel-notice is-error" role="alert" tabindex="-1">{{ error }}</p>
       <div v-if="unknown && !editing" class="tunnel-notice" role="status"><p>保存结果尚不明确。请先核对原请求；不会自动重放写入或生成新注册材料。</p><el-button v-if="saved" :disabled="busy || !available" @click="reloadSaved">重新读取已保存配置</el-button></div>
-      <div v-if="requestId && !saved" class="tunnel-actions tunnel-request"><span>原请求：<EntityId :value="requestId" /></span><el-button :disabled="busy || !available" @click="recover">核对原请求</el-button></div>
+      <div v-if="requestId && !saved" class="tunnel-actions tunnel-request"><span>原请求：<EntityId :value="requestId" /></span><el-button :disabled="busy || !available" @click="recover">{{ conflict ? '核对原请求与接入位置' : '核对原请求' }}</el-button></div>
+      <div v-if="!saved && conflict" class="tunnel-notice" role="status"><p>保存发生冲突，输入仍保留。请显式核对原请求、业务入口与接入位置，再决定是否保存。</p><RouterLink v-if="confirmedRequest" :to="{ name: 'StarterTunnelOnboarding', query: { tenant, setup: confirmedRequest } }">打开原请求已保存的接入</RouterLink></div>
       <p v-if="!saved && !entries.length">尚无可用的已批准业务入口。请部署人员使用离线入口登记命令；此页面不能新增公网域名。</p>
       <form v-if="!saved && entries.length" ref="form" class="tunnel-editor tunnel-create" method="post" :action="formAction" :aria-labelledby="`${id}-form-title`" @submit.prevent="submit">
         <h2 :id="`${id}-form-title`">保存应用接入</h2>
@@ -65,7 +66,7 @@ import './tunnel.css'
 import OnboardingSteps from './OnboardingSteps.vue'
 const { tenant, principal, available, contextError } = usePageContext(), route = useRoute(), router = useRouter(), id = useId()
 const loading = ref(true), initialized = ref(false), busy = ref(false), unknown = ref(false), error = ref(''), notice = ref(''), errorSummary = ref(null), form = ref(null)
-const entries = ref([]), sites = ref([]), recent = ref([]), saved = ref(null), selectedAgent = ref(null), requestId = ref('')
+const entries = ref([]), sites = ref([]), recent = ref([]), saved = ref(null), selectedAgent = ref(null), requestId = ref(''), confirmedRequest = ref('')
 const fields = reactive({ title: '', targetURL: '', entryId: '', siteId: '' })
 let mounted = true, sequence = 0, revision = 0, operation = null
 const baseline = ref(JSON.stringify(fields)), dirty = computed(() => JSON.stringify(fields) !== baseline.value)
@@ -105,7 +106,7 @@ function beginOperation() {
 }
 const ownsOperation = own => !!own && mounted && operation === own && session.current(own.stamp)
 function finishOperation(own) { if (operation === own) { operation = null; if (mounted) busy.value = false } }
-function accept(value) { revision++; saved.value = value; fields.title = value.application.title; fields.targetURL = value.application.targetURL; fields.siteId = value.site.id; fields.entryId = value.application.entryId; selectedAgent.value = value.agent; unknown.value = false; conflict.value = false; baseline.value = JSON.stringify(fields) }
+function accept(value) { revision++; saved.value = value; fields.title = value.application.title; fields.targetURL = value.application.targetURL; fields.siteId = value.site.id; fields.entryId = value.application.entryId; selectedAgent.value = value.agent; unknown.value = false; conflict.value = false; confirmedRequest.value = ''; baseline.value = JSON.stringify(fields) }
 async function load() {
   const seq = ++sequence, stamp = session.capture(), observedRevision = revision, draft = JSON.stringify(fields), initial = !initialized.value
   if (!available.value || !readable.value) { loading.value = false; return }
@@ -142,9 +143,44 @@ async function reloadSaved() {
   try { const found = await getSetup(tenant.value, saved.value.setup.id); if (ownsOperation(own)) { accept(found.data); notice.value = '已读取当前版本；请核对后再修改。' } } catch (err) { if (ownsOperation(own)) error.value = errorText(err) } finally { finishOperation(own) }
 }
 async function recover() {
+  if (!saved.value && conflict.value) return reconcileCreateConflict()
   if (!available.value || busy.value || !requestId.value) return
   const own = beginOperation(); error.value = ''
   try { const found = await confirmSetup(tenant.value, requestId.value); if (ownsOperation(own)) { accept(found.data); notice.value = '已确认原请求，未重复创建或发送材料。' } } catch (err) { if (ownsOperation(own)) { if (err.response?.status === 404) { unknown.value = false; error.value = '未找到当前可见的原请求。请核对权限；如再次保存，仍使用相同请求标识，不会自动新建。' } else error.value = errorText(err) } } finally { finishOperation(own) }
+}
+// A create conflict has no saved setup to reload. Reconcile its original
+// request and selected dependencies without replacing the user's input.
+async function reconcileCreateConflict() {
+  if (saved.value || !conflict.value || !requestId.value || !available.value || !readable.value || busy.value) return
+  const draft = JSON.stringify(fields), request = requestId.value, site = fields.siteId, entry = fields.entryId, agent = selectedAgent.value?.id
+  const own = beginOperation(); error.value = ''; confirmedRequest.value = ''
+  const currentDraft = () => ownsOperation(own) && !saved.value && conflict.value && requestId.value === request && JSON.stringify(fields) === draft
+  try {
+    try {
+      const found = await confirmSetup(tenant.value, request)
+      if (currentDraft()) { confirmedRequest.value = found.data.setup.id; notice.value = '原请求已有保存记录。输入仍保留，请打开已保存接入核对；不会再次创建。' }
+      return
+    } catch (err) { if (err.response?.status !== 404) throw err }
+    if (!currentDraft()) return
+    const approved = await listEntries(tenant.value)
+    if (!currentDraft()) return
+    if (!approved.data.some(row => row.id === entry)) { error.value = '当前业务入口不可用。请选择已批准入口，再显式核对。'; return }
+    let place = null, device = null
+    if (site) {
+      place = (await getSite(tenant.value, site)).data
+      if (!currentDraft()) return
+      const devices = (await listChildren(tenant.value, site, 'agents')).data
+      if (!currentDraft()) return
+      device = devices[0] || null
+      if (!place.enabled || agent && device?.id !== agent) { error.value = '接入位置已停用或设备已变化。请核对并重新选择接入位置，再显式核对。'; return }
+    }
+    if (!currentDraft()) return
+    entries.value = approved.data
+    if (place) sites.value = [...sites.value.filter(row => row.id !== place.id), place]
+    selectedAgent.value = device; conflict.value = false; unknown.value = false
+    notice.value = '未找到当前可见的原请求，已核对入口、位置和设备版本；输入仍保留，主动保存仍使用原请求标识。'
+  } catch (err) { if (currentDraft()) error.value = errorText(err) }
+  finally { finishOperation(own) }
 }
 async function submit() {
   if (!writable.value || !available.value || busy.value || unknown.value || conflict.value) return
@@ -157,7 +193,7 @@ async function submit() {
     if (ownsOperation(own)) { accept(response.data); editing.value = false; notice.value = '配置已保存。' }
   } catch (err) { if (ownsOperation(own)) { unknown.value = !err.response || err.response.status >= 500; conflict.value = err.response?.status === 409; error.value = errorText(err); if (saved.value && unknown.value) error.value += ' 请重新读取配置核对当前版本后再决定是否修改。'; await nextTick(); if (ownsOperation(own)) errorSummary.value?.focus() } } finally { finishOperation(own) }
 }
-function reset() { sequence++; revision++; operation = null; busy.value = false; initialized.value = false; saved.value = null; editing.value = false; conflict.value = false; connectionView.value = { label: '正在核对', tone: 'neutral', busy: false }; selectedAgent.value = null; entries.value = []; sites.value = []; recent.value = []; unknown.value = false; requestId.value = ''; Object.assign(fields, { title: '', targetURL: '', siteId: '', entryId: '' }); baseline.value = JSON.stringify(fields); load() }
+function reset() { sequence++; revision++; operation = null; busy.value = false; initialized.value = false; saved.value = null; editing.value = false; conflict.value = false; connectionView.value = { label: '正在核对', tone: 'neutral', busy: false }; selectedAgent.value = null; entries.value = []; sites.value = []; recent.value = []; unknown.value = false; requestId.value = ''; confirmedRequest.value = ''; Object.assign(fields, { title: '', targetURL: '', siteId: '', entryId: '' }); baseline.value = JSON.stringify(fields); load() }
 watch([tenant, principal], reset)
 watch(() => route.query.setup, reset)
 usePageLoader(load)
