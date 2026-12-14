@@ -34,6 +34,7 @@
       <section v-if="!saved && recent.length" class="tunnel-section" :aria-labelledby="`${id}-recent`"><h2 :id="`${id}-recent`">最近保存的接入</h2><ul><li v-for="row in recent" :key="row.id"><RouterLink :to="{ name: 'StarterTunnelOnboarding', query: { tenant, setup: row.id } }">继续接入 <EntityId :value="row.applicationId" /></RouterLink></li></ul></section>
     </template>
     <el-drawer v-model="editing" append-to-body destroy-on-close class="starter-application starter-record-editor tunnel-page tunnel-setup-drawer" size="min(36rem, 100vw)" title="修改接入配置" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" :before-close="beforeEditorClose" @opened="focusEditor" @closed="returnEditorFocus">
+      <div v-if="!available" class="tunnel-notice" role="status"><p>{{ contextError || '权限暂不可核对，输入仍保留。刷新权限后再核对操作结果。' }}</p><el-button native-type="button" :disabled="busy" @click="recoverContext">刷新权限</el-button></div>
       <p v-if="error" ref="errorSummary" class="tunnel-notice is-error" role="alert" tabindex="-1">{{ error }}</p>
       <div v-if="unknown || conflict" class="tunnel-notice" role="status"><p>{{ unknown ? '保存结果尚不明确。先重新读取当前版本核对，不会再次提交原修改。' : '服务器版本已变化。输入仍保留，请先核对当前版本。' }}</p></div>
       <form v-if="saved" ref="form" class="tunnel-setup-edit-form" method="post" :action="formAction" @submit.prevent="submit">
@@ -58,10 +59,11 @@ import EntityId from '@/components/starter/EntityId.vue'
 import { canAct } from '@/starter/permissions'
 import { usePageContext, usePageLoader, useDirty, errorText, confirmAction } from '@/starter/page'
 import { session } from '@/starter/session'
+import { refreshContext } from '@/starter/context'
 import { listEntries, listSetups, listSites, listChildren, getSite, getSetup, confirmSetup, saveSetup, editSetup } from '@/api/starter/tunnel'
 import './tunnel.css'
 import OnboardingSteps from './OnboardingSteps.vue'
-const { tenant, principal, available } = usePageContext(), route = useRoute(), router = useRouter(), id = useId()
+const { tenant, principal, available, contextError } = usePageContext(), route = useRoute(), router = useRouter(), id = useId()
 const loading = ref(true), initialized = ref(false), busy = ref(false), unknown = ref(false), error = ref(''), notice = ref(''), errorSummary = ref(null), form = ref(null)
 const entries = ref([]), sites = ref([]), recent = ref([]), saved = ref(null), selectedAgent = ref(null), requestId = ref('')
 const fields = reactive({ title: '', targetURL: '', entryId: '', siteId: '' })
@@ -72,6 +74,10 @@ const installation = ref(null), editing = ref(false), editInvoker = ref(null), c
 const connectionView = ref({ label: '正在核对', tone: 'neutral', busy: false })
 useModalPause(editing)
 async function openEditor() { if (!saved.value || busy.value || !available.value || connectionView.value.busy) return; editing.value = true; await nextTick(); focusEditor() }
+async function recoverContext() {
+  const stamp = session.capture()
+  try { await refreshContext() } catch (err) { if (mounted && session.current(stamp)) error.value = errorText(err) }
+}
 function focusEditor() { if (!form.value?.contains(document.activeElement)) document.getElementById(`${id}-edit-title`)?.focus() }
 function returnEditorFocus() { editInvoker.value?.$el?.focus() }
 async function beforeEditorClose(done) {

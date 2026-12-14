@@ -1384,3 +1384,21 @@ environment0600，disk原budget-only已过（>=5GiB/<=8GiB不变），不复用�
 开发候选固定后才用原preview build→原core UI单例；该轮新Source/Build、原始私有
 日志及资源清理将写本根既有结果，未知首错先最小诊断，不自动全套/CI。新人工预览
 仅新allocation/loopbackHTTPS，原40351/42781/33401/36929保护不变。
+
+062d首次同源release成功（ec72ffe7，Source585e981a），首次UI准备因新manager无
+签名browser包失败，0case/清理成功；复用既有prepare-browser-apt --from固定已签名
+包并重验signature/hash，旧缓存只读。本任务失败前置留下的空700 cache目录先核
+owner/nonlink/无ready/空后rmdir（不清共享缓存）；随后包准备通过，源码/制品未变。
+原UI实际首轮执行红，清理成功：unknown PATCH后模态抽屉让全局“刷新权限”在背景
+不可操作，backgroundRefresh等不到capabilities响应（helper:175/30）。这是新模态
+恢复入口的真实接缝，不能归因认证或旧截图。最小修复仅在本页drawer unavailable
+区域提供既有refreshContext的显式按钮（有限error、保留输入、不重放mutation），
+driver从当前具名dialog内点击该实际入口，原单次提交/权限refresh检查不减。
+不修改context/auth/API或超时；补实际本页恢复函数低成本回归后固定后继源再构建。
+旧062d红与0case前置独立保留，不能挪用为新HEAD通过。
+
+模态恢复入口修复的实际回归：受影响ESLint通过；page-read-failure实际producer
+12/12（原4+本次8）通过，新增恢复函数只调用既有上下文refresh、不改draft、不
+重放写，失败仍有限error。下一开发候选再次冻结后仅同源release+原UI单例必要复验，
+不以原062d构建覆盖后继源码，不触发full/CI。前轮run6e003d9e已清理成功，首个
+runb1112e2e为签名包准备0case；包准备的空目录拒绝与显式修正归环境，不归产品。

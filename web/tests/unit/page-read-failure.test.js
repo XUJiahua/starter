@@ -160,3 +160,13 @@ test('onboarding unknown setup PATCH suppresses current approval presentation wi
   assert.equal(c.admitted.value, false); assert.equal(c.summary.value.label, '结果待核对'); assert.equal(c.targetFact.value.label, '尚未核对')
   props.setupUnknown = false; assert.equal(c.targetFact.value.label, '尚未核对')
 })
+
+test('setup modal exposes existing context recovery without changing draft or replaying mutation', async () => {
+  const source = await readFile(new URL('../../src/view/starter/tunnel/onboarding.vue', import.meta.url), 'utf8')
+  const code = source.match(/async function recoverContext\(\) \{[\s\S]*?\n\}/)[0]
+  const stamp = {}, error = { value: '' }, fields = { title: 'unsaved', targetURL: 'http://draft.example' }
+  let reads = 0, failed = false
+  const recover = vm.runInNewContext('(' + code + ')', { mounted: true, error, fields, session: { capture: () => stamp, current: s => s === stamp }, refreshContext: async () => { reads++; if (failed) throw Error('private') }, errorText: () => 'finite failure' })
+  await recover(); assert.equal(reads, 1); assert.equal(fields.title, 'unsaved'); assert.equal(error.value, '')
+  failed = true; await recover(); assert.equal(reads, 2); assert.equal(fields.targetURL, 'http://draft.example'); assert.equal(error.value, 'finite failure')
+})

@@ -172,7 +172,7 @@ export async function onboarding(h,expect){
   try{
    await heldResponse(h,'PATCH',path+'/'+committed.setup.id,()=>button.click(),async()=>{await backgroundRefresh(h,expect);assert.equal(await button.isDisabled(),true)},true)
    await expect(page.getByText('保存结果尚不明确。先重新读取当前版本核对，不会再次提交原修改。',{exact:true})).toBeVisible()
-   await backgroundRefresh(h,expect,()=>page.getByRole('button',{name:'刷新权限',exact:true}).click())
+   await backgroundRefresh(h,expect,()=>page.getByRole('dialog',{name:'修改接入配置',exact:true}).getByRole('button',{name:'刷新权限',exact:true}).click())
    assert.equal(await button.isDisabled(),true)
    assert.equal(await page.getByRole('textbox',{name:'应用名称（必填）',exact:true}).inputValue(),'已提交但响应未知')
    await page.getByRole('button',{name:'重新读取已保存配置',exact:true}).click()
