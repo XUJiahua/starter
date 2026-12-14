@@ -1438,3 +1438,43 @@ driver误认关闭DOM为打开的准备前置，不加sleep/超时/重试。
 visible=true→旧helper返回→结束无editor，正确点击重新打开；不是synthetic页面
 或修改业务DOM。该诊断preview仅7f64，将精确退役后保留其私有结果/截图；后继
 新preview必须新Source/Build/allocation，不覆盖任何用户既有验收入口。
+
+4bd正式UI独立双轴审查未通过，去重四项P2阻断，本批集中修复而非逐项构建：
+UX-R1：409后原生表单提交仍可到editSetup；所有提交入口共同检查conflict，只有
+显式读取当前配置成功才解除，不改变双version/unknown/dirty/operation归属。
+UX-R2：步骤顶栏不能在child unknown或setup unknown时显示旧在线/准入为当前事实；
+与概览共用可靠状态判定，未知表述为待核对，不假造离线。
+UX-R3：verify已返回有限结果后，权威agentStatus读失败必须撤旧当前准入；保留
+合法failureApplicationId B及交接/独立诊断约束，不把读失败丢成旧成功或重放写入。
+UX-R4：agentStatus与artifact preparation读取分别处理；准备读取失败不能否定
+刚成功读取的当前准入，也不能补artifact/credential/connect等独立权限。
+对应正式UX02/04与原P1恢复、P2全目标集诊断AC；权限矩阵和schema影响均0，允许
+改动仅现有两Vue页、实际SFC状态测试及此记录。原错误/取消/epoch/迟到响应防护、
+资源预算、core11/OIDC9/180s/retry0/截图10s不变。使用已读MWG forms指南，保留
+原生form语义与独立提交防护。本批先实际SFC红→绿，再受影响ESLint/SFC/diff；不跑
+新browser/case/build/PG/fullverify/CI、不push，固定一个实质commit供4bd..新HEAD
+增量复查。完整最终验收仍按严格矩阵后续安排，低成本结果不冒浏览器/授权通过。
+
+现有唯一4bd人验attempt已自然完成：真实登录、下载SHA、配置/复制fallback、注册
+核对、指定验证、诊断、实际目标200/1024bytes和390/320长内容通过；浏览器已关闭，
+新环境43629保留运行。已亲看当前1440概览及390/320截图，主次/长地址换行可用；
+它仍运行4bd并具有上述已知问题，不刷新或销毁、不用它代替后继源码验收。原core
+36子step通过而首1440/fullPage截图10s红的整case仍failed，其他历史红分别保留。
+
+同批父亲看4bd三宽图后补充保存回执矛盾：成功保存仅显示“配置已保存。”，未确认
+上线/可达提示留给权威事实与未完成面板；不用历史notice冒动态状态，不新增机制。
+四项修复的实际SFC反馈：原4bd+新增六条回归，单文件22项中原16绿/新增6红，分别
+为原生入口未disabled、实际submit在conflict仍写、步骤顶栏unknown仍显示当前状态、
+verify后GET404/503保留旧准入、准备503撤掉成功状态。不是浏览器Enter证明。
+修复后单文件24/24，加原CSS2/2共26/26；另两条核verify后权威读barrier期间立即
+撤旧准入、取消后迟到读取不能复活proof且不重放mutation，以及GET失败后有限B
+仍可按独立diagnostics权限诊断、失权拒绝且不fallbackA。成功读取当前状态与安装
+准备分支独立；GET失败不把已返回verify有限结果当未执行或丢掉B。若verify返回
+通过而当前状态未核对，其回执只描述“本次验证返回通过”，不宣称当前连接已准入。
+409后直接submit及原生提交入口都阻断；显式reload失败仍保留conflict和输入，读取
+成功才采用新双version解除，之后提交只一次。现有取消/own/session/revision防护不减。
+受影响ESLint、两页真实SFC script/template compile、JS语法、diff检查通过。最初
+测试编辑的路径/字符串准备错误在实际红例前纠正，不计产品红；实际红日志为后继
+有效22项（16pass/6fail）。reviewer原单文件16/16与实施者此前16+CSS2=18口径分开，
+不合并独立review计数。本批未新跑case/browser/build/PG/full/CI，不push，4bd人验
+43629保持原Source/Build；后继源需增量复审与另行必要真实验证，不挪4bd通过证据。

@@ -93,9 +93,9 @@ async function onboardingController(t) {
   const scope = vue.effectScope(), stamp = {}, controller = {}
   const context = { ...vue, defineProps: () => props, defineEmits: () => (key, value) => fixture.emitted.push({ key, value }), defineExpose: () => {}, useId: () => 'unit-onboarding', useModalPause: () => {}, onMounted: () => {}, onBeforeUnmount: () => {}, usePageLoader: () => {}, usePageContext: () => ({ tenant: vue.ref('alpha'), principal: vue.ref('user'), available: vue.ref(true) }),
     session: { capture: () => stamp, current: value => value === stamp }, canAct: (_module, key) => fixture.allowed.has(key), AbortController, clearTimeout, setTimeout, URL, Blob, document: { createElement: () => ({ click() {} }) },
-    agentStatus: async () => { fixture.calls.push('status'); if (fixture.readError) throw fixture.readError; if (fixture.readBarrier) { fixture.readEntered?.resolve(); await fixture.readBarrier } return { data: { ...fixture.status } } }, registrationStatus: async () => ({ data: { state: 'issued', agentVersion: 5, generation: 2 } }), agentPreparation: async () => { throw Error('unexpected artifact requirement') },
-    verifyAgent: async () => ({ data: fixture.verification || { state: 'admitted', approvalVersion: fixture.status.approvalVersion } }), diagnoseApplication: async (_tenant, id) => { fixture.calls.push('diagnose:' + id); return { data: { reachable: true } } }, getApplication: async () => { throw Error('not currently visible') }, errorText: () => 'finite failure', controller }
-  scope.run(() => vm.runInNewContext(setup + '\nObject.assign(controller,{ refresh, recover, verify, diagnose, action, changeStep, showOverview, status, statusReady, panel, step, admitted, summary, targetFact, targetObservation, cidr, localPrepared, unknown, busy, message, diagnosticTarget, verification });', context))
+    agentStatus: async () => { fixture.calls.push('status'); if (fixture.readError) throw fixture.readError; if (fixture.readBarrier) { fixture.readEntered?.resolve(); await fixture.readBarrier } return { data: { ...fixture.status } } }, registrationStatus: async () => ({ data: { state: 'issued', agentVersion: 5, generation: 2 } }), agentPreparation: async () => { fixture.calls.push('preparation'); if (fixture.preparationError) throw fixture.preparationError; throw Error('unexpected artifact requirement') },
+    verifyAgent: async () => { fixture.calls.push('verify'); return { data: fixture.verification || { state: 'admitted', approvalVersion: fixture.status.approvalVersion } } }, diagnoseApplication: async (_tenant, id) => { fixture.calls.push('diagnose:' + id); return { data: { reachable: true } } }, getApplication: async (_tenant, id) => { fixture.calls.push('application:' + id); if (fixture.failureApplication?.id === id) return { data: fixture.failureApplication }; throw Error('not currently visible') }, errorText: () => 'finite failure', controller }
+  scope.run(() => vm.runInNewContext(setup + '\nObject.assign(controller,{ refresh, recover, verify, diagnose, action, cancelOperation, changeStep, showOverview, status, statusReady, panel, step, admitted, summary, targetFact, targetObservation, cidr, localPrepared, unknown, busy, message, error, diagnosticTarget, verification, stateText, currentStatus: typeof currentStatus === "undefined" ? undefined : currentStatus });', context))
   t.after(() => scope.stop())
   return { fixture, props, c: controller, vue }
 }
@@ -206,4 +206,105 @@ test('onboarding catalogue refresh preserves an explicitly selected authorized s
   await vm.runInNewContext('(' + code + ')', scope)()
   assert.equal(sites.value.some(s => s.id === chosen.id && s.version === 3), true)
   assert.equal(fields.siteId, chosen.id); assert.equal(fields.title, 'draft'); assert.equal(sites.value.length, 21)
+})
+
+
+async function setupEditorController(t) {
+  const vue = await import('vue')
+  const source = await readFile(new URL('../../src/view/starter/tunnel/onboarding.vue', import.meta.url), 'utf8')
+  const code = source.split('<script setup>')[1].split('</script>')[0].replace(/^import .*$/gm, '')
+  const record = version => ({ setup: { id: 'setup', version }, application: { title: 'stored', targetURL: 'http://target.example', entryId: 'entry', version: version + 10 }, site: { id: 'site' }, agent: { id: 'agent' } })
+  const fixture = { edits: [], record, response: record(1), editError: null, readError: null }, controller = {}, stamp = {}, scope = vue.effectScope()
+  const context = { ...vue, controller, useId: () => 'setup-unit', useRoute: () => ({ query: {} }), useRouter: () => ({}), usePageContext: () => ({ tenant: vue.ref('alpha'), principal: vue.ref('user'), available: vue.ref(true) }), useModalPause: () => {}, useDirty: () => {}, usePageLoader: () => {}, onMounted: () => {}, onBeforeUnmount: () => {}, canAct: () => true, session: { capture: () => stamp, current: s => s === stamp }, errorText: () => 'finite failure',
+    editSetup: async (_tenant, _id, body) => { fixture.edits.push(body); if (fixture.editError) throw fixture.editError; return { data: fixture.response } }, getSetup: async () => { if (fixture.readError) throw fixture.readError; return { data: fixture.response } } }
+  scope.run(() => vm.runInNewContext(code + '\nObject.assign(controller,{accept,submit,reloadSaved,fields,conflict,unknown,busy,dirty,notice});', context))
+  t.after(() => scope.stop())
+  controller.accept(fixture.response)
+  return { c: controller, fixture, source }
+}
+
+test('setup conflict blocks direct and native submission until explicit reload succeeds', async t => {
+  const { c, fixture, source } = await setupEditorController(t)
+  c.fields.title = 'unsaved'; fixture.editError = { response: { status: 409 } }
+  await c.submit(); assert.equal(c.conflict.value, true); assert.equal(fixture.edits.length, 1)
+  const nativeSubmit = source.match(/<button type="submit"[^>]*hidden[^>]*>/)[0]
+  const disabled = nativeSubmit.match(/:disabled="([^"]+)"/)
+  assert.ok(disabled, 'native form entry must expose its disabled state')
+  assert.equal(vm.runInNewContext(disabled[1], { conflict: true, busy: false, available: true, unknown: false, writable: true }), true)
+  fixture.editError = null
+  await c.submit(); assert.equal(fixture.edits.length, 1, 'direct/native submit must not replay conflicted input')
+  fixture.readError = { response: { status: 503 } }; await c.reloadSaved(); await c.submit()
+  assert.equal(c.conflict.value, true); assert.equal(fixture.edits.length, 1); assert.equal(c.fields.title, 'unsaved')
+  fixture.readError = null; fixture.response = fixture.record(2); await c.reloadSaved()
+  assert.equal(c.conflict.value, false); assert.equal(c.dirty.value, false)
+  c.fields.title = 'reviewed'; await c.submit()
+  assert.equal(fixture.edits.length, 2); assert.equal(fixture.edits[1].version, 2); assert.equal(fixture.edits[1].applicationVersion, 12)
+  assert.equal(c.notice.value, '配置已保存。')
+})
+
+test('setup conflict blocks direct submission independently of native disabled presentation', async t => {
+  const { c, fixture } = await setupEditorController(t)
+  c.conflict.value = true; c.fields.targetURL = 'http://draft.example'
+  await c.submit()
+  assert.equal(fixture.edits.length, 0); assert.equal(c.busy.value, false); assert.equal(c.dirty.value, true)
+})
+
+test('onboarding step status uses the same reliable facts for material and setup unknown', async t => {
+  const { c, props, vue } = await onboardingController(t)
+  const source = await readFile(new URL('../../src/view/starter/tunnel/OnboardingSteps.vue', import.meta.url), 'utf8')
+  const condition = source.match(/class="tunnel-step-status"><span v-if="([^"]+)"/)[1]
+  const visible = () => vm.runInNewContext(condition, { ...Object.fromEntries(Object.entries(c).map(([key, value]) => [key, vue.unref(value)])), setupUnknown: props.setupUnknown })
+  await c.refresh(); assert.ok(visible())
+  c.unknown.value = 'material'; assert.equal(!!visible(), false); assert.equal(c.status.value.online, true)
+  c.unknown.value = ''; props.setupUnknown = true; assert.equal(!!visible(), false)
+  props.setupUnknown = false; assert.ok(visible())
+})
+
+for (const status of [404, 503]) test(`onboarding retains finite failure B but withdraws stale admission after verification status GET ${status}`, async t => {
+  const { c, fixture } = await onboardingController(t)
+  await c.refresh(); await c.verify(); assert.equal(c.admitted.value, true)
+  fixture.verification = { state: 'pending', failureApplicationId: 'hidden-B', code: 'target_unreachable', stage: 'target_http', requestId: 'finite-request' }
+  fixture.readError = { response: { status } }; await c.verify()
+  assert.equal(c.statusReady.value, false); assert.equal(c.admitted.value, false); assert.equal(c.summary.value.label, '状态待核对')
+  assert.equal(c.verification.value.failureApplicationId, 'hidden-B'); assert.equal(c.verification.value.code, 'target_unreachable')
+  assert.equal(c.diagnosticTarget.value, null); assert.equal(c.targetFact.value.label, '尚未核对'); assert.equal(c.busy.value, false)
+  assert.equal(c.status.value.online, true, 'failed read must not invent offline')
+})
+
+test('onboarding preparation failure does not revoke successful current status or acquire permissions', async t => {
+  const { c, fixture } = await onboardingController(t)
+  fixture.allowed.add('agents.artifact'); fixture.preparationError = { response: { status: 503 } }
+  await c.refresh()
+  assert.equal(c.statusReady.value, true); assert.equal(c.admitted.value, true); assert.equal(c.summary.value.label, '应用已接入')
+  assert.equal(c.error.value, 'finite failure'); assert.deepEqual(fixture.calls, ['status', 'preparation'])
+  assert.equal(fixture.allowed.has('agents.credential'), false); assert.equal(fixture.allowed.has('applications.connect'), false)
+  fixture.allowed.delete('agents.artifact'); fixture.calls.length = 0; await c.refresh()
+  assert.deepEqual(fixture.calls, ['status']); assert.equal(c.admitted.value, true)
+})
+
+
+test('onboarding verification read barrier withdraws old approval and cancellation fences its late response', async t => {
+  const { c, fixture } = await onboardingController(t)
+  await c.refresh(); await c.verify()
+  fixture.verification = { state: 'pending', failureApplicationId: 'app-B' }
+  const response = Promise.withResolvers(); fixture.readBarrier = response.promise; fixture.readEntered = Promise.withResolvers()
+  const pending = c.verify(); await fixture.readEntered.promise
+  assert.equal(c.admitted.value, false); assert.equal(c.statusReady.value, false)
+  assert.equal(c.verification.value.failureApplicationId, 'app-B'); assert.equal(c.busy.value, true)
+  const writes = fixture.calls.filter(call => call === 'verify').length
+  c.cancelOperation(); response.resolve(); await pending
+  assert.equal(c.unknown.value, 'verify'); assert.equal(c.admitted.value, false); assert.equal(c.statusReady.value, false); assert.equal(c.busy.value, false)
+  assert.equal(fixture.calls.filter(call => call === 'verify').length, writes)
+})
+
+test('onboarding finite failure B remains independently diagnosable when current status cannot be read', async t => {
+  const { c, fixture } = await onboardingController(t)
+  await c.refresh(); fixture.verification = { state: 'pending', failureApplicationId: 'app-B' }
+  fixture.failureApplication = { id: 'app-B', siteId: 'site', title: 'B' }; fixture.readError = { response: { status: 404 } }
+  await c.verify()
+  assert.equal(c.admitted.value, false); assert.equal(c.diagnosticTarget.value.id, 'app-B')
+  await c.diagnose()
+  assert.equal(fixture.calls.includes('diagnose:app-B'), true); assert.equal(fixture.calls.includes('diagnose:app'), false)
+  fixture.allowed.delete('applications.diagnostics'); const count = fixture.calls.length; await c.diagnose()
+  assert.equal(fixture.calls.length, count, 'the finite reference must not confer diagnostic permission')
 })

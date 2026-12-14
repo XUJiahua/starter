@@ -21,7 +21,7 @@
           <p v-if="fields.siteId && sites.length >= 20" class="tunnel-help">此处显示首批站点与当前已选草稿；也可在站点详情从“在此站点接入应用”进入。</p>
         </fieldset>
         <p v-if="!writable" role="status">当前权限只允许查看。创建新位置、设备或修改应用需要分别获得对应权限。</p>
-        <div class="tunnel-actions"><el-button native-type="submit" type="primary" :disabled="!writable || !available || busy || unknown" :loading="busy">保存接入配置</el-button></div>
+        <div class="tunnel-actions"><el-button native-type="submit" type="primary" :disabled="!writable || !available || busy || unknown || conflict" :loading="busy">保存接入配置</el-button></div>
       </form>
       <OnboardingSteps v-if="saved" ref="installation" :setup="saved" :blocked="busy || unknown || dirty" :setup-unknown="unknown" @dirty="installationDirty = $event" @state="connectionView = $event">
         <template #summary><aside class="tunnel-card tunnel-config-summary" aria-label="接入配置摘要">
@@ -43,7 +43,7 @@
           <div class="tunnel-field"><label :for="`${id}-edit-target`">内网应用地址（必填）</label><el-input :id="`${id}-edit-target`" v-model="fields.targetURL" name="targetURL" type="url" required maxlength="2048" autocorrect="off" autocapitalize="none" :spellcheck="false" /><small>修改目标需要重新验证；改名不撤销已批准的安全配置。</small></div>
         </fieldset><p v-if="!writable">当前权限只允许查看；修改需要应用更新权限。</p>
         <el-button native-type="button" text :disabled="busy || !available" @click="reloadSaved">重新读取已保存配置</el-button>
-        <button type="submit" hidden tabindex="-1" aria-hidden="true" />
+        <button type="submit" hidden tabindex="-1" aria-hidden="true" :disabled="!writable || !available || busy || unknown || conflict" />
       </form>
       <template #footer><div class="tunnel-actions tunnel-drawer-actions"><el-button native-type="button" :disabled="busy" @click="beforeEditorClose(() => { editing = false })">取消</el-button><el-button native-type="button" type="primary" :disabled="!writable || !available || busy || unknown || conflict" :loading="busy" @click="form?.requestSubmit()">保存应用修改</el-button></div></template>
     </el-drawer>
@@ -147,14 +147,14 @@ async function recover() {
   try { const found = await confirmSetup(tenant.value, requestId.value); if (ownsOperation(own)) { accept(found.data); notice.value = '已确认原请求，未重复创建或发送材料。' } } catch (err) { if (ownsOperation(own)) { if (err.response?.status === 404) { unknown.value = false; error.value = '未找到当前可见的原请求。请核对权限；如再次保存，仍使用相同请求标识，不会自动新建。' } else error.value = errorText(err) } } finally { finishOperation(own) }
 }
 async function submit() {
-  if (!writable.value || !available.value || busy.value || unknown.value) return
+  if (!writable.value || !available.value || busy.value || unknown.value || conflict.value) return
   const own = beginOperation(), target = tenant.value
   error.value = ''; notice.value = ''
   try {
     let response
     if (saved.value) response = await editSetup(target, saved.value.setup.id, { title: fields.title.trim(), targetURL: fields.targetURL.trim(), version: saved.value.setup.version, applicationVersion: saved.value.application.version })
     else { const place = sites.value.find(s => s.id === fields.siteId); response = await saveSetup(target, { requestId: requestId.value, entryId: fields.entryId, title: fields.title.trim(), targetURL: fields.targetURL.trim(), siteId: fields.siteId, parentVersion: place?.version || 0, agentId: selectedAgent.value?.id || '', agentVersion: selectedAgent.value?.version || 0 }) }
-    if (ownsOperation(own)) { accept(response.data); editing.value = false; notice.value = '已保存。设备上线和目标可达仍需后续确认。' }
+    if (ownsOperation(own)) { accept(response.data); editing.value = false; notice.value = '配置已保存。' }
   } catch (err) { if (ownsOperation(own)) { unknown.value = !err.response || err.response.status >= 500; conflict.value = err.response?.status === 409; error.value = errorText(err); if (saved.value && unknown.value) error.value += ' 请重新读取配置核对当前版本后再决定是否修改。'; await nextTick(); if (ownsOperation(own)) errorSummary.value?.focus() } } finally { finishOperation(own) }
 }
 function reset() { sequence++; revision++; operation = null; busy.value = false; initialized.value = false; saved.value = null; editing.value = false; conflict.value = false; connectionView.value = { label: '正在核对', tone: 'neutral', busy: false }; selectedAgent.value = null; entries.value = []; sites.value = []; recent.value = []; unknown.value = false; requestId.value = ''; Object.assign(fields, { title: '', targetURL: '', siteId: '', entryId: '' }); baseline.value = JSON.stringify(fields); load() }
