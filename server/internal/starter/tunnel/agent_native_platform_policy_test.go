@@ -7,14 +7,16 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func platformAbsent() nativeNamespaceFacts {
 	return nativeNamespaceFacts{"absent", "absent", "absent", "absent", "absent", "absent", "absent", "absent", "absent", "absent"}
 }
 func platformSnapshot(mode string) nativePlatformSnapshot {
-	root := nativePathFact{true, true, true, true, true, "0755", "8", "2"}
+	root := nativePathFact{Available: true, Directory: true, NonSymlink: true, RootOwner: true, UID: 0, GID: 0, NoSpecialBits: true, Mode: "0755", Device: "8", Inode: "2"}
 	opt := root
 	opt.Mode = mode
 	opt.Inode = "3"
@@ -200,5 +202,101 @@ func TestNativePlatformRecorderRejectsForeignOrChangedReport(t *testing.T) {
 	}
 	if save(platformComplete("0755")) == nil {
 		t.Fatal("closed report accepted")
+	}
+}
+
+// Real nativeFact projection, without stat/chown of any host root object.
+type nativePlatformFakeInfo struct{ stat syscall.Stat_t }
+
+func (f nativePlatformFakeInfo) Name() string       { return "fixed-fact" }
+func (f nativePlatformFakeInfo) Size() int64        { return 0 }
+func (f nativePlatformFakeInfo) Mode() os.FileMode  { return os.ModeDir | 0755 }
+func (f nativePlatformFakeInfo) ModTime() time.Time { return time.Time{} }
+func (f nativePlatformFakeInfo) IsDir() bool        { return true }
+func (f nativePlatformFakeInfo) Sys() any           { return &f.stat }
+func TestNativePlatformRejectsGIDOnlyIdentityChange(t *testing.T) {
+	fact := func(gid uint32, ino uint64) nativePathFact {
+		return nativeFact(nativePlatformFakeInfo{syscall.Stat_t{Uid: 0, Gid: gid, Dev: 8, Ino: ino}})
+	}
+	before := nativePlatformSnapshot{Root: fact(23, 2), Opt: fact(42, 3)}
+	before.Opt.Mode = "0777"
+	for _, path := range []string{"root", "opt"} {
+		current := before
+		current.Opt.Mode = "0755"
+		if path == "root" {
+			current.Root = fact(99, 2)
+		} else {
+			current.Opt = fact(99, 3)
+		}
+		if nativePreparedIdentity(before, current) {
+			t.Errorf("%s GID change accepted during preparation", path)
+		}
+		if a, _, _ := nativeOptRestoration(before, current, true, platformAbsent()); a != nativeOptReject {
+			t.Errorf("%s GID change allowed restoration", path)
+		}
+		r := platformComplete("0777")
+		r.Before = before
+		r.Prepared = before
+		r.Prepared.Opt.Mode = "0755"
+		r.After = before
+		if path == "root" {
+			r.After.Root = fact(99, 2)
+		} else {
+			r.After.Opt = fact(99, 3)
+			r.After.Opt.Mode = "0777"
+		}
+		nativePlatformFinish(&r)
+		if r.Status == "passed" {
+			t.Errorf("%s GID change produced passed report", path)
+		}
+	}
+}
+
+func TestNativePlatformRetainsActualGroupAndRejectsUIDContradiction(t *testing.T) {
+	fact := func(uid, gid uint32, ino uint64) nativePathFact {
+		return nativeFact(nativePlatformFakeInfo{syscall.Stat_t{Uid: uid, Gid: gid, Dev: 8, Ino: ino}})
+	}
+	b := nativePlatformSnapshot{Root: fact(0, 23, 2), Opt: fact(0, 42, 3)}
+	b.Opt.Mode = "0777"
+	if b.Root.UID != 0 || b.Root.GID != 23 || b.Opt.GID != 42 {
+		t.Fatal("stat UID/GID not retained")
+	}
+	r := platformComplete("0777")
+	r.Before = b
+	r.After = b
+	r.Prepared = b
+	r.Prepared.Opt.Mode = "0755"
+	nativePlatformFinish(&r)
+	if r.Status != "passed" {
+		t.Fatal("unchanged nonzero GID rejected")
+	}
+	for _, path := range []string{"root", "opt"} {
+		for _, contradict := range []bool{false, true} {
+			current := b
+			current.Opt.Mode = "0755"
+			f := fact(99, 42, 3)
+			if path == "root" {
+				f = fact(99, 23, 2)
+			}
+			if contradict {
+				f.RootOwner = true
+			}
+			if path == "root" {
+				current.Root = f
+			} else {
+				current.Opt = f
+			}
+			if nativePreparedIdentity(b, current) {
+				t.Fatal("UID changed or false rootOwner accepted")
+			}
+			if a, _, _ := nativeOptRestoration(b, current, true, platformAbsent()); a != nativeOptReject {
+				t.Fatal("UID changed restoration accepted")
+			}
+		}
+	}
+	wrong := b
+	wrong.Opt.RootOwner = false
+	if a, _ := nativeOptPreparation(true, wrong, platformAbsent()); a != nativeOptReject {
+		t.Fatal("contradictory root owner accepted")
 	}
 }

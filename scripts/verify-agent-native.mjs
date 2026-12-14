@@ -30,8 +30,9 @@ export function requireNativePlatformEvidence(report,native,binding){
  if(!exact(report,top)||report.format!=='starter-native-platform/v1'||report.status!=='passed'||report.code!=='complete'||report.preparationCode!=='prepared'||report.restoreCode!==''||report.nativeCleanup!=='success'||report.exclusiveRunner!==true||report.preparationConfirmed!==true||report.agentId!==native.agentId||!canonical(report.agentId))fail()
  for(const key of ['managerId','allocationId','sourceHash','buildId'])if(report[key]!==binding[key]||report[key]!==native[key])fail()
  const decimal=s=>typeof s==='string'&&/^(0|[1-9][0-9]{0,19})$/.test(s)&&BigInt(s)<=0xffffffffffffffffn
- const fact=f=>exact(f,['available','directory','nonSymlink','rootOwner','noSpecialBits','mode','device','inode'])&&['available','directory','nonSymlink','rootOwner','noSpecialBits'].every(k=>f[k]===true)&&typeof f.mode==='string'&&/^0[0-7]{3}$/.test(f.mode)&&decimal(f.device)&&decimal(f.inode)&&f.inode!=='0'
- const same=(a,b)=>a.device===b.device&&a.inode===b.inode
+ const owner=n=>Number.isSafeInteger(n)&&n>=0&&n<=0xffffffff
+ const fact=f=>exact(f,['available','directory','nonSymlink','rootOwner','uid','gid','noSpecialBits','mode','device','inode'])&&['available','directory','nonSymlink','rootOwner','noSpecialBits'].every(k=>f[k]===true)&&owner(f.uid)&&owner(f.gid)&&f.uid===0&&typeof f.mode==='string'&&/^0[0-7]{3}$/.test(f.mode)&&decimal(f.device)&&decimal(f.inode)&&f.inode!=='0'
+ const same=(a,b)=>a.device===b.device&&a.inode===b.inode&&a.uid===b.uid&&a.gid===b.gid
  for(const key of ['before','prepared','after']){
   const snap=report[key]
   if(!exact(snap,['root','opt'])||!fact(snap.root)||!fact(snap.opt)||(parseInt(snap.root.mode,8)&0o22)!==0)fail()

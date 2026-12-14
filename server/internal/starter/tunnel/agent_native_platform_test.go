@@ -25,6 +25,8 @@ type nativePathFact struct {
 	Directory     bool   `json:"directory"`
 	NonSymlink    bool   `json:"nonSymlink"`
 	RootOwner     bool   `json:"rootOwner"`
+	UID           uint32 `json:"uid"`
+	GID           uint32 `json:"gid"`
 	NoSpecialBits bool   `json:"noSpecialBits"`
 	Mode          string `json:"mode"`
 	Device        string `json:"device"`
@@ -81,14 +83,14 @@ const (
 )
 
 func nativeTrustedDirectory(f nativePathFact) bool {
-	return f.Available && f.Directory && f.NonSymlink && f.RootOwner && f.NoSpecialBits && f.Device != "" && f.Inode != "" && f.Inode != "0"
+	return f.Available && f.Directory && f.NonSymlink && f.RootOwner && f.UID == 0 && f.NoSpecialBits && f.Device != "" && f.Inode != "" && f.Inode != "0"
 }
 func nativeSafeRoot(f nativePathFact) bool {
 	mode, e := strconv.ParseUint(f.Mode, 8, 16)
 	return nativeTrustedDirectory(f) && len(f.Mode) == 4 && e == nil && mode <= 0777 && mode&0022 == 0
 }
 func nativeSameObject(a, b nativePathFact) bool {
-	return nativeTrustedDirectory(a) && nativeTrustedDirectory(b) && a.Device == b.Device && a.Inode == b.Inode
+	return nativeTrustedDirectory(a) && nativeTrustedDirectory(b) && a.Device == b.Device && a.Inode == b.Inode && a.UID == b.UID && a.GID == b.GID
 }
 func (n nativeNamespaceFacts) absent() bool {
 	return n == (nativeNamespaceFacts{"absent", "absent", "absent", "absent", "absent", "absent", "absent", "absent", "absent", "absent"})
@@ -175,7 +177,7 @@ func nativeFact(st os.FileInfo) nativePathFact {
 	if !ok {
 		return nativePathFact{}
 	}
-	return nativePathFact{true, st.IsDir(), st.Mode()&os.ModeSymlink == 0, sys.Uid == 0, st.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) == 0, fmt.Sprintf("%04o", st.Mode().Perm()), strconv.FormatUint(uint64(sys.Dev), 10), strconv.FormatUint(sys.Ino, 10)}
+	return nativePathFact{Available: true, Directory: st.IsDir(), NonSymlink: st.Mode()&os.ModeSymlink == 0, RootOwner: sys.Uid == 0, UID: sys.Uid, GID: sys.Gid, NoSpecialBits: st.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) == 0, Mode: fmt.Sprintf("%04o", st.Mode().Perm()), Device: strconv.FormatUint(uint64(sys.Dev), 10), Inode: strconv.FormatUint(sys.Ino, 10)}
 }
 func nativeFixedPlatformFacts() nativePlatformSnapshot {
 	var out nativePlatformSnapshot

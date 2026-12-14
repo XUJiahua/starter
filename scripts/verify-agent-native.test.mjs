@@ -21,7 +21,7 @@ test('failure-only install observation cannot become native success evidence',()
 
 test('platform proof is additional to exact native lifecycle and binds restored fixed directory identity',async()=>{
  const {requireNativePlatformEvidence:check}=await import('./verify-agent-native.mjs')
- const fact=(inode,mode='0755')=>({available:true,directory:true,nonSymlink:true,rootOwner:true,noSpecialBits:true,mode,device:'2049',inode})
+ const fact=(inode,mode='0755')=>({available:true,directory:true,nonSymlink:true,rootOwner:true,uid:0,gid:42,noSpecialBits:true,mode,device:'2049',inode})
  const absent=()=>Object.fromEntries(['optParent','stateParent','base','state','unit','wants','lock','account','group','service'].map(k=>[k,'absent']))
  const fixture=mode=>({format:'starter-native-platform/v1',status:'passed',...binding,agentId:report().agentId,exclusiveRunner:true,before:{root:fact('2'),opt:fact('3',mode)},prepared:{root:fact('2'),opt:fact('3')},after:{root:fact('2'),opt:fact('3',mode)},namespaceBefore:absent(),namespacePrepared:absent(),namespaceAfter:absent(),changeIntent:mode==='0777',changed:mode==='0777',preparationConfirmed:true,restoreState:mode==='0777'?'restored':'not-needed',code:'complete',preparationCode:'prepared',restoreCode:'',nativeCleanup:'success'})
  // Original native proof accepts its own valid record, never an absent platform proof.
@@ -33,5 +33,20 @@ test('platform proof is additional to exact native lifecycle and binds restored 
    const p=fixture(mode);edit(p);assert.throws(()=>check(p,report(),binding))
   }
   for(const key of ['namespaceBefore','namespacePrepared','namespaceAfter'])for(const field of Object.keys(absent()))for(const state of ['present','unknown']){const p=fixture(mode);p[key][field]=state;assert.throws(()=>check(p,report(),binding))}
+ }
+})
+
+test('platform UID GID proof preserves initial group and rejects missing malformed or changed ownership',async()=>{
+ const {requireNativePlatformEvidence:check}=await import('./verify-agent-native.mjs')
+ const fact=(inode,gid,mode='0755')=>({available:true,directory:true,nonSymlink:true,rootOwner:true,uid:0,gid,noSpecialBits:true,mode,device:'2049',inode})
+ const absent=()=>Object.fromEntries(['optParent','stateParent','base','state','unit','wants','lock','account','group','service'].map(k=>[k,'absent']))
+ const fixture=()=>({format:'starter-native-platform/v1',status:'passed',...binding,agentId:report().agentId,exclusiveRunner:true,before:{root:fact('2',23),opt:fact('3',42,'0777')},prepared:{root:fact('2',23),opt:fact('3',42)},after:{root:fact('2',23),opt:fact('3',42,'0777')},namespaceBefore:absent(),namespacePrepared:absent(),namespaceAfter:absent(),changeIntent:true,changed:true,preparationConfirmed:true,restoreState:'restored',code:'complete',preparationCode:'prepared',restoreCode:'',nativeCleanup:'success'})
+ assert.equal(check(fixture(),report(),binding),true)
+ for(const phase of ['before','prepared','after'])for(const path of ['root','opt']){
+  for(const field of ['uid','gid'])for(const value of [undefined,'0',null,-1,0.5,4294967296,NaN,Infinity]){
+   const p=fixture();if(value===undefined)delete p[phase][path][field];else p[phase][path][field]=value
+   assert.throws(()=>check(p,report(),binding))
+  }
+  for(const edit of [f=>{f.uid=99;f.rootOwner=true},f=>{f.uid=0;f.rootOwner=false},f=>{f.gid=99}]){const p=fixture();edit(p[phase][path]);assert.throws(()=>check(p,report(),binding))}
  }
 })

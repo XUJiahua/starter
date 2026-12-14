@@ -1002,3 +1002,24 @@ Node3通过但不是总体通过；本cleanup不修改平台冻结来源。下�
 UID/GID和same-identity合同，原2f73 runtime仍0。当前cleanup仅开发定向结果，不计
 AC22 native lifecycle/exactcleanup/platformrestore成功；等待分别增量review后才安排
 同批真实native，旧各run cleanupfailed/unconfirmed/P1/human/截图/R3/nested保持。
+
+## R5 平台身份遗漏GID（独立增量三）
+
+固定2f73源码独立审查Standards有R5阻断、Spec0但非整体通过。nativeFact原只保留
+UID==0布尔、未保留GID，导致同dev/ino下GID变更仍可能恢复并通过。修复scope仅
+platform事实显式uint32 UID/GID、prepared/restore同一身份比较与Node严格proof精确
+字段/整数界/前后一致，以及实际nativeFact fake FileInfo红→绿；不改cleanup dda4、
+原nativeoracle/producer命令/固定路径/root操作/权限/schema/预算，2f73不amend。
+AC22-PRE-06：根UID必须0并与rootOwner一致；GID记录真实初值（不写死为0），三
+快照UID/GID/dev/ino严格相同。缺字段/非数值/非整数/越界/伪布尔/同inode换组一律
+拒绝；准备和恢复均含/、/opt。开发仅fake syscall.Stat_t与Node变异，无root采集/
+chown/group或native/build/browser/PG/fullgate/CI。最终实机证据仍待审后一次native。
+
+R5实际红：fake FileInfo仅改syscall.Stat_t.Gid，真实nativeFact投影→策略路径，
+/与/opt各出现prepared接受、restore接受、最终passed三条错误，共六条断言红，日志
+native-platform-R5-red.log。修复后同命令绿，另验证真实初始GID23/42可通过，UID99
+（包括伪rootOwner=true）和UID0/rootOwner=false拒绝；根路径无stat/chown。
+Go1.27.2 `-run '^TestNativePlatform'` 五项通过，追加cleanup组合共八项通过；Node
+strict proof四项通过（含所有snapshot/path字段删缺/字符串/小数/负数/uint32越界/
+NaN/Infinity/GID-only变更）；原requireNativeEvidence仍逐字节不变，语法/gofmt/diff
+通过。本增量未push/CI/native/build/fullgate，R5待独立复查，不能自行标审查通过。
