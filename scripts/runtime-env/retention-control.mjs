@@ -140,20 +140,78 @@ async function sharedGuard(manager,shared){
  return {cacheSHA256:hash(bytes),cacheDevice:stat.dev,cacheInode:stat.ino,cacheMode:stat.mode&0o777,imageId:ref.id,manifestSHA256:hash(await fs.readFile(releasePath(shared,'manifest.json')))}
 }
 
+const digest=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value)
+const evidenceOwner=d=>({root:d.root,managerId:d.managerId,instanceId:d.instanceId,allocationId:d.allocationId})
+async function readRetentionEvidence(d){
+ const files=new Map(),events=[],logs=[],failures=d.runtimeFailures||[],logRefs=d.runtimeLogEvidence||[]
+ assert.ok(Array.isArray(failures)&&Array.isArray(logRefs))
+ async function read(file,sha256,pattern){
+  assert.ok(typeof file==='string'&&pattern.test(basename(file)));assert.equal(file,join(d.root,'runtime',basename(file)))
+  assert.ok(!files.has(file),'duplicate evidence file');assert.ok(digest(sha256))
+  await ownedObject(file,[0o600],false)
+  const bytes=await fs.readFile(file);assert.equal(hash(bytes),sha256);files.set(file,sha256);return bytes
+ }
+ for(const ref of failures){
+  const bytes=await read(ref.file,ref.sha256,/^runtime-failure-[a-f0-9-]{36}\.json$/),event=JSON.parse(bytes)
+  assert.equal(event.format,'starter-runtime-failure/v1')
+  for(const key of ['managerId','instanceId','allocationId'])assert.equal(event[key],d[key])
+  assert.ok(canonical(event.buildId)&&digest(event.sourceHash)&&digest(event.artifactSHA256)&&/^[a-f0-9]{40}$/.test(event.sourceCommit||''))
+  assert.equal(ref.buildId,event.buildId);assert.equal(ref.failedAt,event.failedAt);assert.ok(Number.isFinite(Date.parse(event.failedAt)))
+  assert.equal(event.rawLog,ref.file.replace(/\.json$/,'.log'))
+  await read(event.rawLog,event.rawSHA256,/^runtime-failure-[a-f0-9-]{36}\.log$/)
+  events.push({eventRef:ref,event})
+ }
+ for(const log of logRefs){
+  assert.ok(canonical(log.buildId)&&digest(log.containerId)&&Number.isFinite(Date.parse(log.observedAt)))
+  assert.ok(log.exitCode===null||Number.isInteger(log.exitCode)&&log.exitCode>=0&&log.exitCode<=255)
+  assert.equal(log.outcome,log.exitCode===null?'stopped':log.exitCode===0?'exited':'failed')
+  await read(log.file,log.sha256,new RegExp('^artifact-'+log.buildId+'-[a-f0-9-]{36}\\.log$'))
+  logs.push(log)
+ }
+ return {events,logs,files}
+}
+export async function captureRetentionEvidence(d){
+ const {files}=await readRetentionEvidence(d)
+ return {owner:evidenceOwner(d),failures:structuredClone(d.runtimeFailures||[]),logs:structuredClone(d.runtimeLogEvidence||[]),files:[...files]}
+}
+export async function assertRetentionEvidenceRetained(d,baseline){
+ assert.deepEqual(evidenceOwner(d),baseline.owner)
+ const current=await readRetentionEvidence(d)
+ for(const [old,now] of [[baseline.failures,d.runtimeFailures||[]],[baseline.logs,d.runtimeLogEvidence||[]]]){
+  for(const ref of old)assert.deepEqual(now.find(item=>item.file===ref.file),ref,'old evidence reference changed or missing')
+ }
+ for(const [file,sha256] of baseline.files)assert.equal(current.files.get(file),sha256,'old evidence bytes/hash changed or missing')
+ return current
+}
+export async function selectRetentionProbeEvidence(d,candidate,baseline){
+ const current=await assertRetentionEvidenceRetained(d,baseline)
+ const oldEvents=new Set(baseline.failures.map(ref=>ref.file)),oldLogs=new Set(baseline.logs.map(log=>log.file))
+ const added=current.events.filter(({eventRef})=>!oldEvents.has(eventRef.file)&&eventRef.buildId===candidate.buildId)
+ assert.equal(added.length,1,'exactly one new candidate failure required')
+ const {eventRef,event}=added[0]
+ assert.equal(event.phase,'probe');assert.ok(digest(event.containerId))
+ assert.ok(!current.events.some(item=>oldEvents.has(item.eventRef.file)&&item.event.containerId===event.containerId)&&!baseline.logs.some(log=>log.containerId===event.containerId),'candidate container already belongs to prior evidence')
+ assert.equal(event.sourceHash,candidate.source.sourceHash);assert.equal(event.sourceCommit,candidate.source.commit);assert.equal(event.artifactSHA256,candidate.artifactSHA256)
+ const matches=current.logs.filter(log=>!oldLogs.has(log.file)&&log.buildId===candidate.buildId)
+ assert.equal(matches.length,1,'exactly one new candidate container log required')
+ const log=matches[0];assert.equal(log.containerId,event.containerId)
+ assert.equal(log.exitCode,null,'candidate was still running before exact stop')
+ return {eventRef,event,log}
+}
+
 export async function failureRetentionControl(manager,d,shared,peer){
  const beforeShared=await sharedGuard(manager,shared)
  const prepared=await preparePrivateRetention(manager,d,shared,peer)
  d=prepared.target;peer=prepared.peer
  const good=d.build,candidate=prepared.candidate,id=candidate.buildId,directory=candidate.directory
  const old=(Date.now()-30*86400000)/1000;await fs.utimes(join(directory,'state.json'),old,old)
+ const baseline=await captureRetentionEvidence(d)
  const fault=await withOwnedPeerProbe(manager,d,candidate,peer,async()=>assert.rejects(manager.refresh(d.instanceId,{build:candidate})))
  d=await manager.select(d.instanceId)
  assert.equal(d.build.buildId,good.buildId);assert.equal(d.state,'ready')
- const eventRef=d.runtimeFailures.find(event=>event.buildId===id);assert.ok(eventRef,'production adapter must journal probe rejection')
- const event=await json(eventRef.file)
+ const {event,log}=await selectRetentionProbeEvidence(d,candidate,baseline)
  assert.equal(event.phase,'probe');assert.ok(event.containerId);assert.ok(Date.now()-Date.parse(event.failedAt)<60000)
  assert.equal(hash(await fs.readFile(event.rawLog)),event.rawSHA256)
- const log=d.runtimeLogEvidence.find(log=>log.buildId===id)
  assert.equal(log.exitCode,null,'candidate was still running before exact stop')
  await manager.refresh(d.instanceId,{build:good})
  d=await manager.select(d.instanceId);assert.equal(d.pendingBuild,null)
@@ -170,6 +228,7 @@ export async function failureRetentionControl(manager,d,shared,peer){
  for(const name of ['source','release'])assert.equal(await exists(join(directory,name)),false)
  assert.equal(hash(await fs.readFile(event.rawLog)),event.rawSHA256)
  assert.equal(hash(await fs.readFile(log.file)),log.sha256)
+ await assertRetentionEvidenceRetained(d,baseline)
  // An old Build's real unexpected exit must be dated by Docker FinishedAt, not its build mtime.
  const container=d.artifactContainer.id;await run('docker',['kill','--signal=KILL',container])
  const exited=JSON.parse(await run('docker',['inspect',container]))[0]
@@ -178,5 +237,6 @@ export async function failureRetentionControl(manager,d,shared,peer){
  const late=d.runtimeFailures.filter(event=>event.buildId===good.buildId).at(-1),lateEvent=await json(late.file)
  assert.equal(lateEvent.phase,'runtime-exit');assert.equal(lateEvent.failedAt,exited.State.FinishedAt)
  assert.equal(d.build.buildId,shared.buildId);assert.deepEqual(await sharedGuard(manager,shared),beforeShared)
+ await assertRetentionEvidenceRetained(d,baseline)
  return {id:'P2-S1',status:'passed',fault:'real-owned-ready-peer-wrong-identity',faultRoute:fault,sharedFuture:{buildId:shared.buildId,imageId:beforeShared.imageId,cacheUnchanged:true},negativeCandidate:{buildId:id,sourceHash:candidate.source.sourceHash,artifactSHA256:candidate.artifactSHA256},probeFailure:event,lateRuntimeFailure:lateEvent,rollback:good.buildId,referencesReleased:true,underSevenDays:'retained',expiredUnreferenced:'collected',rawLogs:'retained'}
 }

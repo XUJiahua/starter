@@ -1184,3 +1184,42 @@ runtime已通过。真实integration中的原ensureImage将在expiry后验证A�
 不会修复/删除ref。两文件node --check与git diff --check绿。证据在本task原私有
 final-5be0275d目录R7-shared-red.log/R7-unit-final.log，均0600；owned临时目录由测试
 finally精确清理。本增量未启动任何managed build/PG/Docker/browser/native/CI。
+
+## R8 本次probe证据与历史同Build证据分离（b500后独立修复）
+
+固定b500增量两轴各1阻断为同一R8；原R7 shared A误收已关闭，但不能整体通过。
+原integration先kill/recover B已产生runtime-exit/137，旧find(buildId)必先命中它，
+不是本次错peer新probe/仍运行container的证据。历史来源不amend、不删改旧记录。
+
+Scope：P2-09/PREVIEW-R1 S1/AC69-70的证据选择，仅测试侧有限小接缝，无权限/schema
+变化。在全部预备refresh之后、故障operation之前记录原runtimeFailures refs/file与
+runtimeLogEvidence file基线（包括旧JSON/raw log/hash）；故障后严格差集，只能一个
+本次新增candidate B事件，精确核owner/instance/allocation/Source/Build/artifact和
+phase probe；只能一个本次新增同B、同event.containerId实际log，仍要求exitCode=null
+及原hash。missing/ambiguous/错绑定/缺字段拒绝；不按latest或phase筛来掩盖旧证据。
+全部旧reference与bytes/hash保持，选择后和后续GC/recover后再核，不丢历史。
+
+开发先用旧真实find选择表达式的同B runtime-exit/137、旧probe、新probe metadata
+取红，再由control同一选择函数取绿；覆盖无新事件、旧log冒新、错container/重复/
+伪owner/Build/缺字段及其它Build正常日志。仅owned TempDir/pure Node、语法/diff；
+无Docker/CI/build/PG/fullgate。原fault/probe/rollback/7日/expiry/shared保护/预算及
+最终完整验收义务不变，A/B不重做；单位不等于runtime证明。既有私有receipt记录
+R7关闭/R8原blocked及新修复待独立增量review，P1/human/历史风险不动。
+
+R8实际红：先把control原find表达式抽到本次小选择函数，真实recordRuntimeFailure
+在owned TempDir生成同B旧exit/137、旧probe，再追加新probe；同函数仍选旧exit而
+`phase === probe`失败。不是Docker历史现场复原。修复后control和单位都调用
+captureRetentionEvidence/selectRetentionProbeEvidence：基线保存克隆引用、JSON/raw/
+container log原hash；普通0600 owned非link文件及固定runtime文件名/根边界检查。
+新事件reference/hash与payload一致、owner三ID/SourceCommit/SourceHash/Build/artifact
+精确匹配；新log唯一且同Build+container，旧container不能靠新文件冒充新尝试。
+原exitCode=null/新raw与log的hash保留，GC及最后recover后再核所有旧引用/bytes/hash。
+
+`node --test --test-name-pattern='retention control' scripts/preview.test.mjs`8/8绿，
+含原R7/route/finally5项及新3项；新负例逐项删除event/ref/log必需字段、无新事件、
+仅旧log、错container/旧container新文件、两个新事件/日志、重复reference、伪owner/
+instance/allocation/Build/Source/artifact、错误phase/非运行exit、raw/log篡改，均拒。
+其它Build正常新增事件/log不污染候选选择；旧reference删除、改写或连同hash一致
+重写旧bytes也拒。两mjs语法/diff检查绿。R8-selector-red.log和R8-selector-final.log
+在原task私有receipt目录，0600；Node24.22.0，owned临时文件测试finally精确清理。
+本次未运行真实Docker/runtime/CI/build/PG/full，源码独立增量复审仍待父安排。

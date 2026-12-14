@@ -670,6 +670,86 @@ test('retention control refuses other live private consumers and verifies peer p
  }
 })
 
+// Real file producer for event JSON/raw bytes; no container or runtime is run.
+async function retentionProbeEvidenceFixture(t){
+ const {recordRuntimeFailure}=await import('./runtime-env/runtime-failure.mjs'),{captureRetentionEvidence}=await import('./runtime-env/retention-control.mjs')
+ const f=retentionRouteFixture(),d={...f.target,root:await temp(t)},candidate=f.candidate
+ const manager={async save(){}}
+ let sequence=0
+ async function append(build,phase,exitCode){
+  const containerId=(++sequence).toString(16).padStart(64,'0')
+  const event=await recordRuntimeFailure(manager,d,build,{phase,containerId,error:new Error('owned metadata fixture only')})
+  const ref=d.runtimeFailures.at(-1),file=join(d.root,'runtime',`artifact-${build.buildId}-${crypto.randomUUID()}.log`),bytes='owned container log fixture '+sequence
+  await fs.writeFile(file,bytes,{mode:0o600,flag:'wx'})
+  const log={file,sha256:hash(bytes),containerId,buildId:build.buildId,exitCode,outcome:exitCode===null?'stopped':exitCode===0?'exited':'failed',observedAt:new Date().toISOString()}
+  ;(d.runtimeLogEvidence||=[]).push(log)
+  return {event,ref,log}
+ }
+ const crashed=await append(candidate,'runtime-exit',137),oldProbe=await append(candidate,'probe',null)
+ const baseline=await captureRetentionEvidence(d)
+ return {...f,d,candidate,baseline,append,crashed,oldProbe}
+}
+test('retention control selects only the new probe and container log after same-B exit and older probe',async t=>{
+ const {selectRetentionProbeEvidence,assertRetentionEvidenceRetained}=await import('./runtime-env/retention-control.mjs'),f=await retentionProbeEvidenceFixture(t)
+ const added=await f.append(f.candidate,'probe',null)
+ await f.append(f.target.build,'runtime-exit',137) // unrelated good-Build evidence is not the candidate
+ const selected=await selectRetentionProbeEvidence(f.d,f.candidate,f.baseline)
+ assert.deepEqual(selected,{eventRef:added.ref,event:added.event,log:added.log})
+ assert.equal(f.d.runtimeFailures.length,4);assert.equal(f.d.runtimeLogEvidence.length,4)
+ await assertRetentionEvidenceRetained(f.d,f.baseline)
+ for(const [file,sha256] of f.baseline.files)assert.equal(hash(await fs.readFile(file)),sha256)
+})
+test('retention control rejects missing ambiguous or misbound new probe evidence without falling back to history',async t=>{
+ const {selectRetentionProbeEvidence}=await import('./runtime-env/retention-control.mjs'),{write}=await import('./runtime-env/core.mjs')
+ async function rewrite(added,edit){edit(added.event);await write(added.ref.file,added.event);added.ref.sha256=hash(await fs.readFile(added.ref.file))}
+ const cases=[
+  ['no new event',async(f,a)=>{f.d.runtimeFailures.pop()}],
+  ['only old log',async(f,a)=>{f.d.runtimeLogEvidence.pop();await rewrite(a,e=>{e.containerId=f.oldProbe.event.containerId})}],
+  ['wrong container',async(f,a)=>{a.log.containerId='f'.repeat(64)}],
+  ['old container in new files',async(f,a)=>{await rewrite(a,e=>{e.containerId=f.oldProbe.event.containerId});a.log.containerId=f.oldProbe.event.containerId}],
+  ['two new events',async(f)=>{await f.append(f.candidate,'probe',null)}],
+  ['two new logs',async(f,a)=>{const file=join(f.d.root,'runtime',`artifact-${f.candidate.buildId}-${crypto.randomUUID()}.log`);await fs.copyFile(a.log.file,file);await fs.chmod(file,0o600);f.d.runtimeLogEvidence.push({...a.log,file})}],
+  ['duplicate reference',async(f,a)=>{f.d.runtimeFailures.push({...a.ref})}],
+  ['wrong owner',async(f,a)=>rewrite(a,e=>{e.managerId=f.d.instanceId})],
+  ['wrong instance',async(f,a)=>rewrite(a,e=>{e.instanceId=f.d.managerId})],
+  ['wrong allocation',async(f,a)=>rewrite(a,e=>{e.allocationId=f.d.managerId})],
+  ['wrong Build',async(f,a)=>rewrite(a,e=>{e.buildId=f.target.build.buildId})],
+  ['wrong source',async(f,a)=>rewrite(a,e=>{e.sourceHash='e'.repeat(64)})],
+  ['wrong commit',async(f,a)=>rewrite(a,e=>{e.sourceCommit='e'.repeat(40)})],
+  ['wrong artifact',async(f,a)=>rewrite(a,e=>{e.artifactSHA256='e'.repeat(64)})],
+  ['new exit instead of probe',async(f,a)=>rewrite(a,e=>{e.phase='runtime-exit'})],
+  ['new log was not running',async(f,a)=>{a.log.exitCode=137;a.log.outcome='failed'}],
+  ['new raw bytes changed',async(f,a)=>{await fs.writeFile(a.event.rawLog,'changed') }],
+  ['new log bytes changed',async(f,a)=>{await fs.writeFile(a.log.file,'changed')}],
+ ]
+ for(const [name,edit] of cases){
+  const f=await retentionProbeEvidenceFixture(t),added=await f.append(f.candidate,'probe',null)
+  await edit(f,added)
+  await assert.rejects(selectRetentionProbeEvidence(f.d,f.candidate,f.baseline),undefined,name)
+ }
+ for(const [where,fields] of [['event',['format','managerId','instanceId','allocationId','buildId','sourceHash','sourceCommit','artifactSHA256','containerId','phase','failedAt','rawLog','rawSHA256']],['ref',['file','sha256','buildId','failedAt']],['log',['file','sha256','containerId','buildId','exitCode','outcome','observedAt']]]){
+  for(const field of fields){
+   const f=await retentionProbeEvidenceFixture(t),added=await f.append(f.candidate,'probe',null)
+   if(where==='event')await rewrite(added,e=>{delete e[field]});else delete added[where][field]
+   await assert.rejects(selectRetentionProbeEvidence(f.d,f.candidate,f.baseline),undefined,where+'.'+field)
+  }
+ }
+})
+test('retention control preserves every prior evidence reference and bytes even when new probe is valid',async t=>{
+ const {selectRetentionProbeEvidence}=await import('./runtime-env/retention-control.mjs'),{write}=await import('./runtime-env/core.mjs')
+ const cases=[
+  async f=>{f.d.runtimeFailures.shift()},
+  async f=>{f.d.runtimeLogEvidence.shift()},
+  async f=>{f.crashed.ref.failedAt=new Date(0).toISOString()},
+  async f=>{f.crashed.log.exitCode=null;f.crashed.log.outcome='stopped'},
+  async f=>{await fs.writeFile(f.crashed.event.rawLog,'changed historical raw')},
+  async f=>{await fs.writeFile(f.crashed.log.file,'changed historical log')},
+  async f=>{f.crashed.event.phase='probe';await write(f.crashed.ref.file,f.crashed.event);f.crashed.ref.sha256=hash(await fs.readFile(f.crashed.ref.file))},
+  async f=>{const bytes='coherently changed historical log';await fs.writeFile(f.crashed.log.file,bytes);f.crashed.log.sha256=hash(bytes)},
+ ]
+ for(const edit of cases){const f=await retentionProbeEvidenceFixture(t);await f.append(f.candidate,'probe',null);await edit(f);await assert.rejects(selectRetentionProbeEvidence(f.d,f.candidate,f.baseline))}
+})
+
 function retentionRouteFixture(){
  const ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333','44444444-4444-4444-8444-444444444444','55555555-5555-4555-8555-555555555555']
  const source={commit:'a'.repeat(40),sourceHash:'b'.repeat(64),dirty:false},good={buildId:ids[0],source,artifactSHA256:'c'.repeat(64)},candidate={buildId:ids[1],source,artifactSHA256:'d'.repeat(64)}
