@@ -666,3 +666,35 @@ source-before、逐文件afterSHA、seen==allowed、全树实际==expected、sym
 同时把未知文件写入manifest，均按原拒绝类型失败，证明没有把自声明变准许。
 不可变receipt和现有全部SHA零diff，传输源码/旧race探针未改。新源码将先冻结，
 原fe3失败产物保持未注册、原raw私有保留；后继new Source/Build结果单独记录。
+
+
+## 成功产物后的原 wizard 定向反馈
+
+3c90完整原release成功，规范化Source398efb2c606303f254bbb39aade0cfb77ce71ede9bb967dc5a5591def073c75a，
+Build846df798-6059-4286-b691-42b2161831ff，starterd SHA
+4f75ee468bed07f935052cc56769cf9b05aee76df012c477fab3e719ab02b0f2。
+仅注册这一成功artifact、无export，14phase及artifact-check0/scratch removed。
+fe3..3c90两轴源码复审与独立Python5/5通过，仅源码/最小回归，不替本地运行。
+
+原core指定wizard case首run1f2b17bf在fixture prepare因未准备签名公共NSS缓存拒绝，
+0browser/0case，cleanup成功。精确移除本任务无ready/无数据的空缓存目录后，用原
+prepare-browser-apt签名/hash入口准备成功、临时容器移除，无宿主安装/信任改动。
+修明该前置后run d1cf8f22-ae6b-4967-89b9-ee05709b15ff真实执行1case，52.629s失败，
+原core发现11只选择1（其余10未测），retries0/180s不变；fixture/browserSource/
+worktree cleanup全成功。原P1刷新/dirty/未知写入等步骤通过；实际互补preparer/
+registrar、一次材料/真实CLI注册/上线/首次完整准入已走过。不是case总体通过。
+
+具体红位于tunnel-onboarding.mjs:291的完整B ID可见等待。前一API断言已确认
+failed.data.failureApplicationId==B，实际snapshot有失败应用组和诊断按钮；私有
+Playwright调用记录确认locator解析到hidden code。真实EntityId组件把全ID放在
+默认折叠details中（summary为简写），原module-quality用键盘展开再看完整code；
+本driver漏此原生步骤。假设排序H1折叠引用（真实hidden定位支持）；H2错误引用/
+回退A（API与snapshot已反证）；H3诊断权限/metadata缺失（诊断按钮存在，且尚未
+调用到diagnostic步骤，不能归因为当前等待）。report.phase仍是早前共享ui checkpoint，
+不能把该stale标签当session-expiry故障，当前以真实stack位置归属。
+
+本次scope仅driver在该group内focus summary并Enter展开，再保留原完整B ID可见
+断言；不改生产EntityId/UI/auth/权限/诊断或等待预算、不删原负例、不接受hidden
+当visible。schema/权限零变化。独立clean commit，需父只审3c90..新diff；新
+Source/newBuild才重跑同一case，不混用旧artifact Source。原红与全部私有raw保留，
+不导出；R3健康前置/nested不因该driver修正自动关闭。

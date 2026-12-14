@@ -288,7 +288,10 @@ async function continueAgentSetup(h,expect,oldSetup){
  let failure=page.waitForResponse(r=>new URL(r.url()).pathname===path+'/agents/'+h.sites.a.agent.id+'/verify'&&r.request().method()==='POST')
  await section.getByRole('button',{name:'指定验证并准入',exact:true}).click()
  const failed=await (await failure).json();assert.equal(failed.data.state,'pending');assert.equal(failed.data.failureApplicationId,broken.id)
- await section.getByRole('group',{name:'失败应用',exact:true}).getByText(broken.id,{exact:true}).waitFor()
+ const failedIdentity=section.getByRole('group',{name:'失败应用',exact:true})
+ // EntityId keeps the complete reference in its native closed disclosure.
+ await failedIdentity.locator('summary').focus();await page.keyboard.press('Enter')
+ await failedIdentity.getByText(broken.id,{exact:true}).waitFor()
  const diagnostic=page.waitForResponse(r=>new URL(r.url()).pathname===path+'/applications/'+broken.id+'/diagnostics')
  await section.getByRole('button',{name:'查看失败应用诊断',exact:true}).click()
  assert.equal((await (await diagnostic).json()).data.reachable,false)
