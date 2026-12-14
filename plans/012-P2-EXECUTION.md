@@ -633,3 +633,36 @@ d682 package/lock无diff，且单token对照决定红绿，因此不能用升级
 pattern未改变，相关eslint/diff检查绿。该最小真实命令约1秒，可在后续source执行；
 不凭宽松CSS配置或删除表单限制换绿。源码将先固定为开发checkpoint，原d682失败
 build与私有rawlog保留；新source/newBuild闭环结果另记外部receipt。
+
+
+## fe3 构建后继 licenses 来源校验修复
+
+fe3规范化Source83d9a20b15e09dd7a29b24f42eb2a8db5e063883c17243197f50106f81ea8a66，
+Build5156929c-9aea-47e8-a2d8-c3f1b795082f实际Vite及embed/formatter/stamp/四个Go
+目标/descriptor/advanced-check/package全0，后继licenses1，scratch removed。整体
+release未成功，不注册/导出或用其partial binaries启动。原私有日志已定位
+go-release-licenses.py:28调用verify-tunnel-provenance.py失败；原校验脚本和现有
+whole-tree license unit均真实红。实际29files与receipt+patch的29个SHA全部匹配，
+无extra/missing/bad before；精确原因是已声明的第16项starter_handshake_test.go
+未在verifier仍15项的固定allowset中，返回unreviewed patch file or source-before hash。
+
+本次只把此已P2声明/已独立审阅的握手test路径追加到固定allowset，不接受manifest
+任意自声明。immutable upstream receipt及其硬编码SHA/sourceCommit/upstreamVersion、
+source-before、逐文件afterSHA、seen==allowed、全树实际==expected、symlink拒绝均
+保持；不改transport源码/旧probe/协议/预算，不删license gate。schema/权限零变化，
+对应P2-09来源/交付完整性。既有whole-tree unit红→绿；新增私有copy fixture验证
+握手test被改、额外未声明文件、额外自声明未知文件仍分别拒绝。原negative集保持。
+
+修复另独立clean commit（fe3 review不挪用），父仅复查新增diff。最小红绿通过后
+仅必要一次new Source/new Build原构建闭环，无fullgate/push/CI；fe3失败Source/Build
+及私有raw保留，旧normalized副本按owner精确清理。P1/旧human不动，R3/nested未知
+分别保留。fe3实际构建证明CSS问题已过生产链，不能将licenses失败归为原CSS未修。
+
+
+来源最小红绿：原`python3 scripts/verify-tunnel-provenance.py` exit1，原4项
+`python3 -m unittest scripts.tests.test_release_licenses`中whole-tree case报错；
+仅加一个精确allowed路径后前者exit0且installedTreeSHA256Verified=true，后者连同
+新增封闭copy fixture共5/5通过。copy正例后分别篡改握手test、添加未知实际文件、
+同时把未知文件写入manifest，均按原拒绝类型失败，证明没有把自声明变准许。
+不可变receipt和现有全部SHA零diff，传输源码/旧race探针未改。新源码将先冻结，
+原fe3失败产物保持未注册、原raw私有保留；后继new Source/Build结果单独记录。

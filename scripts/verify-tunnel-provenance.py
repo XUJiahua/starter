@@ -34,7 +34,8 @@ if patch['format'] != 'starter-remotedialer-patches/v1' or patch['sourceCommit']
     raise SystemExit('unreviewed patch baseline/protocol')
 allowed = {'client_dialer.go', 'connection.go', 'message.go', 'readbuffer.go', 'server.go',
            'session.go', 'session_serve.go', 'session_sync.go', 'wsconn.go', 'wsconn_patch_test.go',
-           'starter_limits.go', 'window.go', 'starter_bounds_test.go', 'starter_socket_linux_test.go', 'PATCHES-starter.md'}
+           'starter_limits.go', 'window.go', 'starter_bounds_test.go', 'starter_socket_linux_test.go',
+           'starter_handshake_test.go', 'PATCHES-starter.md'}
 seen = set()
 modified = added = 0
 for entry in patch['files']:
