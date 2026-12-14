@@ -18,7 +18,7 @@
           <div class="tunnel-field"><label :for="`${id}-entry`">已批准业务入口（必填）</label><select :id="`${id}-entry`" v-model="fields.entryId" name="entryId" required><option value="" disabled>选择业务入口</option><option v-for="entry in entries" :key="entry.id" :value="entry.id">{{ entry.publicHost }} · 独立网站</option></select><small>由部署人员批准，不能在此自行添加公网域名。</small></div>
           <div class="tunnel-field"><label :for="`${id}-site`">接入位置</label><select :id="`${id}-site`" v-model="fields.siteId" name="siteId" @change="selectSite"><option value="">新接入位置（自动创建站点和设备）</option><option v-for="site in sites" :key="site.id" :value="site.id">已有：{{ site.title }}</option></select></div>
           <p v-if="fields.siteId" class="tunnel-help">{{ selectedAgent ? `复用已有设备：${selectedAgent.title}` : '此站点没有设备，将按独立创建设备权限创建。' }}</p>
-          <p v-if="fields.siteId && sites.length === 20" class="tunnel-help">此处显示首批可见站点；也可在站点详情从“在此站点接入应用”进入。</p>
+          <p v-if="fields.siteId && sites.length >= 20" class="tunnel-help">此处显示首批站点与当前已选草稿；也可在站点详情从“在此站点接入应用”进入。</p>
         </fieldset>
         <p v-if="!writable" role="status">当前权限只允许查看。创建新位置、设备或修改应用需要分别获得对应权限。</p>
         <div class="tunnel-actions"><el-button native-type="submit" type="primary" :disabled="!writable || !available || busy || unknown" :loading="busy">保存接入配置</el-button></div>
@@ -113,7 +113,11 @@ async function load() {
   try {
     const [approved, places, history] = await Promise.all([listEntries(tenant.value), listSites(tenant.value), listSetups(tenant.value)])
     if (!current(seq, stamp)) return
+    // Preserve the already-authorized selected row as draft, even when UUID
+    // pagination moves it beyond the first page. Save still rechecks its version.
+    const selectedPlace = sites.value.find(site => site.id === fields.siteId)
     entries.value = approved.data; sites.value = places.data; recent.value = history.data
+    if (!saved.value && selectedPlace && !sites.value.some(site => site.id === selectedPlace.id)) sites.value.push(selectedPlace)
     // Background refresh updates the catalogue/list, never an existing editor
     // or an in-flight action. Initial/unknown-create confirmation may adopt a
     // record only if no newer action or user edit has occurred since this read.

@@ -39,9 +39,18 @@ async function reloadPage(page){
  try{await page.reload()}finally{page.off('dialog',accept)}
  await page.getByRole('heading',{name:/保存应用接入|接入配置已保存/,exact:true}).first().waitFor()
 }
+async function enterFromSite(h){
+ const page=h.page
+ await page.goto(h.c.origins.control+'/#/starter/tunnel/sites/'+h.sites.a.site.id+'?tenant=alpha')
+ await page.getByRole('link',{name:'在此站点接入应用',exact:true}).click()
+ await page.getByRole('heading',{name:'保存应用接入',exact:true}).waitFor()
+ await page.getByText('复用已有设备：'+h.sites.a.agent.title,{exact:true}).waitFor()
+}
 async function editConfiguration(page){
  const drawer=page.getByRole('dialog',{name:'修改接入配置',exact:true})
- if(!await drawer.isVisible())await page.getByRole('button',{name:'修改配置',exact:true}).click()
+ // A closing animation may remain visible. Click the real trigger instead of
+ // mistaking that outgoing DOM for an open editor.
+ await page.getByRole('button',{name:'修改配置',exact:true}).click()
  await drawer.getByRole('textbox',{name:'应用名称（必填）',exact:true}).waitFor()
  return drawer
 }
@@ -53,7 +62,8 @@ export async function onboarding(h,expect){
   try{await work();h.steps.push({step:name,passed:true})}
   catch(error){failures.push({name,message:error.message});h.steps.push({step:name,passed:false,diagnostic:error.message.slice(0,300)})}
  }
- await page.goto(root+'/#/starter/tunnel/onboarding?tenant=alpha')
+ await enterFromSite(h)
+ await page.getByRole('combobox',{name:'接入位置',exact:true}).selectOption('')
  await page.getByRole('heading',{name:'保存应用接入',exact:true}).waitFor()
  await page.getByRole('textbox',{name:'应用名称（必填）',exact:true}).fill('接入保存恢复事项')
  await page.getByRole('textbox',{name:'内网应用地址（必填）',exact:true}).fill('http://private.example:8080')
@@ -71,6 +81,8 @@ export async function onboarding(h,expect){
  // Explicitly discard this selection-only fixture draft before the original
  // new-site save. This also lets one red run record both independent findings.
  await reloadPage(page)
+ await page.getByText('复用已有设备：'+h.sites.a.agent.title,{exact:true}).waitFor()
+ await page.getByRole('combobox',{name:'接入位置',exact:true}).selectOption('')
  await page.getByRole('textbox',{name:'应用名称（必填）',exact:true}).fill('接入保存恢复事项')
  await page.getByRole('textbox',{name:'内网应用地址（必填）',exact:true}).fill('http://private.example:8080')
  await page.getByRole('combobox',{name:'已批准业务入口（必填）',exact:true}).selectOption(h.c.onboardingEntry.id)
@@ -212,7 +224,7 @@ async function continueAgentSetup(h,expect,oldSetup){
  const page=h.page,root=h.c.origins.control,path='/api/starter/tenants/alpha/tunnel'
  const previous=await humanRequest(page,path+'/setups/'+oldSetup);assert.equal(previous.status,200)
  assert.equal((await humanRequest(page,path+'/applications/'+previous.body.data.application.id,'DELETE',{version:previous.body.data.application.version})).status,200)
- await page.goto('about:blank');await page.goto(root+'/#/starter/tunnel/onboarding?tenant=alpha')
+ await page.goto('about:blank');await enterFromSite(h)
  await page.getByRole('heading',{name:'保存应用接入',exact:true}).waitFor()
  await page.getByRole('textbox',{name:'应用名称（必填）',exact:true}).fill('P2 真实下载注册准入')
  await page.getByRole('textbox',{name:'内网应用地址（必填）',exact:true}).fill('http://echo-a.internal:8081')

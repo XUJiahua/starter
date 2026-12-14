@@ -151,7 +151,7 @@ async function refresh() {
 async function recover() {
   if (!usable.value || busy.value || reading.value) return
   const kind = unknown.value, own = { stamp: session.capture(), abort: new AbortController() }; operation = own; revision++; busy.value = true
-  try { const result = kind === 'material' ? await registrationStatus(tenant.value, props.setup.agent.id, own.abort.signal) : await agentStatus(tenant.value, props.setup.agent.id, own.abort.signal); if (owns(own)) { if (kind === 'material') { registration.value = result.data; status.value = { ...status.value, agentVersion: result.data.agentVersion } } else { status.value = result.data; statusReady.value = true } unknown.value = ''; message.value = '已核对权威状态，未重放写入或重发材料。' } }
+  try { const result = kind === 'material' ? await registrationStatus(tenant.value, props.setup.agent.id, own.abort.signal) : await agentStatus(tenant.value, props.setup.agent.id, own.abort.signal); if (owns(own)) { if (kind === 'material') { statusReady.value = false; registration.value = result.data; status.value = { ...status.value, agentVersion: result.data.agentVersion } } else { status.value = result.data; statusReady.value = true } unknown.value = ''; message.value = '已核对权威状态，未重放写入或重发材料。' } }
   catch (err) { if (owns(own)) error.value = errorText(err) }
   finally { if (operation === own) { operation = null; if (mounted) busy.value = false } }
   if (mounted && session.current(own.stamp) && !unknown.value) await refresh()
@@ -190,6 +190,7 @@ async function issueMaterial(event) {
 }
 async function verify() {
   if (!can('agents', 'verify', props.setup.agent) || !statusReady.value || !status.value?.online) return
+  targetObservation.value = null
   const input = { agentVersion: status.value.agentVersion, approvalVersion: status.value.approvalVersion }
   await action(signal => verifyAgent(tenant.value, props.setup.agent.id, input, signal), async (result, own) => {
     const current = await agentStatus(tenant.value, props.setup.agent.id, own.abort.signal)
@@ -207,6 +208,7 @@ async function diagnose() {
   const target = diagnosticTarget.value
   if (!target || !can('applications', 'diagnostics', target)) return
   const observed = targetStamp()
+  if (target.id === props.setup.application.id) targetObservation.value = null
   await action(signal => diagnoseApplication(tenant.value, target.id, signal), result => { diagnosis.value = { ...result.data, applicationId: target.id }; if (target.id === props.setup.application.id && observed === targetStamp()) targetObservation.value = { stamp: observed, kind: 'diagnosis', reachable: result.data.reachable } })
 }
 const installCommands = computed(() => {

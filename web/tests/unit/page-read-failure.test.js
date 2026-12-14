@@ -93,9 +93,9 @@ async function onboardingController(t) {
   const scope = vue.effectScope(), stamp = {}, controller = {}
   const context = { ...vue, defineProps: () => props, defineEmits: () => (key, value) => fixture.emitted.push({ key, value }), defineExpose: () => {}, useId: () => 'unit-onboarding', useModalPause: () => {}, onMounted: () => {}, onBeforeUnmount: () => {}, usePageLoader: () => {}, usePageContext: () => ({ tenant: vue.ref('alpha'), principal: vue.ref('user'), available: vue.ref(true) }),
     session: { capture: () => stamp, current: value => value === stamp }, canAct: (_module, key) => fixture.allowed.has(key), AbortController, clearTimeout, setTimeout, URL, Blob, document: { createElement: () => ({ click() {} }) },
-    agentStatus: async () => { fixture.calls.push('status'); if (fixture.readError) throw fixture.readError; return { data: { ...fixture.status } } }, agentPreparation: async () => { throw Error('unexpected artifact requirement') },
+    agentStatus: async () => { fixture.calls.push('status'); if (fixture.readError) throw fixture.readError; if (fixture.readBarrier) { fixture.readEntered?.resolve(); await fixture.readBarrier } return { data: { ...fixture.status } } }, registrationStatus: async () => ({ data: { state: 'issued', agentVersion: 5, generation: 2 } }), agentPreparation: async () => { throw Error('unexpected artifact requirement') },
     verifyAgent: async () => ({ data: fixture.verification || { state: 'admitted', approvalVersion: fixture.status.approvalVersion } }), diagnoseApplication: async (_tenant, id) => { fixture.calls.push('diagnose:' + id); return { data: { reachable: true } } }, getApplication: async () => { throw Error('not currently visible') }, errorText: () => 'finite failure', controller }
-  scope.run(() => vm.runInNewContext(setup + '\nObject.assign(controller,{ refresh, verify, diagnose, action, changeStep, showOverview, status, statusReady, panel, step, admitted, summary, targetFact, targetObservation, cidr, localPrepared, unknown, busy, message, diagnosticTarget, verification });', context))
+  scope.run(() => vm.runInNewContext(setup + '\nObject.assign(controller,{ refresh, recover, verify, diagnose, action, changeStep, showOverview, status, statusReady, panel, step, admitted, summary, targetFact, targetObservation, cidr, localPrepared, unknown, busy, message, diagnosticTarget, verification });', context))
   t.after(() => scope.stop())
   return { fixture, props, c: controller, vue }
 }
@@ -169,4 +169,41 @@ test('setup modal exposes existing context recovery without changing draft or re
   const recover = vm.runInNewContext('(' + code + ')', { mounted: true, error, fields, session: { capture: () => stamp, current: s => s === stamp }, refreshContext: async () => { reads++; if (failed) throw Error('private') }, errorText: () => 'finite failure' })
   await recover(); assert.equal(reads, 1); assert.equal(fields.title, 'unsaved'); assert.equal(error.value, '')
   failed = true; await recover(); assert.equal(reads, 2); assert.equal(fields.targetURL, 'http://draft.example'); assert.equal(error.value, 'finite failure')
+})
+
+test('onboarding material reconciliation waits for current connection status before showing approval', async t => {
+  const { c, fixture } = await onboardingController(t)
+  await c.refresh(); c.unknown.value = 'material'
+  const response = Promise.withResolvers(); fixture.readBarrier = response.promise; fixture.readEntered = Promise.withResolvers()
+  fixture.status = { online: false, state: 'unregistered', agentVersion: 5, approvalVersion: 8 }
+  const pending = c.recover(); await fixture.readEntered.promise
+  assert.equal(c.unknown.value, '')
+  const interim = c.admitted.value; response.resolve(); await pending
+  assert.equal(interim, false); assert.equal(c.admitted.value, false)
+})
+test('onboarding new failed verification does not retain an earlier successful reachability observation', async t => {
+  const { c, fixture } = await onboardingController(t)
+  await c.refresh(); await c.verify(); assert.equal(c.targetFact.value.label, '本次验证时可达')
+  fixture.verification = { state: 'pending', failureApplicationId: 'app' }; await c.verify()
+  assert.equal(c.targetFact.value.label, '尚未核对')
+})
+
+test('onboarding driver opens the editor even when its previous closing DOM is still visible', async () => {
+  const source = await readFile(new URL('../../../scripts/runtime-env/tunnel-onboarding.mjs', import.meta.url), 'utf8')
+  const code = source.match(/async function editConfiguration\(page\)\{[\s\S]*?\n\}/)[0]
+  let clicks = 0, waits = 0
+  const drawer = { isVisible: async () => true, getByRole: () => ({ waitFor: async () => { waits++ } }) }
+  const page = { getByRole: kind => kind === 'dialog' ? drawer : { click: async () => { clicks++ } } }
+  const open = vm.runInNewContext('(' + code + ')')
+  await open(page); assert.equal(clicks, 1); assert.equal(waits, 1)
+})
+
+test('onboarding catalogue refresh preserves an explicitly selected authorized site outside the first page as draft', async () => {
+  const source = await readFile(new URL('../../src/view/starter/tunnel/onboarding.vue', import.meta.url), 'utf8')
+  const code = source.match(/async function load\(\) \{[\s\S]*?\n\}/)[0]
+  const chosen = { id: 'selected-site', title: 'chosen', version: 3 }, sites = { value: [chosen] }, fields = { title: 'draft', targetURL: 'http://draft.example', siteId: chosen.id, entryId: 'entry' }, history = Array.from({ length: 20 }, (_, i) => ({ id: 'other-' + i }))
+  const scope = { sequence: 0, revision: 0, operation: null, session: { capture: () => ({}) }, fields, initialized: { value: true }, available: { value: true }, readable: { value: true }, loading: { value: false }, error: { value: '' }, saved: { value: null }, dirty: { value: true }, unknown: { value: false }, current: () => true, tenant: { value: 'alpha' }, entries: { value: [] }, recent: { value: [] }, sites, route: { query: {} }, listEntries: async () => ({ data: [] }), listSites: async () => ({ data: history }), listSetups: async () => ({ data: [] }), errorText: () => 'failed' }
+  await vm.runInNewContext('(' + code + ')', scope)()
+  assert.equal(sites.value.some(s => s.id === chosen.id && s.version === 3), true)
+  assert.equal(fields.siteId, chosen.id); assert.equal(fields.title, 'draft'); assert.equal(sites.value.length, 21)
 })

@@ -1402,3 +1402,39 @@ driver从当前具名dialog内点击该实际入口，原单次提交/权限refr
 重放写，失败仍有限error。下一开发候选再次冻结后仅同源release+原UI单例必要复验，
 不以原062d构建覆盖后继源码，不触发full/CI。前轮run6e003d9e已清理成功，首个
 runb1112e2e为签名包准备0case；包准备的空目录拒绝与显式修正归环境，不归产品。
+
+7f64同源release成功（f1ece83e，Sourcef8d1dd60），原case实际红且清理成功；modal
+内权限恢复/未知PATCH及原幂等/实际前半链已绿。后台draft两个子断言红及后继站点
+selectOption首错不能按用例名归因。新owned真实preview（暂为诊断7f64）同制品
+已真实seed/注册/准入；1440、320、320 forced实际held刷新均未复现字段缺失，
+不据此修业务。秒级真实“打开→取消→旧helper”明确复现：关闭动画仍visible，
+旧helper返回但动画结束没有editor；同页改为真实点击修改入口则实际打开。只修
+driver误认关闭DOM为打开的准备前置，不加sleep/超时/重试。
+
+另原case calllog精确为select已启用但did not find some options；h.ui创建19
+分页站点，服务按UUID排序仅首20，不能假设特定A一直在列表。driver改从既有
+站点详情“在此站点接入应用”真实入口获取独立查权的明确站点（现有getSite路径
+会加入可见选择），首轮仍显式清空→选择以保held select测试，reload后再次清空
+确保原原子新建站点/设备断言不变。无广域list/后端分页改动/参数授权或负例删减；
+不追溯宣称旧R3/历史CI同因。
+
+本批状态回归还证实两实际SFC接缝：material核对只返回注册记录，第二个连接读取
+挂起期间曾短暂复用旧admitted；用真实await barrier先红，改为等当前agentStatus
+才恢复当前状态。新verify失败、版本未变时原成功targetObservation曾残留，先红
+后在新verify或本应用diag开始时撤旧观察；权威准入仍以GET状态为准，不新增ready。
+这两个是UI表示/操作一致性修复，绝不改backend/admission/权限。集中三类修正后
+再固定候选做必要同源构建/原case，不盲全套或CI；7f64诊断preview不是最终交付。
+
+与该站点前置相关的实际load单位还复现：背景首20目录替换会丢掉已经明确读取并
+选中的站点option（fields.siteId仍有值）。本页仅保留该既读行作已选草稿，未增加
+任何查询/列表范围；最终保存仍原parentVersion和服务端实时查权。readonly snapshot
+不是准入证明，权限变更仍旧view/tenant guard清除。先红→绿，帮助说明标当前草稿。
+不靠增大list limit/给未读ID编选项来换测试绿。新回归与前述短浏览器对照独立记录，
+历史R3仍不追溯归因。
+
+集中修复后的低成本结果：受影响ESLint、JS语法/diff通过，实际producer状态/CSS
+18/18通过（含前述两个状态先红后绿、关闭动画helper实际调用、背景目录选择草稿
+先红后绿）。真实浏览器短对照diagnose-closing在同一7f64实际页面得到关闭中
+visible=true→旧helper返回→结束无editor，正确点击重新打开；不是synthetic页面
+或修改业务DOM。该诊断preview仅7f64，将精确退役后保留其私有结果/截图；后继
+新preview必须新Source/Build/allocation，不覆盖任何用户既有验收入口。
