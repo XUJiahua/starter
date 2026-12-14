@@ -57,11 +57,34 @@ export class TunnelBrowser {
     deviceState={status:'actual-db',at:Date.now(),rows:JSON.parse(await this.resources.exec(ref,['psql','-X','-U','operator','-d','business','-At','-v','ON_ERROR_STOP=1'],{input:sql}))}
    }
   }catch{deviceState={status:'unavailable'}}
+  this.reportSnapshot={format:'starter-tunnel-browser/v1',status,phase:this.phase||null,source:this.d.source,buildId:this.d.build.buildId,artifactSHA256:this.d.build.artifactSHA256,instanceId:this.d.instanceId,datasetId:this.d.dataset.datasetId,classification:this.c.authentication==='local'?'real task bridge networks + canonical local sessions + production embedded browser':'real task bridge networks + Keycloak + production embedded browser',lastLocalIdentity:this.lastLocalIdentity||null,deviceState,steps:this.steps,events:this.events,coldObservations:this.coldObservations||[],attribution:this.attribution}
   await write(join(this.evidence,'tunnel-browser-private-errors.json'),this.privateFailures)
-  await write(join(this.evidence,'tunnel-browser.json'),{format:'starter-tunnel-browser/v1',status,phase:this.phase||null,source:this.d.source,buildId:this.d.build.buildId,artifactSHA256:this.d.build.artifactSHA256,instanceId:this.d.instanceId,datasetId:this.d.dataset.datasetId,classification:this.c.authentication==='local'?'real task bridge networks + canonical local sessions + production embedded browser':'real task bridge networks + Keycloak + production embedded browser',lastLocalIdentity:this.lastLocalIdentity||null,deviceState,steps:this.steps,events:this.events,coldObservations:this.coldObservations||[],attribution:this.attribution})}
+  await write(join(this.evidence,'tunnel-browser.json'),this.reportSnapshot)}
  recordFailure(error,pageKey,phase){
   this.privateFailures.push({case:this.caseKey||'tunnel',pageKey,phase,at:Date.now(),stack:String(error?.stack||error)})
   return finiteBrowserError(error)
+ }
+ captureCaseFailure(error,pageKey,phase){
+  const row={case:this.caseKey||'tunnel',pageKey,phase,status:'rejected',at:Date.now()};let captureError,captureFailed=false
+  try{row.error=this.recordFailure(error,pageKey,phase)}catch(capture){captureError=capture;captureFailed=true;row.error=finiteBrowserError(error)}
+  this.attribution.push(row)
+  if(captureFailed)this.attribution.push({case:this.caseKey||'tunnel',pageKey,phase:'case-capture',status:'rejected',at:Date.now(),error:finiteBrowserError(captureError)})
+ }
+ async runReportedCase(work){
+  let first,failed=false,finalizationFailed=false;this.reportSnapshot=null
+  const remember=(error,phase)=>{if(!failed){first=error;failed=true}this.captureCaseFailure(error,'case',phase)}
+  try{await work()}catch(error){remember(error,'case-body')}
+  finally{
+   try{await this.report(failed?'failed':'passed')}catch(error){finalizationFailed=true;remember(error,'case-report')}
+   try{await this.close()}catch(error){finalizationFailed=true;remember(error,'case-close')}
+   // Re-publish only the existing finite snapshot on a finalization failure;
+   // never repeat DB observations, browser actions, or the case body.
+   if(finalizationFailed&&this.reportSnapshot)try{
+    await write(join(this.evidence,'tunnel-browser.json'),{...this.reportSnapshot,status:'failed',attribution:this.attribution})
+    await write(join(this.evidence,'tunnel-browser-private-errors.json'),this.privateFailures)
+   }catch(error){remember(error,'case-publication')}
+  }
+  if(failed)throw first
  }
  async checkpoint(phase){this.phase=phase;await write(join(this.evidence,'tunnel-browser-progress.json'),{source:this.d.source,buildId:this.d.build.buildId,phase,at:Date.now()})}
  async close(){
@@ -192,11 +215,19 @@ export class TunnelBrowser {
   if(!row.closed){let timer;try{Object.assign(row,await Promise.race([page.evaluate(()=>({documentReady:document.readyState,visibility:document.visibilityState,focused:document.hasFocus(),loginButtons:[...document.querySelectorAll('button')].filter(b=>b.textContent.trim()==='使用 本任务 Keycloak 登录').length})),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('finite page observation unavailable')),1000)})]))}catch{row.observation='unavailable'}finally{clearTimeout(timer)}}
   Object.assign(row,await viewObservation(page));this.coldObservations.push(row)
  }
+ async initialColdPage(key){
+  let phase='cold-initial-launch'
+  try{
+   const page=await this.launch(key,false);phase='cold-initial-login-wait'
+   await page.getByRole('button',{name:'使用 本任务 Keycloak 登录',exact:true}).waitFor()
+   phase='cold-initial-login-observation';await this.observeCold(key,page,'first login control visible');return page
+  }catch(error){this.captureCaseFailure(error,key+'-application',phase);throw error}
+ }
  async coldBootstrap(){
   assert.notEqual(this.c.authentication,'local');await prepareEdgePersonas(this)
   const cdp=await this.context.newCDPSession(this.page);await cdp.send('Network.clearBrowserCache');await cdp.detach()
   await this.startStreams()
-  const pages=[];for(const key of ['a','b']){const page=await this.launch(key,false);await page.getByRole('button',{name:'使用 本任务 Keycloak 登录',exact:true}).waitFor();await this.observeCold(key,page,'first login control visible');pages.push({key,page})}
+  const pages=[];for(const key of ['a','b'])pages.push({key,page:await this.initialColdPage(key)})
   const upload=this.streams[0].page.evaluate(async()=>{let remaining=32*1024*1024;const body=new ReadableStream({pull(controller){if(!remaining){controller.close();return}const size=Math.min(65536,remaining);controller.enqueue(new Uint8Array(size));remaining-=size}},{highWaterMark:1,size:()=>1});const r=await fetch('/upload?file=bounded',{method:'POST',body,duplex:'half'});const result=await r.json(),protocol=performance.getEntriesByName(location.origin+'/upload?file=bounded').at(-1)?.nextHopProtocol||'unknown';return {status:r.status,body:result,protocol,chunkBytes:65536,generatedBytes:32*1024*1024-remaining}}).then(value=>{this.coldObservations.push({phase:'upload settled',at:Date.now(),status:value.status,bytes:value.body?.bytes});return {value}},()=>{this.coldObservations.push({phase:'upload rejected',at:Date.now()});return {failed:true}})
   const loginResults=await Promise.allSettled(pages.map(async({key,page})=>{
    const redirects=[];page.on('request',r=>{const u=new URL(r.url());if(r.isNavigationRequest()&&u.origin===this.c.origins.idp&&u.searchParams.has('client_id'))redirects.push({clientId:u.searchParams.get('client_id'),redirectURI:u.searchParams.get('redirect_uri')})})

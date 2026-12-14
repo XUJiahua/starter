@@ -1257,3 +1257,59 @@ private checkout/artifact路径拒绝回归3/3，node语法/diff绿。Node24.22.
 已证明该夹具的确定mode缺陷及其红绿；原CI未导出具体subtest/断言，仍不声称解释
 所有preview失败或恢复旧私有日志。cold原未知保留；本增量固定后待独立review与
 新HEAD适用最终验收，当前不push、不跑全套，不挪986已完成结果。
+
+## 2b196 后：完整 case 与镜像准备的有限失败反馈
+
+固定2b196的显式PG完整本地验收成功；完整CI49264255914的core10/11、OIDC8/9与
+strictTLS准备失败仍阻塞gate。本机同批制品单例获得onboarding:186 screenshot10s
+真实红、cold未复现；随后唯一实际页面overlay首张1903ms成功即停止，无前台/viewport
+后继对照，不是修复或原case验收。旧来源和私有receipt保留，不追溯归因。
+
+本批scope/AC：只补P2-09、AC69/70的既有安全反馈，不改产品、schema、permission、
+身份或资源权限。原UI/cold完整case通过现有TunnelBrowser的局部生命周期方法捕获
+首错，将recordFailure的有限结果写入普通attribution并原样重抛；report/close仍执行，
+其次生失败也令case失败，且不覆盖首错。有限投影补明确screenshot API及遗漏的两个
+固定源文件，限制行列/数量，拒绝任意文本、URL、伪文件和自定义getter。cold初始
+launch与login按钮等待分别记录A/B明确阶段；不扩大results通用解析器。
+
+镜像准备保持原digest、prepare opt-in、inspect→pull→inspect顺序、15s/120s
+AbortSignal、预算和原Error/cause/CLI退出。只将真实失败对象关联到固定imageKey、
+pull或post-pull-inspect操作、由真实signal/DOMException/有界exit证明的有限outcome；
+未知仍unknown，不从message猜timeout，不发布命令、路径、stderr或私有image日志。
+复用原JSON失败出口，不新增runner、manager或报告平台。原core11/OIDC9、180s、
+retry0及每张截图10s不变，不改截图/认证/字体/等待行为。
+
+本批编号子AC：P2-FB01完整case首错恒等、普通attribution及report/close次生失败；
+P2-FB02固定文件/operation与有界位置、拒绝任意文本/URL/自定义getter；P2-FB03
+冷启动A/B初始launch/等待/观察的准确阶段；P2-FB04镜像pull/后置inspect及实际
+timeout/cancel/exit的有限证明、原执行次数/deadline/Error/cause/成功合同不变。
+
+开发权限矩阵：仅读写本worktree上述测试/反馈模块与本任务私有日志；Node单位只用
+execute stub和owned TempDir，不调用Docker/宿主root、真实budget聚合、PG、browser、
+native、build或CI。资源预算仍>=5GiB持久空闲/<=8GiB scratch，不调高。变更后按严格
+影响矩阵仍需最终完整local+显式PG及fullCI/gate；本开发阶段只运行受影响的
+`node --test scripts/tunnel-attribution.test.mjs`、local-verification中明确镜像preflight
+name选择、相关node语法与`git diff --check`，实际producer的错误恒等/次生异常/安全
+负例先红后绿。一个集中clean实质commit交原两轴增量审，不push。
+
+停止条件与后继次数：本批无真实环境运行。审后若父另安排，仅一次既有诊断
+`ci-lanes: tunnel,tunnel-oidc,strict-tls`（原release依赖、完整原分母），非merge证据；
+unknown/准备失败即停，不自动加字段或再跑。只有具体红才能进入因果修复；收敛
+final HEAD再按授权完整验收。P1/PR55/旧human六容器与36929入口均不操作；旧nested、
+R3、截图/cold/strictTLS未知边界不因此关闭。
+
+实际开发结果：新增完整case/finite/cold初始阶段4项先在旧producer上全部红（缺
+生命周期方法、screenshot/file投影）；镜像新增2项在旧producer上2/2红。集中修复后
+`node --test scripts/tunnel-attribution.test.mjs` 19/19绿，包含真实普通report文件、
+capture/report/close/发布失败、首Error恒等、getter读取0、URL/伪文件/行列上限。
+`node --test --test-name-pattern='preflight requires only images|image preparation
+feedback|image feedback rejects' scripts/local-verification.test.mjs` 4/4绿；execute
+stub真实走原inspect/pull/后置inspect，核各分支调用次数和原15s/120s信号、实际
+DOMException/abort signal而非message、exit范围/未知getter/未知镜像、原cause与
+wrapper无exitCode、原无identity拒绝和成功结果。未运行该文件其它budget类测试。
+
+7个受影响JS/MJS的`node --check`、web中`corepack pnpm exec eslint
+tests/tunnel.spec.js tests/tunnel-oidc.spec.js`及`git diff --check`均成功。Node24.22.0，
+日志仅本任务私有feedback-repair目录0600；owned TempDir由原t.after清理。0真实
+Docker/PG/browser/native/build/CI/fullverify，未改变产品行为或关闭历史根因。本源
+仍需父安排原两轴增量源码复查，允许的后继诊断CI必须另获具体启动安排。
