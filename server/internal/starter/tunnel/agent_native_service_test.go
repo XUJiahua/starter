@@ -44,18 +44,19 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 	}
 
 	type report struct {
-		Format       string   `json:"format"`
-		Status       string   `json:"status"`
-		AllocationID string   `json:"allocationId"`
-		ManagerID    string   `json:"managerId"`
-		SourceHash   string   `json:"sourceHash"`
-		BuildID      string   `json:"buildId"`
-		AgentID      string   `json:"agentId"`
-		Slots        []string `json:"slots"`
-		NativeUID    int      `json:"nativeUid"`
-		MainPIDs     []int    `json:"mainPids"`
-		Stages       []string `json:"stages"`
-		Cleanup      string   `json:"cleanup"`
+		Format         string                    `json:"format"`
+		Status         string                    `json:"status"`
+		AllocationID   string                    `json:"allocationId"`
+		ManagerID      string                    `json:"managerId"`
+		SourceHash     string                    `json:"sourceHash"`
+		BuildID        string                    `json:"buildId"`
+		AgentID        string                    `json:"agentId"`
+		Slots          []string                  `json:"slots"`
+		NativeUID      int                       `json:"nativeUid"`
+		MainPIDs       []int                     `json:"mainPids"`
+		Stages         []string                  `json:"stages"`
+		Cleanup        string                    `json:"cleanup"`
+		InstallFailure *nativeInstallObservation `json:"installFailure,omitempty"`
 	}
 
 	evidence := report{Format: "starter-edge-native/v1", Status: "failed", AllocationID: os.Getenv("STARTER_NATIVE_SERVICE_ALLOCATION"), ManagerID: os.Getenv("STARTER_NATIVE_SERVICE_MANAGER"), Cleanup: "not-created"}
@@ -107,6 +108,7 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 	opCtx := ctx
 	var slots []string
 	var version int64
+	var lastInstall *nativeInstallObservation
 	absentParents := map[string]bool{}
 	for _, path := range []string{"/opt/starteredge", "/var/lib/starteredge"} {
 		_, e := os.Lstat(path)
@@ -114,10 +116,14 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 	}
 	invoke := func(verb string, args ...string) (edgeservice.Result, error) {
 		command := exec.CommandContext(opCtx, "sudo", append([]string{"-n", "--", binary, verb, "-instance", id}, args...)...)
-		b, e := command.Output()
-		var result edgeservice.Result
-		if len(b) > 8192 || httpinput.Decode(b, &result) != nil || result.Format != "starter-edge-service/v1" || result.InstanceID != id || !agentmeta.CanonicalUUID(result.RequestID) {
-			return result, edgeservice.ErrService
+		b, commandErr := command.Output()
+		result, valid, e := readNativeServiceInvocation(b, id, commandErr)
+		if verb == "service-install" {
+			observation := observeNativeInstall(result, valid, commandErr)
+			lastInstall = &observation
+		}
+		if !valid {
+			return result, e
 		}
 		if result.SlotID != "" && !containsNativeSlot(slots, result.SlotID) {
 			if !agentmeta.CanonicalUUID(result.SlotID) {
@@ -207,6 +213,7 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 		version = installed.Version
 	}
 	if e != nil || installed.Code != "prepared_not_started" || installed.Running || version != 1 {
+		evidence.InstallFailure = lastInstall
 		t.Fatal("native installation not prepared")
 	}
 	evidence.Stages = append(evidence.Stages, "verified_binary_prepared_inactive")
@@ -278,6 +285,7 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 		version = fixed.Version
 	}
 	if e != nil || fixed.Version != 2 {
+		evidence.InstallFailure = lastInstall
 		t.Fatal("native explicit local configuration correction failed")
 	}
 	fixedRunning, e := invoke("service-start", "-version", "2")

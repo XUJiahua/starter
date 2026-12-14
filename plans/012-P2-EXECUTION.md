@@ -742,3 +742,49 @@ Go通过认定原browser已通过。
 两个真实WSS测试通过（exit0）；新增同B本机ACL/无业务proof/零HTTP读取一并通过。
 `node --check scripts/runtime-env/tunnel-onboarding.mjs`、`git diff --check`通过。
 当前未运行新source的browser/native/fullgate，先固定源码以免混用原Build。
+
+
+## 240 固定 partial 后原生安装失败反馈（开发范围）
+
+唯一push240触发run49208961166/attempt1：release及同源replay通过；SourceHash
+8d3e403c81eb70486d2caa81f90adfe00749ec9873ea462008dbd5ee9c9ab3f2，独立CI
+Buildd8734e16-5c43-4217-9e41-1da5d37d1608。core11实际全过/retry0/cleanup全成功，
+含原wizard40.789s及原三宽截图；11份result/raw引用/index与独立receipt逐一绑定。
+这不解释local run5029截图红，也不回填旧7c4未留存code。native真实进入intent后
+失败，slots=null/nativeUid=0/mainPids=null，native cleanup=failed、wrapper=unconfirmed；
+外层manager cleanup=success不能覆盖。partial/gate红，不是merge或完整P2验收。
+有限总receipt在task-private reports/diagnostic-ci-49208961166/summary.json
+（SHA256 6ffa75a0775b81027e3123c145c6d21d9a97e1a0d91f09a896032129b0e3119d）。
+
+当前反馈缺口：invoke已能严格读取有限Result，却在调用者generic Fatal前丢掉Stage/
+Code、原子进程exit和结果有效性；slots=null不能证明未发生root变更。这里只做
+Phase1反馈建设，不认定安装首因。区分顺序（不是已证原因/概率结论）：H1无合法
+结果（预测resultValid=false）；H2有效platform/lock拒绝（精确平台配对）；H3有效
+preparation失败（精确准备配对）；H4有效publication未知（精确发布配对）。新字段
+只用于定位，绝不参与pass/重试/跳过判断，失败仍原失败，不从任意stderr归因。
+
+允许增量仅原native test/invoke的有界解析与失败report、相关Go/Node安全回归及本记录。
+在第一次或重配的固定service-install未满足原断言时，失败report增加可选installFailure，
+只含固定verb、严格有限Stage/Code配对或unknown、0..255或null exitCode、resultValid。
+原Source/Build/owner字段保持；成功不带此字段，requireNativeEvidence精确成功key/阶段/
+case实际执行/cleanup合同完全不变。未知格式、重复字段、超长、错instance/request/slot、
+任意字符串/路径/秘密不进入普通report；raw stdout/stderr/raw-go仍私有、不export。
+原调用异常与ErrService拒绝传播不变，不新增报告管理器或Root操作。
+
+权限/schema/DDL零影响，对应P2-09/AC22的运行反馈接缝，非AC22通过。明确不改生产
+root helper、service-install结果映射/命令/动作、原cleanup判定（其missing account及
+注册前credential缺失会报failed是独立静态局限，不能当资源残留/清空证明），不在
+共享宿主执行systemctl/useradd，不跑新native/fullgate/PG/CI，不改11/9/180s或预算。
+验证仅实际解析/投影安全Go回归、已有verify-agent-native Node成功合同回归、语法/diff。
+集中clean独立commit后只审240..新增量，再由父安排是否一次新的native现场；本次仍
+不push。旧240运行/全部历史红、R3/旧nested/P1/human保持独立。
+
+定向结果：`go -C server test -count=1 ./internal/starter/tunnel -run '^TestNativeInstall'`
+三个普通无root单元测试通过，覆盖原invoke使用的同一有界解析函数、合法结果原error
+对象保留、原8192边界、错格式/类型/instance/request/slot、未知与重复字段/尾随JSON、
+严格stage-code交叉配对、任意路径/secret/原错误不进投影、真实无特权child exit17及
+无ProcessState/typed-nil不伪造exit。没有实际service/sudo/systemd执行。
+`node --test scripts/verify-agent-native.test.mjs` 2/2通过，原成功合同及新增failure字段
+即使status伪造passed也拒绝；`node --check`、gofmt与`git diff --check`通过。
+本增量未运行真实native/build/browser/fullverify/PG/CI；不是安装修复或cleanup修复，
+不以240的core11通过计新source运行验收。固定checkpoint后交父仅复查新增diff。

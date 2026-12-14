@@ -12,3 +12,9 @@ test('native receipt requires same Source Build allocation actual case and exact
  assert.throws(()=>requireNativeEvidence(report(),Buffer.from(''),binding),/actually execute/)
  assert.throws(()=>requireNativeEvidence(report(),Buffer.concat([raw(),Buffer.from('\n'),raw()]),binding),/actually execute/)
 })
+test('failure-only install observation cannot become native success evidence',()=>{
+ for(const status of ['failed','passed']){
+  const r={...report(),status,installFailure:{verb:'service-install',stage:'preparation',code:'preparation_failed',exitCode:1,resultValid:true}}
+  assert.throws(()=>requireNativeEvidence(r,raw(),binding),/incomplete native/)
+ }
+})
