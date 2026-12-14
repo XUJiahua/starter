@@ -37,6 +37,9 @@ acceptance criteria and a concise status record; do not create extra process doc
 - During development, run checks affected by the change and known failure reproductions.
   Show a usable preview early when the task benefits from one, then continue authorized
   work without requiring user confirmation at each stage.
+- Prove one minimal end-to-end path in the actual target environment early for platform,
+  privilege, network or packaging changes. Mocks and containers do not prove native service
+  behavior. Use an owned isolated target; never alter a shared host to obtain that evidence.
 - Start delivery verification when implementation and feedback have converged on a clean,
   pinned candidate SHA, or when an explicit task requirement calls for it earlier. State
   the SHA and trigger before a full run; do not launch full gates for every intermediate edit.
@@ -46,6 +49,13 @@ acceptance criteria and a concise status record; do not create extra process doc
 - After a failure, diagnose it and pass the smallest relevant reproduction before
   repeating full verification. Do not use repeated full runs as a substitute for diagnosis.
   Diagnostic `ci-lanes:` partial CI is never merge evidence; see `docs/starter/testing.md`.
+- Before a diagnostic run, state the hypothesis, distinguishing signal and next decision
+  in the existing task/PR. Inspect permitted existing private evidence before adding observers;
+  each added field or experiment must resolve a specific evidence gap. A controlled repeat
+  may investigate an intermittent failure, but a later pass alone does not establish its cause.
+- When changing a contract, check its consumers: migrations and restore inventories,
+  minimum grants, generated downstreams, artifact validators and failure-injection fixtures.
+  A passing new feature test does not prove those consumers still agree.
 - Prefer existing verification entry points and parameterized commands. Avoid per-SHA
   copies of controllers, polling loops, duplicate reports or new orchestration layers
   unless an acceptance criterion requires them. Use completion notifications when available.
@@ -57,6 +67,12 @@ acceptance criteria and a concise status record; do not create extra process doc
 - Separate temporary builds, active previews and retained evidence. Use existing exact-owner
   cleanup and retention commands at task close; do not add archival infrastructure to an
   unrelated task or delete shared caches, live previews or required failure evidence.
+- Reuse established environment preparation, check prerequisites before expensive stages,
+  and distinguish preparation failures with zero tests from actual test failures. Cleanup
+  must cover absent, partially created and complete resources; confirmed absence is not a
+  lookup failure. Keep execution, cleanup and environment restoration results separate.
+
+Practical diagnosis and verification guidance: [testing.md](docs/starter/testing.md#诊断与反馈效率).
 
 Final local acceptance is selected conservatively by impact, not by file extension:
 
