@@ -22,7 +22,8 @@
         <form method="post" :action="preparationAction" :aria-labelledby="`${id}-acl`" @submit.prevent="downloadConfig">
           <h3 :id="`${id}-acl`">确认本机 ACL</h3>
           <p :id="`${id}-acl-help`">{{ preparation.acl.host }}:{{ preparation.acl.port }}。{{ preparation.acl.needsLocalDNS ? '须在 Agent 主机核对 DNS 后填写明确 CIDR；不提供全网段默认值。' : '建议仅放行该目标的精确地址。' }} 此页面不会修改主机 ACL。</p>
-          <fieldset :disabled="!usable || busy || reading"><legend>本机配置建议</legend><div class="tunnel-field"><label :for="`${id}-cidr`">本机批准的目标 CIDR（必填）</label><input :id="`${id}-cidr`" v-model="cidr" name="cidr" required maxlength="100" pattern="[0-9A-Fa-f:.]+/[0-9]{1,3}" autocorrect="off" autocapitalize="none" :spellcheck="false" :aria-describedby="`${id}-acl-help`" /></div>
+          <!-- Encode the pattern colon so UnoCSS does not extract it as a utility. -->
+          <fieldset :disabled="!usable || busy || reading"><legend>本机配置建议</legend><div class="tunnel-field"><label :for="`${id}-cidr`">本机批准的目标 CIDR（必填）</label><input :id="`${id}-cidr`" v-model="cidr" name="cidr" required maxlength="100" pattern="[0-9A-Fa-f&#58;.]+/[0-9]{1,3}" autocorrect="off" autocapitalize="none" :spellcheck="false" :aria-describedby="`${id}-acl-help`" /></div>
             <div class="tunnel-checkbox"><input :id="`${id}-acl-confirm`" v-model="localACL" name="localACL" type="checkbox" required /><label :for="`${id}-acl-confirm`">我会在 Agent 主机核对并明确批准这份规则，不扩大其他规则</label></div>
             <el-button native-type="submit" :disabled="busy">下载非秘密配置</el-button>
           </fieldset>

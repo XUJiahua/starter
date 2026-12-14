@@ -591,3 +591,45 @@ scripts/ci-lanes.test.mjs scripts/ci-suite-evidence.test.mjs`82/82通过；
 原14phase/原exit41/无记录不变判定/R4并发原子发布仍在相同定向Node分母内。
 不执行预算聚合、不push、无新CI；固定此源码checkpoint后仅交父安排fe632..新HEAD
 独立增量复查，不能宣称P2或原始构建故障已修复。
+
+
+## 恢复本地真实构建：CIDR pattern 被误抽取为 CSS
+
+用户提供可用空间后，原budget-only/完整setup通过，原5GiB/8GiB不变。用已有
+checkoutSource在本任务root创建独占detached clean副本b610a6a7-8b63-407a-be60-0826484df008，
+仅副本按Git tree mode规范化，SourceHash精确49863743438d51edd2d40d9fdcca7c5c456aacf70fffaa5071a49d2682c0d73d。
+固定d682的一次原受管build分配Build d3a86129-0fac-4648-a5cd-5d864807607c，失败signal
+与CI一致source-output0/vite1/compiler missing，scratch removed。原私有rawlog保留
+0700/0600，不export；本机记录证明两个validator完成、Vite已启动，首个实际错误
+来自vite:css-post/Lightning CSS的SyntaxError（Semicolon），不能把同一结论追溯
+到已丢rawlog的历史CI。工具Node24.22.0、Go1.27.2、pnpm10.34.8；没有全局升级。
+
+最小真实红：现有UnoCSS配置generate当前OnboardingSteps.vue后，用同依赖
+Lightning CSS transform/minify即报错；其他两个SFC、独立tunnel.css通过。再缩到
+单个13字符token仍红，位置OnboardingSteps.vue:25的CIDR input pattern（更正此前
+“说明文字”暂判）；空输入与另一个token绿。输入原生pattern的含冒号字符类被
+UnoCSS当作任意CSS属性，生成非法声明。最小对照只将该冒号HTML entity编码，
+Vue parser解码所得pattern字节完全相同，而生成CSS优化通过；不改变浏览器限制。
+
+可证伪排序：H1 pattern的非class文本被误抽取，预期仅编码冒号即可绿（已验证）；
+H2 preset/theme本身普遍产出非法CSS，预期空输入也红（反例绿）；H3独立tunnel.css
+语法有误，预期直接同优化器红（反例绿）；H4锁定依赖差异独立导致错误，原P1到
+d682 package/lock无diff，且单token对照决定红绿，因此不能用升级/换minifier修复。
+未宣称这解释了所有历史CI、R3或old nested。
+
+本次scope仅在该native input pattern中用HTML entity表达冒号，保留解码后正则、
+原label/控件/权限/ACL服务端检查；不加blocklist、不全文件忽略、不改target/minifier/
+依赖/插件或observer。schema/权限零变更，对应P2-08/09构建与原生约束；不改11+9、
+180秒或预算。新增真实UnoCSS→Lightning CSS定向回归与Vue解码后的pattern约束
+对照，先红后绿；之后以新clean source/newBuild执行一次必要的原构建闭环（不是
+无改动重跑），保留d682失败source/build/rawlog。仅注册单份产物，不export重复副本；
+新候选最终仍需独立增量review、完整本地/显式PG/适用专项与完整CI，当前不提前全gate。
+现代web forms指导保留“use native constraints ... pattern”，不移除校验来换构建绿。
+
+
+真实回归命令`node --test web/tests/unit/tunnel-onboarding-css.test.js`在未修的
+当前组件上2项中1红（生成CSS优化抛SyntaxError），修后2/2绿；反向恢复原pattern仍
+红，空CSS和正常p-4/[color:red]工具类绿。Vue AST与v正则证明解码后的原native
+pattern未改变，相关eslint/diff检查绿。该最小真实命令约1秒，可在后续source执行；
+不凭宽松CSS配置或删除表单限制换绿。源码将先固定为开发checkpoint，原d682失败
+build与私有rawlog保留；新source/newBuild闭环结果另记外部receipt。
