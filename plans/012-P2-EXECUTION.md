@@ -1520,3 +1520,45 @@ JS语法和diff通过。driver不在web ESLint适用范围（首次命令明确i
 未计driver lint通过）；driver改动仅两个字符串并做语法/精确消费者回归。本批无
 新build/browser/case/PG/full/CI/push；新源码仅供56b..后继HEAD独立增量复查，
 所有4bd preview/旧human/P1与原截图/其它历史失败归属均不变。
+
+461最终完整验收已自然结束：本地显式ownedPG完整verify一次exit0、PG/source
+exactcleanup success；同源fullCI49326384768原cold B edge-persona-callback的
+locator.waitFor超时阻塞gate。后继最短原persona链在明确Docker Hub匿名postgres
+pull授权EOF环境恢复后仅执行一次，helper绿即停NOT REPRODUCED、全清理，不改
+认证/路由，不用本机绿关闭CI历史。下一批仅补既有失败现场接缝，原验收记录不改。
+
+本批scope/AC UX-D01：prepareEdgePersonas仅保当前edge page/key，SSO点击前限定
+观察此页exact origin的GET /api/starter/me、/api/starter/capabilities，最多8条，
+仅相对时间/整数status/finished/failed，不读headers/body、不发新GET。成功不加
+页面读取或业务动作，finally卸监听。UX-D02：原catch在context.close前一次<=1s
+只读snapshot，复用viewObservation/routeClass，有限origin/path/hash类别、ready
+枚举、工作台/账号heading可见布尔与有限alert数；失败/超时明确unavailable，不
+造false事实，不输出rawURL/query/hash/HTML/locator/stack正文。UX-D03：原Error
+恒等抛出、原close/首错归属保持；采集次生错不替首错，普通report可见有界输出。
+新有限路径只精确tunnel-personas.mjs，不泛改results parser/快照平台。判别预测仅
+为：仍idp/callback/login→回调未完成；已应用但精确context GET未完成/非2xx→读取
+缺口；其它route/account heading→已提交其它SPA视图。尚无因果结论。
+允许现有personas/attribution最小接缝、原Node安全测试和012；权限/API/schema均0。
+原9/180s/retry0/10s/URL与heading等待、前台/字体/网络资源/认证均不变；仅开发
+producer Node安全红→绿/语法/diff，不运行browser/镜像预检/budget/build/full/CI。
+固定一个clean实质commit，ci-lanes:tunnel-oidc仅供审核后父安排唯一原9诊断CI，
+未审前不push；partial不为merge证据。保461原gate红及所有human/P1/PR57Draft。
+
+本批有效低成本红：原461实际helper/catch+新增Node producer测试26项20pass/6fail，
+覆盖原普通report无B失败现场、拒绝/超时/getter未知无表达、采集错替首错及缺少
+有限request producer。修后30/30（新增精确account分类/原helper文件白名单、IdP/
+callback类别与scalar拒绝、close次生错和监听部分安装失败）。测试执行实际catch、
+实际viewObservation浏览器闭包（Node VM合成DOM）、实际普通report写出，非源码
+字符串镜像，不冒实际浏览器或CI现场。失败B一条snapshot进入普通attribution，
+8条容量、错origin/query/path/method拒绝、status非法留null、headers/body getter0，
+秘密/rawURL/源码stack正文不进普通report。原第一Error恒等、context.close仍执行；
+失败采集/超时<=1s为unavailable且未知bool/count为null，成功新增DOM读取0并卸监听。
+close自身若失败会留有限phase且使成功路径失败，已有主失败时不替主错。
+实际DOM字段仅当前工作台/账号heading可见布尔、ready及alert count（上限50），
+不是页面内容；只增加account固定route和tunnel-personas精确源码路径，原成功
+viewObservation不增加evaluate调用。未调整waitForURL/heading/字体/前台/业务网络/
+CPU/Mem/9分母/180s/retry0/10s。受影响Node30/30、脚本语法/diff通过；ESLint显式
+沿现有flat config检查三个mjs通过（首个CLI配置模式/随后finally语法先纠正，不计
+产品红；未关lint规则）。本批无budget/镜像检查/browser/build/PG/full/CI/push。
+下一步只提交父461..后继小增量复查；尾注tunnel-oidc供审核后唯一原9定向CI，
+不先执行、不用partial或本机诊断绿替换461完整CI失败/未知因果，全部human保留。
