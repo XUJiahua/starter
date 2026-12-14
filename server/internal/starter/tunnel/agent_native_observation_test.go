@@ -49,6 +49,9 @@ func observeNativeInstall(result edgeservice.Result, valid bool, commandErr erro
 		}
 	}
 	if valid {
+		if result.Stage == "preparation" && edgeservice.InstallPreparationAction(result.Code) != "" {
+			out.Stage, out.Code = result.Stage, result.Code
+		}
 		switch [2]string{result.Stage, result.Code} {
 		case [2]string{"platform", "unsupported_platform"}, [2]string{"platform", "invalid_local_approval"}, [2]string{"platform", "service_operation_busy"},
 			[2]string{"preparation", "preparation_failed"}, [2]string{"preparation", "retained_installations_require_review"}, [2]string{"preparation", "stop_service_before_install"},
@@ -125,5 +128,36 @@ func TestNativeInstallObservationRecordsActualExitWithoutReplacingIt(t *testing.
 		if observeNativeInstall(edgeservice.Result{}, false, incomplete).ExitCode != nil {
 			t.Fatal("unknown child state became a fabricated exit code")
 		}
+	}
+}
+
+func TestNativeInstallPrecisePreparationPairsAreFinite(t *testing.T) {
+	for _, code := range []string{"config_open_failed", "config_credential_directory_mismatch", "ca_pem_rejected", "self_snapshot_rejected", "base_directory_mkdir_failed", "base_record_rejected", "unit_version_conflict", "account_create_failed", "group_identity_mismatch", "state_directory_owner_mismatch", "credential_private_mode_rejected", "credential_identity_rejected"} {
+		if edgeservice.InstallPreparationAction(code) == "" {
+			t.Fatal("producer does not declare the precise rejection")
+		}
+		for _, stage := range []string{"preparation", "platform", "service_publication"} {
+			out := observeNativeInstall(edgeservice.Result{Stage: stage, Code: code}, true, nil)
+			if stage == "preparation" {
+				if out.Stage != stage || out.Code != code {
+					t.Fatal("exact preparation pair lost from failure projection")
+				}
+			} else if out.Stage != "unknown" || out.Code != "unknown" {
+				t.Fatal("precise code accepted under the wrong stage")
+			}
+			invalid := observeNativeInstall(edgeservice.Result{Stage: stage, Code: code}, false, nil)
+			if invalid.Stage != "unknown" || invalid.Code != "unknown" {
+				t.Fatal("invalid result projected a precise rejection")
+			}
+		}
+	}
+	for _, code := range []string{"config_arbitrary", "config_open_failed/private-token", "account_create_failed\nsecret", "state_directory_owner_mismatch?token=secret"} {
+		out := observeNativeInstall(edgeservice.Result{Stage: "preparation", Code: code}, true, nil)
+		if out.Stage != "unknown" || out.Code != "unknown" {
+			t.Fatal("arbitrary string escaped exact preparation whitelist")
+		}
+	}
+	if edgeservice.InstallPreparationAction("preparation_failed") != "" || edgeservice.InstallPreparationAction("unknown") != "" {
+		t.Fatal("generic/unknown was counted as successfully located")
 	}
 }

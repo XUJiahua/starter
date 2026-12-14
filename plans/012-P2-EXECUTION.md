@@ -788,3 +788,98 @@ root helper、service-install结果映射/命令/动作、原cleanup判定（其
 即使status伪造passed也拒绝；`node --check`、gofmt与`git diff --check`通过。
 本增量未运行真实native/build/browser/fullverify/PG/CI；不是安装修复或cleanup修复，
 不以240的core11通过计新source运行验收。固定checkpoint后交父仅复查新增diff。
+
+
+## e28 后完整 pre-slot 拒绝分类增量（P2 开发，非安装修复）
+
+依据父对两名只读committee的汇总，仅修改既有Result.Code/NextAction的有限分类。
+e28 run49212776736已实际记录preparation/preparation_failed、exit1、resultValid=true；
+slots=null仅结合首次invoke登记和Install分配后不清空SlotID作“pre-slot”条件源码推断，
+不是现场trace或未变更证明。匹配fixture配置/credential形状/CA、同批CI二进制静态
+Load/FromExecutable及静态校验后Current version均绿，不能猜实际root边界首因。
+已有输入检查receipt为task-private diagnostic-ci-49212776736/preparation-input-checks/
+summary.json（SHA256 2e0f73fd9486a45b3a267527ab70a81206ca69ba82cc1b0f8cc0bc1569520d11）。
+
+Scope/AC：P2-09/AC22失败可诊断接缝；覆盖Install从preparation进入到slot分配前的
+每个提前返回，帮助下一次真实native定位首个拒绝谓词。readRegular/directory只在原
+模块内返回有限细分，保留现有包装接口和原error对象/所有调用及副作用顺序。固定
+代码目录与新普通临时文件测试是允许路径；不增加可变root、回调、安装hook或管理器。
+权限矩阵/HTTP/API/schema/DDL/迁移影响均为零。原fixed roots、owner/mode/non-symlink、
+CA/SourceBuild/SHA/16MiB/slot/独立权限、>=5GiB持久与<=8GiB scratch、11/9/180s不变。
+
+排除：不修install首因，不改root操作、CLI exit、成功准入或cleanup规则，不共享宿主
+root/user/systemd，不增加受管release/browser/PG/fullgate/CI。generic/unknown不算定位
+成功；若下一现场仍为这些值或owner/SourceBuild不符，停止自动CI并先修反馈接缝。
+cleanup缺失account/credential的假失败独立后续红绿，不混作安装首因；不rm-f/RemoveAll。
+
+完整提前返回覆盖表（顺序沿现代码；新码Stage均preparation）：
+
+| 检查/返回点 | 固定Code或有限族 | 保留的行为/原error |
+| --- | --- | --- |
+| instance/version/local approval/SHA；platform；instance lock | 原invalid_local_approval / unsupported_platform / service_operation_busy（原platform阶段） | 全部不改 |
+| config读取 | config_{open_failed,stat_failed,type_rejected,size_rejected,writable_mode_rejected,read_failed,read_limit_exceeded} | 原O_NOFOLLOW、size、mode、读取顺序；ErrService |
+| ParseConfig | config_parse_rejected | 原ErrService，不解释ACL拒绝为配置坏 |
+| credential目录及文件名形状 | config_credential_directory_mismatch / config_credential_name_rejected | 固定实例state路径，不扩大允许文件名 |
+| CA读取 | ca_{与config读取相同七谓词} | 原ErrService |
+| CA PEM | ca_pem_rejected | 原ErrService，CA验证不跳过 |
+| proc/self/exe打开；FromExecutable | self_open_failed / self_snapshot_rejected | 原ErrService；同fd/静态检查不改 |
+| base directory | base_directory_{path_component_rejected,lookup_failed,mkdir_failed,chown_failed,chmod_failed,created_stat_failed,type_rejected,symlink_rejected,writable_mode_rejected,owner_mismatch,mode_mismatch} | 原根/祖先root owner及non-writable，原mkdir→chown→chmod→stat；ErrService |
+| base ReadDir；保留上限 | base_entries_read_failed / 原retained_installations_require_review | 不删旧slot、不放宽上限；原ErrService |
+| 每个既有record | base_record_rejected | 原readRecord error原对象 |
+| 当前unit record；version | unit_record_rejected / unit_version_conflict | 原error / ErrService |
+| 未确认inactive | unit_inactive_unconfirmed | 原inactive调用次数/ErrService，不假称一定运行中 |
+| unit Lstat异常；预期旧unit但不存在 | unit_lookup_failed / unit_expected_missing | 原ErrService；不存在不是绕过version |
+| latest耗尽 | base_version_exhausted | 原ErrService |
+| account Lookup非UnknownUserError | account_lookup_failed | 原分支及ErrService |
+| useradd失败；随后Lookup失败 | account_create_failed / account_recheck_failed | 原固定命令/环境，stdout/stderr丢弃；ErrService |
+| account归属marker | account_ownership_rejected | 原精确Name；ErrService |
+| group Lookup；group与account gid不一致 | group_lookup_failed / group_identity_mismatch | 原ErrService |
+| UID/GID parse；root UID/GID | account_uid_invalid / group_gid_invalid / account_root_uid_rejected / group_root_gid_rejected | 原两次Atoi顺序及ErrService |
+| state directory | state_directory_{与base directory相同十一谓词} | 原已批准UID、0700、根/祖先检查及ErrService |
+| 旧credential读取 | credential_{七读取谓词另加owner_mismatch,private_mode_rejected} | 原UID、private mode/O_NOFOLLOW和ErrService |
+| 旧credential内容/身份；Lstat非不存在错误 | credential_identity_rejected / credential_lookup_failed | 原credentialFor及ErrService；无token/正文 |
+| slot分配后 | 不在本增量 | 原slot文件/发布与后继合同保持 |
+
+NextAction仅为固定本机核对建议（配置/CA/批准binary/安装目录/服务状态/专用账号/
+私有运行state），不自动放ACL、授权、重试或root修复。原strict native失败投影只扩
+精确preparation code集合，不按prefix宽松接受；8192/strictJSON/instance/request/slot/
+exit/未知拒绝和成功requireNativeEvidence完全不动。成功report不带installFailure。
+
+验证先无特权真实文件红→绿：不存在/symlink/type/size/mode/owner/privacy与精确边界、
+实际包装返回/错误同一性；纯metadata及有限构造覆盖目录拒绝与未能无root执行的
+mkdir/chown/chmod/stat/read分支（不得称实际root syscall已测）。每个构造码需精确
+白名单/安全NextAction/不泄露；unknown/cross-stage仍拒绝。保留原native成功/原error
+及Node伪passed拒绝回归。命令仅相关Go edgeservice+native observation+CLI安全测试、
+已有Node verify-agent-native、语法/gofmt/diff；不新增完整verify或CI。新clean实质
+checkpoint首次冻结用既有ci-lanes: agent-native，再交父仅审e28..新增量；未审不push。
+最终P2仍需真实native完整闭环/exactcleanup、同finalHEAD full local+ownedPG/fullCI/
+starter-gate和独立review。P1/human、旧e28/240、本地截图/R3/nested保持独立。
+
+实施收口：新增一个纯有限InstallPreparationAction目录（72个精确码，unknown/generic
+返回空），producer同一目录生成静态NextAction，native投影仅在preparation且精确
+目录命中时接受；原8配对保留但generic不计定位成功。原失败error不包装、不取错误
+文本，未识别内部谓词只返回原preparation_failed/inspect_local_service，不泄露文本。
+readRegular/directory旧接口保持，详细实现复用同一单次打开/Stat/读取及目录操作顺序；
+未引入可变root/OS callback。slot分配后及全部后继注册/cleanup函数源码正文与e28
+逐字相同（SHA256 614c8b50336888a5b32c0a1c277b9e1a2b5353fcd8b590e5dbc731e7182155f0），
+最初platform/local approval/锁正文也逐字未变。两个helper旧拒绝仍是同一个ErrService。
+
+红→绿记录：真实普通文件缺失已拒绝但初始细分为空，聚焦回归exit1（want=open_failed
+got=，非编译失败）；原native投影不接受新增精确配对也真实exit1。实现后相关Go：
+edgeservice全9通过、native失败投影4通过、CLI未知参数/不回显/无host动作1通过，
+均skip0；已有Node成功proof合同2/2，gofmt/语法/diff通过。首份开发红另含本任务
+TempDir mode未显式准备和泄漏marker误匹配合法private action两项测试自身问题，已
+在聚焦红前校正，仅前述真实分类红计反馈能力，不归为安装/产品缺陷。私有日志分别
+install-pre-slot-classification-focused-red.log、install-pre-slot-projection-red.log及
+pre-slot-final-{edgeservice,native-projection,cli,native-success}.log。mkdir/chown/chmod/
+stat或并发读取失败等未被普通文件确定触发的root/OS分支只验证有限构造，不声称
+实际syscall执行；没有sudo/user/service/root或新managed build/browser/PG/CI/fullgate。
+
+e28唯一CI已自然结束：release/replay和core11/11（retry0/每case cleanup success）通过，
+native preparation_failed/exit1/resultValid=true且exact cleanup failed/unconfirmed，
+partial starter-gate红。独立Source c496394108efaf26d4070fa3167ceb2890215c51c8074afef07673d81a704051，
+Buildb87b407e-fa2d-46e8-a2ba-b4e7620733ae，不挪给本增量。有限总receipt在
+reports/diagnostic-ci-49212776736/summary.json（SHA256 c57929b0d75240c7d66b10d2fb3202bab033bd6a2624d03b8fa5f3c8b5e12017）。
+该source实际准备首因仍未知；本次是使下一次一次性原生现场可定位的实质分类增量，
+不是安装/cleanup修复，不计AC22通过。下一commit仅agent-native footer依既有requires
+带release，未审不push；P1/human/旧风险保持。

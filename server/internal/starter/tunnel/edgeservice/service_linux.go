@@ -86,26 +86,8 @@ func supported() bool {
 }
 
 func readRegular(path string, limit int, owner int, private bool) ([]byte, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		return nil, ErrService
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() || st.Size() < 1 || st.Size() > int64(limit) || st.Mode().Perm()&0022 != 0 {
-		return nil, ErrService
-	}
-	if owner >= 0 && int(st.Sys().(*syscall.Stat_t).Uid) != owner {
-		return nil, ErrService
-	}
-	if private && st.Mode().Perm()&0077 != 0 {
-		return nil, ErrService
-	}
-	b, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
-	if err != nil || len(b) > limit {
-		return nil, ErrService
-	}
-	return b, nil
+	b, _, err := readRegularDetailed(path, limit, owner, private)
+	return b, err
 }
 
 // No existing directory is chmod/chowned. Each ancestor must already be an
@@ -116,43 +98,8 @@ func ensureDir(path string, mode os.FileMode, uid, gid int) error {
 }
 
 func directory(path string, mode os.FileMode, uid, gid int, create bool) error {
-	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
-	current := ""
-	for i, part := range parts {
-		if part == "" || part == "." || part == ".." {
-			return ErrService
-		}
-		current += "/" + part
-		leaf := i == len(parts)-1
-		st, err := os.Lstat(current)
-		if os.IsNotExist(err) && create {
-			if err = os.Mkdir(current, 0700); err != nil {
-				return ErrService
-			}
-			owner, group, permissions := 0, 0, os.FileMode(0755)
-			if leaf {
-				owner, group, permissions = uid, gid, mode
-			}
-			if os.Chown(current, owner, group) != nil || os.Chmod(current, permissions) != nil {
-				return ErrService
-			}
-			st, err = os.Lstat(current)
-		}
-		if err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 || st.Mode().Perm()&0022 != 0 {
-			return ErrService
-		}
-		wantUID := 0
-		if leaf {
-			wantUID = uid
-		}
-		if int(st.Sys().(*syscall.Stat_t).Uid) != wantUID {
-			return ErrService
-		}
-		if leaf && st.Mode().Perm() != mode {
-			return ErrService
-		}
-	}
-	return nil
+	_, err := directoryDetailed(path, mode, uid, gid, create)
+	return err
 }
 
 func lockInstance(id string) (func(), error) {
@@ -302,48 +249,53 @@ func Install(parent context.Context, input InstallInput) (Result, error) {
 	defer unlock()
 	out.Stage = "preparation"
 	out.Code = "preparation_failed"
-	b, err := readRegular(input.ConfigFile, 32768, -1, false)
+	b, reason, err := readRegularDetailed(input.ConfigFile, 32768, -1, false)
 	if err != nil {
-		return out, err
+		return preparationFailure(out, "config_"+reason, err)
 	}
 	cfg, err := edge.ParseConfig(b)
 	if err != nil {
-		return out, ErrService
+		return preparationFailure(out, "config_parse_rejected", ErrService)
 	}
-	if filepath.Dir(cfg.CredentialFile) != stateDir(input.InstanceID) || !validCredentialName(filepath.Base(cfg.CredentialFile)) {
-		return out, ErrService
+	if filepath.Dir(cfg.CredentialFile) != stateDir(input.InstanceID) {
+		return preparationFailure(out, "config_credential_directory_mismatch", ErrService)
 	}
-	ca, err := readRegular(input.CAFile, 1<<20, -1, false)
+	if !validCredentialName(filepath.Base(cfg.CredentialFile)) {
+		return preparationFailure(out, "config_credential_name_rejected", ErrService)
+	}
+	ca, reason, err := readRegularDetailed(input.CAFile, 1<<20, -1, false)
 	if err != nil {
-		return out, err
+		return preparationFailure(out, "ca_"+reason, err)
 	}
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM(ca) {
-		return out, ErrService
+		return preparationFailure(out, "ca_pem_rejected", ErrService)
 	}
 	self, err := os.Open("/proc/self/exe")
 	if err != nil {
-		return out, ErrService
+		return preparationFailure(out, "self_open_failed", ErrService)
 	}
 	bundle, err := agentartifact.FromExecutable(self, agentmeta.Current(), input.BinarySHA256)
 	self.Close()
 	if err != nil {
-		return out, ErrService
+		return preparationFailure(out, "self_snapshot_rejected", ErrService)
 	}
 	base := "/opt/starteredge/" + input.InstanceID
-	if ensureDir(base, 0755, 0, 0) != nil {
-		return out, ErrService
+	if reason, err := directoryDetailed(base, 0755, 0, 0, true); err != nil {
+		return preparationFailure(out, "base_directory_"+reason, ErrService)
 	}
 	entries, err := os.ReadDir(base)
-	if err != nil || len(entries) >= 2 {
-		out.Code = "retained_installations_require_review"
-		return out, ErrService
+	if err != nil {
+		return preparationFailure(out, "base_entries_read_failed", ErrService)
+	}
+	if len(entries) >= 2 {
+		return preparationFailure(out, "retained_installations_require_review", ErrService)
 	}
 	var latest int64
 	for _, entry := range entries {
 		r, err := readRecord(input.InstanceID, entry.Name())
 		if err != nil {
-			return out, err
+			return preparationFailure(out, "base_record_rejected", err)
 		}
 		if r.Version > latest {
 			latest = r.Version
@@ -352,59 +304,75 @@ func Install(parent context.Context, input InstallInput) (Result, error) {
 	if _, err = os.Lstat(unitFile(input.InstanceID)); err == nil {
 		old, err := currentRecord(input.InstanceID)
 		if err != nil {
-			return out, err
+			return preparationFailure(out, "unit_record_rejected", err)
 		}
 		if old.Version != input.ExpectedVersion {
-			return out, ErrService
+			return preparationFailure(out, "unit_version_conflict", ErrService)
 		}
 		if !inactive(ctx, input.InstanceID) {
-			out.Code = "stop_service_before_install"
-			return out, ErrService
+			return preparationFailure(out, "unit_inactive_unconfirmed", ErrService)
 		}
-	} else if !os.IsNotExist(err) || input.ExpectedVersion != 0 {
-		return out, ErrService
+	} else if !os.IsNotExist(err) {
+		return preparationFailure(out, "unit_lookup_failed", ErrService)
+	} else if input.ExpectedVersion != 0 {
+		return preparationFailure(out, "unit_expected_missing", ErrService)
 	}
 	if latest == math.MaxInt64 {
-		return out, ErrService
+		return preparationFailure(out, "base_version_exhausted", ErrService)
 	}
 	u, err := user.Lookup(userName(input.InstanceID))
 	if err != nil {
 		if _, ok := err.(user.UnknownUserError); !ok {
-			return out, ErrService
+			return preparationFailure(out, "account_lookup_failed", ErrService)
 		}
 		cmd := localCommand(ctx, "/usr/sbin/useradd", "--system", "--user-group", "--no-create-home", "--shell", "/usr/sbin/nologin", "--comment", "Starter edge "+input.InstanceID, userName(input.InstanceID))
 		cmd.Stdout = io.Discard
 		cmd.Stderr = io.Discard
 		if cmd.Run() != nil {
-			return out, ErrService
+			return preparationFailure(out, "account_create_failed", ErrService)
 		}
 		u, err = user.Lookup(userName(input.InstanceID))
 		if err != nil {
-			return out, ErrService
+			return preparationFailure(out, "account_recheck_failed", ErrService)
 		}
 	}
 	if u.Name != "Starter edge "+input.InstanceID {
-		return out, ErrService
+		return preparationFailure(out, "account_ownership_rejected", ErrService)
 	}
 	group, err := user.LookupGroup(userName(input.InstanceID))
-	if err != nil || group.Gid != u.Gid {
-		return out, ErrService
+	if err != nil {
+		return preparationFailure(out, "group_lookup_failed", ErrService)
+	}
+	if group.Gid != u.Gid {
+		return preparationFailure(out, "group_identity_mismatch", ErrService)
 	}
 	uid, e1 := strconv.Atoi(u.Uid)
 	gid, e2 := strconv.Atoi(u.Gid)
-	if e1 != nil || e2 != nil || uid == 0 || gid == 0 {
-		return out, ErrService
+	if e1 != nil {
+		return preparationFailure(out, "account_uid_invalid", ErrService)
 	}
-	if ensureDir(stateDir(input.InstanceID), 0700, uid, gid) != nil {
-		return out, ErrService
+	if e2 != nil {
+		return preparationFailure(out, "group_gid_invalid", ErrService)
+	}
+	if uid == 0 {
+		return preparationFailure(out, "account_root_uid_rejected", ErrService)
+	}
+	if gid == 0 {
+		return preparationFailure(out, "group_root_gid_rejected", ErrService)
+	}
+	if reason, err := directoryDetailed(stateDir(input.InstanceID), 0700, uid, gid, true); err != nil {
+		return preparationFailure(out, "state_directory_"+reason, ErrService)
 	}
 	if _, err = os.Lstat(cfg.CredentialFile); err == nil {
-		stored, e := readRegular(cfg.CredentialFile, 4096, uid, true)
-		if e != nil || !credentialFor(stored, input.InstanceID) {
-			return out, ErrService
+		stored, reason, e := readRegularDetailed(cfg.CredentialFile, 4096, uid, true)
+		if e != nil {
+			return preparationFailure(out, "credential_"+reason, ErrService)
+		}
+		if !credentialFor(stored, input.InstanceID) {
+			return preparationFailure(out, "credential_identity_rejected", ErrService)
 		}
 	} else if !os.IsNotExist(err) {
-		return out, ErrService
+		return preparationFailure(out, "credential_lookup_failed", ErrService)
 	}
 	slot := uuid.NewString()
 	out.SlotID = slot
