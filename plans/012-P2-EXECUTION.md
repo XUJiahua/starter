@@ -1313,3 +1313,74 @@ tests/tunnel.spec.js tests/tunnel-oidc.spec.js`及`git diff --check`均成功。
 日志仅本任务私有feedback-repair目录0600；owned TempDir由原t.after清理。0真实
 Docker/PG/browser/native/build/CI/fullverify，未改变产品行为或关闭历史根因。本源
 仍需父安排原两轴增量源码复查，允许的后继诊断CI必须另获具体启动安排。
+
+## P2 正式接入体验实现（独立集成增量）
+
+最新fetch main ca4d3efc832b07b45345a1a7ff9ade6392b1e829（较已知871554只增加PR56
+体验交付规则，无新产品代码）。从该main创建feat/tunnel-onboarding-experience，
+显式no-ff合入冻结09dce00e913392aacb1f23bf2265825d9578eed5，集成基线
+f228abebeaaa630934db0aec58d7f18ed5c8244f；无冲突，不改P1/P2历史，不合并GitHub PR。
+后续review范围仅此integrationBase..UIHEAD。视觉/交互基准为独立原型de767421，
+父/root已实际图与流程内部体验review通过；该原型只内存，不是正式产品运行证据。
+
+主任务：新建应用→保存配置→概览/继续三步→下载与本机准备→注册与连接→指定验证
+→概览打开应用→返回/修改。首次、进行中、已接入、故障、缺权限、结果未知分别有
+状态与下一步。experience owner仍父/root；实施者先自查真实页面与图片，再父亲自
+走查及独立review，不能以截图存在或CI代替体验结论。
+
+Scope仅onboarding.vue、OnboardingSteps.vue、tunnel.css，必要的现有展示组件小适配，
+原tunnel-onboarding driver/原UI spec/受影响既有state tests、012及必要维护说明。
+不拷原型HTML/模拟bool；不改backend/API/auth/permission/DDL/Go/deps/工具链/CI选择器/
+超时/预算，不新工作流框架或全站chrome。技术与安装信息可收纳但不可删能力。
+权限矩阵不变：setup读需关联read；新建/编辑各自create/update；准备artifact；
+材料及注册记录credential；verify及全集read/probe；详细diagnostics+read；打开
+connect，各自服务器查权。无artifact的registrar可明确确认同事准备，无额外授予。
+Schema/迁移/API变更0；不加后端ready字段。
+
+UX01正式：限宽新建→保存概览→继续三步→真实验证→打开/返回；末动作纯导航。
+UX02正式：agentStatus实时主来源；注册/在线/准入/目标验证和诊断分开，未取新诊断
+只能标本次验证时可达/尚未核对，读失败/无权不能伪造失败或绿色；版本/状态/目标
+修订变更撤旧目标facts，改名保留proof，目标修改重新验证。
+UX03正式：已接入默认概览；编辑显式drawer；平台/Source/Build/SHA/size/安装命令
+按需展开且可复制原值，配置/CA/ACL入口不缺。PageContainer/StatusBadge/既有token。
+UX04正式：same-fingerprint后台refresh不adopt现有草稿；operation归属独立于读取seq，
+保session/view/revision快照；create unknown原request幂等GET，PATCH unknown显式重读；
+取消先核对不重放。概览/向导切换不卸载控制器，CIDR/手动确认/unknown保留。材料
+关闭/权限/退出/epoch同步清秘密。drawer dirty确认/版本冲突/焦点返回与前后步聚焦。
+UX05正式：实际1440/390/320长内容/键盘/底部/图片亲看，不仅assert；父看真实新页。
+UX06正式：真实API/真实权限/真实WSS，不把原型数据或旧artifact当新源；记录精确
+Source/Build、原fixture网络边界与人验loopbackHTTPS差异。
+UX07正式：独立新preview/allocation/端口，排除40351/42781/33401/36929；源码和体验
+收敛前不push/CI/fullgate。当前目标为可运行可review增量+原UI定向结果+新真实预览；
+后续父走查/独立源码review后固定候选再完整localPG+fullCI/gate，不冒P2全部已通过。
+
+验证入口：复用原Node24/pnpm10.34.8依赖，受影响state/ESLint/SFC或web build先反馈；
+布局/API收敛固定clean开发candidate后仅必要一次同源受管preview build与原core UI
+case5a8fe03a3184b72f755e-d5d5595a246cc7e9ba2a（core11/OIDC9、180s/retry0、截图10s
+原值）。driver先按可见用户动作打开编辑/准备，再断言；保heldResponse后台竞争、
+unknownPATCH/原request、单次mutation、互补persona/故障B/真实准入访问及三宽截图。
+预算仍>=5GiB持久空闲/<=8GiB scratch，原manager/owner方式，新owned资源精确清理，
+人验preview保留并提供stop。失败先本机私有首错，不猜auth或盲全套；不新增观察平台。
+最终矩阵因运行UI/case变化选严格完整本地+显式PG/适用专项/fullCI，此阶段暂不执行。
+旧截图/cold/strictTLS环境及R3/nested未知均原归属，不称本次改版修复其原因。
+
+正式UI开发检查：独立worktree为tunnel-onboarding-experience-implementation，
+现有依赖通过只读node_modules链接复用（锁文件不变、不修改共享包）；Vue SFC两页
+编译、受影响ESLint、node脚本语法、diff检查成功。开发web生产构建exit0；随后
+setup未知结果显示细化由SFC/状态回归核对，尚不冒同源release成功。现有
+page-read-failure回归追加实际SFC script+真实Vue响应性7项（非浏览器/授权证明），
+连原4项+真实CIDR/CSS2项共13/13，核权威准入不要求credential、不凭在线生成可达、
+验证即时/纯导航/草稿、版本/状态/目标失效与改名保留、失败读与unknown、operation
+busy归属、精确B不fallbackA及setup PATCH未知锁。原session8项此前受影响检查亦绿。
+
+现有driver保留原case/分母/180s/retry0/10s截图；明确打开编辑、准备和SHA原值
+披露后再断言。模态编辑背景链接不可操作，dirty路由守卫改由真实浏览器Back触发，
+仍要求继续编辑后路由/输入不变，不使用evaluate改DOM或绕过守卫。后台权限刷新、
+heldResponse、未知PATCH单次提交、互补persona、故障B、授权停用后准入与实际访问
+原oracle保留；成功保存关闭抽屉，检查busy转为关闭后编辑入口重新可用。
+
+本轮新私有根/tmp/starter-tunnel-ux-w5msxt7j，state/build/reports分别0700，
+environment0600，disk原budget-only已过（>=5GiB/<=8GiB不变），不复用旧manager。
+开发候选固定后才用原preview build→原core UI单例；该轮新Source/Build、原始私有
+日志及资源清理将写本根既有结果，未知首错先最小诊断，不自动全套/CI。新人工预览
+仅新allocation/loopbackHTTPS，原40351/42781/33401/36929保护不变。

@@ -81,3 +81,82 @@ test('drawer animation completion never steals focus from a field already being 
   focusFirst()
   assert.equal(focused, 1, 'a newly opened editor still receives initial field focus')
 })
+
+// Actual setup script + real Vue reactivity; API stubs are state feedback only,
+// not browser/network/authorization evidence. Live coverage stays in core UI.
+async function onboardingController(t) {
+  const vue = await import('vue')
+  const source = await readFile(new URL('../../src/view/starter/tunnel/OnboardingSteps.vue', import.meta.url), 'utf8')
+  const setup = source.split('<script setup>')[1].split('</script>')[0].replace(/^import .*$/gm, '')
+  const fixture = { status: { online: true, state: 'admitted', agentVersion: 4, approvalVersion: 7 }, allowed: new Set(['agents.verify', 'applications.diagnostics']), calls: [], emitted: [] }
+  const props = vue.reactive({ setup: { setup: { id: 'setup' }, agent: { id: 'agent' }, site: { id: 'site' }, application: { id: 'app', siteId: 'site', routingRevision: 2 } }, blocked: false })
+  const scope = vue.effectScope(), stamp = {}, controller = {}
+  const context = { ...vue, defineProps: () => props, defineEmits: () => (key, value) => fixture.emitted.push({ key, value }), defineExpose: () => {}, useId: () => 'unit-onboarding', useModalPause: () => {}, onMounted: () => {}, onBeforeUnmount: () => {}, usePageLoader: () => {}, usePageContext: () => ({ tenant: vue.ref('alpha'), principal: vue.ref('user'), available: vue.ref(true) }),
+    session: { capture: () => stamp, current: value => value === stamp }, canAct: (_module, key) => fixture.allowed.has(key), AbortController, clearTimeout, setTimeout, URL, Blob, document: { createElement: () => ({ click() {} }) },
+    agentStatus: async () => { fixture.calls.push('status'); if (fixture.readError) throw fixture.readError; return { data: { ...fixture.status } } }, agentPreparation: async () => { throw Error('unexpected artifact requirement') },
+    verifyAgent: async () => ({ data: fixture.verification || { state: 'admitted', approvalVersion: fixture.status.approvalVersion } }), diagnoseApplication: async (_tenant, id) => { fixture.calls.push('diagnose:' + id); return { data: { reachable: true } } }, getApplication: async () => { throw Error('not currently visible') }, errorText: () => 'finite failure', controller }
+  scope.run(() => vm.runInNewContext(setup + '\nObject.assign(controller,{ refresh, verify, diagnose, action, changeStep, showOverview, status, statusReady, panel, step, admitted, summary, targetFact, targetObservation, cidr, localPrepared, unknown, busy, message, diagnosticTarget, verification });', context))
+  t.after(() => scope.stop())
+  return { fixture, props, c: controller, vue }
+}
+test('onboarding authoritative admission does not invent reachability or require registration credentials', async t => {
+  const { c, fixture } = await onboardingController(t)
+  await c.refresh()
+  assert.equal(c.admitted.value, true)
+  assert.equal(c.summary.value.label, '应用已接入')
+  assert.equal(c.targetFact.value.label, '尚未核对')
+  assert.deepEqual(fixture.calls, ['status'])
+  assert.equal(c.panel.value, 'overview')
+})
+test('onboarding verification is immediate; overview navigation preserves drafts without finish mutation', async t => {
+  const { c } = await onboardingController(t)
+  await c.refresh(); c.cidr.value = '10.80.10.20/32'; c.localPrepared.value = true
+  await c.verify()
+  assert.equal(c.summary.value.label, '应用已接入')
+  assert.equal(c.targetFact.value.label, '本次验证时可达')
+  await c.changeStep(2); await c.showOverview()
+  assert.equal(c.cidr.value, '10.80.10.20/32'); assert.equal(c.localPrepared.value, true)
+  assert.equal(c.status.value.approvalVersion, 7)
+})
+test('onboarding status, approval and routing changes invalidate observations; display rename preserves them', async t => {
+  const { c, fixture, props, vue } = await onboardingController(t)
+  await c.refresh(); await c.verify()
+  props.setup.application.title = 'renamed'; await vue.nextTick()
+  assert.equal(c.targetFact.value.label, '本次验证时可达')
+  fixture.status.approvalVersion++; await c.refresh()
+  assert.equal(c.targetFact.value.label, '尚未核对')
+  await c.verify(); fixture.status.state = 'recovering'; await c.refresh()
+  assert.equal(c.admitted.value, false); assert.equal(c.targetFact.value.label, '尚未核对')
+  fixture.status.state = 'admitted'; await c.refresh(); await c.verify()
+  props.setup.application.routingRevision++; await vue.nextTick(); await vue.nextTick()
+  assert.equal(c.targetFact.value.label, '尚未核对'); assert.equal(c.panel.value, 'steps'); assert.equal(c.step.value, 3)
+})
+test('onboarding failed status read and unknown mutation never show old success as current', async t => {
+  const { c, fixture } = await onboardingController(t)
+  await c.refresh(); await c.verify(); fixture.readError = Error('private read failure'); await c.refresh()
+  assert.equal(c.admitted.value, false); assert.equal(c.summary.value.label, '状态待核对'); assert.equal(c.targetFact.value.label, '尚未核对')
+  fixture.readError = null; await c.refresh(); await c.verify(); c.unknown.value = 'material'
+  assert.equal(c.admitted.value, false); assert.equal(c.targetFact.value.label, '尚未核对')
+  c.unknown.value = ''; assert.equal(c.targetFact.value.label, '尚未核对')
+})
+test('onboarding operation owns busy across background reads and late responses', async t => {
+  const { c } = await onboardingController(t)
+  const response = Promise.withResolvers(); let writes = 0
+  const pending = c.action(() => { writes++; return response.promise }, () => { c.message.value = 'committed' }, 'verify')
+  await c.refresh(); assert.equal(c.busy.value, true)
+  response.resolve({ data: {} }); await pending
+  assert.equal(c.busy.value, false); assert.equal(c.message.value, 'committed'); assert.equal(writes, 1)
+})
+test('onboarding inaccessible failure B stays B without falling back to diagnostic A', async t => {
+  const { c, fixture } = await onboardingController(t)
+  await c.refresh(); fixture.verification = { state: 'pending', failureApplicationId: 'hidden-B' }; await c.verify()
+  assert.equal(c.verification.value.failureApplicationId, 'hidden-B'); assert.equal(c.diagnosticTarget.value, null)
+  await c.diagnose(); assert.equal(fixture.calls.some(x => x.startsWith('diagnose:')), false)
+})
+
+test('onboarding unknown setup PATCH suppresses current approval presentation without replay', async t => {
+  const { c, props } = await onboardingController(t)
+  await c.refresh(); await c.verify(); props.setupUnknown = true
+  assert.equal(c.admitted.value, false); assert.equal(c.summary.value.label, '结果待核对'); assert.equal(c.targetFact.value.label, '尚未核对')
+  props.setupUnknown = false; assert.equal(c.targetFact.value.label, '尚未核对')
+})
