@@ -22,6 +22,29 @@ export function requireNativeEvidence(report,raw,{managerId,allocationId,sourceH
  if(results.length!==1||results[0].Action!=='pass'||results[0].Package!==pkg||packages.length!==1||packages[0].Action!=='pass'||packages[0].Package!==pkg||events.some(e=>e.Action==='fail'||e.Action==='skip'||e.Test&&e.Test!==testName))throw Error('native case must actually execute once and pass without skip or retry')
  return true
 }
+// Additional CI-platform proof; the original native lifecycle proof stays mandatory.
+export function requireNativePlatformEvidence(report,native,binding){
+ const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&JSON.stringify(Object.keys(value).sort())===JSON.stringify([...keys].sort())
+ const top=['format','status','managerId','allocationId','sourceHash','buildId','agentId','exclusiveRunner','before','prepared','after','namespaceBefore','namespacePrepared','namespaceAfter','changeIntent','changed','preparationConfirmed','restoreState','code','preparationCode','restoreCode','nativeCleanup']
+ const fail=()=>{throw Error('incomplete native platform Source Build identity absence or restore proof')}
+ if(!exact(report,top)||report.format!=='starter-native-platform/v1'||report.status!=='passed'||report.code!=='complete'||report.preparationCode!=='prepared'||report.restoreCode!==''||report.nativeCleanup!=='success'||report.exclusiveRunner!==true||report.preparationConfirmed!==true||report.agentId!==native.agentId||!canonical(report.agentId))fail()
+ for(const key of ['managerId','allocationId','sourceHash','buildId'])if(report[key]!==binding[key]||report[key]!==native[key])fail()
+ const decimal=s=>typeof s==='string'&&/^(0|[1-9][0-9]{0,19})$/.test(s)&&BigInt(s)<=0xffffffffffffffffn
+ const fact=f=>exact(f,['available','directory','nonSymlink','rootOwner','noSpecialBits','mode','device','inode'])&&['available','directory','nonSymlink','rootOwner','noSpecialBits'].every(k=>f[k]===true)&&typeof f.mode==='string'&&/^0[0-7]{3}$/.test(f.mode)&&decimal(f.device)&&decimal(f.inode)&&f.inode!=='0'
+ const same=(a,b)=>a.device===b.device&&a.inode===b.inode
+ for(const key of ['before','prepared','after']){
+  const snap=report[key]
+  if(!exact(snap,['root','opt'])||!fact(snap.root)||!fact(snap.opt)||(parseInt(snap.root.mode,8)&0o22)!==0)fail()
+ }
+ const {before,prepared,after}=report
+ if(!['0755','0777'].includes(before.opt.mode)||prepared.opt.mode!=='0755'||after.opt.mode!==before.opt.mode)fail()
+ for(const snap of [prepared,after])if(!same(before.root,snap.root)||!same(before.opt,snap.opt)||before.root.mode!==snap.root.mode)fail()
+ const namespace=['optParent','stateParent','base','state','unit','wants','lock','account','group','service']
+ for(const key of ['namespaceBefore','namespacePrepared','namespaceAfter'])if(!exact(report[key],namespace)||!namespace.every(k=>report[key][k]==='absent'))fail()
+ const change=before.opt.mode==='0777'
+ if(report.changeIntent!==change||report.changed!==change||report.restoreState!==(change?'restored':'not-needed'))fail()
+ return true
+}
 async function main(){
  installCancellation()
  const {values}=parseArgs({options:{artifact:{type:'string'}}})
@@ -35,7 +58,7 @@ async function main(){
  await privateRoot(root);await fs.mkdir(attempt,{mode:0o700})
  const binding={managerId:owner.managerId,allocationId,sourceHash:artifact.source.sourceHash,buildId:artifact.buildId}
  const result={format:'starter-native-service-result/v1',status:'failed',...binding,sourceCommit:expected,artifactSHA256:artifact.artifactSHA256,caseCount:1,testName,cleanup:'unconfirmed'}
- const reportPath=join(attempt,'native.json'),rawPath=join(attempt,'raw-go.json')
+ const reportPath=join(attempt,'native.json'),rawPath=join(attempt,'raw-go.json'),platformPath=join(attempt,'native-platform.json')
  await write(join(attempt,'intent.json'),{...result,task:owner.task})
  let raw=Buffer.alloc(0)
  try{
@@ -44,10 +67,12 @@ async function main(){
   const env={...process.env,STARTER_NATIVE_SERVICE_JOB:'starter-edge-native/v1',STARTER_NATIVE_SERVICE_ARTIFACT:artifact.releaseDirectory,STARTER_NATIVE_SERVICE_REPORT:reportPath,STARTER_NATIVE_SERVICE_ALLOCATION:allocationId,STARTER_NATIVE_SERVICE_MANAGER:owner.managerId,STARTER_NATIVE_SERVICE_REVISION:expected,STARTER_NATIVE_SERVICE_SOURCE_HASH:artifact.source.sourceHash,STARTER_NATIVE_SERVICE_BUILD_ID:artifact.buildId}
   try{raw=await run('go',['test','-mod=readonly','-race','-json','-count=1','-run','^'+testName+'$','-timeout=150s','./internal/starter/tunnel'],{cwd:resolve('server'),env,privateFiles:true})}catch(error){raw=error.stdout||raw;throw error}
   const report=await json(reportPath);requireNativeEvidence(report,raw,binding)
+  requireNativePlatformEvidence(await json(platformPath),report,binding)
   result.status='passed';result.cleanup='success'
  }finally{
   await fs.writeFile(rawPath,raw,{mode:0o600});result.rawSHA256=hash(raw)
   if(await fs.lstat(reportPath).then(()=>true,()=>false)){result.nativeReportSHA256=hash(await fs.readFile(reportPath));if(result.status!=='passed')result.cleanup='unconfirmed'}
+  if(await fs.lstat(platformPath).then(()=>true,()=>false))result.platformReportSHA256=hash(await fs.readFile(platformPath))
   await write(join(attempt,'result.json'),result);await secureEvidence(attempt)
   console.log(JSON.stringify({format:result.format,status:result.status,sourceCommit:expected,buildId:artifact.buildId,allocationId,cleanup:result.cleanup}))
  }

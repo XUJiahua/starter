@@ -1685,6 +1685,7 @@ jobs:
           path: |
             ${{ runner.temp }}/starter-preview-state/native-service/**/result.json
             ${{ runner.temp }}/starter-preview-state/native-service/**/native.json
+            ${{ runner.temp }}/starter-preview-state/native-service/**/native-platform.json
             ${{ runner.temp }}/starter-preview-state/ci-cleanup-result.json
 
   starter-gate:

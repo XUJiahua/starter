@@ -137,6 +137,100 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 	root := func(name string, args ...string) error {
 		return exec.CommandContext(opCtx, "sudo", append([]string{"-n", "--", name}, args...)...).Run()
 	}
+	// CI fixture only: production installer roots and guards remain unchanged.
+	platformPath := filepath.Join(filepath.Dir(receipt), "native-platform.json")
+	savePlatform, closePlatform, platformErr := nativePlatformRecorder(platformPath)
+	if platformErr != nil {
+		t.Fatal("private native platform report unavailable")
+	}
+	t.Cleanup(func() {
+		if closePlatform() != nil {
+			t.Error("native platform report close failed")
+		}
+	})
+	platform := nativePlatformReport{Format: "starter-native-platform/v1", Status: "intent", ManagerID: evidence.ManagerID, AllocationID: evidence.AllocationID, SourceHash: info.SourceHash, BuildID: info.BuildID, AgentID: id, RestoreState: "not-run", Code: "intent", NativeCleanup: evidence.Cleanup, ExclusiveRunner: nativeExclusiveVM()}
+	platformSave := func() bool {
+		if savePlatform(platform) != nil {
+			t.Error("native platform report write failed")
+			return false
+		}
+		return true
+	}
+	if !platform.ExclusiveRunner {
+		platform.Status, platform.Code, platform.PreparationCode = "failed", "exclusive_runner_required", "exclusive_runner_required"
+		platformSave()
+		t.Fatal("exclusive native platform required")
+	}
+	platform.Before = nativeFixedPlatformFacts()
+	platform.NamespaceBefore = nativeFixedNamespaces(ctx, id)
+	optAction, platformCode := nativeOptPreparation(true, platform.Before, platform.NamespaceBefore)
+	if optAction == nativeOptReject {
+		platform.Status, platform.Code, platform.PreparationCode = "failed", platformCode, platformCode
+		platformSave()
+		t.Fatal("native platform preparation rejected")
+	}
+	if !platformSave() {
+		t.Fatal("native platform intent not persisted")
+	}
+	// Registered before native resource cleanup: LIFO restores only after it.
+	t.Cleanup(func() {
+		restoreCtx, stopRestore := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stopRestore()
+		opCtx = restoreCtx
+		platform.Status = "failed"
+		platform.NativeCleanup = evidence.Cleanup
+		if !nativeExclusiveVM() {
+			platform.RestoreState, platform.RestoreCode = "blocked", "restore_exclusive_runner_required"
+			nativePlatformFinish(&platform)
+			platformSave()
+			t.Error("native platform restore not confirmed")
+			return
+		}
+		platform.After = nativeFixedPlatformFacts()
+		platform.NamespaceAfter = nativeFixedNamespaces(restoreCtx, id)
+		action, state, code := nativeOptRestoration(platform.Before, platform.After, platform.PreparationConfirmed, platform.NamespaceAfter)
+		platform.RestoreState, platform.RestoreCode = state, code
+		if action == nativeOptRestore {
+			// Only the known original0777 value, never a captured arbitrary mode/path.
+			if root("/usr/bin/chmod", "0777", "/opt") != nil {
+				platform.RestoreState, platform.RestoreCode = "failed", "restore_command_unconfirmed"
+			}
+			platform.After = nativeFixedPlatformFacts()
+			platform.NamespaceAfter = nativeFixedNamespaces(restoreCtx, id)
+			if platform.RestoreCode == "" && (!nativeOriginalIdentity(platform.Before, platform.After) || !platform.NamespaceAfter.absent()) {
+				platform.RestoreState, platform.RestoreCode = "failed", "restore_verification_failed"
+			}
+		}
+		nativePlatformFinish(&platform)
+		if !platformSave() || platform.Status != "passed" {
+			t.Error("native platform preparation or restoration not confirmed")
+		}
+	})
+	if optAction == nativeOptPrepare {
+		platform.ChangeIntent = true
+		platform.Code = "change-intent"
+		if !platformSave() {
+			t.Fatal("native platform change intent not persisted")
+		}
+		if root("/usr/bin/chmod", "0755", "/opt") != nil {
+			platform.PreparationCode = "mode_change_unconfirmed"
+			platformSave()
+			t.Fatal("native platform mode change unconfirmed")
+		}
+	}
+	platform.Prepared = nativeFixedPlatformFacts()
+	platform.NamespacePrepared = nativeFixedNamespaces(ctx, id)
+	if !nativePreparedIdentity(platform.Before, platform.Prepared) || !platform.NamespacePrepared.absent() {
+		platform.PreparationCode = "prepared_state_unconfirmed"
+		platformSave()
+		t.Fatal("native platform prepared identity not confirmed")
+	}
+	platform.PreparationConfirmed = true
+	platform.Changed = optAction == nativeOptPrepare
+	platform.Code, platform.PreparationCode = "prepared", "prepared"
+	if !platformSave() {
+		t.Fatal("native platform prepared proof not persisted")
+	}
 	// Cleanup never runs arbitrary paths or RemoveAll. A failure is reported as
 	// failure and retained; ephemeral-runner destruction is not a fake clean pass.
 	t.Cleanup(func() {

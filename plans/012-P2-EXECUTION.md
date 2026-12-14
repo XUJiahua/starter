@@ -883,3 +883,70 @@ reports/diagnostic-ci-49212776736/summary.json（SHA256 c57929b0d75240c7d66b10d2
 该source实际准备首因仍未知；本次是使下一次一次性原生现场可定位的实质分类增量，
 不是安装/cleanup修复，不计AC22通过。下一commit仅agent-native footer依既有requires
 带release，未审不push；P1/human/旧风险保持。
+
+
+## 原生 CI 平台前置与独立恢复（独立增量一，非产品 guard 修复）
+
+b749唯一run49217445427/attempt1已自然结束：release/replay过，native真实拒绝码为
+base_directory_writable_mode_rejected/exit1/resultValid=true，SourceHash
+53a7c7214ea8159a85e9d661faa0791589c03f13945ab8496fef997d3a1a705a，Build
+bd58863a-7948-495a-b36f-5264eec6d903；native exactcleanup仍failed/unconfirmed。
+owned普通目录0775→0755仅改变group-write位的就绪红→绿确认同一拒绝谓词，但不是
+实际CI祖先stat或代码bug。官方固定[runner-images脚本](https://github.com/actions/runner-images/blob/5ebd98a1ebebec7fe09538a221405e85ee4f42ff/images/ubuntu/scripts/build/configure-system.sh#L9-L13)
+明确chmod -R777 /opt，仅支持基线冲突假设，不反推旧CI实际模式/同因。
+
+Scope：仅原native test/runner及strict普通report/原job artifact接线；生产installer的
+fixedroots/owner/mode/nofollow/SHA/16MiB/所有错误、原requireNativeEvidence一律不改。
+新增权限仅受审专属GitHub-hosted Ubuntu24.04原生独占VM上固定/opt自身可逆mode准备；
+共享host、普通Go测试、产品HTTP/tenant/credential权限完全不获得该动作。schema/DDL/
+生产permission catalog/grants零变化。不得递归、chown、改子树/生产root或可变root。
+
+新AC22-PRE-01：同批Source/Build/owner和现有专属job/Ubuntu24.04/systemd/非root test
+caller门禁满足后，先记录固定/与/opt的有限Lstat事实（目录/nonlink/rootowner/无特殊
+位/mode/dev+inode身份）；/必须安全，/opt仅0755或官方已知0777。双Starter父namespace、
+固定UUID unit/wants/account/group/lock明确缺席；未知lookup/stat/对象在场一律拒绝。
+新AC22-PRE-02：0755 noop；0777只固定chmod0755 /opt一次，不递归/不改owner。先有
+可持久intent，再允许动作；之后重新核同一对象/owner/root/模式及namespace，才运行
+原installer。无自动retry，任何记录/命令/再核不明均失败。
+新AC22-PRE-03：独立native-platform.json绑定同一Source/Build/manager/allocation/agent，
+记录before/prepared/after及前后namespace缺席。原native严格成功和新platform严格
+成功必须同时成立；成功原report不加key，原case实际一次/no-skip/cleanup合同不削弱。
+新AC22-PRE-04：结束仅在同inode/dev/rootowner/nonlink、/身份与安全mode未变、/opt
+处于已知准备mode且全部固定namespace/account/group/unit/lock独立确认缺席时恢复原
+0777；0755 noop也重新核身份。异常对象/身份/未知缺席阻断恢复，记录blocked/failed，
+不以runner销毁代替。若native cleanup失败但所有对象可独立确认缺席，可安全恢复
+mode但总结果仍failed，绝不覆盖原native失败；若父/lock残留，则保留更安全0755并
+明确恢复失败，后续仅独立cleanup修复，不能清未知对象来换绿。
+新AC22-PRE-05：cleanup LIFO先原native精确清理，再独立5s mode恢复；原native20s
+cleanup/90s操作与150s整体不变（90+20+5<150），不抬budget或发新worker。intent写入
+失败不做mode变更，任何后继写入失败仍导致失败且尝试安全恢复，不假passed。
+
+本增量不修既有partial-cleanup缺账号/未注册credential假失败，明确可能因此阻止
+安全mode恢复；下一独立commit才按事前缺席+当前精确owner/marker/封闭内容修复。
+不rm-f/RemoveAll/吞错，不改生产helper。两份增量分别固定、父双轴审后才一次新native。
+
+开发验证仅无特权owned metadata/纯决策/恢复状态机负例及strict Node report回归：
+允许0755/777、共享host/非指定job/未知模式/foreign/symlink/identity改变/未知stat/
+namespace在场/命令或写入失败/cleanup未确认均failclosed；Mode恢复不覆盖native失败。
+本机绝不执行sudo/chmod /opt/user/systemd；没有新受管build/browser/PG/fullgate/CI。
+仍保留>=5GiB持久/<=8GiB scratch、原11/9/180s和P1/human/历史红边界。最终仍需同
+finalHEAD真实systemd低UID/WSS故障恢复/exactcleanup+platformrestore及完整门禁/review。
+
+实现：新增仅test侧固定路径policy/采集器；native-platform.json独占0600 fd，意图先
+fsync，身份变化/替换/过长/写入失败拒绝。原native清理LIFO完成后5s内独立核查并
+恢复，platform proof以实际原native cleanup状态为必要条件；Go失败也仍被原严格
+native verifier拒绝。Node保留原requireNativeEvidence逐字节不变，之后追加精确key/
+SourceBuild/owner/agent、三快照dev+inode+mode和全namespace缺席proof；workflow只
+在原artifact白名单新增这一有限文件，无selector/job/预算/成功原report改变。
+systemctl固定show只接受无error和四属性exact not-found/inactive/dead/0；官方固定
+[systemd v255实现](https://github.com/systemd/systemd/blob/v255/src/systemctl/systemctl-show.c#L1964-L2001)
+区分show属性与status退出语义，非零退出/缺字段不当缺席。
+
+开发检查：Go1.27.2 `go test -mod=readonly -count=1 -run '^TestNativePlatform'
+./internal/starter/tunnel` 3项通过（纯状态/owned目录metadata/private fd，无实际固定根
+采集或systemctl）；Node `node --test scripts/verify-agent-native.test.mjs` 3/3通过。
+覆盖0755/777、身份/模式/namespace负例、restore不能覆盖native失败、独占fd替换/
+mode/过长/已关闭拒绝与所有namespace字段unknown/present拒绝；Node语法/diff通过。
+没有实际native、root操作、managed build、browser、PG、完整local/CI；此commit为
+具体安全前置实现待review/未来实机验证，不是旧CI祖先已知或AC22完成。父已要求在
+下一native前以第二独立commit修正已知partial-cleanup，当前原cleanup暂逐字保留。

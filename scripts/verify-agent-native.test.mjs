@@ -18,3 +18,20 @@ test('failure-only install observation cannot become native success evidence',()
   assert.throws(()=>requireNativeEvidence(r,raw(),binding),/incomplete native/)
  }
 })
+
+test('platform proof is additional to exact native lifecycle and binds restored fixed directory identity',async()=>{
+ const {requireNativePlatformEvidence:check}=await import('./verify-agent-native.mjs')
+ const fact=(inode,mode='0755')=>({available:true,directory:true,nonSymlink:true,rootOwner:true,noSpecialBits:true,mode,device:'2049',inode})
+ const absent=()=>Object.fromEntries(['optParent','stateParent','base','state','unit','wants','lock','account','group','service'].map(k=>[k,'absent']))
+ const fixture=mode=>({format:'starter-native-platform/v1',status:'passed',...binding,agentId:report().agentId,exclusiveRunner:true,before:{root:fact('2'),opt:fact('3',mode)},prepared:{root:fact('2'),opt:fact('3')},after:{root:fact('2'),opt:fact('3',mode)},namespaceBefore:absent(),namespacePrepared:absent(),namespaceAfter:absent(),changeIntent:mode==='0777',changed:mode==='0777',preparationConfirmed:true,restoreState:mode==='0777'?'restored':'not-needed',code:'complete',preparationCode:'prepared',restoreCode:'',nativeCleanup:'success'})
+ // Original native proof accepts its own valid record, never an absent platform proof.
+ assert.equal(requireNativeEvidence(report(),raw(),binding),true)
+ assert.throws(()=>check(null,report(),binding))
+ for(const mode of ['0755','0777']){
+  assert.equal(check(fixture(mode),report(),binding),true)
+  for(const edit of [r=>{r.buildId=binding.managerId},r=>{r.managerId=binding.allocationId},r=>{r.sourceHash='b'.repeat(64)},r=>{r.agentId=binding.managerId},r=>{r.status='failed'},r=>{r.exclusiveRunner=false},r=>{r.nativeCleanup='failed'},r=>{r.restoreCode='unknown'},r=>{r.preparationCode='unknown'},r=>{r.preparationConfirmed=false},r=>{r.changeIntent=!r.changeIntent},r=>{r.changed=!r.changed},r=>{r.restoreState='blocked'},r=>{r.before.opt.mode='0775'},r=>{r.after.opt.mode='0700'},r=>{r.prepared.root.mode='0700'},r=>{r.prepared.opt.mode='0777'},r=>{r.after.opt.inode='4'},r=>{r.prepared.root.device='4'},r=>{r.after.opt.rootOwner=false},r=>{r.before.opt.nonSymlink=false},r=>{r.after.root.mode='0777'},r=>{r.after.opt.inode='18446744073709551616'},r=>{r.before.opt.device='01'},r=>{r.extra='forbidden'},r=>{r.before.opt.extra='forbidden'},r=>{r.namespaceAfter.secret='forbidden'}]){
+   const p=fixture(mode);edit(p);assert.throws(()=>check(p,report(),binding))
+  }
+  for(const key of ['namespaceBefore','namespacePrepared','namespaceAfter'])for(const field of Object.keys(absent()))for(const state of ['present','unknown']){const p=fixture(mode);p[key][field]=state;assert.throws(()=>check(p,report(),binding))}
+ }
+})
