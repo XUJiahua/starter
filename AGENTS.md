@@ -37,6 +37,16 @@ acceptance criteria and a concise status record; do not create extra process doc
 - During development, run checks affected by the change and known failure reproductions.
   Show a usable preview early when the task benefits from one, then continue authorized
   work without requiring user confirmation at each stage.
+- For user-facing work, record the primary user task, applicable states and next actions
+  before implementation; follow the existing visual system. Establish an early interactive
+  preview and one complete user journey before expanding the UI, alongside necessary
+  technical risk checks. Label mocked behavior explicitly.
+- Name the experience owner in the existing task/PR. The implementing agent self-checks,
+  the task lead actually walks the journey and inspects rendered pages, and an independent
+  reviewer checks the resulting experience against the agreed journey and visual system.
+  Screenshot existence, accessibility assertions and passing CI do not establish UX quality.
+  Unclear next actions, incorrect state presentation or a broken primary journey block a
+  product-ready claim. Record experience and technical acceptance separately; both are needed.
 - Prove one minimal end-to-end path in the actual target environment early for platform,
   privilege, network or packaging changes. Mocks and containers do not prove native service
   behavior. Use an owned isolated target; never alter a shared host to obtain that evidence.
@@ -73,6 +83,7 @@ acceptance criteria and a concise status record; do not create extra process doc
   lookup failure. Keep execution, cleanup and environment restoration results separate.
 
 Practical diagnosis and verification guidance: [testing.md](docs/starter/testing.md#诊断与反馈效率).
+User-facing delivery checks: [testing.md](docs/starter/testing.md#用户体验交付检查).
 
 Final local acceptance is selected conservatively by impact, not by file extension:
 
