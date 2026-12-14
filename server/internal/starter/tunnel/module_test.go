@@ -59,7 +59,7 @@ func TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation(t *t
 	appHost := net.JoinHostPort("127.0.0.2", controlPort)
 	appOrigin := "https://" + appHost
 	principal, _ := identity.FromContext(f.alice)
-	module, e := NewModule(context.Background(), f.db, ModuleOptions{ConsoleURL: console, ApplicationHosts: []string{appHost}, Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil }, Verify: func(ctx context.Context, ref SessionReference) (identity.Principal, error) {
+	module, e := NewModule(context.Background(), f.db, ModuleOptions{Build: testConnectionHello().Info, ConsoleURL: console, ApplicationHosts: []string{appHost}, Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil }, Verify: func(ctx context.Context, ref SessionReference) (identity.Principal, error) {
 		if ref.Reference != fixtureReference().Reference {
 			return identity.Principal{}, identity.ErrUnauthenticated
 		}
@@ -174,9 +174,10 @@ func TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation(t *t
 	agentDone := make(chan error, 1)
 	connected := make(chan struct{})
 	var once sync.Once
+	startupDeadline := time.Now().Add(5 * time.Second)
 	go func() {
-		agentDone <- edge.Run(agentCtx, cfg, func(status string) {
-			if status == "connected" {
+		agentDone <- edge.RunObservedWithBuild(agentCtx, cfg, testConnectionHello().Info, func(event edge.StatusEvent) {
+			if event.Status == "connected" {
 				once.Do(func() { close(connected) })
 			}
 		})
@@ -191,8 +192,27 @@ func TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation(t *t
 	}()
 	select {
 	case <-connected:
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Until(startupDeadline)):
 		t.Fatal("real module WSS did not connect")
+	}
+	untilPublished := startupDeadline
+	for {
+		bound, present := module.devices.snapshot(agent.ID)
+		if present && module.broker.HasSession(bound.Binding.brokerKey()) {
+			break
+		}
+		if time.Now().After(untilPublished) {
+			t.Fatal("controller did not publish authenticated nonce")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	registered, err := f.s.GetAgent(f.alice, "alpha", agent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verified, err := module.verifyAgent(f.alice, "alpha", agent.ID, VerifyInput{registered.Version, 0})
+	if err != nil || verified.State != "admitted" {
+		t.Fatal("explicit fresh agent verification failed", err)
 	}
 	dial := func(ctx context.Context, network, address string) (net.Conn, error) {
 		if address != appHost {
@@ -248,7 +268,7 @@ func TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation(t *t
 	}
 
 	// The ninth request authorizes version1, then waits behind eight real streams.
-	// Commit version2 while it waits: the old postcommit event precedes its watcher
+	// Disable at version2 while it waits: the postcommit event precedes its watcher
 	// registration. The existing post-watch DB fence must reject before a dial.
 	heldResponses := []*http.Response{}
 	for i := 0; i < 8; i++ {
@@ -283,7 +303,7 @@ func TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation(t *t
 		}
 		time.Sleep(time.Millisecond)
 	}
-	updated, e := f.s.UpdateApplication(f.alice, "alpha", app.ID, ApplicationInput{Title: "Version changed while queued", Enabled: true, PublicHost: appHost, TargetURL: target.URL}, app.Version)
+	updated, e := f.s.UpdateApplication(f.alice, "alpha", app.ID, ApplicationInput{Title: "Disabled while queued", Enabled: false, PublicHost: appHost, TargetURL: target.URL}, app.Version)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -305,6 +325,16 @@ func TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation(t *t
 	}
 	if forbiddenAfterWait.Load() != 0 {
 		t.Fatal("waiting request dialed/wrote using stale version")
+	}
+	// A fresh explicit enable creates a new safety revision, never resurrects
+	// the queued request. Pure title changes now deliberately preserve routing.
+	updated, e = f.s.UpdateApplication(f.alice, "alpha", app.ID, ApplicationInput{Title: "Enabled again", Enabled: true, PublicHost: appHost, TargetURL: target.URL}, updated.Version)
+	if e != nil {
+		t.Fatal(e)
+	}
+	verified, err = module.verifyAgent(f.alice, "alpha", agent.ID, VerifyInput{registered.Version, verified.ApprovalVersion})
+	if err != nil || verified.State != "admitted" {
+		t.Fatal("reenabled target did not require fresh approval", err)
 	}
 	app = updated
 	fresh, e := f.s.Launch(f.alice, "alpha", app.ID, app.Version, fixtureReference())

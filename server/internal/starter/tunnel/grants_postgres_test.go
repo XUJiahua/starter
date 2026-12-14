@@ -132,6 +132,8 @@ func TestPostgresRequiredDMLGrants(t *testing.T) {
 		{name: "exact minimum accepted"},
 		{name: "resource insert missing", table: "starter_tunnel_sites", missing: "INSERT"},
 		{name: "resource update missing", table: "starter_tunnel_agents", missing: "UPDATE"},
+		{name: "entry read missing", table: "starter_tunnel_entries", missing: "SELECT"},
+		{name: "setup update missing", table: "starter_tunnel_setups", missing: "UPDATE"},
 		{name: "app insert missing", table: "starter_tunnel_applications", missing: "INSERT"},
 		{name: "enrollment delete missing", table: "starter_tunnel_enrollments", missing: "DELETE"},
 		{name: "ticket delete missing", table: "starter_tunnel_tickets", missing: "DELETE"},
@@ -146,7 +148,7 @@ func TestPostgresRequiredDMLGrants(t *testing.T) {
 			}
 			for table := range schemaColumns {
 				privileges := []string{"SELECT"}
-				if !c.readOnly {
+				if !c.readOnly && table != "starter_tunnel_entries" {
 					privileges = append(privileges, "INSERT", "UPDATE")
 					switch table {
 					case "starter_tunnel_enrollments", "starter_tunnel_tickets", "starter_tunnel_sessions":
@@ -158,6 +160,9 @@ func TestPostgresRequiredDMLGrants(t *testing.T) {
 					if table != c.table || p != c.missing {
 						selected = append(selected, p)
 					}
+				}
+				if len(selected) == 0 {
+					continue
 				}
 				if e := admin.WithContext(ctx).Exec("GRANT " + strings.Join(selected, ",") + " ON " + schema + "." + table + " TO " + role).Error; e != nil {
 					t.Fatal("fixture grant assignment failed")
@@ -175,7 +180,13 @@ func TestPostgresRequiredDMLGrants(t *testing.T) {
 				if err != nil {
 					t.Fatal("exact minimum grants refused")
 				}
-				for _, table := range []string{"starter_tunnel_sites", "starter_tunnel_agents", "starter_tunnel_applications"} {
+				for _, privilege := range []string{"INSERT", "UPDATE", "DELETE"} {
+					var allowed bool
+					if e := app.WithContext(ctx).Raw("SELECT has_table_privilege(current_user,CAST(? AS regclass),?)", "starter_tunnel_entries", privilege).Scan(&allowed).Error; e != nil || allowed {
+						t.Fatal("entry operator privilege leaked to runtime")
+					}
+				}
+				for _, table := range []string{"starter_tunnel_sites", "starter_tunnel_agents", "starter_tunnel_applications", "starter_tunnel_setups", "starter_tunnel_entries"} {
 					var allowed bool
 					if e := app.WithContext(ctx).Raw("SELECT has_table_privilege(current_user,CAST(? AS regclass),'DELETE')", table).Scan(&allowed).Error; e != nil || allowed {
 						t.Fatal("resource DELETE privilege expanded")
@@ -186,7 +197,11 @@ func TestPostgresRequiredDMLGrants(t *testing.T) {
 			}
 			for table := range schemaColumns {
 				var count int64
-				if e := app.WithContext(ctx).Table(table).Count(&count).Error; e != nil || count != 0 {
+				reader := app
+				if table == c.table && c.missing == "SELECT" {
+					reader = admin
+				}
+				if e := reader.WithContext(ctx).Table(table).Count(&count).Error; e != nil || count != 0 {
 					t.Fatal("read-only preflight wrote data")
 				}
 			}

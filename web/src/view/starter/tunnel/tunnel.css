@@ -40,3 +40,26 @@
 @media (forced-colors: active) {
   .tunnel-page .el-input__wrapper:has(.el-input__inner:focus-visible), .tunnel-page :where(button, a, input, select):focus-visible { outline-color: Highlight; }
 }
+
+.tunnel-page fieldset { min-inline-size: 0; border: 1px solid var(--el-border-color); padding: 1rem; }
+.tunnel-page select { max-inline-size: 100%; min-block-size: 48px; font: inherit; color: var(--starter-text); background: var(--starter-surface, var(--el-bg-color)); padding: .5rem; }
+.tunnel-page select:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
+
+.tunnel-onboarding-steps { container: tunnel-steps / inline-size; margin-block: 2rem; min-inline-size: 0; }
+.tunnel-onboarding-steps article { display: grid; gap: 1rem; padding-block: 1rem; min-inline-size: 0; }
+.tunnel-onboarding-steps form { display: grid; gap: 1rem; min-inline-size: 0; }
+.tunnel-onboarding-steps input:not([type="checkbox"]) { inline-size: 100%; box-sizing: border-box; font: inherit; font-size: max(1rem, 1em); min-block-size: 48px; padding: .65rem; color: var(--starter-text); background: var(--starter-surface); border: 1px solid var(--el-border-color); }
+.tunnel-step-list { display: flex; flex-wrap: wrap; gap: .75rem; padding-inline-start: 1.5rem; }
+.tunnel-step-list button { min-block-size: 48px; padding: .65rem; color: var(--starter-text); background: var(--starter-surface); border: 1px solid var(--el-border-color); border-radius: .4rem; font: inherit; text-align: start; }
+.tunnel-step-list button[aria-current="step"] { border-width: 2px; border-color: var(--el-color-primary); font-weight: 700; }
+.tunnel-onboarding-steps :where(h2, h3) { text-wrap: balance; }
+.tunnel-onboarding-steps p { text-wrap: pretty; line-height: 1.65; }
+.tunnel-onboarding-steps :where(button, .tunnel-checkbox, .tunnel-actions) { max-inline-size: 100%; }
+@container tunnel-steps (inline-size < 30rem) {
+  .tunnel-step-list { display: grid; }
+  .tunnel-onboarding-steps .tunnel-summary { grid-template-columns: minmax(0, 1fr); }
+  .tunnel-onboarding-steps .el-button { white-space: normal; height: auto; }
+}
+
+.tunnel-command { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1rem; border: 1px solid var(--el-border-color); border-radius: .5rem; }
+.tunnel-onboarding-steps summary { padding-block: .75rem; cursor: pointer; }

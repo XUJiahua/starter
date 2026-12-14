@@ -82,7 +82,10 @@ bash scripts/verify.sh
 当前生成精确重放、固定28+独立14角色断言+query12、有效receipt owner/漏read/漏role变异体。
 报告必须在仓库外，生成验收要求clean tracked源码；候选代码不是恶意代码沙箱。
 
-PostgreSQL专用一次性集群中，账号需CREATE SCHEMA，各例创建/删除独立schema：
+PostgreSQL专用一次性集群中，账号需CREATE SCHEMA，各例创建/删除独立schema；
+`cmd/starterd`的实际最小权限对照还需CREATE ROLE/CREATE DATABASE，
+因此完整backend验收的DSN使用该一次性集群的测试管理员，不能使用生产runtime或普通Dataset owner账号。
+测试内部单独创建受限runtime角色，并验证超额权限被拒绝：
 
 ```bash
 (cd server && go test -race -count=1 ./internal/starter/... ./cmd/starterctl ./cmd/starterd ./cmd/starterdev)

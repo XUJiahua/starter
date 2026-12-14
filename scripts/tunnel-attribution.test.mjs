@@ -5,6 +5,9 @@ import {EventEmitter} from 'node:events'
 import {TunnelBrowser} from './runtime-env/tunnel-browser.mjs'
 import {prepareEdgePersonas} from './runtime-env/tunnel-personas.mjs'
 import {createTunnelHandlerJobs} from '../web/tests/fixtures/tunnel-handler-jobs.js'
+import * as fs from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 
 test('attribution excludes raw browser errors and routes while retaining source locations',()=>{
  const error=Error('synthetic-sensitive-value')
@@ -157,4 +160,70 @@ test('reviewed HTTP2 browser code retains its digit while future codes remain un
  assert.equal(known.operation,'page.waitForURL');assert.equal(known.browserErrorCode,'ERR_HTTP2_PROTOCOL_ERROR')
  assert.equal(finiteBrowserError(Error('page.waitForURL: net::ERR_HTTP3_PRIVATE_CODE')).browserErrorCode,'unknown')
  assert.doesNotMatch(JSON.stringify(known),/private|https:/)
+})
+
+test('complete case reports helper screenshot failure and preserves the first error through finalization failures',async t=>{
+ const root=await fs.mkdtemp(join(tmpdir(),'starter-case-attribution-'));t.after(()=>fs.rm(root,{recursive:true,force:true}))
+ for(const fault of ['none','capture','report','close','report-and-close','blocked-report']){
+  const evidence=join(root,fault);await fs.mkdir(evidence,{mode:0o700})
+  const h=Object.assign(new TunnelBrowser(),{evidence,c:{authentication:'local'},d:{tunnel:{containers:[]},source:{commit:'synthetic'},build:{buildId:'synthetic',artifactSHA256:'synthetic'},instanceId:'synthetic',dataset:{datasetId:'synthetic'}},steps:[],events:[]})
+  const first=Error('page.screenshot: Timeout 10000ms exceeded. private locator https://private.invalid/?token=hidden');first.name='TimeoutError';first.stack='TimeoutError: hidden\n at /owned/scripts/runtime-env/tunnel-onboarding.mjs:186:14\n at /owned/web/tests/tunnel.spec.js:22:95'
+  const report=h.report.bind(h);let reportCalls=0,closed=0,workCalls=0
+  h.report=async status=>{reportCalls++;await report(status);if(fault.includes('report'))throw Error('private report failed')}
+  h.close=async()=>{closed++;if(fault.includes('close'))throw Error('private close failed')}
+  if(fault==='capture')h.recordFailure=()=>{throw Error('private capture failed')}
+  if(fault==='blocked-report')await fs.mkdir(join(evidence,'tunnel-browser.json'))
+  await assert.rejects(h.runReportedCase(async()=>{workCalls++;throw first}),error=>error===first)
+  assert.equal(workCalls,1);assert.equal(reportCalls,1);assert.equal(closed,1)
+  const ordinary=fault==='blocked-report'?{status:'failed',attribution:h.attribution}:JSON.parse(await fs.readFile(join(evidence,'tunnel-browser.json'),'utf8'))
+  assert.equal(ordinary.status,'failed');const body=ordinary.attribution.find(x=>x.phase==='case-body')
+  assert.equal(body.error.operation,'page.screenshot');assert.deepEqual(body.error.locations,[{file:'tunnel-onboarding.mjs',line:186,column:14},{file:'tunnel.spec.js',line:22,column:95}])
+  assert.equal(ordinary.attribution.some(x=>x.phase==='case-report'),fault.includes('report'))
+  assert.equal(ordinary.attribution.some(x=>x.phase==='case-close'),fault.includes('close'))
+  assert.equal(ordinary.attribution.some(x=>x.phase==='case-capture'),fault==='capture')
+  assert.equal(ordinary.attribution.some(x=>x.phase==='case-publication'),fault==='blocked-report')
+  assert.doesNotMatch(JSON.stringify(ordinary),/private|hidden|https:|locator|token=/)
+ }
+})
+
+test('successful case cannot pass report or close failure; publication failure never masks the original error',async t=>{
+ const root=await fs.mkdtemp(join(tmpdir(),'starter-case-finalization-'));t.after(()=>fs.rm(root,{recursive:true,force:true}))
+ for(const fault of ['none','report','close','publication']){
+  const evidence=join(root,fault);await fs.mkdir(evidence,{mode:0o700});const sentinel=Error('private first error')
+  const h=Object.assign(new TunnelBrowser(),{evidence,c:{authentication:'local'},d:{tunnel:{containers:[]},source:{},build:{},dataset:{}},steps:[],events:[]});let closed=0
+  const report=h.report.bind(h);h.report=async status=>{await report(status);if(fault==='report')throw sentinel}
+  h.close=async()=>{closed++;if(fault==='close')throw sentinel;if(fault==='publication'){await fs.unlink(join(evidence,'tunnel-browser.json'));await fs.mkdir(join(evidence,'tunnel-browser.json'))}}
+  if(fault==='none')await h.runReportedCase(async()=>{})
+  else await assert.rejects(h.runReportedCase(async()=>{if(fault==='publication')throw sentinel}),e=>e===sentinel)
+  assert.equal(closed,1)
+  if(fault!=='publication')assert.equal(JSON.parse(await fs.readFile(join(evidence,'tunnel-browser.json'),'utf8')).status,fault==='none'?'passed':'failed')
+ }
+})
+
+test('finite screenshot and cold locations reject accessor text, URL and forged or unbounded source locations',()=>{
+ const e=Error('page.screenshot: secret https://private.invalid/');e.stack='Error: secret\n at /owned/web/tests/tunnel-oidc.spec.js:7:21\n at /owned/scripts/runtime-env/tunnel-onboarding.mjs:186:14'
+ assert.equal(finiteBrowserError(e).operation,'page.screenshot');assert.equal(finiteBrowserError(e).locations.length,2)
+ let reads=0;const getters=Object.defineProperties({},Object.fromEntries(['name','message','stack'].map(k=>[k,{get(){reads++;return 'private https://private.invalid/'}}])))
+ assert.deepEqual(finiteBrowserError(getters),{name:'other',locations:[],operation:'unknown',browserErrorCode:'unknown'});assert.equal(reads,0)
+ const native=Object.defineProperties(Error(),{name:{get(){reads++;return 'TimeoutError'}},message:{get(){reads++;return 'private'}}});assert.equal(finiteBrowserError(native).locations.length,0);assert.equal(reads,0)
+ for(const stack of ['Error: /owned/scripts/runtime-env/tunnel-onboarding.mjs:1:2','at /owned/scripts/runtime-env/fake-tunnel-onboarding.mjs:1:2','at /owned/foreign/tunnel-onboarding.mjs:1:2','at https://private.invalid/scripts/runtime-env/tunnel-onboarding.mjs:1:2','at /owned/scripts/runtime-env/tunnel-onboarding.mjs:0:2','at /owned/scripts/runtime-env/tunnel-onboarding.mjs:1000001:2','at /owned/web/tests/tunnel-oidc.spec.js:1:1000001','at /owned/web/tests/tunnel-oidc.spec.js?private=hidden:1:2']){
+  e.stack=stack;assert.deepEqual(finiteBrowserError(e).locations,[]);assert.doesNotMatch(JSON.stringify(finiteBrowserError(e)),/private|hidden|https:/)
+ }
+ e.stack=Array.from({length:12},()=> ' at C:\\owned\\scripts\\runtime-env\\tunnel-onboarding.mjs:186:14').join('\n');assert.equal(finiteBrowserError(e).locations.length,8)
+})
+
+test('actual cold initial page records exact edge launch or login wait and rethrows the same error',async()=>{
+ for(const key of ['a','b'])for(const phase of ['cold-initial-launch','cold-initial-login-wait','cold-initial-login-observation']){
+  const sentinel=Error('locator.waitFor: private login content');sentinel.name='TimeoutError'
+  const h=Object.assign(new TunnelBrowser(),{caseKey:'cold'});let waits=0,observed=0
+  h.launch=async actual=>{assert.equal(actual,key);if(phase==='cold-initial-launch')throw sentinel;return {getByRole:()=>({waitFor:async()=>{waits++;if(phase==='cold-initial-login-wait')throw sentinel}})}}
+  h.observeCold=async()=>{observed++;throw sentinel}
+  await assert.rejects(h.initialColdPage(key),error=>error===sentinel)
+  assert.equal(waits,phase==='cold-initial-launch'?0:1);assert.equal(observed,phase==='cold-initial-login-observation'?1:0)
+  assert.equal(h.attribution.at(-1).pageKey,key+'-application');assert.equal(h.attribution.at(-1).phase,phase)
+  assert.doesNotMatch(JSON.stringify(h.attribution),/private|login content/)
+ }
+ const page={getByRole:()=>({waitFor:async()=>{}})},h=new TunnelBrowser();let observed=0
+ h.launch=async()=>page;h.observeCold=async(key,actual,phase)=>{observed++;assert.equal(actual,page);assert.equal(phase,'first login control visible')}
+ assert.equal(await h.initialColdPage('a'),page);assert.equal(observed,1);assert.deepEqual(h.attribution,[])
 })

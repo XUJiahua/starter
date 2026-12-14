@@ -61,3 +61,16 @@ test('flat release uses only pinned checkout helpers and refuses identical bytes
  await assert.rejects(boundary.origin('source:fetch-trusted','public','source',source),/not pinned source/)
  assert.equal(await fs.stat(join(f.d.build.directory,'source')).then(()=>true,()=>false),false)
 })
+
+test('control download bundle has only two fixed readonly Build-bound files',async t=>{
+ const f=await fixture(t),release=f.d.build.releaseDirectory
+ for(const name of ['starteredge','starteredge-artifact.json']){
+  const bytes='public approved '+name;await fs.writeFile(join(release,name),bytes,{mode:0o644});f.d.build.manifest.files[name]=hash(bytes)
+  const binding={type:'bind',source:join(release,name),target:'/release/'+name,rw:false}
+  await f.materials.binding('starter-control',binding)
+  await assert.rejects(f.materials.binding('starter-a',binding),/unreviewed/)
+  await assert.rejects(f.materials.binding('starter-control',{...binding,rw:true}),/unreviewed/)
+  await fs.appendFile(join(release,name),' changed')
+  await assert.rejects(f.materials.binding('starter-control',binding),/bytes differ from Build/)
+ }
+})

@@ -62,7 +62,9 @@ func TestGatewayTicketSingleUseOwnerHostSessionAndVersion(t *testing.T) {
 	requireError(t, e, ErrGatewayAuthentication)
 	_, e = f.s.AuthorizeGateway(context.Background(), secret, "edge.example")
 	requireError(t, e, identity.ErrUnauthenticated)
-	if _, e = f.s.UpdateApplication(f.alice, "alpha", app.ID, appInput(site, "edge.example"), 1); e != nil {
+	changedTarget := appInput(site, "edge.example")
+	changedTarget.TargetURL = "http://private.example:9090"
+	if _, e = f.s.UpdateApplication(f.alice, "alpha", app.ID, changedTarget, 1); e != nil {
 		t.Fatal(e)
 	}
 	_, e = f.s.AuthorizeGateway(f.alice, secret, "edge.example")

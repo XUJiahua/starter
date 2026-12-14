@@ -1,12 +1,39 @@
 // Acceptance-only observations. Never serialize browser URLs, titles or raw errors.
-const browserOperations=['page.goto','page.waitForURL','page.waitForEvent','locator.click','locator.waitFor','browserContext.waitForEvent']
+import {isNativeError} from 'node:util/types'
+const browserOperations=['page.goto','page.waitForURL','page.waitForEvent','page.screenshot','locator.click','locator.waitFor','browserContext.waitForEvent']
 const browserErrorCodes=new Set(['ERR_ABORTED','ERR_CONNECTION_CLOSED','ERR_CONNECTION_RESET','ERR_CONNECTION_REFUSED','ERR_NAME_NOT_RESOLVED','ERR_TIMED_OUT','ERR_HTTP2_PROTOCOL_ERROR','ERR_SSL_PROTOCOL_ERROR','ERR_CERT_AUTHORITY_INVALID','ERR_CERT_COMMON_NAME_INVALID','ERR_CERT_DATE_INVALID','ERR_NETWORK_CHANGED','ERR_EMPTY_RESPONSE','ERR_HTTP_RESPONSE_CODE_FAILURE','ERR_TOO_MANY_REDIRECTS'])
+const nativeStackGetter=Object.getOwnPropertyDescriptor(new Error(),'stack')?.get
+function errorData(error,key){
+ if(!error||typeof error!=='object')return
+ try{let value=error;for(let depth=0;value&&depth<4;depth++,value=Object.getPrototypeOf(value)){
+  const property=Object.getOwnPropertyDescriptor(value,key)
+  if(property)return Object.hasOwn(property,'value')?property.value:undefined
+ }}catch{/* No custom accessor or string conversion participates in the projection. */}
+}
+function errorStack(error){
+ try{
+  const property=Object.getOwnPropertyDescriptor(error,'stack')
+  if(typeof property?.value==='string')return property.value
+  // Node24 uses a lazy native stack getter. Allow only that exact getter on a
+  // native Error with data-only name/message, never an application accessor.
+  if(nativeStackGetter&&property?.get===nativeStackGetter&&isNativeError(error)&&typeof errorData(error,'name')==='string'&&typeof errorData(error,'message')==='string'){
+   const value=Reflect.apply(nativeStackGetter,error,[]);if(typeof value==='string')return value
+  }
+ }catch{/* A missing or unavailable stack leaves the original error untouched. */}
+ return ''
+}
 export function finiteBrowserError(error){
- const name=['TimeoutError','AssertionError','TypeError','SyntaxError','ReferenceError','Error'].includes(error?.name)?error.name:'other'
- const locations=[...String(error?.stack||'').matchAll(/\b(tunnel-browser\.mjs|tunnel-attribution\.mjs|tunnel-attribution\.spec\.js|application\.spec\.js|tunnel\.spec\.js):(\d+):(\d+)/g)].slice(0,8).map(([,file,line,column])=>({file,line:Number(line),column:Number(column)}))
+ const rawName=errorData(error,'name'),name=['TimeoutError','AssertionError','TypeError','SyntaxError','ReferenceError','Error'].includes(rawName)?rawName:'other',locations=[]
+ for(const rawLine of errorStack(error).slice(0,16384).split(/\r?\n/)){
+  const line=rawLine.replaceAll('\\','/')
+  if(!/^\s*at\s/.test(line)||/https?:\/\/|[?#]/i.test(line))continue
+  const match=/(?:^|[\s(/\\])(?:scripts\/runtime-env\/(tunnel-browser\.mjs|tunnel-onboarding\.mjs|tunnel-attribution\.mjs)|web\/tests\/(tunnel-attribution\.spec\.js|application\.spec\.js|tunnel\.spec\.js|tunnel-oidc\.spec\.js)):(\d{1,7}):(\d{1,7})(?=\)?\s*$)/.exec(line)
+  if(match&&Number(match[3])>0&&Number(match[3])<=1000000&&Number(match[4])>0&&Number(match[4])<=1000000)locations.push({file:match[1]||match[2],line:Number(match[3]),column:Number(match[4])})
+  if(locations.length===8)break
+ }
  // Only the bounded first API error line may identify an operation/code.
  // Call logs, locator text, URLs and arbitrary future codes are never exported.
- const first=typeof error?.message==='string'?error.message.slice(0,512).split(/\r?\n/,1)[0]:''
+ const message=errorData(error,'message'),first=typeof message==='string'?message.slice(0,512).split(/\r?\n/,1)[0]:''
  const operation=browserOperations.find(value=>first.startsWith(value+':'))||'unknown'
  const detail=operation==='unknown'?'':first.slice(operation.length+1).trimStart()
  const code=/^net::(ERR_[A-Z0-9_]+)(?=\s|$)/.exec(detail)?.[1]
