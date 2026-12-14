@@ -566,3 +566,87 @@ test('admission release requires descriptor exact Source Build platform toolchai
  }
  delete manifest.files['starteredge-artifact.json'];await write(path,manifest);await assert.rejects(loadArtifact(path),/inventory missing starteredge-artifact.json/)
 })
+
+test('retention control copies the real static envelope without changing any release identity or bytes',async t=>{
+ const {copyRetentionCandidate}=await import('./runtime-env/retention-control.mjs'),{loadArtifact}=await import('./runtime-env/artifact.mjs'),{write}=await import('./runtime-env/core.mjs')
+ const p=await temp(t),release=join(p,'original');await fs.mkdir(release)
+ const files=['contracts/advanced/tunnel.json','server/internal/starter/tunnel/agentartifact/bundle.go'].map(path=>({path,mode:420,size:1,sha256:'0'.repeat(64)}))
+ const source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files,sourceHash:hash(JSON.stringify(files))}
+ const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222'
+ const manifest={format:'starter-release/v1',revision:source.commit,sourceDateEpoch:1,buildId:id,sourceHash:source.sourceHash,toolchain:{go:'go version go1.27.2 linux/amd64'},files:{},modes:{}}
+ const info={revision:source.commit,sourceHash:source.sourceHash,buildId:id,goos:'linux',goarch:'amd64',protocol:'starter-tunnel/1',capability:'starter-edge-admission/1'}
+ const binary=Buffer.from('unit metadata fixture only; no binary execution or ELF/runtime claim')
+ const put=async(name,value)=>{const b=Buffer.isBuffer(value)?value:typeof value==='object'?JSON.stringify(value):value;await fs.writeFile(join(release,name),b);const mode=['starterd','starterctl','starteredge'].includes(name)?0o755:0o644;await fs.chmod(join(release,name),mode);manifest.files[name]=hash(b);manifest.modes[name]=mode}
+ for(const name of ['starterd','starterctl','assets.json','runtime-grants.sql','e2e-fixture.py','starter_fixture.py','tunnel.json','tunnel-grants.sql','tunnel-control.example.json','tunnel-edge.example.json'])await put(name,'unit fixture')
+ await put('source.json',source);await put('starteredge',binary);await put('starteredge-version.json',{command:'starteredge',...info});await put('starteredge-artifact.json',{format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:'go1.27.2',size:binary.length,sha256:hash(binary)})
+ await write(join(release,'manifest.json'),manifest)
+ const original=await loadArtifact(join(release,'manifest.json')),root=join(p,'target'),d={root,build:{...original,buildId:other}}
+ const before={};for(const name of await fs.readdir(release))before[name]={hash:hash(await fs.readFile(join(release,name))),mode:(await fs.stat(join(release,name))).mode&0o777}
+ const copied=await copyRetentionCandidate(d,original)
+ assert.equal(copied.buildId,id);assert.equal(copied.artifactSHA256,original.artifactSHA256);assert.deepEqual(copied.manifest,original.manifest)
+ for(const [name,expected] of Object.entries(before)){
+  assert.equal(hash(await fs.readFile(join(release,name))),expected.hash)
+  assert.equal(hash(await fs.readFile(join(copied.releaseDirectory,name))),expected.hash)
+  assert.equal((await fs.stat(join(release,name))).mode&0o777,expected.mode)
+ }
+ await assert.rejects(copyRetentionCandidate(d,original),{code:'EEXIST'})
+ await assert.rejects(copyRetentionCandidate({...d,build:{...d.build,buildId:id}},original))
+ await assert.rejects(copyRetentionCandidate({...d,build:{...d.build,source:{...source,sourceHash:'b'.repeat(64)}}},original))
+})
+
+function retentionRouteFixture(){
+ const ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333','44444444-4444-4444-8444-444444444444','55555555-5555-4555-8555-555555555555']
+ const source={commit:'a'.repeat(40),sourceHash:'b'.repeat(64),dirty:false},good={buildId:ids[0],source,artifactSHA256:'c'.repeat(64)},candidate={buildId:ids[1],source,artifactSHA256:'d'.repeat(64)}
+ const target={instanceId:ids[2],allocationId:ids[3],managerId:ids[4],mode:'test',targetKind:'artifact',state:'ready',readiness:{local:'ready'},slot:31601,origins:{local:'http://127.0.0.1:31601'},build:good,activeBuildId:good.buildId}
+ const peer={...target,instanceId:ids[3],allocationId:ids[2],slot:31602,origins:{local:'http://127.0.0.1:31602'}}
+ const calls=[]
+ class RecordingProbe {async probe(d,b){calls.push({instance:d.instanceId,allocation:d.allocationId,origin:d.origins.local,build:b.buildId});return 'unit-only-ready'}}
+ return {manager:new RecordingProbe(),target,peer,candidate,calls}
+}
+test('retention control routes only the exact target candidate through the original probe and restores its method',async()=>{
+ const {withOwnedPeerProbe}=await import('./runtime-env/retention-control.mjs'),f=retentionRouteFixture(),original=f.manager.probe
+ const other={...f.target,instanceId:f.peer.instanceId,allocationId:f.peer.allocationId}
+ const another={...f.candidate,buildId:f.target.instanceId}
+ const proof=await withOwnedPeerProbe(f.manager,f.target,f.candidate,f.peer,async()=>{
+  await f.manager.probe(f.target,f.candidate)
+  await f.manager.probe(f.target,f.target.build)
+  await f.manager.probe(other,f.candidate)
+  await f.manager.probe(f.target,another)
+ })
+ assert.deepEqual(proof,{candidateProbes:1,rollbackProbes:1,methodRestored:true})
+ assert.deepEqual(f.calls.map(c=>c.origin),[f.peer.origins.local,f.peer.origins.local,f.target.origins.local,f.target.origins.local,f.target.origins.local])
+ assert.equal(f.calls[1].instance,f.target.instanceId);assert.equal(f.calls[1].allocation,f.target.allocationId)
+ assert.equal(f.calls[1].build,f.candidate.buildId);assert.equal(f.manager.probe,original);assert.equal(Object.hasOwn(f.manager,'probe'),false)
+ await f.manager.probe(f.target,f.candidate);assert.equal(f.calls.at(-1).origin,f.target.origins.local)
+})
+test('retention control rejects unowned or unavailable peer and restores after every operation failure',async()=>{
+ const {withOwnedPeerProbe}=await import('./runtime-env/retention-control.mjs')
+ for(const edit of [f=>{f.peer.managerId=f.peer.instanceId},f=>{f.peer.instanceId=f.target.instanceId},f=>{f.peer.allocationId=f.target.allocationId},f=>{f.peer.origins.local='http://outside.example'},f=>{f.peer.origins.local+='?context=forged'},f=>{f.peer.state='stopped'},f=>{f.peer.readiness.local='failed'},f=>{f.peer.build={...f.peer.build,source:{...f.peer.build.source,sourceHash:'e'.repeat(64)}}},f=>{f.candidate.buildId=f.target.build.buildId}]){
+  const f=retentionRouteFixture(),original=f.manager.probe;edit(f)
+  await assert.rejects(withOwnedPeerProbe(f.manager,f.target,f.candidate,f.peer,async()=>assert.fail('must not run')))
+  assert.equal(f.manager.probe,original);assert.equal(Object.hasOwn(f.manager,'probe'),false);assert.equal(f.calls.length,0)
+ }
+ for(const routeFirst of [false,true]){
+  const f=retentionRouteFixture(),original=f.manager.probe,error=Error('unit operation failure, never runtime proof')
+  await assert.rejects(withOwnedPeerProbe(f.manager,f.target,f.candidate,f.peer,async()=>{if(routeFirst)await f.manager.probe(f.target,f.candidate);throw error}),e=>e===error)
+  assert.equal(f.manager.probe,original);assert.equal(Object.hasOwn(f.manager,'probe'),false)
+ }
+ for(const mode of ['no-probe','no-rollback']){
+  const f=retentionRouteFixture(),original=f.manager.probe
+  await assert.rejects(withOwnedPeerProbe(f.manager,f.target,f.candidate,f.peer,async()=>{if(mode==='no-rollback')await f.manager.probe(f.target,f.candidate)}),/probe was not reached|rollback did not use/)
+  assert.equal(f.manager.probe,original);assert.equal(Object.hasOwn(f.manager,'probe'),false)
+ }
+ {
+  const f=retentionRouteFixture(),error=Error('unit peer availability failure')
+  class UnavailablePeer {async probe(){throw error}}
+  f.manager=new UnavailablePeer();const original=f.manager.probe
+  await assert.rejects(withOwnedPeerProbe(f.manager,f.target,f.candidate,f.peer,async()=>assert.fail('unavailable peer')),e=>e===error)
+  assert.equal(f.manager.probe,original);assert.equal(Object.hasOwn(f.manager,'probe'),false)
+ }
+ const f=retentionRouteFixture(),original=f.manager.probe
+ await assert.rejects(withOwnedPeerProbe(f.manager,f.target,f.candidate,f.peer,async()=>{
+  await assert.rejects(withOwnedPeerProbe(f.manager,f.target,f.candidate,f.peer,async()=>assert.fail('nested injection must not run')),/override already present/)
+  for(let i=0;i<121;i++)await f.manager.probe(f.target,f.candidate)
+ }),/finite candidate probe budget/)
+ assert.equal(f.manager.probe,original);assert.equal(Object.hasOwn(f.manager,'probe'),false)
+})

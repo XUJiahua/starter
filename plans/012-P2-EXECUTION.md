@@ -1109,3 +1109,38 @@ selector由受控transport注入等价私有schema查询结果，不称跑了完
 拒绝、全行payload hash、approval变化破坏恢复相等及default-off列表；原delivery
 CI stage前加该单位命令，不改job/selector/原drill/门禁或分母。单位5/5和实际PG
 facts对照绿；不是新candidate完整验收。无生产权限/DDL或业务source更改。
+
+### retention 真实错身份 probe（第三独立实质增量）
+
+原5be loadArtifact+原negative helper在owned copy真实复现exact descriptor提前拒绝，
+refresh调用0；合法输入正例过，bytes/modes不变且copy精确清理。同5be fullCI大包
+下载一次unexpected EOF，未重试；用既有240合法产物作函数输入（两driver文件240..
+5be字节相同），不算5be release/运行验收。已有PREVIEW-R1 S1要求真实运行candidate
+launch/probe失败、rollback、7日保留/expiry、raw SHA和晚退DockerFinishedAt，未要求
+故障必须为stale binary；历史旧故障实测记录不改，当前明确换为真实owned peer错
+身份响应。初拟“同旧ID换starterd”会撞既有image immutable SHA绑定，已否决且未
+实现，不改删旧cache/label绕过。
+
+实现：初始真实shared Build与当前真实refresh Build同Source、不同ID。候选私有
+copy保持初始release/manifest/version/stamp/descriptor/hash/UUID字节完全不变，复用
+原合法image。除本目标有意暂留的previous引用外，其他live引用拒绝；copy目录已在
+则拒绝覆盖。peer从本manager重新select、另实例/另allocation、同good Build与Source、
+ready正例先由原probe实测。仅当前manager实例临时override probe，精确目标+candidate
+才令原真实probe请求peer origin，同时仍以目标instance/candidate验证响应；其它
+目标/candidate和rollback用原probe。固定loopback origin/原slot/owned UUID/no TLS
+有限profile、原120次上界不增加；不伪造HTTP/直接throw故障或加生产hook。重复override
+拒绝，operation任何失败finally删除实例override恢复原method；必须真到candidate和
+rollback probe两阶段才可能通过。peer原finally仍覆盖，helper完成后精确关闭。
+
+所有原P2-S1 runtime事件/实际container/phase probe/仍运行exitCode-null、rollback、
+再refresh释放previous、under7days/source+release保留、8日expiry collect、raw hashes
+与晚退DockerFinishedAt断言原样保留。image/cache无手工变更，普通expiry GC仍按原
+identity/reference规则工作。新fault与路由次数仅记录该通过控制的有限元数据。
+
+单位3/3：静态admission envelope完整复制无字节/mode/身份改动、原loader接受且
+已有目录/同ID/异Source拒；精确路由与其它目标/candidate/rollback不受污染，结束
+原method仍可用；foreign/unready/坏origin/同owner身份不符拒，operation两失败时机/
+peer不可用/无真实probe/无rollback/嵌套override/原120上界均拒并恢复。静态单位使用
+明示非可执行metadata fixture，不叫真实ELF/Build或runtime通过。原production probe/
+artifact/image cache/manager/预算/权限/schema均不改。当前无新build/Docker服务/
+browser/native/PG/CI，全套/真实integration留新固定源审后必要验收。
