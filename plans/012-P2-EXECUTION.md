@@ -1257,3 +1257,320 @@ private checkout/artifact路径拒绝回归3/3，node语法/diff绿。Node24.22.
 已证明该夹具的确定mode缺陷及其红绿；原CI未导出具体subtest/断言，仍不声称解释
 所有preview失败或恢复旧私有日志。cold原未知保留；本增量固定后待独立review与
 新HEAD适用最终验收，当前不push、不跑全套，不挪986已完成结果。
+
+## 2b196 后：完整 case 与镜像准备的有限失败反馈
+
+固定2b196的显式PG完整本地验收成功；完整CI49264255914的core10/11、OIDC8/9与
+strictTLS准备失败仍阻塞gate。本机同批制品单例获得onboarding:186 screenshot10s
+真实红、cold未复现；随后唯一实际页面overlay首张1903ms成功即停止，无前台/viewport
+后继对照，不是修复或原case验收。旧来源和私有receipt保留，不追溯归因。
+
+本批scope/AC：只补P2-09、AC69/70的既有安全反馈，不改产品、schema、permission、
+身份或资源权限。原UI/cold完整case通过现有TunnelBrowser的局部生命周期方法捕获
+首错，将recordFailure的有限结果写入普通attribution并原样重抛；report/close仍执行，
+其次生失败也令case失败，且不覆盖首错。有限投影补明确screenshot API及遗漏的两个
+固定源文件，限制行列/数量，拒绝任意文本、URL、伪文件和自定义getter。cold初始
+launch与login按钮等待分别记录A/B明确阶段；不扩大results通用解析器。
+
+镜像准备保持原digest、prepare opt-in、inspect→pull→inspect顺序、15s/120s
+AbortSignal、预算和原Error/cause/CLI退出。只将真实失败对象关联到固定imageKey、
+pull或post-pull-inspect操作、由真实signal/DOMException/有界exit证明的有限outcome；
+未知仍unknown，不从message猜timeout，不发布命令、路径、stderr或私有image日志。
+复用原JSON失败出口，不新增runner、manager或报告平台。原core11/OIDC9、180s、
+retry0及每张截图10s不变，不改截图/认证/字体/等待行为。
+
+本批编号子AC：P2-FB01完整case首错恒等、普通attribution及report/close次生失败；
+P2-FB02固定文件/operation与有界位置、拒绝任意文本/URL/自定义getter；P2-FB03
+冷启动A/B初始launch/等待/观察的准确阶段；P2-FB04镜像pull/后置inspect及实际
+timeout/cancel/exit的有限证明、原执行次数/deadline/Error/cause/成功合同不变。
+
+开发权限矩阵：仅读写本worktree上述测试/反馈模块与本任务私有日志；Node单位只用
+execute stub和owned TempDir，不调用Docker/宿主root、真实budget聚合、PG、browser、
+native、build或CI。资源预算仍>=5GiB持久空闲/<=8GiB scratch，不调高。变更后按严格
+影响矩阵仍需最终完整local+显式PG及fullCI/gate；本开发阶段只运行受影响的
+`node --test scripts/tunnel-attribution.test.mjs`、local-verification中明确镜像preflight
+name选择、相关node语法与`git diff --check`，实际producer的错误恒等/次生异常/安全
+负例先红后绿。一个集中clean实质commit交原两轴增量审，不push。
+
+停止条件与后继次数：本批无真实环境运行。审后若父另安排，仅一次既有诊断
+`ci-lanes: tunnel,tunnel-oidc,strict-tls`（原release依赖、完整原分母），非merge证据；
+unknown/准备失败即停，不自动加字段或再跑。只有具体红才能进入因果修复；收敛
+final HEAD再按授权完整验收。P1/PR55/旧human六容器与36929入口均不操作；旧nested、
+R3、截图/cold/strictTLS未知边界不因此关闭。
+
+实际开发结果：新增完整case/finite/cold初始阶段4项先在旧producer上全部红（缺
+生命周期方法、screenshot/file投影）；镜像新增2项在旧producer上2/2红。集中修复后
+`node --test scripts/tunnel-attribution.test.mjs` 19/19绿，包含真实普通report文件、
+capture/report/close/发布失败、首Error恒等、getter读取0、URL/伪文件/行列上限。
+`node --test --test-name-pattern='preflight requires only images|image preparation
+feedback|image feedback rejects' scripts/local-verification.test.mjs` 4/4绿；execute
+stub真实走原inspect/pull/后置inspect，核各分支调用次数和原15s/120s信号、实际
+DOMException/abort signal而非message、exit范围/未知getter/未知镜像、原cause与
+wrapper无exitCode、原无identity拒绝和成功结果。未运行该文件其它budget类测试。
+
+7个受影响JS/MJS的`node --check`、web中`corepack pnpm exec eslint
+tests/tunnel.spec.js tests/tunnel-oidc.spec.js`及`git diff --check`均成功。Node24.22.0，
+日志仅本任务私有feedback-repair目录0600；owned TempDir由原t.after清理。0真实
+Docker/PG/browser/native/build/CI/fullverify，未改变产品行为或关闭历史根因。本源
+仍需父安排原两轴增量源码复查，允许的后继诊断CI必须另获具体启动安排。
+
+## P2 正式接入体验实现（独立集成增量）
+
+最新fetch main ca4d3efc832b07b45345a1a7ff9ade6392b1e829（较已知871554只增加PR56
+体验交付规则，无新产品代码）。从该main创建feat/tunnel-onboarding-experience，
+显式no-ff合入冻结09dce00e913392aacb1f23bf2265825d9578eed5，集成基线
+f228abebeaaa630934db0aec58d7f18ed5c8244f；无冲突，不改P1/P2历史，不合并GitHub PR。
+后续review范围仅此integrationBase..UIHEAD。视觉/交互基准为独立原型de767421，
+父/root已实际图与流程内部体验review通过；该原型只内存，不是正式产品运行证据。
+
+主任务：新建应用→保存配置→概览/继续三步→下载与本机准备→注册与连接→指定验证
+→概览打开应用→返回/修改。首次、进行中、已接入、故障、缺权限、结果未知分别有
+状态与下一步。experience owner仍父/root；实施者先自查真实页面与图片，再父亲自
+走查及独立review，不能以截图存在或CI代替体验结论。
+
+Scope仅onboarding.vue、OnboardingSteps.vue、tunnel.css，必要的现有展示组件小适配，
+原tunnel-onboarding driver/原UI spec/受影响既有state tests、012及必要维护说明。
+不拷原型HTML/模拟bool；不改backend/API/auth/permission/DDL/Go/deps/工具链/CI选择器/
+超时/预算，不新工作流框架或全站chrome。技术与安装信息可收纳但不可删能力。
+权限矩阵不变：setup读需关联read；新建/编辑各自create/update；准备artifact；
+材料及注册记录credential；verify及全集read/probe；详细diagnostics+read；打开
+connect，各自服务器查权。无artifact的registrar可明确确认同事准备，无额外授予。
+Schema/迁移/API变更0；不加后端ready字段。
+
+UX01正式：限宽新建→保存概览→继续三步→真实验证→打开/返回；末动作纯导航。
+UX02正式：agentStatus实时主来源；注册/在线/准入/目标验证和诊断分开，未取新诊断
+只能标本次验证时可达/尚未核对，读失败/无权不能伪造失败或绿色；版本/状态/目标
+修订变更撤旧目标facts，改名保留proof，目标修改重新验证。
+UX03正式：已接入默认概览；编辑显式drawer；平台/Source/Build/SHA/size/安装命令
+按需展开且可复制原值，配置/CA/ACL入口不缺。PageContainer/StatusBadge/既有token。
+UX04正式：same-fingerprint后台refresh不adopt现有草稿；operation归属独立于读取seq，
+保session/view/revision快照；create unknown原request幂等GET，PATCH unknown显式重读；
+取消先核对不重放。概览/向导切换不卸载控制器，CIDR/手动确认/unknown保留。材料
+关闭/权限/退出/epoch同步清秘密。drawer dirty确认/版本冲突/焦点返回与前后步聚焦。
+UX05正式：实际1440/390/320长内容/键盘/底部/图片亲看，不仅assert；父看真实新页。
+UX06正式：真实API/真实权限/真实WSS，不把原型数据或旧artifact当新源；记录精确
+Source/Build、原fixture网络边界与人验loopbackHTTPS差异。
+UX07正式：独立新preview/allocation/端口，排除40351/42781/33401/36929；源码和体验
+收敛前不push/CI/fullgate。当前目标为可运行可review增量+原UI定向结果+新真实预览；
+后续父走查/独立源码review后固定候选再完整localPG+fullCI/gate，不冒P2全部已通过。
+
+验证入口：复用原Node24/pnpm10.34.8依赖，受影响state/ESLint/SFC或web build先反馈；
+布局/API收敛固定clean开发candidate后仅必要一次同源受管preview build与原core UI
+case5a8fe03a3184b72f755e-d5d5595a246cc7e9ba2a（core11/OIDC9、180s/retry0、截图10s
+原值）。driver先按可见用户动作打开编辑/准备，再断言；保heldResponse后台竞争、
+unknownPATCH/原request、单次mutation、互补persona/故障B/真实准入访问及三宽截图。
+预算仍>=5GiB持久空闲/<=8GiB scratch，原manager/owner方式，新owned资源精确清理，
+人验preview保留并提供stop。失败先本机私有首错，不猜auth或盲全套；不新增观察平台。
+最终矩阵因运行UI/case变化选严格完整本地+显式PG/适用专项/fullCI，此阶段暂不执行。
+旧截图/cold/strictTLS环境及R3/nested未知均原归属，不称本次改版修复其原因。
+
+正式UI开发检查：独立worktree为tunnel-onboarding-experience-implementation，
+现有依赖通过只读node_modules链接复用（锁文件不变、不修改共享包）；Vue SFC两页
+编译、受影响ESLint、node脚本语法、diff检查成功。开发web生产构建exit0；随后
+setup未知结果显示细化由SFC/状态回归核对，尚不冒同源release成功。现有
+page-read-failure回归追加实际SFC script+真实Vue响应性7项（非浏览器/授权证明），
+连原4项+真实CIDR/CSS2项共13/13，核权威准入不要求credential、不凭在线生成可达、
+验证即时/纯导航/草稿、版本/状态/目标失效与改名保留、失败读与unknown、operation
+busy归属、精确B不fallbackA及setup PATCH未知锁。原session8项此前受影响检查亦绿。
+
+现有driver保留原case/分母/180s/retry0/10s截图；明确打开编辑、准备和SHA原值
+披露后再断言。模态编辑背景链接不可操作，dirty路由守卫改由真实浏览器Back触发，
+仍要求继续编辑后路由/输入不变，不使用evaluate改DOM或绕过守卫。后台权限刷新、
+heldResponse、未知PATCH单次提交、互补persona、故障B、授权停用后准入与实际访问
+原oracle保留；成功保存关闭抽屉，检查busy转为关闭后编辑入口重新可用。
+
+本轮新私有根/tmp/starter-tunnel-ux-w5msxt7j，state/build/reports分别0700，
+environment0600，disk原budget-only已过（>=5GiB/<=8GiB不变），不复用旧manager。
+开发候选固定后才用原preview build→原core UI单例；该轮新Source/Build、原始私有
+日志及资源清理将写本根既有结果，未知首错先最小诊断，不自动全套/CI。新人工预览
+仅新allocation/loopbackHTTPS，原40351/42781/33401/36929保护不变。
+
+062d首次同源release成功（ec72ffe7，Source585e981a），首次UI准备因新manager无
+签名browser包失败，0case/清理成功；复用既有prepare-browser-apt --from固定已签名
+包并重验signature/hash，旧缓存只读。本任务失败前置留下的空700 cache目录先核
+owner/nonlink/无ready/空后rmdir（不清共享缓存）；随后包准备通过，源码/制品未变。
+原UI实际首轮执行红，清理成功：unknown PATCH后模态抽屉让全局“刷新权限”在背景
+不可操作，backgroundRefresh等不到capabilities响应（helper:175/30）。这是新模态
+恢复入口的真实接缝，不能归因认证或旧截图。最小修复仅在本页drawer unavailable
+区域提供既有refreshContext的显式按钮（有限error、保留输入、不重放mutation），
+driver从当前具名dialog内点击该实际入口，原单次提交/权限refresh检查不减。
+不修改context/auth/API或超时；补实际本页恢复函数低成本回归后固定后继源再构建。
+旧062d红与0case前置独立保留，不能挪用为新HEAD通过。
+
+模态恢复入口修复的实际回归：受影响ESLint通过；page-read-failure实际producer
+12/12（原4+本次8）通过，新增恢复函数只调用既有上下文refresh、不改draft、不
+重放写，失败仍有限error。下一开发候选再次冻结后仅同源release+原UI单例必要复验，
+不以原062d构建覆盖后继源码，不触发full/CI。前轮run6e003d9e已清理成功，首个
+runb1112e2e为签名包准备0case；包准备的空目录拒绝与显式修正归环境，不归产品。
+
+7f64同源release成功（f1ece83e，Sourcef8d1dd60），原case实际红且清理成功；modal
+内权限恢复/未知PATCH及原幂等/实际前半链已绿。后台draft两个子断言红及后继站点
+selectOption首错不能按用例名归因。新owned真实preview（暂为诊断7f64）同制品
+已真实seed/注册/准入；1440、320、320 forced实际held刷新均未复现字段缺失，
+不据此修业务。秒级真实“打开→取消→旧helper”明确复现：关闭动画仍visible，
+旧helper返回但动画结束没有editor；同页改为真实点击修改入口则实际打开。只修
+driver误认关闭DOM为打开的准备前置，不加sleep/超时/重试。
+
+另原case calllog精确为select已启用但did not find some options；h.ui创建19
+分页站点，服务按UUID排序仅首20，不能假设特定A一直在列表。driver改从既有
+站点详情“在此站点接入应用”真实入口获取独立查权的明确站点（现有getSite路径
+会加入可见选择），首轮仍显式清空→选择以保held select测试，reload后再次清空
+确保原原子新建站点/设备断言不变。无广域list/后端分页改动/参数授权或负例删减；
+不追溯宣称旧R3/历史CI同因。
+
+本批状态回归还证实两实际SFC接缝：material核对只返回注册记录，第二个连接读取
+挂起期间曾短暂复用旧admitted；用真实await barrier先红，改为等当前agentStatus
+才恢复当前状态。新verify失败、版本未变时原成功targetObservation曾残留，先红
+后在新verify或本应用diag开始时撤旧观察；权威准入仍以GET状态为准，不新增ready。
+这两个是UI表示/操作一致性修复，绝不改backend/admission/权限。集中三类修正后
+再固定候选做必要同源构建/原case，不盲全套或CI；7f64诊断preview不是最终交付。
+
+与该站点前置相关的实际load单位还复现：背景首20目录替换会丢掉已经明确读取并
+选中的站点option（fields.siteId仍有值）。本页仅保留该既读行作已选草稿，未增加
+任何查询/列表范围；最终保存仍原parentVersion和服务端实时查权。readonly snapshot
+不是准入证明，权限变更仍旧view/tenant guard清除。先红→绿，帮助说明标当前草稿。
+不靠增大list limit/给未读ID编选项来换测试绿。新回归与前述短浏览器对照独立记录，
+历史R3仍不追溯归因。
+
+集中修复后的低成本结果：受影响ESLint、JS语法/diff通过，实际producer状态/CSS
+18/18通过（含前述两个状态先红后绿、关闭动画helper实际调用、背景目录选择草稿
+先红后绿）。真实浏览器短对照diagnose-closing在同一7f64实际页面得到关闭中
+visible=true→旧helper返回→结束无editor，正确点击重新打开；不是synthetic页面
+或修改业务DOM。该诊断preview仅7f64，将精确退役后保留其私有结果/截图；后继
+新preview必须新Source/Build/allocation，不覆盖任何用户既有验收入口。
+
+4bd正式UI独立双轴审查未通过，去重四项P2阻断，本批集中修复而非逐项构建：
+UX-R1：409后原生表单提交仍可到editSetup；所有提交入口共同检查conflict，只有
+显式读取当前配置成功才解除，不改变双version/unknown/dirty/operation归属。
+UX-R2：步骤顶栏不能在child unknown或setup unknown时显示旧在线/准入为当前事实；
+与概览共用可靠状态判定，未知表述为待核对，不假造离线。
+UX-R3：verify已返回有限结果后，权威agentStatus读失败必须撤旧当前准入；保留
+合法failureApplicationId B及交接/独立诊断约束，不把读失败丢成旧成功或重放写入。
+UX-R4：agentStatus与artifact preparation读取分别处理；准备读取失败不能否定
+刚成功读取的当前准入，也不能补artifact/credential/connect等独立权限。
+对应正式UX02/04与原P1恢复、P2全目标集诊断AC；权限矩阵和schema影响均0，允许
+改动仅现有两Vue页、实际SFC状态测试及此记录。原错误/取消/epoch/迟到响应防护、
+资源预算、core11/OIDC9/180s/retry0/截图10s不变。使用已读MWG forms指南，保留
+原生form语义与独立提交防护。本批先实际SFC红→绿，再受影响ESLint/SFC/diff；不跑
+新browser/case/build/PG/fullverify/CI、不push，固定一个实质commit供4bd..新HEAD
+增量复查。完整最终验收仍按严格矩阵后续安排，低成本结果不冒浏览器/授权通过。
+
+现有唯一4bd人验attempt已自然完成：真实登录、下载SHA、配置/复制fallback、注册
+核对、指定验证、诊断、实际目标200/1024bytes和390/320长内容通过；浏览器已关闭，
+新环境43629保留运行。已亲看当前1440概览及390/320截图，主次/长地址换行可用；
+它仍运行4bd并具有上述已知问题，不刷新或销毁、不用它代替后继源码验收。原core
+36子step通过而首1440/fullPage截图10s红的整case仍failed，其他历史红分别保留。
+
+同批父亲看4bd三宽图后补充保存回执矛盾：成功保存仅显示“配置已保存。”，未确认
+上线/可达提示留给权威事实与未完成面板；不用历史notice冒动态状态，不新增机制。
+四项修复的实际SFC反馈：原4bd+新增六条回归，单文件22项中原16绿/新增6红，分别
+为原生入口未disabled、实际submit在conflict仍写、步骤顶栏unknown仍显示当前状态、
+verify后GET404/503保留旧准入、准备503撤掉成功状态。不是浏览器Enter证明。
+修复后单文件24/24，加原CSS2/2共26/26；另两条核verify后权威读barrier期间立即
+撤旧准入、取消后迟到读取不能复活proof且不重放mutation，以及GET失败后有限B
+仍可按独立diagnostics权限诊断、失权拒绝且不fallbackA。成功读取当前状态与安装
+准备分支独立；GET失败不把已返回verify有限结果当未执行或丢掉B。若verify返回
+通过而当前状态未核对，其回执只描述“本次验证返回通过”，不宣称当前连接已准入。
+409后直接submit及原生提交入口都阻断；显式reload失败仍保留conflict和输入，读取
+成功才采用新双version解除，之后提交只一次。现有取消/own/session/revision防护不减。
+受影响ESLint、两页真实SFC script/template compile、JS语法、diff检查通过。最初
+测试编辑的路径/字符串准备错误在实际红例前纠正，不计产品红；实际红日志为后继
+有效22项（16pass/6fail）。reviewer原单文件16/16与实施者此前16+CSS2=18口径分开，
+不合并独立review计数。本批未新跑case/browser/build/PG/full/CI，不push，4bd人验
+43629保持原Source/Build；后继源需增量复审与另行必要真实验证，不挪4bd通过证据。
+
+56b增量复审原四触发及notice关闭，但新增/遗漏三项P2，当前批集中修复：
+UX-R5：同步保存notice的原driver两处精确用户文案消费者，rg查旧字串，不改业务
+oracle/时间/分母，不靠昂贵case发现静态契约不一致。
+UX-R6：create与PATCH冲突恢复分开。create409后显式核原request是否已保存，再读
+当前批准entry/所选site和单Agent版本；确认不存在且全部读取成功才允许用户主动
+再提交。title/target/选择/原requestID保留，不自动mutation；读失败/选择改变/epoch
+失效不解除。若原request已有记录，保留草稿并给显式打开该已存接入的路径，禁止
+再次create；PATCH仍仅显式reload成功采用当前双version，不改原unknown恢复合同。
+UX-R7：已确认verify POST有限回执与当前连接proof分离。后续读取取消不得清掉
+同一session/view/目标和Agent版本下的失败B；取消已知POST后的读取与POST本身
+未知分别提示。当前准入仍须权威状态，不保旧proof；B独立读取/诊断不fallbackA。
+新verify、目标/Agent/approval版本和会话/视图边界清旧有限回执，不能无限保留。
+权限矩阵/API/schema均不变，允许现有两Vue页、原driver的两个文案消费者、实际SFC
+测试与此记录。先低成本实际SFC红→绿/语法/lint/SFC/diff；本批无build/browser/case/
+PG/full/CI/push，无新资源或框架，固定一个56b..新HEAD实质commit供原两轴复查。
+43629仍4bd不刷新，原36子step绿/整case截图红与全部旧preview/P1分别保持。
+
+本批实际反馈：56b原脚本+加强/新增actualSFC与文案消费者共35项，27pass/8fail：
+取消后B丢失、旧notice两处等待、新建冲突不能显式核对依赖、两种迟到边界、已有
+原请求覆盖草稿、session/view有限回执未清。首轮新增barrier等待原实现根本不会
+调用的site读取，已精确停本次owned Node父/子（非产品运行），改为race实际核对
+调用与原函数结束：缺读取立即明确红、不引sleep/业务timeout；上述35项红为修正
+后的有效完整结果，0cancel。无浏览器/资源运行。
+修复后actualSFC/消费者41/41+原CSS2/2=43/43。覆盖：create409原requestID不变，
+GET404只表示当前可见未找到；成功核entry/site/单Agent当前版本后保留全部输入和
+dirty，只有用户再点保存才mutation。request/entry/site/agent读取失败不解锁，换
+选择/epoch迟到不改草稿和版本，入口不可用/设备已替换拒绝；找到原请求则保留
+输入/锁，提供原setup显式链接（原dirty导航确认），不直接adopt或重复create。
+PATCH原reload恢复不变。driver仅两精确notice同步，rg scripts/web源码和测试旧
+notice=0，原标题/等待/业务断言/分母不变，不以静态单位冒实际case通过。
+有限verify回执与proof分别失效：已知POST先读取有限B的当前可见元数据，再读
+连接状态；取消后续读为verify-status，取消尚未返回的POST仍verify未知。B保持
+原独立诊断权限，不因当前连接未核对改A；仅GET核对不重放POST。新verify真正
+开始时清旧回执，目标/设备/approval版本、tenant/principal/setup与session/view
+边界同步清B，迟到响应不能再挂回。unknown/statusReady只撤当前proof和可达观察，
+不清同一安全版本已返回的有限回执。无新后端ready/权限/接口或通用workflow。
+受影响两Vue+实际SFC测试ESLint通过，两页script/template编译通过，driver/state
+JS语法和diff通过。driver不在web ESLint适用范围（首次命令明确ignored warning，
+未计driver lint通过）；driver改动仅两个字符串并做语法/精确消费者回归。本批无
+新build/browser/case/PG/full/CI/push；新源码仅供56b..后继HEAD独立增量复查，
+所有4bd preview/旧human/P1与原截图/其它历史失败归属均不变。
+
+461最终完整验收已自然结束：本地显式ownedPG完整verify一次exit0、PG/source
+exactcleanup success；同源fullCI49326384768原cold B edge-persona-callback的
+locator.waitFor超时阻塞gate。后继最短原persona链在明确Docker Hub匿名postgres
+pull授权EOF环境恢复后仅执行一次，helper绿即停NOT REPRODUCED、全清理，不改
+认证/路由，不用本机绿关闭CI历史。下一批仅补既有失败现场接缝，原验收记录不改。
+
+本批scope/AC UX-D01：prepareEdgePersonas仅保当前edge page/key，SSO点击前限定
+观察此页exact origin的GET /api/starter/me、/api/starter/capabilities，最多8条，
+仅相对时间/整数status/finished/failed，不读headers/body、不发新GET。成功不加
+页面读取或业务动作，finally卸监听。UX-D02：原catch在context.close前一次<=1s
+只读snapshot，复用viewObservation/routeClass，有限origin/path/hash类别、ready
+枚举、工作台/账号heading可见布尔与有限alert数；失败/超时明确unavailable，不
+造false事实，不输出rawURL/query/hash/HTML/locator/stack正文。UX-D03：原Error
+恒等抛出、原close/首错归属保持；采集次生错不替首错，普通report可见有界输出。
+新有限路径只精确tunnel-personas.mjs，不泛改results parser/快照平台。判别预测仅
+为：仍idp/callback/login→回调未完成；已应用但精确context GET未完成/非2xx→读取
+缺口；其它route/account heading→已提交其它SPA视图。尚无因果结论。
+允许现有personas/attribution最小接缝、原Node安全测试和012；权限/API/schema均0。
+原9/180s/retry0/10s/URL与heading等待、前台/字体/网络资源/认证均不变；仅开发
+producer Node安全红→绿/语法/diff，不运行browser/镜像预检/budget/build/full/CI。
+固定一个clean实质commit，ci-lanes:tunnel-oidc仅供审核后父安排唯一原9诊断CI，
+未审前不push；partial不为merge证据。保461原gate红及所有human/P1/PR57Draft。
+
+本批有效低成本红：原461实际helper/catch+新增Node producer测试26项20pass/6fail，
+覆盖原普通report无B失败现场、拒绝/超时/getter未知无表达、采集错替首错及缺少
+有限request producer。修后30/30（新增精确account分类/原helper文件白名单、IdP/
+callback类别与scalar拒绝、close次生错和监听部分安装失败）。测试执行实际catch、
+实际viewObservation浏览器闭包（Node VM合成DOM）、实际普通report写出，非源码
+字符串镜像，不冒实际浏览器或CI现场。失败B一条snapshot进入普通attribution，
+8条容量、错origin/query/path/method拒绝、status非法留null、headers/body getter0，
+秘密/rawURL/源码stack正文不进普通report。原第一Error恒等、context.close仍执行；
+失败采集/超时<=1s为unavailable且未知bool/count为null，成功新增DOM读取0并卸监听。
+close自身若失败会留有限phase且使成功路径失败，已有主失败时不替主错。
+实际DOM字段仅当前工作台/账号heading可见布尔、ready及alert count（上限50），
+不是页面内容；只增加account固定route和tunnel-personas精确源码路径，原成功
+viewObservation不增加evaluate调用。未调整waitForURL/heading/字体/前台/业务网络/
+CPU/Mem/9分母/180s/retry0/10s。受影响Node30/30、脚本语法/diff通过；ESLint显式
+沿现有flat config检查三个mjs通过（首个CLI配置模式/随后finally语法先纠正，不计
+产品红；未关lint规则）。本批无budget/镜像检查/browser/build/PG/full/CI/push。
+下一步只提交父461..后继小增量复查；尾注tunnel-oidc供审核后唯一原9定向CI，
+不先执行、不用partial或本机诊断绿替换461完整CI失败/未知因果，全部human保留。
+
+cf606b增量复审：Standards0（独立30/30）；Spec1 P2阻断（源码推导，非browser红）：
+failure模式只按rect判可见，visibility:hidden/collapse仍有rect，可产生heading/alert
+假阳性。本独立修复仅可见性谓词+现有实际闭包VM负例及此记录，权限/schema/API0；
+保留rect处理display:none，computed visibility排除hidden/collapse，样式不可得仍
+unknown/null且原Error不变。先VM hidden/collapse红→绿/visible与style throw回归，
+原30项保持；无browser/build/budget/CI/push/等待或资源变更。仅cf..后继固定源供
+父复核，原cf Specblocked历史保留，诊断footer仍tunnel-oidc，不冒原461gate通过。
+实际闭包VM先红34项31pass/3fail（hidden、collapse、style throw/未知值）；单一
+可见性谓词修复后34/34，原30项不减。visible与display:none空rect正反例保持，
+样式读取throw/未知computed值仍unavailable/null，主Error恒等/context close保留。
+受影响ESLint/语法/diff通过；这是Node VM证据，不是browser复现或原CI根因修复。
