@@ -1144,3 +1144,43 @@ peer不可用/无真实probe/无rollback/嵌套override/原120上界均拒并恢
 明示非可执行metadata fixture，不叫真实ELF/Build或runtime通过。原production probe/
 artifact/image cache/manager/预算/权限/schema均不改。当前无新build/Docker服务/
 browser/native/PG/CI，全套/真实integration留新固定源审后必要验收。
+
+## R7 跨workflow shared image保护（597后独立修复）
+
+固定9a..597独立review：Standards0（Node3），Spec1阻断R7（Node3仍过）；不能整体
+标通过。原C选shared A作expiry对象，collectBuilds会删manager全局A image而保留
+其immutable cache ref.id，后续同job chaos/TLS/migrations再用A不能重建；当前无live
+引用不等于未来无消费者。597记录原属保留、不amend、不删ref/放宽cache或GC策略。
+
+Scope/AC22外的P2-09、原PREVIEW-R1 S1与AC69/70：shared A始终为正常good和后继
+公共输入，已有本实例refresh产生的private B才作fault/expiry对象。不新build/
+manager/生产API。target由B显式refresh回A，restore peer用原生命周期回A再同A
+refresh解除previous B，target暂有previous B有意保留。严格只读核已有本实例
+canonical builds/B真实built state、注册reference、Source/manifest/artifact/full源
+字节闭包、realpath/owner/mode；不复制覆盖目录、不编造state。其它live/foreign/
+不匹配state拒绝，B!=shared A。原错peer真实probe路由/rollback/finally/所有runtime
+保留期/rawSHA/DockerFinishedAt断言不减。expiry后再核shared cache原身份与可供
+未来消费者用，现有cache/生产GC guard均不改。
+
+新增shared保护AC：两个真实Build中只有private B可成fault/expiry目标，A的release/
+source/cache字节与绑定不变；target/peer后继reset/recover和后续chaos/TLS/migrations
+仍用shared A。schema/权限0。开发只pure Node+owned文件、现有GC dry-plan和路由
+状态回归、语法/diff；不Docker/CI/build/PG/native/fullgate，真实整integration后接
+chaos等留审后固定新源验证，不把单位算runtime。沿原>=5GiB/<=8GiB与超时上限。
+
+R7开发反馈：原597 helper+现有collectBuilds dry-plan已实际红，原shared A被选入
+8日expiry集合，Docker调用0；并未真的删除image。修复只用本target既有B目录与
+producer的精确8键built state，原loader、source inventory/逐文件hash/mode、封闭
+目录、SHA256SUMS和当前注册reference联合核验；reject发生在任何refresh之前。
+peer回A两次后重新核其它live全部reference，缺少解除previous B时仍拒。
+
+`node --test --test-name-pattern='retention control' scripts/preview.test.mjs`：5/5绿，
+含实际GC dry-plan在7日内不收、8日只选B；shared完整source/release与cache字节、
+mode、文件身份不变，原shared loader仍接受；B既有state/源/release亦无改写。
+foreign注册、篡改state/hash/源/额外文件/symlink/hardlink、其它live引用、peer未
+释放previous及原probe路由/finally负例均覆盖。单位使用明示非可执行producer-layout
+fixture，生命周期refresh为有限状态stub；不称真实ELF、Docker image可用或跨workflow
+runtime已通过。真实integration中的原ensureImage将在expiry后验证A原image绑定可用，
+不会修复/删除ref。两文件node --check与git diff --check绿。证据在本task原私有
+final-5be0275d目录R7-shared-red.log/R7-unit-final.log，均0600；owned临时目录由测试
+finally精确清理。本增量未启动任何managed build/PG/Docker/browser/native/CI。

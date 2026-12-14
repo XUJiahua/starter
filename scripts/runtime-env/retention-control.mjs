@@ -1,9 +1,11 @@
 // Real owned runtime probe-failure control. All release bytes and image identities stay immutable.
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
-import {join} from 'node:path'
-import {write,json,exists,run,hash,privateRoot} from './core.mjs'
+import {join,relative,isAbsolute,basename} from 'node:path'
+import {json,exists,run,hash} from './core.mjs'
 import {loadArtifact,releasePath} from './artifact.mjs'
+import {verifyFrozen} from './source.mjs'
+import {ensureImage} from './artifact-process.mjs'
 import {collectBuilds,referencedBuilds} from './retention.mjs'
 
 const canonical=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value)&&!/^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(value)
@@ -42,30 +44,107 @@ export async function withOwnedPeerProbe(manager,target,candidate,peer,operation
  return {candidateProbes,rollbackProbes,methodRestored:true}
 }
 
-export async function copyRetentionCandidate(d,standby){
- const envelope=await loadArtifact(releasePath(standby,'manifest.json'))
- assert.equal(envelope.buildId,standby.buildId);assert.equal(envelope.artifactSHA256,standby.artifactSHA256)
- assert.ok(canonical(envelope.buildId));assert.notEqual(envelope.buildId,d.build.buildId);assert.ok(sameSource(envelope.source,d.build.source))
- await privateRoot(d.root);await privateRoot(join(d.root,'builds'))
- const directory=join(d.root,'builds',envelope.buildId);await fs.mkdir(directory,{mode:0o700}) // never overwrite a prior Build/control
- await fs.cp(releasePath(envelope),join(directory,'release'),{recursive:true,errorOnExist:true,force:false})
- for(const name of Object.keys(envelope.manifest.files))await fs.chmod(join(directory,'release',name),(await fs.stat(releasePath(envelope,name))).mode&0o777)
- const candidate=await loadArtifact(join(directory,'release/manifest.json'))
- assert.deepEqual(candidate.manifest,envelope.manifest);assert.equal(candidate.artifactSHA256,envelope.artifactSHA256)
- await write(join(directory,'state.json'),{...candidate,state:'built',control:'byte-identical real Build; wrong-owned-peer probe only'})
- await fs.mkdir(join(directory,'source'),{mode:0o700});await write(join(directory,'source/control.json'),{source:envelope.source,testControlReference:true})
- return candidate
+// Only pre-existing producer outputs may become this control's private victim.
+// No directory creation, copying, chmod, metadata fabrication or image mutation.
+async function ownedObject(path,modes,directory){
+ const st=await fs.lstat(path)
+ assert.ok(!st.isSymbolicLink()&&st.uid===process.getuid()&&st.nlink>0&&!(st.mode&0o7000))
+ assert.ok(directory?st.isDirectory():st.isFile()&&st.nlink===1)
+ assert.ok(modes.includes(st.mode&0o777));assert.equal(await fs.realpath(path),path)
+ return st
+}
+async function closedSource(directory,source){
+ const expected=new Set(source.files.map(f=>f.path)),dirs=new Set([''])
+ assert.equal(expected.size,source.files.length)
+ for(const path of expected){
+  assert.ok(!isAbsolute(path)&&path.split('/').every(part=>part&&part!=='.'&&part!=='..'&&!part.includes('\\')))
+  const parts=path.split('/');for(let i=1;i<parts.length;i++)dirs.add(parts.slice(0,i).join('/'))
+ }
+ const found=[]
+ async function visit(path){
+  const name=relative(directory,path);assert.ok(dirs.has(name))
+  await ownedObject(path,[0o700],true)
+  for(const item of await fs.readdir(path,{withFileTypes:true})){
+   const next=join(path,item.name),rel=relative(directory,next)
+   if(item.isDirectory())await visit(next)
+   else {assert.ok(expected.has(rel),'unknown source entry');const file=source.files.find(f=>f.path===rel);await ownedObject(next,[file.mode],false);found.push(rel)}
+  }
+ }
+ await visit(directory);assert.deepEqual(found.sort(),[...expected].sort())
+ await verifyFrozen(directory,source)
+}
+export async function registeredRetentionCandidate(manager,d,privateBuild,shared,reference='previousBuild'){
+ assert.ok(['build','previousBuild'].includes(reference))
+ const registry=await manager.registry(),entry=registry.instances.find(e=>e.instanceId===d.instanceId&&!e.destroyed)
+ assert.ok(entry&&canonical(d.instanceId)&&canonical(d.allocationId)&&canonical(d.managerId))
+ assert.equal(d.managerId,registry.managerId);assert.equal(d.task,registry.task);assert.equal(d.allocationId,entry.allocationId);assert.equal(d.worktree,entry.worktree)
+ assert.equal(d.mode,'test');assert.equal(d.targetKind,'artifact');assert.equal(d.state,'ready')
+ assert.equal(d.root,join(manager.root,'instances',d.instanceId))
+ const id=privateBuild.buildId,recorded=d[reference]
+ assert.ok(canonical(id));assert.notEqual(id,shared.buildId);assert.ok(recorded&&recorded.buildId===id)
+ assert.equal(d.activeBuildId,d.build.buildId)
+ if(reference==='previousBuild')assert.equal(d.build.buildId,shared.buildId)
+ const directory=join(d.root,'builds',id),release=join(directory,'release')
+ for(const path of [manager.root,join(manager.root,'instances'),d.root,join(d.root,'builds'),directory])await ownedObject(path,[0o700],true)
+ for(const ref of [privateBuild,recorded]){assert.equal(ref.directory,directory);assert.equal(ref.releaseDirectory,release);assert.ok(sameSource(ref.source,shared.source))}
+ for(const file of ['state.json','source.json'])await ownedObject(join(directory,file),[0o600],false)
+ const state=await json(join(directory,'state.json')),source=await json(join(directory,'source.json'))
+ assert.deepEqual(Object.keys(state).sort(),['buildId','source','manifest','releaseDirectory','artifactSHA256','directory','scratchDirectory','state'].sort())
+ assert.equal(state.state,'built')
+ for(const key of ['buildId','directory','releaseDirectory','artifactSHA256','scratchDirectory']){
+  assert.equal(state[key],privateBuild[key]);assert.equal(state[key],recorded[key])
+ }
+ assert.ok(isAbsolute(state.scratchDirectory)&&basename(state.scratchDirectory)===id)
+ assert.deepEqual(state.source,source);assert.deepEqual(source,privateBuild.source);assert.deepEqual(source,recorded.source)
+ await ownedObject(release,[0o700,0o755,0o775],true) // always enclosed by the verified private0700 instance/build
+ const checked=await loadArtifact(join(release,'manifest.json'))
+ assert.equal(checked.buildId,id);assert.equal(checked.artifactSHA256,state.artifactSHA256)
+ assert.deepEqual(checked.manifest,state.manifest);assert.deepEqual(checked.manifest,privateBuild.manifest);assert.deepEqual(checked.manifest,recorded.manifest);assert.deepEqual(checked.source,source)
+ const names=[...Object.keys(checked.manifest.files),'manifest.json','SHA256SUMS'].sort()
+ assert.deepEqual((await fs.readdir(release)).sort(),names)
+ for(const name of Object.keys(checked.manifest.files))await ownedObject(join(release,name),[checked.manifest.modes?.[name]],false)
+ await ownedObject(join(release,'manifest.json'),[0o600,0o644,0o664],false)
+ const manifestSHA=hash(await fs.readFile(join(release,'manifest.json')))
+ const sums=names.filter(n=>n!=='SHA256SUMS').map(n=>`${n==='manifest.json'?manifestSHA:checked.manifest.files[n]}  ${n}\n`).join('')
+ const sumStat=await ownedObject(join(release,'SHA256SUMS'),[0o600,0o644,0o664],false)
+ assert.equal(sumStat.size,Buffer.byteLength(sums));assert.equal(await fs.readFile(join(release,'SHA256SUMS'),'utf8'),sums)
+ await closedSource(join(directory,'source'),source)
+ return checked
+}
+export async function preparePrivateRetention(manager,d,shared,peer){
+ d=await manager.select(d.instanceId);peer=await manager.select(peer.instanceId)
+ const privateBuild=d.build
+ assert.notEqual(d.instanceId,peer.instanceId);assert.notEqual(d.allocationId,peer.allocationId);assert.equal(d.managerId,peer.managerId);assert.equal(d.task,peer.task)
+ const registry=await manager.registry(),peerEntry=registry.instances.find(e=>!e.destroyed&&e.instanceId===peer.instanceId)
+ assert.ok(peerEntry&&canonical(peer.instanceId)&&canonical(peer.allocationId));assert.equal(peer.allocationId,peerEntry.allocationId);assert.equal(peer.worktree,peerEntry.worktree)
+ assert.equal(peer.root,join(manager.root,'instances',peer.instanceId));await ownedObject(peer.root,[0o700],true)
+ for(const item of [d,peer]){assert.equal(item.mode,'test');assert.equal(item.targetKind,'artifact');assert.equal(item.state,'ready');assert.equal(item.readiness?.local,'ready');assert.ok(localOrigin(item));assert.ok(!item.tls);assert.equal(item.activeBuildId,item.build.buildId)}
+ assert.equal(peer.build.buildId,privateBuild.buildId);assert.equal(peer.build.artifactSHA256,privateBuild.artifactSHA256);assert.ok(sameSource(peer.build.source,privateBuild.source))
+ const candidate=await registeredRetentionCandidate(manager,d,privateBuild,shared,'build')
+ // Unknown additional consumers are not ours to move. The exact restore peer
+ // is intentionally switched by the following explicit existing lifecycle.
+ for(const entry of (await manager.registry()).instances.filter(e=>!e.destroyed&&![d.instanceId,peer.instanceId].includes(e.instanceId)))assert.ok(!referencedBuilds([await manager.select(entry.instanceId)]).has(candidate.buildId),'private Build has another live consumer')
+ d=await manager.refresh(d.instanceId,{build:shared})
+ peer=await manager.refresh(peer.instanceId,{build:shared})
+ peer=await manager.refresh(peer.instanceId,{build:shared}) // release peer.previous B, no build() call
+ const checked=await registeredRetentionCandidate(manager,d,privateBuild,shared)
+ for(const entry of (await manager.registry()).instances.filter(e=>!e.destroyed&&e.instanceId!==d.instanceId))assert.ok(!referencedBuilds([await manager.select(entry.instanceId)]).has(candidate.buildId),'private Build still referenced by another live instance')
+ assert.deepEqual(checked,candidate)
+ return {target:d,peer,candidate:checked}
+}
+async function sharedGuard(manager,shared){
+ const file=join(manager.root,'images',shared.buildId+'.json'),stat=await ownedObject(file,[0o600],false),bytes=await fs.readFile(file),ref=JSON.parse(bytes)
+ assert.equal(ref.managerId,(await manager.registry()).managerId);assert.equal(ref.buildId,shared.buildId);assert.equal(ref.artifactSHA256,shared.artifactSHA256);assert.match(ref.id,/^sha256:[a-f0-9]{64}$/)
+ const checked=await loadArtifact(releasePath(shared,'manifest.json'))
+ assert.deepEqual(checked.manifest,shared.manifest);assert.deepEqual(checked.source,shared.source);assert.equal(checked.artifactSHA256,shared.artifactSHA256)
+ return {cacheSHA256:hash(bytes),cacheDevice:stat.dev,cacheInode:stat.ino,cacheMode:stat.mode&0o777,imageId:ref.id,manifestSHA256:hash(await fs.readFile(releasePath(shared,'manifest.json')))}
 }
 
-export async function failureRetentionControl(manager,d,standby,peer){
- const good=d.build
- // The original shared Build is no longer used by B. The target's own previous
- // reference is intentional until the later successful good refresh releases it.
- for(const entry of (await manager.registry()).instances.filter(e=>!e.destroyed&&e.instanceId!==d.instanceId)){
-  assert.ok(!referencedBuilds([await manager.select(entry.instanceId)]).has(standby.buildId),'standby Build still referenced by another live instance')
- }
- peer=await manager.select(peer.instanceId)
- const candidate=await copyRetentionCandidate(d,standby),id=candidate.buildId,directory=candidate.directory
+export async function failureRetentionControl(manager,d,shared,peer){
+ const beforeShared=await sharedGuard(manager,shared)
+ const prepared=await preparePrivateRetention(manager,d,shared,peer)
+ d=prepared.target;peer=prepared.peer
+ const good=d.build,candidate=prepared.candidate,id=candidate.buildId,directory=candidate.directory
  const old=(Date.now()-30*86400000)/1000;await fs.utimes(join(directory,'state.json'),old,old)
  const fault=await withOwnedPeerProbe(manager,d,candidate,peer,async()=>assert.rejects(manager.refresh(d.instanceId,{build:candidate})))
  d=await manager.select(d.instanceId)
@@ -84,6 +163,10 @@ export async function failureRetentionControl(manager,d,standby,peer){
  // A forward clock seam tests policy expiry without editing the immutable event or sleeping seven days.
  const after=await collectBuilds(manager,d,[d],{dryRun:false,now:Date.parse(event.failedAt)+8*86400000})
  assert.ok(after.some(entry=>entry.buildId===id&&entry.status==='collected'))
+ assert.ok(!after.some(entry=>entry.buildId===shared.buildId),'future shared Build must never be collected')
+ assert.deepEqual(await sharedGuard(manager,shared),beforeShared)
+ assert.equal((await ensureImage(manager,d,good)).id,beforeShared.imageId) // original future-consumer cache guard, never repair/delete the binding
+ assert.deepEqual(await sharedGuard(manager,shared),beforeShared)
  for(const name of ['source','release'])assert.equal(await exists(join(directory,name)),false)
  assert.equal(hash(await fs.readFile(event.rawLog)),event.rawSHA256)
  assert.equal(hash(await fs.readFile(log.file)),log.sha256)
@@ -94,5 +177,6 @@ export async function failureRetentionControl(manager,d,standby,peer){
  d=await manager.select(d.instanceId)
  const late=d.runtimeFailures.filter(event=>event.buildId===good.buildId).at(-1),lateEvent=await json(late.file)
  assert.equal(lateEvent.phase,'runtime-exit');assert.equal(lateEvent.failedAt,exited.State.FinishedAt)
- return {id:'P2-S1',status:'passed',fault:'real-owned-ready-peer-wrong-identity',faultRoute:fault,negativeCandidate:{buildId:id,sourceHash:candidate.source.sourceHash,artifactSHA256:candidate.artifactSHA256},probeFailure:event,lateRuntimeFailure:lateEvent,rollback:good.buildId,referencesReleased:true,underSevenDays:'retained',expiredUnreferenced:'collected',rawLogs:'retained'}
+ assert.equal(d.build.buildId,shared.buildId);assert.deepEqual(await sharedGuard(manager,shared),beforeShared)
+ return {id:'P2-S1',status:'passed',fault:'real-owned-ready-peer-wrong-identity',faultRoute:fault,sharedFuture:{buildId:shared.buildId,imageId:beforeShared.imageId,cacheUnchanged:true},negativeCandidate:{buildId:id,sourceHash:candidate.source.sourceHash,artifactSHA256:candidate.artifactSHA256},probeFailure:event,lateRuntimeFailure:lateEvent,rollback:good.buildId,referencesReleased:true,underSevenDays:'retained',expiredUnreferenced:'collected',rawLogs:'retained'}
 }
