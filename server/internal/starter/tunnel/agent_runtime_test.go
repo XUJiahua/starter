@@ -364,16 +364,27 @@ func TestModuleCommittedApprovalCannotPublishAfterConnectionDisappears(t *testin
 		w.WriteHeader(200)
 	})
 	var disconnected atomic.Bool
-	// GORM's owned SQLite COMMIT call is the real boundary. No production hook
-	// or fake commit is introduced. The first capture commits before HEAD, so
-	// this callback can only interrupt the later approval's actual publication.
-	if err := a.f.db.Callback().Raw().After("gorm:raw").Register("test:disconnect_before_publication", func(tx *gorm.DB) {
-		if tx.Error == nil && tx.Statement.SQL.String() == "COMMIT" && networkFinished.Load() && disconnected.CompareAndSwap(false, true) {
+	// Both adapters fence after a real successful COMMIT, before verify returns
+	// to its publication CAS. No product hook, fake commit, sleep or PG skip.
+	afterCommit := func() {
+		if networkFinished.Load() && disconnected.CompareAndSwap(false, true) {
 			a.m.devices.Revoke(a.agent.ID, a.agent.Generation)
 		}
-	}); err != nil {
-		t.Fatal(err)
 	}
+	if a.f.db.Dialector.Name() == "sqlite" {
+		if err := a.f.db.Callback().Raw().After("gorm:raw").Register("test:disconnect_before_publication", func(tx *gorm.DB) {
+			if tx.Error == nil && tx.Statement.SQL.String() == "COMMIT" {
+				afterCommit()
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		wrapped := approvalCommitBoundary(t, a.f.db, afterCommit)
+		// The fixture has not started the Agent or any DB-using requests yet.
+		a.f.db, a.f.s.db, a.m.service.db = wrapped, wrapped, wrapped
+	}
+
 	a.start(t)
 	start, ok := a.m.devices.snapshot(a.agent.ID)
 	if !ok {

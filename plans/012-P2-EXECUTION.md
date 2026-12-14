@@ -1045,3 +1045,50 @@ Go1.27.2所选cleanup五项通过；最终R5+R6组合十项通过，gofmt/diff�
 为54195dd2平台修复已有结果，本R6无Node源码变化不机械重跑。无sudo/固定root/
 native/managed build/browser/PG/fullgate/CI，普通owned temp由测试精确自动清理。
 R6仅开发红绿，不自行关闭独立review；2f73原R5、dda4原R6各自审查阻断原属保留。
+
+## 5be 完整验收首轮红：PG fixture / delivery inventory / retention control
+
+固定5be完整本地显式ownedPG verify自然exit1/backend：disabled DROP依赖、过期材料
+状态、COMMIT-publication回调、read-only catalogue最小锁权限四红；该轮PG/source
+finally成功精确清理，不将后继结果回填。完整CI49224920858唯一dispatch同head另见
+preview-manager descriptor静态拒绝和delivery未写report首因unknown；其他job自然
+结束。原完整Source/Build/日志/cleanup保留外部final-5be0275d receipt，不重跑换绿。
+
+范围：先一次新ownedPG原预算>=5GiB/<=8GiB，复现原四个test与必要实际TIMESTAMP/
+SQL最小权限及delivery原snapshot AST函数对照，结束精确destroy；无全backend/
+fullverify/managed build/native/browser/CI。修复若证实仅fixture，则限定旧DROP
+清单补0018依赖、不CASCADE；明确时区/UTC测试输入、不改生产clock/期限；测试侧
+真实Commit边界barrier/ConnPool wrapper、不skip PG或加生产hook；最小SELECT FOR
+UPDATE授权需与已有runtime-grants对照、不去治理锁/授DDL/catalog写权。仅test和
+有限验收fixture/闭包库存，schema/DDL/生产权限变更预期0，实际若不同单列。
+
+对应P2-05/09、AC22外的PG矩阵与AC69/70。delivery snapshot精确库存需实测0018
+表差异后仅增加starter_tunnel_agent_approvals，保留actual exactset/逐行hash/
+restore前后比较与default-off角色对新增表SELECT/INSERT/UPDATE/DELETE拒绝。不得
+自动接受任意表，旧无report不能反称已恢复CI首错。
+
+preview-manager先在owned私有copy用原5be loadArtifact和原negative control复现
+精确提前拒绝，不运行二进制/服务/新构建。生产descriptor/version/hash/stamp/
+SourceBuild一律不弱化。原runtime probe失败→good rollback→7日保留→expiry collect/
+原raw SHA/late DockerFinishedAt不删减；若需要新的实质同批负例输入，先列最小设计
+再实现，不把早期loader拒绝改称runtime成功。逻辑分开小commit，集中后父增量审；
+所有新source结果不挪5be完整红/旧绿，P1/human/历史风险不动。
+
+### PG fixture 集中修复（首个独立实质增量）
+
+新owned PG Dataset36ab4729-d440-4018-bbc9-6c2d1476dfc3，原budget通过，原四个test
+在明确TZ=Asia/Shanghai下全部真实重现。修复限定test：DROP依赖精确先approval、
+不CASCADE；过期fixture写UTC，并用PG真实TIMESTAMP roundtrip证明东八区wall-clock
+未规范化会写入未来、UTC规范化保存原过期instant，生产clock/expiry不改；SQLite仍
+原真实Raw COMMIT callback，PG测试用现有sql.DB真实BeginTx/Commit的私有ConnPool
+wrapper，仅成功Commit后、publication前撤当前connection，保留全部nonce/已提交
+approval/CAS/业务拒绝断言，无生产hook/skip/sleep；catalogue角色只补UPDATE(version)
+on identity_settings以满足PG SELECT FOR UPDATE，并实测singleton列仍不可UPDATE，
+entries INSERT/UPDATE/DELETE仍拒绝。既有生产runtime-grants已授SELECT,UPDATE该
+singleton，未修改其文件或DDL/任何业务授权。
+
+开发绿按实际归属：第一轮补丁运行中前三项（disabled/registration/UTC对照）过，
+PG Commit wrapper返回非pointer触发GORM reflect.IsNil panic，属本次test适配开发
+错误不归产品；改返回pointer后只复验Commit+catalogue两项均过。SQLite同四相关项
+（含UTC对照、不含PG-only catalogue）race四项过。原四红与两次绿日志各自保留，
+不把聚合称为某冻结SHA一次全五通过，不计full/CI通过。新schema/生产源变更0。

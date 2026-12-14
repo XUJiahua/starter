@@ -66,7 +66,7 @@ func TestRegistrationConfirmationNeverReissuesOneTimeMaterial(t *testing.T) {
 	if _, err = f.s.RegistrationStatus(f.bob, "alpha", agent.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatal("foreign owner inspected registration")
 	}
-	if err = f.db.Model(&enrollment{}).Where("agent_id = ?", agent.ID).Update("expires_at", time.Now().Add(-time.Second)).Error; err != nil {
+	if err = f.db.Model(&enrollment{}).Where("agent_id = ?", agent.ID).Update("expires_at", time.Now().UTC().Add(-time.Second)).Error; err != nil {
 		t.Fatal(err)
 	}
 	status, err = f.s.RegistrationStatus(f.alice, "alpha", agent.ID)
@@ -127,5 +127,48 @@ func TestPreparationAndCredentialHandoffUseComplementaryLivePermissions(t *testi
 	}
 	if _, err = f.s.RotateAgent(f.bob, "alpha", saved.Agent.ID, saved.Agent.Version); err != nil {
 		t.Fatal("complementary registrar cannot independently issue material", err)
+	}
+}
+
+// TIMESTAMP stores wall-clock fields, so every fixture write follows the same
+// UTC contract as the production enrollment writer, independent of host TZ.
+func TestRegistrationExpiryTimestampRoundTripUsesUTC(t *testing.T) {
+	f := setupService(t)
+	site := createSite(t, f, f.alice, "alpha")
+	agent := createAgent(t, f, f.alice, site)
+	if _, err := f.s.RotateAgent(f.alice, "alpha", agent.ID, agent.Version); err != nil {
+		t.Fatal(err)
+	}
+	expired := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	local := expired.In(time.FixedZone("synthetic-east-eight", 8*60*60))
+	if f.db.Dialector.Name() == "postgres" {
+		if err := f.db.Model(&enrollment{}).Where("agent_id = ?", agent.ID).Update("expires_at", local).Error; err != nil {
+			t.Fatal(err)
+		}
+		var stored enrollment
+		if err := f.db.Where("agent_id = ?", agent.ID).Take(&stored).Error; err != nil {
+			t.Fatal(err)
+		}
+		if stored.ExpiresAt.Equal(expired) || !stored.ExpiresAt.After(time.Now()) {
+			t.Fatal("counterexample did not expose PostgreSQL wall-clock timestamp fields")
+		}
+		status, err := f.s.RegistrationStatus(f.alice, "alpha", agent.ID)
+		if err != nil || status.State != "issued" {
+			t.Fatal("noncanonical fixture counterexample not observable")
+		}
+	}
+	if err := f.db.Model(&enrollment{}).Where("agent_id = ?", agent.ID).Update("expires_at", local.UTC()).Error; err != nil {
+		t.Fatal(err)
+	}
+	var stored enrollment
+	if err := f.db.Where("agent_id = ?", agent.ID).Take(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !stored.ExpiresAt.Equal(expired) {
+		t.Fatal("UTC fixture did not preserve expired instant")
+	}
+	status, err := f.s.RegistrationStatus(f.alice, "alpha", agent.ID)
+	if err != nil || status.State != "expired" {
+		t.Fatal("canonical expired fixture not observable")
 	}
 }
