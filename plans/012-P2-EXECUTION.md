@@ -1092,3 +1092,20 @@ PG Commit wrapper返回非pointer触发GORM reflect.IsNil panic，属本次test�
 错误不归产品；改返回pointer后只复验Commit+catalogue两项均过。SQLite同四相关项
 （含UTC对照、不含PG-only catalogue）race四项过。原四红与两次绿日志各自保留，
 不把聚合称为某冻结SHA一次全五通过，不计full/CI通过。新schema/生产源变更0。
+
+### delivery 库存闭包（第二独立实质增量）
+
+同一批PG私有schema实际migrate.Install后33表，原snapshot AST原函数读取该实际
+inventory即snapshot inventory drift红；仅精确加starter_tunnel_agent_approvals后
+33表每表全行hash、重复相同行集合相等、实际新增foreign table仍拒绝。原public
+selector由受控transport注入等价私有schema查询结果，不称跑了完整restore/drill或
+恢复旧CI首错；旧delivery无report继续unknown。附加default-off矩阵对新表四动作
+均拒绝：实际未改生产runtime-grants.sql，PG私有schema补等价USAGE（生产固定public）
+后业务INSERT grant正例真、新approval SELECT/INSERT/UPDATE/DELETE均42501。最初
+私有SQL fixture漏补此USAGE，未作产品权限红；修正后该实测绿，原日志保留。
+
+代码仅snapshot精确表+default-off deny表各一项；exactset/逐行hash/restore比较不
+改变。新增AST五项unit（不import有资源分配的脚本），涵盖显式approval、未知/缺表
+拒绝、全行payload hash、approval变化破坏恢复相等及default-off列表；原delivery
+CI stage前加该单位命令，不改job/selector/原drill/门禁或分母。单位5/5和实际PG
+facts对照绿；不是新candidate完整验收。无生产权限/DDL或业务source更改。

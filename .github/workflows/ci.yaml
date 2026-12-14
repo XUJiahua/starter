@@ -718,6 +718,7 @@ jobs:
           STARTER_DELIVERY_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           bash scripts/ci-step.sh <<'STARTER_CI_STAGE'
+          python3 -m unittest discover -s scripts/tests -p test_delivery_snapshot.py
           python3 scripts/verify-delivery.py
           STARTER_CI_STAGE
       - name: Verify reviewed sources are unchanged by delivery verification
