@@ -2,9 +2,9 @@
 import * as fs from 'node:fs/promises'
 import {join} from 'node:path'
 import {isDeepStrictEqual} from 'node:util'
-import {hash,json,write,fail,uuid,withCleanup} from './core.mjs'
+import {hash,json,write,fail,uuid,withCleanup,throwIfCancelled} from './core.mjs'
 import {loadArtifact,releasePath} from './artifact.mjs'
-import {TunnelResources} from './tunnel-resources.mjs'
+import {TunnelResources,executionSourcePending} from './tunnel-resources.mjs'
 import {TunnelMaterials,readTunnelPrivate} from './tunnel-materials.mjs'
 import {recordRuntimeFailure} from './runtime-failure.mjs'
 import {tunnelFixtureProfile} from './tunnel-profile.mjs'
@@ -231,13 +231,19 @@ export async function probeExecutionSources(resources,d){
  return proofs
 }
 async function waitExecutionIdentity(resources,ref,address,id,build){
- if(!/^\d+\.\d+\.\d+\.\d+:8080$/.test(address))fail('fixed owned backend address required')
- let result
- await waitForComponent(resources,ref,async()=>{
-  result=JSON.parse(await resources.exec(ref,['wget','-qO-','--timeout=3','http://'+address+'/__starter/preview']))
-  if(result.instanceId!==id||result.buildId!==build.buildId||result.sourceHash!==build.source.sourceHash||result.revision!==build.source.commit||result.assetManifestHash!==build.manifest.files['assets.json'])fail('actual execution Source/Build mismatch')
- })
- return result
+ if(address!==resources.materials?.boundary.plans.get(ref.key)?.environment.values.STARTER_LISTEN)fail('original execution listen configuration changed')
+ // Preserve the original 120 attempts/500ms readiness ceiling, with a fixed
+ // total deadline and a 3s HTTP subdeadline. Permanent failures never loop.
+ const signal=AbortSignal.timeout(60000)
+ for(let n=0;n<120;n++){
+  throwIfCancelled()
+  try{
+   const result=await resources.executionMetadata(ref,{signal})
+   if(result.instanceId!==id||result.buildId!==build.buildId||result.sourceHash!==build.source.sourceHash||result.revision!==build.source.commit||result.assetManifestHash!==build.manifest.files['assets.json'])fail('actual execution Source/Build mismatch')
+   return result
+  }catch(error){if(!executionSourcePending(error)||signal.aborted||n===119)throw error}
+  await new Promise(r=>setTimeout(r,500))
+ }
 }
 async function retireExecution(manager,d,resources,refs){
  for(const ref of refs.toReversed()){

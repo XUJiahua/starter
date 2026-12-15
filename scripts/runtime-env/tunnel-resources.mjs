@@ -2,8 +2,11 @@ import {requireFixtureOwner,fixtureContainerUser,fixtureExecUser,verifyProcessId
 // Resources for one finite isolated topology. Every intent precedes mutation;
 // full IDs plus task/purpose/manager/allocation labels precede use or removal.
 import * as fs from 'node:fs/promises'
+import http from 'node:http'
+import {isIPv4} from 'node:net'
+import {isDeepStrictEqual} from 'node:util'
 import {join} from 'node:path'
-import {run,write,hash,fail,uuid,withCleanup,lock} from './core.mjs'
+import {run,write,hash,fail,uuid,withCleanup,lock,throwIfCancelled} from './core.mjs'
 import {inspectOwned,removeOwned} from './containers.mjs'
 import {chooseTunnelSubnet} from './tunnel-subnets.mjs'
 export const tunnelPurpose='tunnel-acceptance'
@@ -20,6 +23,40 @@ export function nextTunnelIdentityProofs(proofs,ref,proof){
  const obsolete=proofs.filter(p=>p.component===ref.key&&(p.containerId!==ref.id||p.phase===proof.phase)),current=proofs.filter(p=>!obsolete.includes(p))
  if(current.length>=64)fail('finite process identity receipt limit')
  return {obsolete,current:[...current,{containerId:ref.id,...proof}]}
+}
+// Only actual pre-response startup connection failures can be retried by the
+// existing bounded readiness path. Semantic/inspection/parser failures cannot.
+const pendingExecutionReads=new WeakSet()
+export const executionSourcePending=error=>pendingExecutionReads.has(error)
+async function readExecutionMetadata(hostname,signal){
+ return new Promise((yes,no)=>{
+  let request,response,timer,settled=false,received=false
+  const finish=(error,value)=>{
+   if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel)
+   if(error){response?.destroy();request?.destroy();no(error)}else yes(value)
+  }
+  const cancel=()=>finish(signal.reason||new Error('execution metadata read cancelled'))
+  if(signal?.aborted){cancel();return}
+  signal?.addEventListener('abort',cancel,{once:true})
+  timer=setTimeout(()=>finish(new Error('execution metadata read deadline exceeded')),3000)
+  try{
+   // Management-side read of an already owned Docker endpoint, not an exec,
+   // business proxy or TLS/WSS proof. No global/environment proxy or pool.
+   request=http.request({protocol:'http:',hostname,port:8080,path:'/__starter/preview',method:'GET',agent:false,proxyEnv:{},family:4,maxHeaderSize:4096},res=>{
+    response=res;received=true
+    if(res.statusCode!==200||res.headersDistinct['content-type']?.length!==1||!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(res.headers['content-type'])||res.headers['content-encoding']&&res.headers['content-encoding']!=='identity'){finish(new Error('execution metadata status/type rejected'));return}
+    const length=res.headers['content-length']
+    if(length!==undefined&&(!/^\d+$/.test(length)||Number(length)>8192)){finish(new Error('execution metadata bytes exceeded'));return}
+    const parts=[];let size=0
+    res.on('data',chunk=>{size+=chunk.length;if(size>8192){finish(new Error('execution metadata bytes exceeded'));return}parts.push(chunk)})
+    res.once('error',error=>finish(error))
+    res.once('aborted',()=>finish(new Error('execution metadata response interrupted')))
+    res.once('end',()=>{if(settled)return;try{finish(null,JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(parts))))}catch(cause){finish(new Error('execution metadata JSON rejected',{cause}))}})
+   })
+   request.once('error',error=>{if(!received&&['ECONNREFUSED','ECONNRESET'].includes(error.code))pendingExecutionReads.add(error);finish(error)})
+   request.end()
+  }catch(error){finish(error)}
+ })
 }
 export class TunnelResources {
  constructor(manager,d){this.manager=manager;this.d=d;this.owner=requireFixtureOwner(d.tunnel.runtimeOwner)}
@@ -91,6 +128,44 @@ export class TunnelResources {
   const actual=await this.inspectContainer(ref),endpoints=Object.values(actual.NetworkSettings.Networks)
   if(endpoints.length!==ref.expectedNetworks.length||endpoints.some(item=>!ref.expectedNetworks.includes(item.NetworkID)||!/^\d+\.\d+\.\d+\.\d+$/.test(item.IPAddress||(!actual.State.Running&&allowStopped?item.IPAMConfig?.IPv4Address:''))||ref.networkAddresses&&ref.networkAddresses[item.NetworkID]!== (item.IPAddress||(!actual.State.Running&&allowStopped?item.IPAMConfig?.IPv4Address:''))||item.GlobalIPv6Address||item.IPv6Gateway))fail('unexpected interface/network/IPv6 mapping')
   return endpoints.map(item=>({networkId:item.NetworkID,ipv4:item.IPAddress,ipv6:item.GlobalIPv6Address||null}))
+ }
+ // The only callers are the finite lifecycle Source probes. The address is
+ // rebuilt from the original receiver plan and verified physical endpoint;
+ // callers cannot supply a URL, port, path, headers or another destination.
+ async executionMetadata(ref,{signal}={}){
+  throwIfCancelled();signal?.throwIfAborted()
+  const before=await this.#executionEndpoint(ref)
+  let result,primary
+  try{result=await readExecutionMetadata(before.address,signal)}catch(error){primary=error}
+  try{
+   const after=await this.#executionEndpoint(ref)
+   if(!isDeepStrictEqual(before,after))fail('execution metadata identity changed during read')
+  }catch(error){
+   if(!primary)throw error
+   // Preserve the original failure, but a failed physical fence is permanent.
+   pendingExecutionReads.delete(primary)
+   try{Object.defineProperty(primary,'sourceIdentityFailure',{value:error})}catch{/* A sealed original error still remains primary. */}
+  }
+  if(primary)throw primary
+  throwIfCancelled();signal?.throwIfAborted()
+  if(!result||Array.isArray(result)||Object.keys(result).sort().join(',')!=='assetManifestHash,buildId,instanceId,revision,sourceHash'||!isDeepStrictEqual(result,before.metadata))fail('actual execution Source/Build mismatch')
+  return result
+ }
+ async #executionEndpoint(ref){
+  if(process.platform!=='linux')fail('execution metadata management read requires Linux Docker host')
+  const d=this.d,key=ref?.key
+  if(!['starter-control','starter-a','starter-b'].includes(key)||!idPattern.test(ref.id)||d.tunnel.containers.filter(r=>r.key===key).length!==1||!d.tunnel.containers.includes(ref)||ref.task!==d.task||ref.managerId!==d.managerId||ref.allocationId!==d.allocationId)fail('fixed owned execution component required')
+  const networkKey=key==='starter-control'?'control':'edge-'+key.slice(-1),networks=d.tunnel.networks.filter(n=>n.key===networkKey)
+  if(networks.length!==1||!idPattern.test(networks[0].id))fail('fixed owned execution network required')
+  const network=networks[0],actualNetwork=await this.inspectNetwork(network)
+  if(actualNetwork.Driver!=='bridge'||actualNetwork.Internal!==true||actualNetwork.EnableIPv6!==false||actualNetwork.IPAM?.Config?.length!==1||actualNetwork.IPAM.Config[0].Subnet!==network.subnet)fail('execution metadata network isolation mismatch')
+  const address=ref.networkAddresses?.[network.id],listen=this.materials?.boundary.plans.get(key)?.environment.values.STARTER_LISTEN
+  if(!isIPv4(address)||address!==this.ip(network,3)||listen!==address+':8080'||!ref.expectedNetworks.includes(network.id))fail('fixed owned execution endpoint required')
+  const actual=await this.inspectContainer(ref),identity=await this.identity(ref,'started',{record:false}),endpoints=await this.endpoints(ref),last=await this.inspectContainer(ref)
+  if(actual.Id!==ref.id||last.Id!==ref.id||!actual.State.Running||!last.State.Running||!Number.isSafeInteger(actual.State.Pid)||actual.State.Pid<1||identity.pid!==actual.State.Pid||last.State.Pid!==actual.State.Pid||!actual.State.StartedAt||identity.startedAt!==actual.State.StartedAt||last.State.StartedAt!==actual.State.StartedAt||actual.Image!==last.Image||!isDeepStrictEqual(identity.hostOwner,this.owner)||!endpoints.some(e=>e.networkId===network.id&&e.ipv4===address&&!e.ipv6))fail('execution metadata process/endpoint identity mismatch')
+  const build=d.tunnel.componentBuilds?.[key]
+  if(!build||ref.buildId!==build.buildId||ref.sourceHash!==build.source.sourceHash)fail('execution metadata component Build pin mismatch')
+  return {address,ref:structuredClone(ref),network:structuredClone(network),image:actual.Image,pid:identity.pid,startedAt:identity.startedAt,endpoints,metadata:{instanceId:d.instanceId,buildId:build.buildId,sourceHash:build.source.sourceHash,revision:build.source.commit,assetManifestHash:build.manifest.files['assets.json']}}
  }
  async start(ref){const before=await this.inspectContainer(ref);if(!before.State.Running)await run('docker',['start',ref.id]);const after=await this.inspectContainer(ref);if(!after.State.Running)fail('retained component failed to start');return after}
  async stop(ref){const before=await this.inspectContainer(ref);if(before.State.Running)await run('docker',['stop','--time','10',ref.id]);const after=await this.inspectContainer(ref);if(after.State.Running)fail('retained component failed to stop');return after}

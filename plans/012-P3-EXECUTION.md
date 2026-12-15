@@ -1573,3 +1573,39 @@ fixture安全输入未变；当前未改原integration/任何guard、未改两�
 运行输入仍明确e12/40ca及原A/B真实Build，不标新HEAD release或最终验收。只允许原一次
 new-owned integration，原所有load/source/recipe/owner/TLS/预算/cleanup仍执行；本轮评估
 0真实资源/重建/重跑，当前先交仅e12..本修复增量源码核验。
+
+### P3-D management-side fixed Source metadata probe
+
+原lowports唯一a80+e12运行：三库真实ledger/grants返回并生成seal，原commands输出hash与
+独立canonical期望匹配；14容器/browser PID ready实际成立，但新增wget exec在OCI启动阶段
+127，driver/login/维护0。原120次是已有readiness内部循环，不是人工重跑；私有stdout截断
+只证OCI exec无法启动命令，不推HTTP/auth/完整ENOENT。本红与旧ledger/highport红独立留存。
+
+按root明确选定范围，仅现lifecycle/resources及原Node tests：SP01 管理侧内置node:http读取
+三个已核owned starter-control/a/b端点/固定8080/__starter/preview，源自可信receiver/config
+和实际同fullID预期network/IP；无任意URL/Host配置/认证头/body/query/redirect/proxy/fallback。
+SP02 请求前后完整owner/fullID/immutable image/实际PID+StartedAt/endpoints fence；读中
+替换拒，response200+JSON type+强限额8KiB与instance/revision/source/build/assets逐项精确。
+SP03 3s子请求/原readiness上界不增，永久错identity/source/JSON/status/大小/endpoint立即拒，
+只有有限启动暂不可达沿原readiness/cancel语义；原Error/cause私有保留，不造观测/结果平台。
+SP04 原canonical TLS/browser身份与HTML/JS核验保留；本请求明确来自同Docker主机manager，
+不声称仍在execution容器内，不改变host network mode/主机发布/bridge连接，也非业务代理/
+WSS/TLS证明。不安装wget、不改镜像/Go fixture/原两Build，不增sidecar/host生产监听。
+
+权限/API/schema/预算/CI0变更。确认测试接缝仅原resource方法/原lifecycle producer+owned
+loopback HTTP：先旧wget依赖红后新producer实际HTTP metadata绿，wrong组件/IP/owner/
+Source/instance/JSON/oversize/timeout/redirect/proxy/读中身份变化拒，永久错无120次吞错；
+测试临时owned listener精确finallyclose，不开放生产URL或可变root hook。0预算/真实fixture/
+PG/Docker/browser/build/native/CI/新制品；所有human/P1/父dirty与空lowportsstate和历史红保护。
+
+本增量开发结果：原producer在受控外部命令exit127边界先红；新
+`node --test scripts/tunnel-source-probe.test.mjs` 9顶层+33子项=42/42绿，
+`node --test --test-name-pattern='real lifecycle producer|partial candidate creation|failed rollback remains|first stop never' scripts/tunnel-lifecycle.test.mjs`
+仅所选4/4绿，其它旧项未选不计。实际HTTP监听只用本次owned loopback ephemeral port；
+宿主8080已有监听，不碰其服务，测试仅在http.request边界把已断言固定8080请求映射到
+owned端口，Docker/proc inspection为既有方法stub，不冒Linux固定IP/Docker真实主链证明。
+3s真实HTTP超时、proxy/global-agent拒用、取消/原Error及sealed Error、流中断、完整身份
+变化和永久错误单次请求均覆盖。所有owned listener/临时目录由原test finally精确关闭清理。
+5文件node --check与diff通过；ESLint新代码/两个测试及lifecycle无新增问题，environment
+旧2项与resources旧1项（no-empty/no-extra-semi）在git show a80原字节同样存在，保持原样，
+不称全lint绿。完整localPG/fullCI/真实生命周期仍未执行；最终安全验收矩阵不豁免。

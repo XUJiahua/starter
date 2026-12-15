@@ -124,7 +124,7 @@ async function lifecycleFixture(t){
  for(const key of ['control','a','b']){config.runtimeEnvironments[key]={STARTER_LISTEN:'10.0.0.3:8080'};config.databases[key]={containerId:hash('pg-'+key),systemIdentifier:'system-'+key,objectIdentity:'business:'+key+'\n'}}
  await write(join(root,'private/tunnel/config.json'),config)
  const manager={save:async()=>{snapshots.push(structuredClone(d));events.push('save:'+d.state)}}
- const makeMaterials=()=>({boundary:{plans:new Map(profile.components.map(component=>[component,{environment:{values:{},resourceIds:{}}}])),retained:async()=>{}},receipt:async()=>{for(const name of ['materials.json','runtime-sources.json'])await write(join(root,'private/tunnel',name),{unit:true})}})
+ const makeMaterials=()=>({boundary:{plans:new Map(profile.components.map(component=>[component,{environment:{values:{STARTER_LISTEN:'10.0.0.3:8080'},resourceIds:{}}}])),retained:async()=>{}},receipt:async()=>{for(const name of ['materials.json','runtime-sources.json'])await write(join(root,'private/tunnel',name),{unit:true})}})
  mock.method(TunnelMaterials.prototype,'restore',async function(){return makeMaterials()})
  mock.method(TunnelResources.prototype,'inspectNetwork',async()=>({}))
  mock.method(TunnelResources.prototype,'inspectContainer',async function(ref,{allowAbsent=false}={}){if(!states.has(ref.id)){if(allowAbsent)return null;throw Error('unit missing owned reference')}return states.get(ref.id)})
@@ -136,12 +136,13 @@ async function lifecycleFixture(t){
  mock.method(TunnelResources.prototype,'retire',async ref=>{events.push('retire:'+ref.key);states.delete(ref.id)})
  const first=new Error('first candidate failure; private'),rollbackError=new Error('rollback failure; private')
  mock.method(TunnelResources.prototype,'container',async function(key){
-  const ref={key,id:uuid(),name:key+'-'+d.tunnel.refreshJournal.operationId};d.tunnel.containers.push(ref);d.tunnel.refreshJournal.newRefs.push(ref);states.set(ref.id,{State:{Running:true}});this.materials.boundary.plans.set(key,{environment:{values:{},resourceIds:{}}});d.tunnel.preflights=d.tunnel.preflights.filter(p=>p.component!==key);d.tunnel.preflights.push({component:key,containerId:ref.id});await manager.save(d)
+  const ref={key,id:uuid(),name:key+'-'+d.tunnel.refreshJournal.operationId};d.tunnel.containers.push(ref);d.tunnel.refreshJournal.newRefs.push(ref);states.set(ref.id,{State:{Running:true}});this.materials.boundary.plans.set(key,{environment:{values:{STARTER_LISTEN:'10.0.0.3:8080'},resourceIds:{}}});d.tunnel.preflights=d.tunnel.preflights.filter(p=>p.component!==key);d.tunnel.preflights.push({component:key,containerId:ref.id});await manager.save(d)
   if(fault.candidate&&d.tunnel.refreshJournal.phase==='creating'&&key==='starter-a'){fault.candidate=false;throw first}
   if(fault.rollback&&d.tunnel.refreshJournal.phase==='rollback-creating'&&key==='starter-a')throw rollbackError
   return ref
  })
  mock.method(TunnelResources.prototype,'connect',async()=>{})
+ mock.method(TunnelResources.prototype,'executionMetadata',async ref=>{const b=d.tunnel.componentBuilds[ref.key];events.push('source:'+ref.key);return {instanceId:d.instanceId,buildId:b.buildId,sourceHash:b.source.sourceHash,revision:b.source.commit,assetManifestHash:b.manifest.files['assets.json']}})
  mock.method(TunnelResources.prototype,'exec',async function(ref,args,{input}={}){
   if(args[0]==='test'&&args.at(-1)==='/tmp/start-agent')throw Object.assign(new Error('not previously started'),{exitCode:1})
   if(args[0]==='psql'){
@@ -151,7 +152,6 @@ async function lifecycleFixture(t){
    if(input.startsWith("SELECT version||':'||checksum"))return Buffer.from('sql/0001_projects.sql:'+hash('migration')+'\nsql/v2/0001_accounts_postgres.sql:'+hash('pg-baseline')+'\n')
    return Buffer.from('true\n')
   }
-  if(args[0]==='wget'){const b=d.tunnel.componentBuilds[ref.key];events.push('source:'+ref.key);return Buffer.from(JSON.stringify({instanceId:d.instanceId,buildId:b.buildId,sourceHash:b.source.sourceHash,revision:b.source.commit,assetManifestHash:b.manifest.files['assets.json']}))}
   if(args.includes('--input-type=module')){events.push('static');if(fault.static){fault.static=false;throw first}return Buffer.from(JSON.stringify({status:'passed',html:true,entries:1}))}
   return Buffer.from('{}')
  })

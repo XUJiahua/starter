@@ -2,7 +2,9 @@ import {initializeTunnelLifecycle,retainedTunnel,sealTunnelStop,recoverTunnel,pr
 import {tunnelProfile,tunnelFixtureProfile,isTunnelSuite} from './tunnel-profile.mjs'
 import {fixtureOwner,fixtureContainerUser} from './tunnel-identity.mjs'
 import {verifyTunnelSource} from './tunnel-source.mjs'
-// The finite009 Environment/Dataset/Process adapter. No host network path.
+// Finite009 adapter: no host network mode or host business bypass. The manager
+// reads fixed owned backend metadata over its existing Docker bridge; canonical
+// TLS/browser identity and static probes remain separate requirements.
 import * as fs from 'node:fs/promises'
 import {join} from 'node:path'
 import {randomBytes} from 'node:crypto'
