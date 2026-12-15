@@ -876,3 +876,25 @@ machineGET与v2特权layout/lifecycle仍独立后继，不在当前journal IO测
 布局迁移/当前安全集执行/旧v1动作fence、loaded-unit核验及root清理授权仍后继独立切片。
 本批0受管release/PG/Docker/browser/native/preview/full/CI/push；所有既有人验/P1/父dirty原样。
 完整P3 final仍需同最终HEAD完整verify+显式ownedPG/适用专项/完整CI与独立review，不挪窄绿。
+
+
+### C3-J repair：old-stopped可显式取消，不被迫出版B（base7197d682）
+
+固定7197原source review实际结果保留：Standards0（亲跑6顶层16子项+diff），Spec1P2
+（静态0tests）；root确认old-stopped没有合法abort但status承诺rollback，不能记整体通过。
+本微修只journal有限transition/status及原ownedIO/状态测试：old-stopped的upgrade/new-slot
+可先durable cancelling再精确清候选/终结cancelled；rollback/previous-slot只终结cancelled，
+没有删除previous的权限。部署仍V、A与当前安全摘要不改；adopt/版本CAS/closed proof不放宽。
+状态提示explicit_resume_or_abort_switch；cancelled且inactive可后继独立explicit start A或新stage，
+active old-stopped直接start仍blocked。纯本机abort不查远程catalog，因此B撤回不会逼publishB；
+restart仍必须由后继执行器核当前安全集/live信任/PID，不把旧receipt当授权，0自动start/replay。
+
+真实红：2顶层4子项，old-stopped取消写journal返回ErrService/status仍承诺无合法rollback。
+修复后最小受影响选择Go1.27.2 offline/noDSN -race-count1：8顶层35子项全过，含2新顶层4子项，
+其它是原phase/CAS/physical mismatch/terminal restart/pending confirm/remaining closure反馈。
+真实IO把取消意图与终态读回、部署版本保持；普通owned candidate FD精确清理与previous文件
+保留；生产root-owned journal proof未为测试放宽，尚未接特权执行器，不冒native集成证明。
+原TempDir finally成功，原Error/未知与foreign拒绝保持，无fixture/系统资源。
+权限/schema/HTTP/budget/deps均0变化。修复commit只本段+3个journal文件；工作树已授权machine
+GET后继dirty保留不纳入本commit，测试在该开发树仅执行本journal小集，源边界明确记录。
+0ELF/release/PG/Docker/browser/native/preview/full/CI/push。复核仅7197..repair固定源，不重审C2。

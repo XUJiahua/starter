@@ -269,7 +269,7 @@ func journalSuccessor(old, next upgradeJournal, expected int64) error {
 		case "staged":
 			legal = next.Phase == "old-stopped" || old.Operation == "upgrade" && next.Phase == "cancelling" || old.Operation == "rollback" && next.Phase == "cancelled"
 		case "old-stopped":
-			legal = next.Phase == "published"
+			legal = next.Phase == "published" || old.Operation == "upgrade" && next.Phase == "cancelling" || old.Operation == "rollback" && next.Phase == "cancelled"
 		case "published":
 			legal = next.Phase == "reloaded"
 		case "reloaded":
@@ -408,11 +408,14 @@ func decideUpgrade(j upgradeJournal, o upgradeObservation) upgradeDecision {
 		}
 	case "cancelled":
 		if before && (terminalCurrent || inactive) && o.SecurityComplete && (j.CandidateOrigin == "previous-slot" && o.CandidateComplete || j.CandidateOrigin == "new-slot" && o.CleanupComplete) {
+			if inactive {
+				return known("upgrade_cancelled", "explicit_start_current_or_new_stage")
+			}
 			return upgradeDecision{Code: "upgrade_cancelled", NextAction: "explicit_new_stage", Running: terminalCurrent}
 		}
 	case "old-stopped":
 		if before && inactive && o.CandidateComplete && o.SecurityComplete {
-			return known("upgrade_old_stopped", "explicit_resume_or_rollback")
+			return known("upgrade_old_stopped", "explicit_resume_or_abort_switch")
 		}
 	case "published":
 		if after && inactive && o.CandidateComplete && o.SecurityComplete {

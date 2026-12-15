@@ -483,3 +483,66 @@ func TestUpgradeJournalActualPublishedAliasRecoveryNeverDeletesWinner(t *testing
 		t.Fatal("alias retained")
 	}
 }
+
+func TestUpgradeJournalStoppedAbortActualPersistenceAndPreviousPreservation(t *testing.T) {
+	for _, operation := range []string{"upgrade", "rollback"} {
+		t.Run(operation, func(t *testing.T) {
+			h, _ := ownedJournal(t)
+			j := upgradeFixture(operation)
+			if err := h.Write(context.Background(), 0, j); err != nil {
+				t.Fatal(err)
+			}
+			stopped := j
+			stopped.Version++
+			stopped.Phase = "old-stopped"
+			if err := h.Write(context.Background(), j.Version, stopped); err != nil {
+				t.Fatal(err)
+			}
+			abort := stopped
+			abort.Version++
+			abort.Phase = "cancelled"
+			if operation == "upgrade" {
+				abort.Phase = "cancelling"
+			}
+			if err := h.Write(context.Background(), stopped.Version, abort); err != nil {
+				t.Fatal("abort intent not durable", err)
+			}
+			read, found, err := h.Read()
+			if err != nil || !found || read.Phase != abort.Phase || read.Version != abort.Version || read.ExpectedDeploymentVersion != j.ExpectedDeploymentVersion {
+				t.Fatal("abort readback changed version", err)
+			}
+			root, dir, proofs := ownedUpgradeSlot(t)
+			// The private FD mechanics use the real caller-owned fixture metadata;
+			// the fixed root-owned journal proofs are NOT weakened for this test.
+			// This is no claim of a wired privileged cleanup executor.
+			if operation == "upgrade" {
+				if !journalAllowsCleanup(read) {
+					t.Fatal("missing durable cleanup intent")
+				}
+				if err = removeRemainingUpgradeFiles(root, dir, proofs); err != nil {
+					t.Fatal(err)
+				}
+				if _, err = os.Lstat(root.Name()); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("new candidate remains", err)
+				}
+				last := abort
+				last.Version++
+				last.Phase = "cancelled"
+				if err = h.Write(context.Background(), abort.Version, last); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if journalAllowsCleanup(read) {
+					t.Fatal("abort grants previous cleanup authority")
+				}
+				if remaining, err := remainingUpgradeFiles(root, dir, proofs); err != nil || len(remaining) != 3 {
+					t.Fatal("previous changed", err)
+				}
+			}
+			read, found, err = h.Read()
+			if err != nil || !found || read.Phase != "cancelled" || read.CurrentSlot != j.CurrentSlot || read.ExpectedDeploymentVersion != j.ExpectedDeploymentVersion || read.ConfigSHA != j.ConfigSHA || read.CAHash != j.CAHash || read.SecurityDigest != j.SecurityDigest {
+				t.Fatal("cancelled readback changed A or security", err)
+			}
+		})
+	}
+}

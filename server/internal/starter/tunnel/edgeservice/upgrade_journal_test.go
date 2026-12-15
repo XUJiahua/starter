@@ -357,3 +357,82 @@ func TestUpgradeAdoptAbsentOutputsDoNotInventExistingHashesOrReplayCopies(t *tes
 		t.Fatal("unknown candidate became known preparation", got)
 	}
 }
+
+func TestUpgradeStoppedAbortKeepsDeploymentAndRequiresKnownInactiveFacts(t *testing.T) {
+	for _, operation := range []string{"upgrade", "rollback"} {
+		t.Run(operation, func(t *testing.T) {
+			stopped := upgradeFixture(operation)
+			stopped.Version++
+			stopped.Phase = "old-stopped"
+			facts := upgradeFacts(stopped, false, "inactive")
+			if got := decideUpgrade(stopped, facts); got.NextAction != "explicit_resume_or_abort_switch" || got.Running {
+				t.Fatal("stopped current has no honest abort path", got)
+			}
+			abort := stopped
+			abort.Version++
+			abort.Phase = "cancelled"
+			if operation == "upgrade" {
+				abort.Phase = "cancelling"
+			}
+			if err := journalSuccessor(stopped, abort, stopped.Version); err != nil {
+				t.Fatal("known stopped abort refused", err)
+			}
+			if abort.ExpectedDeploymentVersion != stopped.ExpectedDeploymentVersion || abort.TargetDeploymentVersion != stopped.TargetDeploymentVersion || abort.ConfigSHA != stopped.ConfigSHA || abort.CAHash != stopped.CAHash || abort.SecurityDigest != stopped.SecurityDigest {
+				t.Fatal("abort changed deployment or current safety set")
+			}
+			if journalAllowsCleanup(abort) != (operation == "upgrade") {
+				t.Fatal("previous mistaken for disposable candidate")
+			}
+			stale := abort
+			stale.ExpectedDeploymentVersion++
+			stale.TargetDeploymentVersion++
+			if journalSuccessor(stopped, stale, stopped.Version) == nil || journalSuccessor(stopped, abort, stopped.Version+1) == nil {
+				t.Fatal("abort bypassed version CAS")
+			}
+			for _, kind := range []string{"unknown", "mixed", "version", "restarted"} {
+				bad := facts
+				switch kind {
+				case "unknown":
+					bad.ProcessState = "unknown"
+				case "mixed":
+					bad.UnitSHA = stopped.CandidateUnitSHA
+				case "version":
+					bad.RecordVersion++
+				case "restarted":
+					bad.ProcessState = "current"
+					bad.PID = stopped.OldPID + 1
+					bad.ProcessSHA = strings.Repeat("5", 64)
+				}
+				if decideUpgrade(stopped, bad).NextAction != "inspect_service_without_replaying" {
+					t.Fatal("abort accepted unknown or active mixed state", kind)
+				}
+			}
+			if operation == "upgrade" {
+				skipped := abort
+				skipped.Phase = "cancelled"
+				if journalSuccessor(stopped, skipped, stopped.Version) == nil {
+					t.Fatal("stopped abort skipped durable cleanup intent")
+				}
+				last := abort
+				last.Version++
+				last.Phase = "cancelled"
+				if err := journalSuccessor(abort, last, abort.Version); err != nil {
+					t.Fatal(err)
+				}
+				abort = last
+				facts.CandidateSHA = ""
+				facts.CandidateComplete = false
+				facts.CleanupComplete = true
+			}
+			if got := decideUpgrade(abort, facts); got.Code != "upgrade_cancelled" || got.Running || got.NextAction != "explicit_start_current_or_new_stage" {
+				t.Fatal("abort does not permit a later explicit A start", got)
+			}
+			facts.ProcessState = "current"
+			facts.PID = stopped.OldPID + 1
+			facts.ProcessSHA = strings.Repeat("5", 64)
+			if got := decideUpgrade(abort, facts); got.Code != "upgrade_cancelled" || !got.Running {
+				t.Fatal("completed abort permanently locks current", got)
+			}
+		})
+	}
+}
