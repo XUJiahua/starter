@@ -225,7 +225,9 @@ export async function probeExecutionSources(resources,d){
  const config=await originalConfig(d),proofs=[]
  for(const key of ['control','a','b']){
   const ref=d.tunnel.containers.find(r=>r.key==='starter-'+key),expected=d.tunnel.componentBuilds[ref.key]
+  if(config.runtimeEnvironments[key].STARTER_PUBLIC_URL!==resources.materials?.boundary.plans.get(ref.key)?.environment.values.STARTER_PUBLIC_URL||config.origins?.[key]!==d.tunnel.origins[key])fail('original execution public origin changed')
   const m=await waitExecutionIdentity(resources,ref,config.runtimeEnvironments[key].STARTER_LISTEN,d.instanceId,expected)
+  if(!exact(config,await originalConfig(d)))fail('original execution configuration changed during read')
   proofs.push({component:ref.key,containerId:ref.id,sourceHash:m.sourceHash,buildId:m.buildId,revision:m.revision,assetManifestHash:m.assetManifestHash})
  }
  return proofs

@@ -387,3 +387,23 @@ test('verify explicitly reports unavailable PostgreSQL checks without changing e
   }
  }
 })
+
+
+test('read-only operation local signal preserves global cancellation, child close and cleanup semantics',async()=>{
+ const core=new URL('./runtime-env/core.mjs',import.meta.url).href
+ const script=`import assert from 'node:assert/strict';import {run,installCancellation,withCleanup} from ${JSON.stringify(core)};
+ await assert.rejects(run(process.execPath,['-e','process.stderr.write("synthetic-private-stderr");process.exit(23)']),error=>error.exitCode===23&&error.cause==='synthetic-private-stderr'&&!error.message.includes('synthetic-private-stderr'));
+ const global=installCancellation(),local=new AbortController();let primary;
+ try{await run(process.execPath,['-e',\`const natural=setTimeout(()=>{console.log('natural');process.exit(0)},1000);process.once('SIGTERM',()=>{clearTimeout(natural);setTimeout(()=>{console.log('child-closed');process.exit(0)},60)});console.log('ready')\`],{signal:local.signal,log:1})}catch(error){primary=error}
+ assert.equal(primary,global.reason);assert.equal(local.signal.aborted,false);console.log('returned-after-close');
+ await withCleanup(()=>run(process.execPath,['-e','console.log("cleanup-ran")'],{log:1}));
+ await assert.rejects(withCleanup(()=>run(process.execPath,['-e','console.log("must-not-start")'],{signal:AbortSignal.abort(new Error('local cleanup cancel'))})),/task cancelled/);`
+ const child=spawn(process.execPath,['--input-type=module','-e',script],{stdio:['ignore','pipe','pipe']})
+ let output='',errors='',signalled=false
+ child.stderr.on('data',b=>{errors+=b})
+ child.stdout.on('data',b=>{output+=b;if(!signalled&&output.includes('ready')){signalled=true;child.kill('SIGTERM')}})
+ const [code,signal]=await once(child,'close')
+ assert.equal(code,0,errors);assert.equal(signal,null);assert.ok(signalled)
+ assert.ok(output.indexOf('child-closed')>=0&&output.indexOf('child-closed')<output.indexOf('returned-after-close'))
+ assert.ok(output.includes('cleanup-ran'));assert.ok(!output.includes('natural'));assert.ok(!output.includes('must-not-start'))
+})

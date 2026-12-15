@@ -1609,3 +1609,34 @@ owned端口，Docker/proc inspection为既有方法stub，不冒Linux固定IP/Do
 5文件node --check与diff通过；ESLint新代码/两个测试及lifecycle无新增问题，environment
 旧2项与resources旧1项（no-empty/no-extra-semi）在git show a80原字节同样存在，保持原样，
 不称全lint绿。完整localPG/fullCI/真实生命周期仍未执行；最终安全验收矩阵不豁免。
+
+### P3-D Source probe fixed Host and inspection deadline repair
+
+原fe固定源码review：Standards0/smell0，Spec2 P2 blocked，不记整体通过；双方各亲跑
+同9顶层33子项42/42（重叠不加84），owned HTTP真响应，Docker/proc stub；未覆盖实际
+console Host路由/挂起inspection。原a699 runtime失败和fe来源/receipt SHA均保留。
+SP05 仅从原receiver STARTER_PUBLIC_URL、该component原origin及固定有限域名一致值派生
+唯一Host authority；只加headers.Host，IP仍是原物理owned endpoint:8080。Host/origin
+与原配置纳入前后pin，迟到变化拒；不改生产TunnelHosts/TLS/browser/业务授权。
+SP06 原60s/HTTP3s/120不增；同local截止与global任务取消同时传入本probe的只读network/
+container/proc/endpoints检查；等待原owned子进程取消后close，禁止Promise.race遗留后台。
+复用core既有取消/withCleanup生命周期，必要局部signal组合与spawn退出等待，不建新框架。
+原primary Error/次生identity失败/semantic立即拒/有限startup暂不可达分类保持。
+
+测试仍原resource producer+owned HTTP/Node child seam：先Host421红与前后fence挂起取消红，
+再合法各component Host、错Host/origin/迟到配置、前后inspection局部取消及global取消、
+cleanup忽略已取消global但保local和原Error回归。只新/受影响小集+syntax/lint/diff；
+权限/schema/API/DDL/grants/预算0变化，0预算/fixture/PG/Docker/browser/build/native/CI，
+不动原两immutable e12 A/B/空lowportsstate/全部human/P1/父dirty。不称源码修补已证Docker。
+
+本批定向红绿：旧fe请求被owned HTTP Host路由421实际拒，前/后inspection子进程在
+缺signal时均自然退出而非取消，所选4项预期exit1。修后原Source probe文件13顶层+
+41子项=54/54；新/原owned runner取消仅所选2/2；受影响lifecycle仅所选4/4。HTTP
+服务实际拒IP/foreign Host；分别观察control/edge-a/edge-b固定authority。局部总截止
+传到前后原inspection，真实owned Node child完成SIGTERM处理/close后才拒；global
+取消在local仍未取消时有效，withCleanup忽略global但不忽略显式local；原23exit/cause
+和HTTP primary/次生failure保持。Docker/proc仍stub，非真实Docker生命周期通过。
+core原run的native spawn signal会在close前发AbortError，且local原覆盖global，因此
+本点必要小修只组合既有信号、沿既有exact-owned进程组取消并等close，不加新框架/队列。
+7文件syntax/diff通过；ESLint原core3/containers1/resources1在git show fe原字节复现，
+新增0，不称全lint绿。真实fixture/预算/PG/下载/构建/CI/各human等均0新增动作。
