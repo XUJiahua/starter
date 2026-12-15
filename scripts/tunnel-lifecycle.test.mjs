@@ -323,3 +323,66 @@ test('canonical appended migration is not rejected by a hardcoded original inven
  for(const key of ['control','a','b'])f.ledger[key].push('sql/'+name+':'+checksum)
  assert.deepEqual(Object.keys(await liveTunnelDatabases(f.resources,f.d,f.config,f.build)),['control','a','b'])
 })
+
+
+function businessRequestFixture(){
+ const ownerId='gva:'+uuid(),sites={},rows=new Map(),overrides=new Map(),expected=[],calls=[]
+ for(const key of ['a','b']){
+  const site={id:uuid(),tenantId:'alpha',ownerId,title:'Retained site '+key,enabled:true},applications=[
+   {id:uuid(),tenantId:'alpha',ownerId,siteId:site.id,title:'Private application '+key,enabled:true,publicHost:'edge-'+key+'.tunnel.test:8443',targetURL:'https://app-'+key+'.internal:8444'},
+   {id:uuid(),tenantId:'alpha',ownerId,siteId:site.id,title:'Transport application '+key,enabled:true,publicHost:'stream-'+key+'.tunnel.test:8443',targetURL:'http://echo-'+key+'.internal:8081'}]
+  sites[key]={site:{...site,version:1,safetyRevision:1},applications:applications.map((app,index)=>({...app,version:1,routingRevision:1,transport:index===1}))}
+  rows.set('/api/starter/tenants/alpha/tunnel/sites/'+site.id,{...site,version:5,safetyRevision:3,createdAt:'2026-12-15T00:00:00Z'})
+  for(const app of applications)rows.set('/api/starter/tenants/alpha/tunnel/applications/'+app.id,{...app,version:7,routingRevision:2,updatedAt:'2026-12-15T01:00:00Z'})
+  expected.push({site,applications})
+ }
+ const h={d:{runId:uuid()},c:{subjects:{control:{alice:ownerId}}},page:{evaluate:async(_producer,request)=>{
+  calls.push(request)
+  // The real control Alice fixture supplies tunnel.read, never projects.*.
+  if(request.path.includes('/projects')||request.method!=='GET')return {status:403,body:{code:7}}
+  if(overrides.has(request.path))return overrides.get(request.path)
+  if(!rows.has(request.path))return {status:404,body:{code:7}}
+  return {status:200,body:{code:0,data:structuredClone(rows.get(request.path))}}
+ }}}
+ return {h,sites,rows,overrides,expected,calls}
+}
+test('integration retained business snapshot uses authorized site/application GET values, never project writes',async()=>{
+ const {readTunnelBusiness}=await import('./runtime-env/tunnel-integration.mjs'),f=businessRequestFixture()
+ assert.deepEqual(await readTunnelBusiness(f.h,f.sites),f.expected)
+ assert.equal(f.calls.length,6);assert.ok(f.calls.every(r=>r.method==='GET'&&r.body===undefined&&!r.path.includes('/projects')))
+})
+
+test('retained business snapshot rejects changed scoped data or unsuccessful GET without writes or retry',async t=>{
+ const {readTunnelBusiness}=await import('./runtime-env/tunnel-integration.mjs')
+ const mutations=[
+  ...['site','application'].flatMap(kind=>['id','tenantId','ownerId','title','enabled'].map(field=>({name:kind+' '+field,kind,change:row=>{row[field]=field==='enabled'?false:field==='id'?uuid():'changed'}}))),
+  ...['siteId','publicHost','targetURL'].map(field=>({name:'application '+field,kind:'application',change:row=>{row[field]='changed'}})),
+  ...['site','application'].map(kind=>({name:kind+' missing field',kind,change:row=>{delete row.title}})),
+  ...['site','application'].flatMap(kind=>[403,404].map(status=>({name:kind+' HTTP '+status,kind,response:{status,body:{code:7}}}))),
+  {name:'missing row',kind:'application',missing:true},
+  {name:'error code despite HTTP200',kind:'application',response:{status:200,body:{code:7,data:{}}}},
+  {name:'missing success data',kind:'application',response:{status:200,body:{code:0}}}
+ ]
+ for(const mutation of mutations)await t.test(mutation.name,async()=>{
+  const f=businessRequestFixture(),initial=await readTunnelBusiness(f.h,f.sites);assert.deepEqual(initial,f.expected);f.calls.length=0
+  // Change B, after A's successful reads, to prove partial snapshots do not pass.
+  const id=mutation.kind==='site'?f.sites.b.site.id:f.sites.b.applications[1].id,path='/api/starter/tenants/alpha/tunnel/'+(mutation.kind==='site'?'sites':'applications')+'/'+id
+  if(mutation.change)mutation.change(f.rows.get(path))
+  if(mutation.response)f.overrides.set(path,mutation.response)
+  if(mutation.missing)f.rows.delete(path)
+  await assert.rejects(readTunnelBusiness(f.h,f.sites))
+  assert.equal(f.calls.filter(r=>r.path===path).length,1);assert.ok(f.calls.every(r=>r.method==='GET'&&r.body===undefined&&!r.path.includes('/projects')))
+ })
+})
+test('retained business snapshot preserves exact values while observations, versions and timestamps can change',async()=>{
+ const {readTunnelBusiness}=await import('./runtime-env/tunnel-integration.mjs'),f=businessRequestFixture(),initial=await readTunnelBusiness(f.h,f.sites)
+ for(const row of f.rows.values())Object.assign(row,{online:false,admitted:false,updatedAt:'2026-12-16T00:00:00Z',version:99,safetyRevision:8,routingRevision:9})
+ assert.deepEqual(await readTunnelBusiness(f.h,f.sites),initial);assert.deepEqual(initial,f.expected)
+ assert.equal(f.calls.length,12);assert.ok(f.calls.every(r=>r.method==='GET'&&r.body===undefined))
+})
+test('retained business snapshot propagates the original request error and rejects missing seeded scope',async()=>{
+ const {readTunnelBusiness}=await import('./runtime-env/tunnel-integration.mjs'),f=businessRequestFixture(),original=new Error('original private read failure'),evaluate=f.h.page.evaluate
+ f.h.page.evaluate=async(...args)=>{if(args[1].path.endsWith(f.sites.a.site.id))throw original;return evaluate(...args)}
+ await assert.rejects(readTunnelBusiness(f.h,f.sites),error=>error===original)
+ await assert.rejects(readTunnelBusiness(f.h,{}));assert.equal(f.calls.length,0)
+})

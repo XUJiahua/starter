@@ -25,6 +25,39 @@ export async function verifyRefreshedAgents(h,sites){
  }
 }
 
+// AC65 uses the control persona's own business objects, not projects.* on the
+// independent edge applications. This finite snapshot deliberately excludes
+// connection/admission state, mutable observations, versions and timestamps.
+export async function readTunnelBusiness(h,sites){
+ const siteFields=['id','tenantId','ownerId','title','enabled'],appFields=[...siteFields,'siteId','publicHost','targetURL'],snapshot=[],seen=new Set()
+ const fields=(row,names)=>{
+  assert.ok(row&&typeof row==='object'&&!Array.isArray(row),'retained business object required')
+  for(const name of names)assert.ok(Object.hasOwn(row,name)&&(name==='enabled'?typeof row[name]==='boolean':typeof row[name]==='string'&&row[name].length>0),'retained business field required: '+name)
+  return Object.fromEntries(names.map(name=>[name,row[name]]))
+ }
+ const read=async(resource,expected,names)=>{
+  assert.match(expected.id,/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/)
+  assert.ok(!seen.has(expected.id),'distinct seeded business IDs required');seen.add(expected.id)
+  const response=await humanRequest(h.page,'/api/starter/tenants/alpha/tunnel/'+resource+'/'+expected.id)
+  assert.equal(response.status,200);assert.equal(response.body.code,0)
+  const actual=fields(response.body.data,names);assert.deepEqual(actual,expected);return actual
+ }
+ assert.deepEqual(Object.keys(sites).sort(),['a','b'])
+ for(const key of ['a','b']){
+  const f=sites[key],expectedSite=fields(f.site,siteFields)
+  assert.equal(expectedSite.tenantId,'alpha');assert.equal(expectedSite.ownerId,h.c.subjects.control.alice)
+  const site=await read('sites',expectedSite,siteFields),applications=[]
+  assert.ok(Array.isArray(f.applications)&&f.applications.length===2,'two seeded applications required')
+  for(const row of f.applications){
+   const expected=fields(row,appFields)
+   assert.equal(expected.siteId,site.id);assert.equal(expected.tenantId,site.tenantId);assert.equal(expected.ownerId,site.ownerId)
+   applications.push(await read('applications',expected,appFields))
+  }
+  snapshot.push({site,applications})
+ }
+ return snapshot
+}
+
 export async function verifyTunnelLifecycle(artifact,candidateArtifact){
  if(!artifact||!candidateArtifact)fail('tunnel integration requires two complete immutable artifacts')
  const build=await loadArtifact(artifact),candidate=await loadArtifact(candidateArtifact)
@@ -45,8 +78,7 @@ export async function verifyTunnelLifecycle(artifact,candidateArtifact){
   const connect=async()=>{const dir=join(root,'browser-'+uuid());await fs.mkdir(dir,{mode:0o700});return TunnelBrowser.connect(await manager.select(d.instanceId),chromium,dir)}
   h=await connect();await h.login();await h.seedEdges()
   const sites=h.sites
-  const created=await humanRequest(h.page,'/api/starter/tenants/alpha/projects','POST',{title:'Retained lifecycle '+runId});assert.equal(created.status,200)
-  const projectId=created.body.data.id
+  const business=await readTunnelBusiness(h,sites);await write(join(root,'business-snapshot.json'),business)
   await h.close();h=null
   const original=await readTunnelContinuity(manager,await manager.select(d.instanceId))
   checks.push({id:'D01-up',status:'passed',instanceId:d.instanceId,allocationId:d.allocationId,datasetId:d.dataset.datasetId,sourceHash:build.source.sourceHash,buildId:build.buildId,classification:'URL/process/static checked; explicit human login/enrollment/verify performed by test only'})
@@ -56,7 +88,8 @@ export async function verifyTunnelLifecycle(artifact,candidateArtifact){
    await manager.recover(d.instanceId)
    assert.deepEqual(await readTunnelContinuity(manager,await manager.select(d.instanceId)),original)
    const smoke=await manager.smoke(d.instanceId);assert.equal(smoke.status,'passed')
-   checks.push({id:'D02-03-cycle-'+(cycle+1),status:'passed',classification:'same DB identities/account IDs/credential bytes/CA/ports; no reseed or rotation'})
+   h=await connect();await h.login();assert.deepEqual(await readTunnelBusiness(h,sites),business);await h.close();h=null
+   checks.push({id:'D02-03-cycle-'+(cycle+1),status:'passed',classification:'same DB identities/account IDs/credential bytes/CA/ports and exact authorized site/application values; no reseed or rotation'})
   }
   // The second refresh deliberately returns to the original valid Build. The
   // immutable fixture anchor must remain referenced throughout both refreshes.
@@ -67,7 +100,7 @@ export async function verifyTunnelLifecycle(artifact,candidateArtifact){
    for(const component of ['front','browser','pg-control','pg-a','pg-b'])assert.equal(active.tunnel.componentBuilds[component].buildId,build.buildId)
    assert.deepEqual(await readTunnelContinuity(manager,active),original)
    h=await connect();h.sites=sites;await h.login()
-   assert.equal((await humanRequest(h.page,'/api/starter/tenants/alpha/projects/'+projectId)).status,200)
+   assert.deepEqual(await readTunnelBusiness(h,sites),business)
    // Refresh does not admit devices. Only this explicit authenticated test
    // operation requests fresh production verification of the new connections.
    await verifyRefreshedAgents(h,sites)

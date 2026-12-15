@@ -1640,3 +1640,34 @@ core原run的native spawn signal会在close前发AbortError，且local原覆盖g
 本点必要小修只组合既有信号、沿既有exact-owned进程组取消并等close，不加新框架/队列。
 7文件syntax/diff通过；ESLint原core3/containers1/resources1在git show fe原字节复现，
 新增0，不称全lint绿。真实fixture/预算/PG/下载/构建/CI/各human等均0新增动作。
+
+### P3-D authorized retained business snapshot consumer
+
+原fcb+e12唯一实链：三PG guard/三组件Source/canonical TLS/static均实际通过，login与
+seedEdges返回后，integration额外POST control projects得到403，未进stop/recover/refresh；
+14+5容器/7network、browser scratch/source exactcleanup成功，历史summary 0fefe194...保留。
+root按同字节identity.go control分支与projects/service.go核定，这是consumer选错授权
+对象，不是生产授权bug；不称已恢复丢失DB role rows。AC65并不要求control项目模块。
+DB01 用初次seedEdges已经真实创建的2site/4application，经原Alice humanRequest按ID GET
+保存有限业务快照；逐项核id/tenantId/ownerId/title/enabled及app.siteId/publicHost/targetURL，
+不以count替代值、不补缺字段默认值；剔除online/admission/时间等应变字段。
+DB02 每次stop/recover后用新context原Alice显式登录、只读核对；每次B→A refresh后同样
+核对。seedEdges只初次1次，额外只有GET/必要登录，不reseed/rotate/自动verify；原独立
+刷新后verify/真实访问仍保留。原三DB/account/credential/CA/端口continuity断言不减。
+DB03 新驱动移除无权projects成功写/读路径，以更强的真实authorized site/app内容断言替代，
+不赋projects.*或切governor，不改生产/fixture权限。原403仍保旧历史而非改判passed。
+权限/schema/API/DDL/grants/预算0变化；只现integration小函数/原request seam + Node小集。
+原DTO取自tunnel.models Record/Site/Application、http.go GET资源/:id、service.GetSite/
+GetApplication的read/owner范围；本轮0真实browser/PG/Docker/fixture/build/download/CI。
+先原projects成功断言在无projects权fixture stub下红，再GET快照绿；改id/owner/target/
+name/缺项/403/404均拒，无写/补权/重放；所有human/P1/父dirty和e12两制品不动。
+
+开发实际：旧consumer同接缝POST遇403→200断言预期红；新readTunnelBusiness实际被
+integration调用，原humanRequest/page.evaluate接缝新4顶层22子项=26/26，受影响原
+verify版本/单mutation1顶层7子项=8/8，合计5顶层29子项34/34，非真实HTTP/browser。
+2JS lint/syntax/diff通过。已只读核identity/models/http/service与e12运行输入字节相同，
+且原保留seedEdges创建DTO的全部所选字段存在/类型匹配；这不是新增GET或丢失DB角色查询。
+初次private business-snapshot.json保存有限值；每次恢复额外原Alice登录与6个GET、
+每次刷新原Alice登录后6个GET；预期happy链seedEdges1、readonly额外登录2，刷新verify
+原动作不改。本轮0新资源/构建/下载/预算/PG/Docker/browser/native/CI，真实新consumer
+链仍待fixed源码review后另行安排；不把已知输入修复当stop/recover/refresh已通过。
