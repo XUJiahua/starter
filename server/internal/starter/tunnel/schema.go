@@ -11,12 +11,15 @@ import (
 
 var ErrSchema = errors.New("tunnel offline schema/grants check failed")
 var schemaColumns = map[string][]string{
-	"starter_tunnel_sites":        {"id", "tenant_id", "owner_id", "title", "enabled", "deleted", "version", "created_at", "updated_at"},
-	"starter_tunnel_agents":       {"id", "tenant_id", "owner_id", "site_id", "title", "enabled", "deleted", "generation", "credential_hash", "version", "created_at", "updated_at"},
-	"starter_tunnel_applications": {"id", "tenant_id", "owner_id", "site_id", "title", "public_host", "public_hostname", "target_url", "enabled", "deleted", "version", "created_at", "updated_at"},
-	"starter_tunnel_enrollments":  {"token_hash", "tenant_id", "owner_id", "site_id", "agent_id", "generation", "consumed", "expires_at", "created_at"},
-	"starter_tunnel_tickets":      {"token_hash", "tenant_id", "owner_id", "application_id", "application_version", "public_host", "session_kind", "session_reference", "session_cipher", "session_expires_at", "consumed", "expires_at", "created_at"},
-	"starter_tunnel_sessions":     {"token_hash", "tenant_id", "owner_id", "application_id", "application_version", "public_host", "session_kind", "session_reference", "session_cipher", "session_expires_at", "expires_at", "created_at"},
+	"starter_tunnel_entries":         {"id", "public_host", "public_hostname", "profile", "enabled", "version"},
+	"starter_tunnel_setups":          {"id", "tenant_id", "owner_id", "request_id", "input_hash", "site_id", "agent_id", "application_id", "version", "created_at", "updated_at"},
+	"starter_tunnel_agent_approvals": {"agent_id", "tenant_id", "owner_id", "site_id", "generation", "site_revision", "config_hash", "targets_hash", "build_id", "source_hash", "source_revision", "capability", "approved", "approved_by", "authority_version", "version", "approved_at", "updated_at"},
+	"starter_tunnel_sites":           {"id", "tenant_id", "owner_id", "title", "enabled", "deleted", "version", "safety_revision", "created_at", "updated_at"},
+	"starter_tunnel_agents":          {"id", "tenant_id", "owner_id", "site_id", "title", "enabled", "deleted", "generation", "credential_hash", "version", "created_at", "updated_at"},
+	"starter_tunnel_applications":    {"id", "tenant_id", "owner_id", "site_id", "title", "public_host", "public_hostname", "target_url", "entry_id", "enabled", "deleted", "version", "routing_revision", "created_at", "updated_at"},
+	"starter_tunnel_enrollments":     {"token_hash", "tenant_id", "owner_id", "site_id", "agent_id", "generation", "consumed", "expires_at", "created_at"},
+	"starter_tunnel_tickets":         {"token_hash", "tenant_id", "owner_id", "application_id", "application_version", "public_host", "session_kind", "session_reference", "session_cipher", "session_expires_at", "consumed", "expires_at", "created_at"},
+	"starter_tunnel_sessions":        {"token_hash", "tenant_id", "owner_id", "application_id", "application_version", "public_host", "session_kind", "session_reference", "session_cipher", "session_expires_at", "expires_at", "created_at"},
 }
 
 type indexExpectation struct {
@@ -25,12 +28,16 @@ type indexExpectation struct {
 }
 
 var schemaIndexes = map[string]indexExpectation{
-	"starter_tunnel_sites_scope":     {"starter_tunnel_sites", "tenant_id,owner_id,id", "", false},
-	"starter_tunnel_agents_scope":    {"starter_tunnel_agents", "tenant_id,owner_id,id", "", false},
-	"starter_tunnel_apps_scope":      {"starter_tunnel_applications", "tenant_id,owner_id,id", "", false},
-	"starter_tunnel_active_agent":    {"starter_tunnel_agents", "site_id", "deleted=false", true},
-	"starter_tunnel_public_hostname": {"starter_tunnel_applications", "public_hostname", "deleted=false", true},
-	"starter_tunnel_credential":      {"starter_tunnel_agents", "credential_hash", "credential_hash<>''anddeleted=false", true},
+	"starter_tunnel_agent_approval_scope": {"starter_tunnel_agent_approvals", "tenant_id,owner_id,agent_id", "", false},
+	"starter_tunnel_application_ancestry": {"starter_tunnel_applications", "tenant_id,site_id,id", "", true},
+	"starter_tunnel_entry_application":    {"starter_tunnel_applications", "entry_id", "entry_idisnotnullanddeleted=false", true},
+	"starter_tunnel_setup_scope":          {"starter_tunnel_setups", "tenant_id,owner_id,id", "", false},
+	"starter_tunnel_sites_scope":          {"starter_tunnel_sites", "tenant_id,owner_id,id", "", false},
+	"starter_tunnel_agents_scope":         {"starter_tunnel_agents", "tenant_id,owner_id,id", "", false},
+	"starter_tunnel_apps_scope":           {"starter_tunnel_applications", "tenant_id,owner_id,id", "", false},
+	"starter_tunnel_active_agent":         {"starter_tunnel_agents", "site_id", "deleted=false", true},
+	"starter_tunnel_public_hostname":      {"starter_tunnel_applications", "public_hostname", "deleted=false", true},
+	"starter_tunnel_credential":           {"starter_tunnel_agents", "credential_hash", "credential_hash<>''anddeleted=false", true},
 }
 
 // CheckSchema is read-only and called only by explicit enabled-module wiring.
@@ -49,6 +56,8 @@ func CheckSchema(ctx context.Context, db *gorm.DB) error {
 		if db.Dialector.Name() == "postgres" {
 			privileges := []string{"SELECT", "INSERT", "UPDATE"}
 			switch table {
+			case "starter_tunnel_entries":
+				privileges = []string{"SELECT"}
 			case "starter_tunnel_enrollments", "starter_tunnel_tickets", "starter_tunnel_sessions":
 				privileges = append(privileges, "DELETE")
 			}

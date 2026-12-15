@@ -12,6 +12,25 @@ import {fixtureImageReference,fixtureImageMissing} from './runtime-env/tunnel-im
 import {browserBase,browserImage,prepareBrowserImage} from './runtime-env/browser-image.mjs'
 import {isTunnelSuite,tunnelProfile} from './runtime-env/tunnel-profile.mjs'
 
+// Only this producer can associate a finite observation with its original error.
+// Neither an error's message nor caller-supplied metadata is a public classifier.
+const imageFailures=new WeakMap(),imageKeys=new Map([
+ ['postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a','postgres16'],
+ [fixtureImageReference('postgres'),'postgres17'],[fixtureImageReference('keycloak'),'keycloak'],[browserBase,'browser-base']
+])
+const domNameGetter=Object.getOwnPropertyDescriptor(DOMException.prototype,'name').get
+function domName(value){
+ try{if(Object.getPrototypeOf(value)===DOMException.prototype)return Reflect.apply(domNameGetter,value,[])}catch{/* Unknown error objects are not coerced. */}
+}
+function imageFailure(error,image,operation,cause,signal,parentSignal){
+ let exitCode=null
+ try{const value=Object.getOwnPropertyDescriptor(cause,'exitCode')?.value;if(Number.isInteger(value)&&value>0&&value<=255)exitCode=value}catch{/* Accessors and unknown objects supply no exit proof. */}
+ const reason=signal?.aborted?domName(signal.reason):null,causeName=domName(cause)
+ const outcome=parentSignal?.aborted||reason==='AbortError'||causeName==='AbortError'?'cancelled':reason==='TimeoutError'||causeName==='TimeoutError'?'timeout':exitCode!==null?'nonzero-exit':'unknown'
+ imageFailures.set(error,{imageKey:imageKeys.get(image)||null,operation,outcome,exitCode})
+}
+export function imagePreparationFailure(error){const value=imageFailures.get(error);return value?{...value}:null}
+
 export function requiredImages(raw){
  const selected=selectSuites(raw),images=new Set()
  for(const name of selected){
@@ -27,15 +46,17 @@ export async function checkImages(raw,{prepare=false,execute=run,signal,log,chec
  const result=[]
  for(const image of requiredImages(raw)){
   await check()
-  const inspect=async()=>JSON.parse(await execute('docker',['image','inspect',image],{signal:AbortSignal.any([...(signal?[signal]:[]),AbortSignal.timeout(15000)])}))[0]
-  let info
+  let inspectSignal
+  const inspect=async()=>{inspectSignal=AbortSignal.any([...(signal?[signal]:[]),AbortSignal.timeout(15000)]);return JSON.parse(await execute('docker',['image','inspect',image],{signal:inspectSignal}))[0]}
+  let info,prepared=false
   try{info=await inspect()}catch(error){
    if(!absentInspect(error,image,'image')&&!fixtureImageMissing(error,image))throw new Error('image inspection failed: '+image,{cause:error})
    if(!prepare)throw new Error('required image missing: '+image+'; explicitly run preview-setup --suite SELECTION --prepare-images')
-   try{await execute('docker',['pull',image],{...(log!==undefined?{log}:{}),signal:AbortSignal.any([...(signal?[signal]:[]),AbortSignal.timeout(120000)])});info=await inspect()}
-   catch(cause){throw new Error('bounded image preparation failed: '+image,{cause})}
+   let operation='pull',pullSignal
+   try{pullSignal=AbortSignal.any([...(signal?[signal]:[]),AbortSignal.timeout(120000)]);await execute('docker',['pull',image],{...(log!==undefined?{log}:{}),signal:pullSignal});operation='post-pull-inspect';info=await inspect();prepared=true}
+   catch(cause){const error=new Error('bounded image preparation failed: '+image,{cause});imageFailure(error,image,operation,cause,operation==='pull'?pullSignal:inspectSignal,signal);throw error}
   }
-  if(!info?.Id)throw new Error('image inspection returned no identity: '+image)
+  if(!info?.Id){const error=new Error('image inspection returned no identity: '+image);if(prepared)imageFailure(error,image,'post-pull-inspect',null,inspectSignal,signal);throw error}
   await check()
   result.push({reference:image,imageId:info.Id})
  }
@@ -101,6 +122,6 @@ async function main(){
  try{
   if(values['prepare-images']&&(!values.suite||values['budget-only']))throw new Error('image preparation requires an explicit suite and full setup')
   console.log(JSON.stringify(await setup({root,suite:values.suite,budgetOnly:values['budget-only'],prepareImages:values['prepare-images'],signal:installCancellation()}),null,2))
- }catch(e){console.error(JSON.stringify({format:'starter-preview-setup/v1',status:'environment-failed',root,evidence:e.evidence||null,error:e.code==='ENOENT'?'required private state/build path missing: '+(e.path||'see configured paths'):e.message,requiredAction:process.env.STARTER_PREVIEW_BUILD_MODE==='disk'?'Configure separate owned0700 disk state/scratch, <=8GiB software budget and >=5GiB free. Check selected images explicitly. No mount required. See docs/starter/preview.md.':'Check private state, dedicated bounded build scratch, toolchain and selected images. See docs/starter/preview.md.'}));process.exitCode=1}
+ }catch(e){const imagePreparation=imagePreparationFailure(e);console.error(JSON.stringify({format:'starter-preview-setup/v1',status:'environment-failed',root,evidence:e.evidence||null,error:e.code==='ENOENT'?'required private state/build path missing: '+(e.path||'see configured paths'):e.message,...(imagePreparation?{imagePreparation}:{}),requiredAction:process.env.STARTER_PREVIEW_BUILD_MODE==='disk'?'Configure separate owned0700 disk state/scratch, <=8GiB software budget and >=5GiB free. Check selected images explicitly. No mount required. See docs/starter/preview.md.':'Check private state, dedicated bounded build scratch, toolchain and selected images. See docs/starter/preview.md.'}));process.exitCode=1}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href)await main()

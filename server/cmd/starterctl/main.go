@@ -11,6 +11,7 @@ import (
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/customerimport"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identityadmin"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/modules"
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel"
 	"os"
 	"regexp"
 	"time"
@@ -23,6 +24,9 @@ import (
 )
 
 func run() error {
+	if len(os.Args) >= 2 && os.Args[1] == "agent-build-stamp" {
+		return agentBuildStamp(os.Args[2:], os.Stdout)
+	}
 	if len(os.Args) >= 2 && os.Args[1] == "advanced-check" {
 		return checkAdvanced(os.Args[2:], os.Stdout)
 	}
@@ -49,7 +53,7 @@ func run() error {
 	}
 	command := os.Args[1]
 	switch command {
-	case "identity-sessions-reset", "tunnel-restore-reset", "init", "install", "migrate", "check", "audit-read", "attachment-import-check", "attachment-import-apply", "customer-import-scan", "customer-import-check", "customer-import-apply":
+	case "tunnel-owner-permission-plan", "tunnel-owner-permission-apply", "tunnel-entry-plan", "tunnel-entry-apply", "identity-sessions-reset", "tunnel-restore-reset", "init", "install", "migrate", "check", "audit-read", "attachment-import-check", "attachment-import-apply", "customer-import-scan", "customer-import-check", "customer-import-apply":
 	default:
 		return fmt.Errorf("unknown or retired command; manage accounts, tenants and roles in the platform UI")
 	}
@@ -70,6 +74,28 @@ func run() error {
 		}
 	}
 
+	if command == "tunnel-entry-plan" || command == "tunnel-entry-apply" {
+		valid := *plan != "" && (command != "tunnel-entry-apply" || (*ackStopped && len(*planSHA) == 64))
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name != "driver" && f.Name != "plan" && !(command == "tunnel-entry-apply" && (f.Name == "plan-sha256" || f.Name == "ack-stopped")) {
+				valid = false
+			}
+		})
+		if !valid {
+			return fmt.Errorf("entry catalogue requires -plan; apply also requires -ack-stopped and exact -plan-sha256")
+		}
+	}
+	if command == "tunnel-owner-permission-plan" || command == "tunnel-owner-permission-apply" {
+		valid := *tenant != "" && (command != "tunnel-owner-permission-apply" || (*ackStopped && len(*planSHA) == 64))
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name != "driver" && f.Name != "tenant" && !(command == "tunnel-owner-permission-apply" && (f.Name == "ack-stopped" || f.Name == "plan-sha256")) {
+				valid = false
+			}
+		})
+		if !valid {
+			return fmt.Errorf("owner permission upgrade requires -tenant; apply also requires -ack-stopped and exact -plan-sha256")
+		}
+	}
 	dsn := os.Getenv("STARTER_DATABASE_DSN")
 	if dsn == "" {
 		return fmt.Errorf("STARTER_DATABASE_DSN is required")
@@ -96,6 +122,30 @@ func run() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	switch command {
+	case "tunnel-owner-permission-plan", "tunnel-owner-permission-apply":
+		if e := migrate.Check(ctx, db); e != nil {
+			return e
+		}
+		var result tunnel.OwnerPermissionPlan
+		var e error
+		if command == "tunnel-owner-permission-plan" {
+			result, e = tunnel.PlanOwnerPermissions(ctx, db, *tenant)
+		} else {
+			result, e = tunnel.ApplyOwnerPermissions(ctx, db, *tenant, *planSHA, *ackStopped)
+		}
+		if e != nil {
+			return fmt.Errorf("owner permission upgrade rejected")
+		}
+		return json.NewEncoder(os.Stdout).Encode(result)
+	case "tunnel-entry-plan", "tunnel-entry-apply":
+		if e := migrate.Check(ctx, db); e != nil {
+			return e
+		}
+		result, e := entryCatalogue(ctx, db, *plan, *planSHA, command == "tunnel-entry-apply", *ackStopped)
+		if e != nil {
+			return fmt.Errorf("entry catalogue operation rejected: %w", e)
+		}
+		return json.NewEncoder(os.Stdout).Encode(result)
 	case "tunnel-restore-reset":
 		if e := migrate.Check(ctx, db); e != nil {
 			return e
@@ -178,7 +228,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if len(os.Args) > 1 && (os.Args[1] == "advanced-check" || os.Args[1] == "identity-sessions-reset" || os.Args[1] == "tunnel-restore-reset" || os.Args[1] == "init" || os.Args[1] == "audit-read" || os.Args[1] == "attachment-import-check" || os.Args[1] == "attachment-import-apply" || os.Args[1] == "customer-import-scan" || os.Args[1] == "customer-import-check" || os.Args[1] == "customer-import-apply") {
+	if len(os.Args) > 1 && (os.Args[1] == "tunnel-owner-permission-plan" || os.Args[1] == "tunnel-owner-permission-apply" || os.Args[1] == "agent-build-stamp" || os.Args[1] == "tunnel-entry-plan" || os.Args[1] == "tunnel-entry-apply" || os.Args[1] == "advanced-check" || os.Args[1] == "identity-sessions-reset" || os.Args[1] == "tunnel-restore-reset" || os.Args[1] == "init" || os.Args[1] == "audit-read" || os.Args[1] == "attachment-import-check" || os.Args[1] == "attachment-import-apply" || os.Args[1] == "customer-import-scan" || os.Args[1] == "customer-import-check" || os.Args[1] == "customer-import-apply") {
 		return
 	}
 	fmt.Println("starter operation completed")

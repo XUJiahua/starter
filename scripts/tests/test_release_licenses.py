@@ -1,5 +1,11 @@
 """License retention must not make arbitrary Go replacements acceptable."""
+import hashlib
 import importlib.util
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 import unittest
 from unittest import mock
@@ -26,6 +32,36 @@ class ReplacementBoundary(unittest.TestCase):
     def test_changed_reviewed_tree_is_not_accepted_for_its_license(self):
         with mock.patch.object(licenses.subprocess,'check_output',side_effect=licenses.subprocess.CalledProcessError(1,['provenance'])):
             with self.assertRaises(licenses.subprocess.CalledProcessError):licenses.module_root(ROOT/'server',self.reviewed())
+    def test_exact_reviewed_handshake_and_closed_tree_survive_license_verification(self):
+        with tempfile.TemporaryDirectory(prefix='starter-license-proof-') as directory:
+            root=Path(directory)
+            for name in ['scripts/verify-tunnel-provenance.py',
+                         'contracts/advanced/remotedialer-provenance.json',
+                         'contracts/advanced/remotedialer-starter-patches.json']:
+                target=root/name;target.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copy2(ROOT/name,target)
+            base=root/'server/third_party/remotedialer'
+            shutil.copytree(ROOT/'server/third_party/remotedialer',base)
+            def verify():
+                return subprocess.run([sys.executable,str(root/'scripts/verify-tunnel-provenance.py')],capture_output=True,text=True)
+            self.assertEqual(verify().returncode,0)
+            handshake=base/'starter_handshake_test.go';original=handshake.read_bytes()
+            handshake.write_bytes(original+b'\n// synthetic tamper\n')
+            result=verify();self.assertNotEqual(result.returncode,0)
+            self.assertIn('transport differs from exact reviewed source+patch hashes',result.stderr)
+            handshake.write_bytes(original)
+            extra=base/'unreviewed_test.go';extra.write_text('// synthetic unknown file\n')
+            result=verify();self.assertNotEqual(result.returncode,0)
+            self.assertIn('transport differs from exact reviewed source+patch hashes',result.stderr)
+            patch=root/'contracts/advanced/remotedialer-starter-patches.json'
+            value=json.loads(patch.read_text())
+            value['files'].append({'path':extra.name,'beforeSHA256':None,
+                                  'afterSHA256':hashlib.sha256(extra.read_bytes()).hexdigest(),
+                                  'reason':'synthetic self-declaration must not approve a new path'})
+            patch.write_text(json.dumps(value))
+            result=verify();self.assertNotEqual(result.returncode,0)
+            self.assertIn('unreviewed patch file or source-before hash',result.stderr)
+
     def test_unreplaced_modules_keep_the_standard_inventory_path(self):
         path,proof=licenses.module_root(ROOT/'server',{'Path':'example.invalid/module','Dir':'/bounded/cache/module'})
         self.assertEqual(path,Path('/bounded/cache/module'));self.assertIsNone(proof)

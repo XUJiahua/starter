@@ -14,7 +14,7 @@ func TestTunnelDisabledDoesNotRequireTablesSecretsOrEntrypoints(t *testing.T) {
 	t.Setenv("STARTER_SESSION_KEY", "")
 	t.Setenv("STARTER_PROVIDER_SECRET_KEY", "")
 	// The disabled base needs no optional table access at all.
-	for _, table := range []string{"starter_tunnel_sessions", "starter_tunnel_tickets", "starter_tunnel_enrollments", "starter_tunnel_applications", "starter_tunnel_agents", "starter_tunnel_sites"} {
+	for _, table := range []string{"starter_tunnel_agent_approvals", "starter_tunnel_sessions", "starter_tunnel_tickets", "starter_tunnel_enrollments", "starter_tunnel_setups", "starter_tunnel_applications", "starter_tunnel_entries", "starter_tunnel_agents", "starter_tunnel_sites"} {
 		if e := f.db.Exec("DROP TABLE " + table).Error; e != nil {
 			t.Fatal(e)
 		}

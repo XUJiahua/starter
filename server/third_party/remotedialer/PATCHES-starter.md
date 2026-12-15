@@ -103,3 +103,17 @@ they do not reproduce a network failure or identify a cancellation initiator.
 Direct net.Error assertions also retain their original Timeout/Temporary
 semantics; plain errors do not acquire that interface. A memory-only positive
 and wrapped-negative test guards this distinction.
+
+
+## Controller-owned admission handshake metadata
+
+`ServeHTTPWithHeaders` accepts explicitly constructed controller response metadata
+for the actual authenticated 101. `ServeHTTP` delegates with nil and retains its
+existing behavior. Protocol validation and authentication still precede Upgrade;
+the fixed protocol response cannot be overridden. Starter constructs only bounded
+build/config/capability acknowledgment fields from private connection context,
+never by forwarding Agent headers. This is compatibility negotiation, not an
+admission proof. No framing, flow-control, negative probe, queue, worker, stream,
+timeout or RSS allowance changes. A real TLS handshake regression covers trusted
+ACK origin and unauthenticated refusal; Module tests own nonce/proof binding.
+The previously unexplained local nested race remains a separate unresolved risk.

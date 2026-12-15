@@ -1,0 +1,77 @@
+// Package edgeservice delivers the first native Ubuntu/systemd agent profile.
+// It has no server, remote execution interface, database or background worker.
+package edgeservice
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
+)
+
+var ErrService = errors.New("local service operation incomplete; inspect service status before continuing")
+var ErrUnsupported = errors.New("native service profile requires root on Ubuntu 24.04 Linux/amd64 with systemd")
+
+type InstallInput struct {
+	InstanceID      string
+	ConfigFile      string
+	CAFile          string
+	BinarySHA256    string
+	ExpectedVersion int64
+	ApproveLocalACL bool
+}
+
+type Result struct {
+	Format        string   `json:"format"`
+	InstanceID    string   `json:"instanceId"`
+	Version       int64    `json:"version"`
+	SlotID        string   `json:"slotId,omitempty"`
+	PreparedSlots []string `json:"preparedSlots,omitempty"`
+	Stage         string   `json:"stage"`
+	Code          string   `json:"code"`
+	RequestID     string   `json:"requestId"`
+	Running       bool     `json:"running"`
+	MainPID       int      `json:"mainPid,omitempty"`
+	NextAction    string   `json:"nextAction"`
+}
+
+func unitName(id string) string { return "starteredge-" + id + ".service" }
+func userName(id string) string { return "se-" + strings.ReplaceAll(id, "-", "")[:24] }
+
+// Slot paths and unit arguments are generated from canonical UUIDs only. No
+// caller-selected shell, URL, path fragment, environment file or root is used.
+func renderUnit(id, slot string) ([]byte, error) {
+	if !agentmeta.CanonicalUUID(id) || !agentmeta.CanonicalUUID(slot) {
+		return nil, ErrService
+	}
+	root := "/opt/starteredge/" + id + "/" + slot
+	unit := fmt.Sprintf(`# starteredge-service/v1 %s %s
+[Unit]
+Description=Starter Edge %s
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=%s
+Group=%s
+ExecStart=%s/starteredge run -config %s/edge.json
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/starteredge/%s
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+`, id, slot, id, userName(id), userName(id), root, root, id)
+	return []byte(unit), nil
+}

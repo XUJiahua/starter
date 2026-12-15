@@ -5,6 +5,7 @@ import vueDevTools from 'vite-plugin-vue-devtools'
 import { applicationHead } from './vitePlugin/application/index.mjs'
 import { localSvgSprite } from './vitePlugin/staticSvg/index.mjs'
 import UnoCSS from '@unocss/vite'
+import { releaseCompilerObservation } from '../scripts/runtime-env/vite-diagnostics.mjs'
 
 // @see https://cn.vitejs.dev/config/
 export default ({ mode }) => {
@@ -70,7 +71,8 @@ export default ({ mode }) => {
       vuePlugin(),
       applicationHead(),
       localSvgSprite(),
-      UnoCSS()
+      UnoCSS(),
+      releaseCompilerObservation({ root: path.resolve(import.meta.dirname, '..') })
     ]
   }
   return config

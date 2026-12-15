@@ -16,8 +16,13 @@ import (
 )
 
 type AgentStatus struct {
-	Online bool   `json:"online"`
-	State  string `json:"state"`
+	AgentVersion    int64  `json:"agentVersion"`
+	ApprovalVersion int64  `json:"approvalVersion"`
+	Code            string `json:"code"`
+	Stage           string `json:"stage"`
+	RequestID       string `json:"requestId"`
+	Online          bool   `json:"online"`
+	State           string `json:"state"`
 }
 
 type ProbeResult struct {
@@ -27,9 +32,14 @@ type ProbeResult struct {
 	RequestID string `json:"requestId"`
 }
 type HTTPOptions struct {
-	Status  func(context.Context, Agent) (AgentStatus, error)
-	Capture func(context.Context, *http.Request) (SessionReference, error)
-	Probe   func(context.Context, Application) (ProbeResult, error)
+	Diagnostics    func(context.Context, string, string) (ApplicationDiagnosis, error)
+	PrepareAgent   func(context.Context, string, string) (AgentPreparation, error)
+	Artifact       func(http.ResponseWriter, *http.Request, string, string) error
+	VerifyAgent    func(context.Context, string, string, VerifyInput) (VerificationResult, error)
+	UnapproveAgent func(context.Context, string, string, int64) error
+	Status         func(context.Context, Agent) (AgentStatus, error)
+	Capture        func(context.Context, *http.Request) (SessionReference, error)
+	Probe          func(context.Context, Application) (ProbeResult, error)
 }
 
 func decodeBody(c *gin.Context, dst any) error {
@@ -64,8 +74,10 @@ func send(c *gin.Context, data any, e error) {
 		status, message = 404, "resource not found"
 	case errors.Is(e, ErrInvalid), errors.Is(e, access.ErrInvalid), errors.Is(e, ErrTarget):
 		status, message = 400, "invalid tunnel request"
-	case errors.Is(e, ErrConflict):
+	case errors.Is(e, ErrConflict), errors.Is(e, ErrAdmissionChanged):
 		status, message = 409, "resource changed; reload and retry"
+	case errors.Is(e, ErrNoTargets):
+		status, message = 400, "no enabled targets to verify"
 	case errors.Is(e, ErrCapacity):
 		status, message = 429, "tunnel capacity reached"
 	}
@@ -87,6 +99,58 @@ func pagination(c *gin.Context) (int, int, error) {
 // host entries are composed by the lifecycle-aware runtime, never this contract.
 func Routes(s *Service, options HTTPOptions) []routecontract.Route {
 	group := routecontract.New().Group("/tenants/:tenantID/tunnel")
+	group.GET("/entries", func(c *gin.Context) {
+		rows, e := s.ListEntries(c.Request.Context(), c.Param("tenantID"))
+		send(c, rows, e)
+	})
+	group.GET("/setups", func(c *gin.Context) {
+		limit, offset, e := pagination(c)
+		if e != nil {
+			send(c, nil, e)
+			return
+		}
+		rows, e := s.ListSetups(c.Request.Context(), c.Param("tenantID"), limit, offset)
+		send(c, rows, e)
+	})
+	group.POST("/setups", func(c *gin.Context) {
+		var input SetupInput
+		if e := decodeBody(c, &input); e != nil {
+			send(c, nil, e)
+			return
+		}
+		row, e := s.CreateSetup(c.Request.Context(), c.Param("tenantID"), input)
+		send(c, row, e)
+	})
+	group.GET("/setups/:id", func(c *gin.Context) {
+		if !validID(c.Param("id")) {
+			send(c, nil, ErrInvalid)
+			return
+		}
+		row, e := s.GetSetup(c.Request.Context(), c.Param("tenantID"), c.Param("id"), false)
+		send(c, row, e)
+	})
+	group.GET("/setup-requests/:id", func(c *gin.Context) {
+		if !validID(c.Param("id")) {
+			send(c, nil, ErrInvalid)
+			return
+		}
+		row, e := s.GetSetup(c.Request.Context(), c.Param("tenantID"), c.Param("id"), true)
+		send(c, row, e)
+	})
+	group.PATCH("/setups/:id", func(c *gin.Context) {
+		if !validID(c.Param("id")) {
+			send(c, nil, ErrInvalid)
+			return
+		}
+		var input SetupEdit
+		if e := decodeBody(c, &input); e != nil {
+			send(c, nil, e)
+			return
+		}
+		row, e := s.UpdateSetup(c.Request.Context(), c.Param("tenantID"), c.Param("id"), input)
+		send(c, row, e)
+	})
+
 	for _, resource := range []string{"sites", "agents", "applications"} {
 		group.GET("/"+resource, func(c *gin.Context) {
 			limit, offset, e := pagination(c)
@@ -185,6 +249,83 @@ func Routes(s *Service, options HTTPOptions) []routecontract.Route {
 		}
 		status, e := options.Status(c.Request.Context(), agent)
 		send(c, status, e)
+	})
+	group.GET("/setups/:id/preparation", func(c *gin.Context) {
+		if !validID(c.Param("id")) {
+			send(c, nil, ErrInvalid)
+			return
+		}
+		if options.PrepareAgent == nil {
+			send(c, nil, ErrDraining)
+			return
+		}
+		result, err := options.PrepareAgent(c.Request.Context(), c.Param("tenantID"), c.Param("id"))
+		send(c, result, err)
+	})
+	group.GET("/agents/:id/registration", func(c *gin.Context) {
+		if !validID(c.Param("id")) {
+			send(c, nil, ErrInvalid)
+			return
+		}
+		result, err := s.RegistrationStatus(c.Request.Context(), c.Param("tenantID"), c.Param("id"))
+		send(c, result, err)
+	})
+	group.GET("/applications/:id/diagnostics", func(c *gin.Context) {
+		if !validID(c.Param("id")) {
+			send(c, nil, ErrInvalid)
+			return
+		}
+		if options.Diagnostics == nil {
+			send(c, nil, ErrDraining)
+			return
+		}
+		result, err := options.Diagnostics(c.Request.Context(), c.Param("tenantID"), c.Param("id"))
+		send(c, result, err)
+	})
+	group.GET("/agents/:id/artifact", func(c *gin.Context) {
+		if !validID(c.Param("id")) {
+			send(c, nil, ErrInvalid)
+			return
+		}
+		if options.Artifact == nil {
+			send(c, nil, ErrDraining)
+			return
+		}
+		if err := options.Artifact(c.Writer, c.Request, c.Param("tenantID"), c.Param("id")); err != nil {
+			if !c.Writer.Written() {
+				send(c, nil, err)
+			} else {
+				c.Abort()
+			}
+		}
+	})
+	group.POST("/agents/:id/verify", func(c *gin.Context) {
+		var input VerifyInput
+		if !validID(c.Param("id")) || decodeBody(c, &input) != nil {
+			send(c, nil, ErrInvalid)
+			return
+		}
+		if options.VerifyAgent == nil {
+			send(c, nil, ErrDraining)
+			return
+		}
+		result, err := options.VerifyAgent(c.Request.Context(), c.Param("tenantID"), c.Param("id"), input)
+		send(c, result, err)
+	})
+	group.POST("/agents/:id/unapprove", func(c *gin.Context) {
+		var input struct {
+			Version int64 `json:"version"`
+		}
+		if !validID(c.Param("id")) || decodeBody(c, &input) != nil {
+			send(c, nil, ErrInvalid)
+			return
+		}
+		if options.UnapproveAgent == nil {
+			send(c, nil, ErrDraining)
+			return
+		}
+		err := options.UnapproveAgent(c.Request.Context(), c.Param("tenantID"), c.Param("id"), input.Version)
+		send(c, nil, err)
 	})
 	group.POST("/sites", func(c *gin.Context) {
 		var body SiteInput

@@ -1,6 +1,7 @@
 // Reporting classification never changes test selection or assertions.
 const mockedProjects=new Set(['frontend-integration','presentation'])
 const injectedTitles=new Set([
+ 'fault-injected-live member state waits for row reload before the next audited action',
  'fault-injected-live tunnel keyboard focus canonical navigation and lost registration response',
  '008-B fault-injected-live delayed login chrome still opens the mobile language control',
  '008-B fault-injected-live configured logo 404 falls back in both public consumers',
@@ -38,6 +39,42 @@ const actionStates=[
  ['detached',/element was detached|element is not attached/i],
  ['ambiguous',/strict mode violation/i]
 ]
+export const provisioningObservationType='starter-provisioning-navigation/v1'
+export const provisioningCaseTitle='fresh production account: reviewed CLI plan, no grants, explicit grant, browser CRUD and safe replay'
+const exactKeys=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&JSON.stringify(Object.keys(value).sort())===JSON.stringify([...keys].sort())
+const finiteTime=value=>Number.isSafeInteger(value)&&value>=0&&value<=90000
+const nullableBoolean=value=>value===null||typeof value==='boolean'
+// No free-form text is publishable. This is a diagnostic projection only: it
+// never participates in status, case identity, retry or denominator decisions.
+export function safeProvisioningObservation(value){
+ if(!exactKeys(value,['format','phase','snapshots','requests','truncated','captureFailed','cleanup'])||value.format!==provisioningObservationType||value.phase!=='post-grant'||typeof value.truncated!=='boolean'||typeof value.captureFailed!=='boolean'||!['detached','incomplete'].includes(value.cleanup)||!Array.isArray(value.snapshots)||value.snapshots.length>2||!Array.isArray(value.requests)||value.requests.length>8)return null
+ const snapshots=[],requests=[]
+ for(const s of value.snapshots){
+  if(!exactKeys(s,['point','atMs','state','pathCategory','expectedTenant','documentReady','crudMounted','projectsHeading','contentInert','readBranchMounted','listBusy','emptyVisible','expectedSpaceSelected','visibleAlerts','alertsCapped','contextReady','viewCurrent','hasTenant','canRead','listReady'])||!['goto-complete','assertion-failure'].includes(s.point)||!finiteTime(s.atMs)||!['observed','unavailable','timeout'].includes(s.state)||!['projects','account','login','first-password','home','other','unknown'].includes(s.pathCategory))return null
+  if(['expectedTenant','documentReady','crudMounted','projectsHeading','contentInert','readBranchMounted','listBusy','emptyVisible','expectedSpaceSelected','alertsCapped'].some(k=>!nullableBoolean(s[k]))||s.visibleAlerts!==null&&(!Number.isInteger(s.visibleAlerts)||s.visibleAlerts<0||s.visibleAlerts>8))return null
+  // These private refs are not exposed by the page. Do not invent readiness or
+  // expand production identity/debug interfaces merely to fill these fields.
+  if(['contextReady','viewCurrent','hasTenant','canRead','listReady'].some(k=>s[k]!==null))return null
+  snapshots.push({...s})
+ }
+ if(new Set(snapshots.map(s=>s.point)).size!==snapshots.length)return null
+ for(const q of value.requests){
+  if(!exactKeys(q,['atMs','endMs','status','outcome'])||!finiteTime(q.atMs)||q.endMs!==null&&(!finiteTime(q.endMs)||q.endMs<q.atMs)||q.status!==null&&(!Number.isInteger(q.status)||q.status<100||q.status>599)||!['pending','response','finished','transport-failed'].includes(q.outcome))return null
+  requests.push({...q})
+ }
+ return {format:provisioningObservationType,phase:'post-grant',snapshots,requests,truncated:value.truncated,captureFailed:value.captureFailed,cleanup:value.cleanup}
+}
+function navigationObservation(spec,test,result,project){
+ if(project!=='provisioning'||spec.file!=='provisioning.spec.js'||spec.title!==provisioningCaseTitle)return {}
+ const descriptions=new Set()
+ for(const annotations of [test.annotations,result.annotations]){
+  if(annotations===undefined)continue
+  if(!Array.isArray(annotations)||annotations.length>8)return {}
+  for(const a of annotations)if(a?.type===provisioningObservationType){if(typeof a.description!=='string'||a.description.length>4096)return {};descriptions.add(a.description)}
+ }
+ if(descriptions.size!==1)return {}
+ try{const value=safeProvisioningObservation(JSON.parse([...descriptions][0]));return value?{navigationObservation:value}:{}}catch{return {}}
+}
 function failureDiagnostic(spec,result){
  if(!['failed','timedOut','interrupted'].includes(result.status))return {}
  const errors=[result.error,...(Array.isArray(result.errors)?result.errors.slice(0,8):[])].filter(Boolean)
@@ -61,7 +98,7 @@ export function caseResults(raw,project){
  const walk=s=>{
   for(const spec of s.specs||[])for(const test of spec.tests||[]){
    const actualProject=test.projectName||project
-   rows.push({caseId:test.testId||test.id||spec.id,title:spec.title,file:spec.file,line:spec.line,project:actualProject,networkMode:mockedProjects.has(actualProject)?'mocked':injectedTitles.has(spec.title)?'fault-injected-live':'live',status:test.status,attempts:(test.results||[]).map(r=>({retry:r.retry,status:r.status,duration:r.duration,...failureDiagnostic(spec,r)}))})
+   rows.push({caseId:test.testId||test.id||spec.id,title:spec.title,file:spec.file,line:spec.line,project:actualProject,networkMode:mockedProjects.has(actualProject)?'mocked':injectedTitles.has(spec.title)?'fault-injected-live':'live',status:test.status,attempts:(test.results||[]).map(r=>({retry:r.retry,status:r.status,duration:r.duration,...failureDiagnostic(spec,r),...navigationObservation(spec,test,r,actualProject)}))})
   }
   for(const child of s.suites||[])walk(child)
  }

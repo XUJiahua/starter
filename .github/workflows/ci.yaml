@@ -67,9 +67,9 @@ jobs:
           package_json_file: web/package.json
       - uses: ./.github/actions/preview-setup
       - name: Freeze exact source and build one shared embedded artifact
-        run: node scripts/preview.mjs build --source "$(git rev-parse HEAD)" --out "$RUNNER_TEMP/shared-release" > "$RUNNER_TEMP/release-result.json"
+        run: node scripts/preview.mjs build --source "$(git rev-parse HEAD)" --out "$RUNNER_TEMP/shared-release" --report "$RUNNER_TEMP/release-result.json"
       - name: Replay identical frozen source and build metadata
-        run: node scripts/preview.mjs replay --artifact "$RUNNER_TEMP/shared-release/manifest.json" > "$RUNNER_TEMP/replay-result.json"
+        run: node scripts/preview.mjs replay --artifact "$RUNNER_TEMP/shared-release/manifest.json" --report "$RUNNER_TEMP/replay-result.json"
       - uses: actions/upload-artifact@v4
         with:
           name: starter-shared-embedded
@@ -718,6 +718,7 @@ jobs:
           STARTER_DELIVERY_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           bash scripts/ci-step.sh <<'STARTER_CI_STAGE'
+          python3 -m unittest discover -s scripts/tests -p test_delivery_snapshot.py
           python3 scripts/verify-delivery.py
           STARTER_CI_STAGE
       - name: Verify reviewed sources are unchanged by delivery verification
@@ -1645,9 +1646,52 @@ jobs:
             ${{ runner.temp }}/starter-preview-state/oracles/tunnel-restore-*/recovery.json
             ${{ runner.temp }}/starter-preview-state/ci-cleanup-result.json
 
+  agent-native:
+    needs: [changes, release]
+    if: needs.changes.outputs.lane == 'full' || contains(needs.changes.outputs.jobs, ',agent-native,')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: ./.github/actions/preview-setup
+      - uses: actions/download-artifact@v4
+        with:
+          name: starter-shared-embedded
+          path: ${{ runner.temp }}/shared-release
+      - name: Verify exact reviewed native release
+        run: node scripts/verify-artifact.mjs --restore-modes --source "$(git rev-parse HEAD)" "$RUNNER_TEMP/shared-release/manifest.json"
+      - name: Native low privilege systemd registration fault recovery WSS and actual business
+        run: node scripts/verify-agent-native.mjs --artifact "$RUNNER_TEMP/shared-release/manifest.json"
+      - name: Verify native lifecycle did not change reviewed source
+        run: git diff --exit-code
+      - uses: ./.github/actions/preview-cleanup
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-native-structured-results
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/starter-preview-state/native-service/**/result.json
+            ${{ runner.temp }}/starter-preview-state/native-service/**/native.json
+            ${{ runner.temp }}/starter-preview-state/native-service/**/native-platform.json
+            ${{ runner.temp }}/starter-preview-state/ci-cleanup-result.json
+
   starter-gate:
     if: always()
-    needs: [changes, docs, release, preview-manager, strict-tls, tunnel, tunnel-oidc, backend, postgres, frontend, keycloak, generated, admin-boundary, members, attachments, provisioning, customers, delivery, evolution, dependencies, module-quality, default-shape, fresh-prepare, fresh-runtime, fresh-verify, fresh-postgres, fresh-dependencies, fresh-oidc, fresh-retention]
+    needs: [changes, docs, release, preview-manager, strict-tls, tunnel, tunnel-oidc, agent-native, backend, postgres, frontend, keycloak, generated, admin-boundary, members, attachments, provisioning, customers, delivery, evolution, dependencies, module-quality, default-shape, fresh-prepare, fresh-runtime, fresh-verify, fresh-postgres, fresh-dependencies, fresh-oidc, fresh-retention]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

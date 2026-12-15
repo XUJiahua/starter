@@ -7,7 +7,7 @@
     {
       "path": "PATCHES-starter.md",
       "beforeSHA256": null,
-      "afterSHA256": "81199b4ce167447adb55bf5c50f04e0eae06fa4cb8c42b68f3de19b1b5f07752",
+      "afterSHA256": "c897e4a76025675309f531ef883bba2974cb46a23d449666f3a55f0de8496b9a",
       "reason": "Separate source-preserving local patch description and limitations."
     },
     {
@@ -37,8 +37,8 @@
     {
       "path": "server.go",
       "beforeSHA256": "08dc609730c51bf1b1afd70deefe9695d24d3df2e545a729a59191643588ca05",
-      "afterSHA256": "6c42dac341ab7b7cddae2d431fed5c45de4a31db8e0de2a2f315532f75279968",
-      "reason": "Require fixed negotiated protocol version request/response; no implicit old-peer compatibility."
+      "afterSHA256": "7e4c54bb9020c685bf805f9f5584a52fc3f4bb1db2940065ed3c7d09060f9e1b",
+      "reason": "Require fixed negotiated protocol version request/response; no implicit old-peer compatibility. Add explicit controller-owned actual 101 headers, retaining nil delegate, fixed protocol and pre-upgrade authentication; no stream/framing changes."
     },
     {
       "path": "session.go",
@@ -93,6 +93,12 @@
       "beforeSHA256": "f80c1bf5fd1b9759ad87a59f55e40f55bdb802cf55a41a8e274f51df03c7f518",
       "afterSHA256": "f88aadccc142f19be9fae93d5eee70c3f0dc47125bf7921e3f050deabf541353",
       "reason": "Cleanup newly owned writers only; retain original heartbeat/deadline workload and assertions."
+    },
+    {
+      "path": "starter_handshake_test.go",
+      "beforeSHA256": null,
+      "afterSHA256": "1e59fbf5fc9d13dd8f69505ca0516ef24faa694464f524fd6c8d77e741ba01ce",
+      "reason": "Actual trusted TLS101 ACK origin, no request forwarding, unauthenticated denial and immutable fixed protocol. No existing probes or budgets changed."
     }
   ],
   "testCommands": [
