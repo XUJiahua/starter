@@ -652,3 +652,227 @@ HTTP映射/路由/独立key/scheduler未改。最终同一命令Go1.27.2 offline
 成功关闭/join1个Module及worker、两个owned SQLite/TempDir；所有human与0f8证据不变。
 无PG/Agent ELF/受管build/browser/native/preview/full/CI/push/宿主root动作。仅0f8..本修复供
 两轴微查，原C2 Spec blocked保留，修复尚不自行称独立review通过。
+
+
+## P3-C3 双slot人工升级：接口接缝与journal基础
+
+ed1授权顺序微修两轴0，原0f8 Spec P2关闭；双方亲跑新2顶层7子项非缓存，Standards另diff；
+root只读diff/receipt。现有receipt已追加repairReview+previousSHA，原blocked保留，不状态commit。
+
+本轮先集中早审新增record/layout与本机“当前接受”证据接口，同时实际实现独立journal原子IO/
+纯断点恢复判断；重大root切换/新机器HTTP接线等早审具体决策后再实装，不用stub声称已升级。
+C3-01 只stage/switch/显式rollback/discard/recover；排除manager/新UI/自动升级/新平台/签名服务。
+C3-02 原Ubuntu24 Linuxamd64/root/systemd门禁、UUID固定根/低权服务/16MiB/最多2binary slots、
+单instance flock、expected deployment+journal version、精确closed-content owner/nofollow不减。
+C3-03 rollback只换binary，当前ACL/CA/credential保持；不能直接复用旧slot unit/config或改旧hash。
+C3-04 journal固定格式/UUID/版本/二slot SHA/有限phase，每次0600临时完整写/fsync/rename/父dir
+fsync；原error可unwrap但普通Error只有限code，unknown先status，不重放注册/写入/start。
+C3-05 status联合journal、真实unit+deployment记录/PID身份：不一致blocked，不能“取最大版本”
+或猜active slot；staged旧binary可继续，其它中断只明确恢复动作，不自动重试。
+C3-06 本轮只owned TempDir真实IO+状态/模板/命令构造；原真实native双release A→B→坏B回A、
+新PID/nonce/业务访问/exactcleanup/platformrestore留独占runner，不能冒本地root/native证明。
+权限：不新增业务role key；root本机操作与控制面业务权限独立。Starter DB schema/迁移/grants0。
+原5GiB/8GiB、16MiB/2slots、原service操作15s/status5s、网络原2s与容量不增，不开队列/worker。
+验证拟Go1.27.2 offline/noDSN race/count1仅edgeservice新journal/决策及原纯helper、CLI输入构造；
+不ELF/release/PG/Docker/browser/preview/native/full/CI/push/宿主root。所有human与父dirty保留。
+
+### 已核真实冲突与拟冻结接口（早审，不是已接线）
+
+实际v1：slot内含starteredge/edge.json/control-ca.pem/service.json/preparation.json；readRecord
+逐slot校验ConfigSHA/CAHash，renderUnit同时把ExecStart和-config指向同slot。因此“拿旧unit
+切回A”会恢复旧ACL/CA；不能作为安全rollback实现。Config admission digest实际排除文件路径，
+但绑定CA bytes/规范ACL/ControlURL，可显式迁移CA路径而不偷偷改变安全内容。
+
+建议v2分离：binary仍/opt/starteredge/<id>/<slot>/，严格closed-content只有binary/slot.json/
+preparation marker；独立安全集固定/etc/starteredge/<id>/edge.json+control-ca.pem（root:专用gid
+0640，目录0750），凭据仍/var/lib/starteredge/<id>/<当前private credential name> 0700/0600。
+新增该固定/etc namespace的deployment.json（root0600）和journal/（root0700，upgrade.json
+root0600）。不是caller可选install root，不让旧binary/slot携带的config成为回退输入。
+
+Deployment v2：Format/InstanceID/Version/UID/GID/CurrentSlot/PreviousSlot、SecurityVersion/
+ConfigSHA/CAHash/CredentialName；Slot v2只绑定完整原agentartifact.Descriptor及SlotID/InstanceID。
+unit v2由固定id+binarySlot渲染，-config永远固定/etc路径；unit/record不是跨目录原子二文件，
+journal只有在两者全部校验+fsync成功后才能前进published，混合状态一律blocked，不猜。
+
+v1不startup自动转换，旧Install/Status/注册语义先保留。拟显式service-adopt-layout在inactive/
+expectedVersion/本机确认/旧readRecord完整通过时把当前安全集复制到新固定路径，校验相同
+有效ACL/CA/credential引用；不轮换或覆盖credential，不改旧slot记录冒hash。只v2可执行C3，
+v1先提示明确迁移；迁移本身亦须原子journal/unknown，不在该阶段隐式start/replay。
+
+### 本机previous“仍被当前control接受”的可信输入缺口
+
+当前只有C2私有catalog和101 ACK，existing diagnose不携credential且只证401/路由可达；历史
+本地目录副本不能证明最新接受。复用101 preflight会与仍在线旧Agent同ID连接冲突，且ACK
+不带catalog revision/digest，不能在stop前安全判断。提案一个固定machine-auth GET接缝：
+/api/starter/tunnel/agent/catalog；复用原AuthenticateAgent凭据/live启用gen，仅同既有control
+虚拟host+TLS；Module再核私有catalog与DB，返回<=8KiB finite format/AgentID/generation/
+catalogRevision/digest/最多2份descriptor。无目标/内部地址/配置/secret/role/任意URL，不写DB/
+发业务proof，不新增人类Principal、通用AuthorizeAs或远程ACL/执行能力；本机helper使用当前
+安全集CA/SNI/ControlURL、当前credential，一次2s无proxy/redirect/no-store读取，失败即停。
+
+本机stage/switch/rollback每次都重新读此受信TLS输入，不能复用磁盘receipt；operator可提供
+expected catalogRevision/digest做版本确认，但它们不是信任来源。slot B完整agentartifact.Load
+后descriptor必须等于本次live catalogue对应项，current/rollback A同样实时复核；目录撤回A或
+网络未知拒绝rollback/start。catalog在本机检查后再变更，C2新WSS/DB fence仍拒业务；本机
+running从不声称admitted。该新增机器只读接口/权限边界需早审，不先接线。
+
+CLI拟最小字段：service-adopt-layout -instance -version -approve-local-acl；service-stage
+-instance -version -bundle-directory -binary-sha256 -catalog-revision -catalog-digest；switch/
+rollback/recover还需精确-operation UUID/-journal-version，recover仅明确有限resume动作；
+discard只已核owned/nonrunning/非current且非本candidate的oldPrevious UUID/SHA，绝不自动腾slot。
+
+### journal固定schema、锁序与A→B→A
+
+journal v1固定InstanceID/OperationID/Version（phase写入CAS序号）/ExpectedDeploymentVersion/
+TargetDeploymentVersion、Operation=upgrade|rollback|adopt、CurrentSlot/CandidateSlot及两SHA、
+SecurityVersion/ConfigSHA/CAHash、CatalogRevision/Digest、Phase。无URL/路径/credential/环境正文。
+原instance flock先取得→检查owner/closed内容和expected versions→（每次bounded live读后）
+文件IO→fsync→rename→fsync；无DB锁，所有root命令固定路径/有限参数，未知不自动重放。
+
+A(V1,安全S1) stage B只占第2slot，journal staged，旧A继续；stop确认旧PID身份结束写old-stopped；
+原子unit与deployment目标B(V2,Previous=A,S1)分别发布全部核验后published；daemon-reload确认
+reloaded；start新PID/exe身份确认candidate-started，本机仅running，控制面新nonce另验证。
+后来安全集更新到S2时，rollback是新operation B→A(V3,S2)，只改binary指针，仍读当前固定
+S2 ACL/CA和当前同一private credential；绝不读A旧slot配置。A若不在live目录则停，不降信任。
+
+| journal/现场 | 只读判断与下一步 |
+| --- | --- |
+| staged + unit/record A + exact A running或inactive | staged，旧A可继续；可显式switch或丢本candidate |
+| old-stopped + unit/record A +确切旧PID结束/MainPID0 | explicit resume或经最新catalog核对rollback |
+| old-stopped混合 A/B unit/record，或PID未知 | blocked，明确inspect，不能猜任一slot或自动重放 |
+| published/reloaded + unit/record B +MainPID0 | candidate未启动；显式recover，先核catalog/安全修订 |
+| candidate-started + unit/record B +新PID/exe B | local running，不冒业务admitted；管理面核对 |
+| 任何phase与unit/record/PID/安全修订/closed-content不一致 | blocked，保foreign/原error，0自动动作 |
+
+journal IO内部seam只接受已打开的私有目录FD与已持原instance锁；生产factory只从canonical id
+固定根且UID/GID0校验创建，不能传root/owner覆盖。owned TempDir测试仅构造同私有FD adapter，
+不改原生产guard；真实IO/fsync/rename与fake metadata/PID纯判断证据分别归属。
+
+
+### C3修订02：关闭adopt两槽/中断与cancel-stage设计缺口（待原两轴复核）
+
+固定原snapshot d0664c... 两轴只读早审：Standards0阻断，Spec2 P2；0测试/资源，不是源码通过。
+原proposal已保留在上一节及固定私有snapshot；**以下修订覆盖其adopt同槽/闭包与candidate丢弃
+矛盾，旧proposal表不作当前执行合同**。相应actual review追加既有receipt/previousSHA，不状态commit。
+
+#### P2-1：显式v1 A→v2 A2，不覆盖旧record/hash，不超过两slot
+
+1. 起点v1 current A+oldPrevious P：必须先维护停A（原显式service-stop，不是adopt隐式stop），
+   精确readRecord/closed-content/owner/hash证明P非current且非running，显式discard P（复用原
+   CleanPreparation有限删除且先补完整记录核验），确切目录不存在+父dirfsync后才可adopt。
+   P未知/foreign/满两槽时拒adopt；不复制A成第三槽。
+2. `service-adopt-layout -instance -version V -operation UUID -approve-local-acl`要求原A inactive，
+   完整静态验证A Descriptor/SHA/ELF/Go/stamp与旧5文件closed-content并捕获逐文件SHA/size/
+   mode/UID/GID/dev/ino以及目录稳定identity。先持久journal `adopt-planned`，钉A→新UUID A2、
+   相同binary SHA、旧unit/record版本/hash、旧config rawSHA、CAbytesSHA、相同规范runtime安全
+   digest；凭据仅固定当前引用，不复制/存secret/hash，不写旧record。A2完整3文件复制校验后
+   `adopt-slot-copied`，仍仅A+A2两slot。
+3. 固定安全集复制到/etc/starteredge/<id>，new config仅CA路径换固定位置，旧/new rawSHA分别
+   记录；通过同一规范runtimeMetadata只读摘要证明ControlURL/规则/CAbytes/credential引用语义
+   相同（路径排除），CA原字节同hash。全部文件正确owner/mode/fsync后`adopt-security-copied`。
+   该步骤不得修改A旧文件；unknown先status，未确认不得出版unit。
+4. A inactive/PID身份确切结束；unit v2与deployment V+1各自安全原子发布并校验两者匹配A2、
+   固定安全集/摘要后`adopt-published`。任何混合一律blocked，不因为A2可读就猜active。
+   daemon-reload确认后`adopt-reloaded`，0start/enable/credential操作。
+5. 写持久`legacy-cleaning`意图，唯一cleanup对象是本operation旧v1 A、目录identity和5个已捕获
+   精确file proof。每次显式recover只验remaining为该closure子集：明确NotExist才可视已清，
+   其它error/extra/symlink/owner/hash/inode变化均保留blocked；不再用已部分清掉的readRecord
+   猜所有权。固定文件逐个remove、preparation marker最后、rmdir非空拒、父dirfsync。
+   旧A确切不存在且A2/新安全集/unit/record仍匹配才`adopted`终态，留下A2一槽供B。
+
+journal有限增量字段：旧/新config rawSHA、runtime安全digest、旧PID+process身份hash及两unit
+hash；cleanup proof最多5个固定文件enum/size/mode/UID/GID/dev/ino/SHA（无路径/正文/secret），
+旧目录只比较稳定identity不比较size/nlink。必要新安全集和unit/deployment发布后状态均有限。
+
+| adopt持久phase | 完全known现场与显式恢复；其它均blocked |
+| --- | --- |
+| adopt-planned | A旧5文件/unit/record不变且inactive；A2 absent或仅本operation preparation子集；显式完成A2复制，不start |
+| adopt-slot-copied | A不变+A2完整；新安全集absent或本operation精确已知子集；显式完成固定安全复制并核两个摘要 |
+| adopt-security-copied | A不变+A2及新安全集完整，旧unit/record仍A；显式出版；unit/record混合则blocked不猜 |
+| adopt-published | 新unit/deployment均A2且inactive；显式reload，未知结果先status，已加载完全相符才明确confirm-reloaded |
+| adopt-reloaded | A2/unit/record/loaded配置全相符且inactive；显式开始legacy-cleaning意图，不能start |
+| legacy-cleaning | 当前A2与安全集全相符；旧A remaining exact proof或absent，显式继续有限清理/finish-adopt |
+| adopted | 旧A absent，仅A2一binary slot，部署V+1；可以后续显式stage B；不自动start或称admitted |
+
+多文件混合/未知PID/unknown stat始终停。旧A partial只在legacy-cleaning已经持久化后按proof恢复；
+旧record hash从不重写；marker最后清理，即使marker已去且rmdir前中断也须journal proof+空目录
+identity重核，非无条件删。初始私有journal目录为空但无intent时只能显式重新plan/adopt并完整核A，
+不能继续未知复制。v1 root动作遇本instance未终结迁移/未知journal目录必须status先行，不绕过。
+
+#### P2-2：显式cancel-stage，不与oldPrevious discard混淆
+
+`service-cancel-stage -instance -version V -operation UUID -journal-version J -slot B -binary-sha256 SHA`
+只接受同operation的staged、deployment仍current A/version V、candidate B非running/noncurrent，
+且固定3文件完整closure/hash/owner与已保存的stage proof匹配。先write/fsync `cancelling`意图，
+再逐个清本candidate固定文件（marker last）/rmdir/parentfsync，B absent且A/unit/record安全集不变
+后write/fsync `cancelled`终态。中断只允许同operation/expected journal version的显式recover
+继续remaining proof；额外文件或未知error保留blocked；不rm-f/RemoveAll/递归扫。
+
+cancelled不增加deployment version，journal CAS版本继续单调，下次显式stage C用新operation，
+当前仍A且已腾空一槽，不逼switch B。oldPrevious discard仍单独动词、不得删current/本candidate。
+rollback选择的是已保留previous，candidateOrigin=previous，不当新stage B删；其staged abort只
+终结计划保留previous，不做文件删除。adopt中断只走上表显式recover，不复用cancel-stage绕清理。
+
+#### 两项接线前提进一步冻结
+
+machine catalog GET完整复用machineSecret拒query/Cookie/Origin/x-token、唯一Bearer/header预算，
+Module begin/finish/drain/原deviceGate容量；不能只AuthenticateAgent便认为边界齐备。返回有限
+AgentID/gen/revision/digest/已Load descriptors，no-store，无secret/业务proof。客户端仅当前安全集
+CA/SNI/ControlURL/credential，fresh固定GET2s，无proxy/redirect/retry/额外probe；响应有限严格
+schema，C2最终fence处理TOCTOU，保存的receipt不能再次作为授权。此新route尚未接线。
+
+**catalog revision0必须有限upgrade_catalog_not_configured拒升级/rollback远程批准**，不由
+actualInfo合成不存在的完整descriptor，不扩默认exact-current；v1本地adopt仅复制原已完整验证
+binary、保持安全语义且0start，可以独立于远程升级目录做。需要完整非零目录才可stage/switch/
+rollback，实际previous仍要每次live核；该早审闭合前不实现特权迁移或新machine HTTP。
+
+journal低风险实现将覆盖两套有限phase、cancelling/cancelled以及新operation部署版本保持，
+真实owned IO/断点decision不冒root系统调用/native功效。固定根/锁/原error/预算/所有human不变。
+
+
+C3 revision2 deeb2642...早审两轴0：Standards无新阻断，Spec原2P2关闭/无新确定阻断；root
+全文核SHA，均仅只读snapshot，0测试/源码变更/资源。已追加现有receipt/previousSHA，原d066
+Spec2blocked历史保留。此为设计合同核验，不冒实现/native/完整P3通过。继续journal源码checkpoint，
+machineGET与v2特权layout/lifecycle仍独立后继，不在当前journal IO测试中偷偷运行。
+
+
+### C3-J：journal/有限断点开发checkpoint（review base ed1a9db5）
+
+范围是已有edgeservice内部journal值/持久化/有限status决策、两种精确remaining-proof清理原语与
+私有v2 unit模板；尚未接CLI、machine GET、v2 adopt执行器或任何系统服务动作。
+权限key/schema/grants/HTTP/DDL/deps/toolchain变化均0。生产入口只允许canonical instance固定
+/etc/starteredge/<id>/journal、原Ubuntu24/root门禁及instance flock；测试仅私有owned目录FD。
+默认v1单位模板字节保持；v2模板始终使用当前固定安全配置，回退不选旧slot配置/CA/credential。
+
+- C3-J01：8KiB canonical journal，固定UUID/摘要/版本/有限phase，CAS拒迟到/跳阶段/同operation
+  换pin；adopt-planned→adopted、staged→cancelling→cancelled以及previous-origin只终结不删。
+  cancelled不增部署版本，新stage须新operation/slot；catalog0不允许upgrade/rollback。
+- C3-J02：新0600文件完整写/fsync，初始独占link不覆盖、后继在原锁下CAS rename、父目录fsync；
+  严格目录/文件UID/GID/mode/dev/ino/nlink和canonical JSON。未知临时/foreign/篡改保留拒绝。
+  完整.next或首次link别名可显式核对，先确认物理状态再发布phase；不会stop/reload/start或重放。
+- C3-J03：legacy五文件或candidate三文件闭包/逐文件proof/marker last/rmdir与父fsync；仅明确
+  NotExist视为已清。目录比较稳定identity，额外文件/symlink/更换owner/hash/缺marker仍拒。
+  仅未来固定路径执行器核持久intent与unit/record/PID后可调用；本批不声称已接特权清理权限。
+- C3-J04：status纯决策要求unit/record/安全修订/PID对应；已验证缺席或有限准备与unknown分开。
+  早期A2/固定配置不存在时不虚构现场SHA；已有完整输出提示显式confirm而非盲目再复制。
+  terminal adopted/cancelled允许后来明确start/restart的现场，但running仍不等于admitted。
+
+实际红绿（私有日志在原reports，原错误/准备失败不覆盖）：
+1. 原私有v2 wrapper复用v1渲染，真实模板断言红：config仍指旧slot；改成共享渲染内的固定安全
+   路径，v1精确字节黄金SHA和原低权unit约束保留，原unit检查绿。
+2. adopt缺席真实决策红：缺A2 SHA被当身份未知；修为有界已验证准备/缺席事实，旧legacy config
+   与新config分别核对，未知不推进；该新例和受影响pending/phase小集3顶层绿。
+3. 最新原命令：Go1.27.2，GOPROXY=off/GOSUMDB=off，无DSN，
+   `go test -race -count=1 -v ./internal/starter/tunnel/edgeservice -run
+   'Test(Upgrade|ServiceUnit|ServicePreparation|ServiceCleanup)'`，实际选19顶层+53子项全部通过；
+   不是全package。此前原3项LocalService/RootHelperEnvironment/Unit检查亦绿，未机械重跑。
+   另077子进程真实IO4项绿；测试owned TempDir由原testing finally清理，无活跃fixture/系统资源。
+4. 两次测试准备编译错误（readOnly返回值个数、缺席字段未插入）均0测试，单列在原日志；后继
+   正确编译取得上述真实红/绿，不把准备失败当产品红。gofmt/diff check通过。
+
+证据边界：真实owned文件IO/fsync/rename/link及预构造持久断点，不是断电/kill/native root或
+正式两release升级证明；PID/metadata断点是纯输入判断。原error经Unwrap/Is保留，出版后sync
+失败返回失败且不删已出版winner，不能将未知视pass。machineSecret路由/2s TLS客户端、v2
+布局迁移/当前安全集执行/旧v1动作fence、loaded-unit核验及root清理授权仍后继独立切片。
+本批0受管release/PG/Docker/browser/native/preview/full/CI/push；所有既有人验/P1/父dirty原样。
+完整P3 final仍需同最终HEAD完整verify+显式ownedPG/适用专项/完整CI与独立review，不挪窄绿。
