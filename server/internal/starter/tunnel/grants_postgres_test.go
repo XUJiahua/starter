@@ -132,6 +132,7 @@ func TestPostgresRequiredDMLGrants(t *testing.T) {
 		{name: "exact minimum accepted"},
 		{name: "resource insert missing", table: "starter_tunnel_sites", missing: "INSERT"},
 		{name: "resource update missing", table: "starter_tunnel_agents", missing: "UPDATE"},
+		{name: "catalog read missing", table: "starter_tunnel_agent_catalog", missing: "SELECT"},
 		{name: "entry read missing", table: "starter_tunnel_entries", missing: "SELECT"},
 		{name: "setup update missing", table: "starter_tunnel_setups", missing: "UPDATE"},
 		{name: "app insert missing", table: "starter_tunnel_applications", missing: "INSERT"},
@@ -152,7 +153,7 @@ func TestPostgresRequiredDMLGrants(t *testing.T) {
 			}
 			for table := range schemaColumns {
 				privileges := []string{"SELECT"}
-				if !c.readOnly && table != "starter_tunnel_entries" {
+				if !c.readOnly && table != "starter_tunnel_entries" && table != "starter_tunnel_agent_catalog" {
 					switch table {
 					case "starter_tunnel_health_capacity":
 						privileges = append(privileges, "UPDATE(id)")
@@ -201,11 +202,11 @@ func TestPostgresRequiredDMLGrants(t *testing.T) {
 						t.Fatal("resource DELETE privilege expanded")
 					}
 				}
-				for table, denied := range map[string][]string{"starter_tunnel_health_capacity": {"INSERT", "DELETE"}, "starter_tunnel_health_samples": {"UPDATE"}} {
+				for table, denied := range map[string][]string{"starter_tunnel_agent_catalog": {"INSERT", "UPDATE", "DELETE"}, "starter_tunnel_health_capacity": {"INSERT", "DELETE"}, "starter_tunnel_health_samples": {"UPDATE"}} {
 					for _, privilege := range denied {
 						var allowed bool
 						if e := app.WithContext(ctx).Raw("SELECT has_table_privilege(current_user,CAST(? AS regclass),?)", table, privilege).Scan(&allowed).Error; e != nil || allowed {
-							t.Fatal("health runtime privilege expanded")
+							t.Fatal("optional runtime privilege expanded")
 						}
 					}
 				}
@@ -219,7 +220,7 @@ func TestPostgresRequiredDMLGrants(t *testing.T) {
 					reader = admin
 				}
 				want := int64(0)
-				if table == "starter_tunnel_health_capacity" {
+				if table == "starter_tunnel_health_capacity" || table == "starter_tunnel_agent_catalog" {
 					want = 1
 				}
 				if e := reader.WithContext(ctx).Table(table).Count(&count).Error; e != nil || count != want {

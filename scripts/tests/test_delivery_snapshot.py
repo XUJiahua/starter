@@ -105,6 +105,26 @@ class DeliverySnapshot(unittest.TestCase):
                          'DELETE FROM starter_tunnel_health_capacity WHERE FALSE']:
             self.assertIn(expected, queries)
 
+    def test_agent_catalog_is_exact_fully_hashed_and_default_off_denied(self):
+        _, names = snapshot_contract()
+        table = 'starter_tunnel_agent_catalog'
+        self.assertEqual(names.count(table), 1)
+        with self.assertRaisesRegex(AssertionError, 'snapshot inventory drift'):
+            self.execute([name for name in names if name != table])
+        before, _ = self.execute(names)
+        rows = {name: '[]' for name in names}
+        rows[table] = '[{"revision":2,"manifest":"full"}]'
+        after, _ = self.execute(names, rows)
+        self.assertNotEqual(before[table], after[table])
+        tree = ast.parse(SOURCE.read_text())
+        queries = [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)
+                   and isinstance(node.value, str)]
+        for expected in ['SELECT * FROM starter_tunnel_agent_catalog LIMIT 0',
+                         'INSERT INTO starter_tunnel_agent_catalog(id) VALUES(1)',
+                         'UPDATE starter_tunnel_agent_catalog SET id=id WHERE FALSE',
+                         'DELETE FROM starter_tunnel_agent_catalog WHERE FALSE']:
+            self.assertIn(expected, queries)
+
 
 if __name__ == '__main__':
     unittest.main()

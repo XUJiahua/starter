@@ -11,13 +11,14 @@ import (
 
 var ErrSchema = errors.New("tunnel offline schema/grants check failed")
 var schemaColumns = map[string][]string{
+	"starter_tunnel_agent_catalog":      {"id", "revision", "digest", "manifest", "updated_at"},
 	"starter_tunnel_health_capacity":    {"id"},
 	"starter_tunnel_health_profiles":    {"application_id", "tenant_id", "site_id", "owner_id", "enabled", "method", "path", "expected_status", "routing_revision", "version", "updated_at"},
 	"starter_tunnel_health_delegations": {"id", "application_id", "tenant_id", "site_id", "owner_id", "actor_account_id", "profile_version", "routing_revision", "required_keys_version", "authority_version", "state", "version", "created_at", "updated_at", "last_run_at", "last_run_state", "last_run_code", "last_sample_at", "last_history_stored"},
 	"starter_tunnel_health_samples":     {"id", "application_id", "tenant_id", "site_id", "profile_version", "routing_revision", "observed_at", "online", "reachable", "healthy", "http_status", "latency_ms", "code", "stage", "request_id"},
 	"starter_tunnel_entries":            {"id", "public_host", "public_hostname", "profile", "enabled", "version"},
 	"starter_tunnel_setups":             {"id", "tenant_id", "owner_id", "request_id", "input_hash", "site_id", "agent_id", "application_id", "version", "created_at", "updated_at"},
-	"starter_tunnel_agent_approvals":    {"agent_id", "tenant_id", "owner_id", "site_id", "generation", "site_revision", "config_hash", "targets_hash", "build_id", "source_hash", "source_revision", "capability", "approved", "approved_by", "authority_version", "version", "approved_at", "updated_at"},
+	"starter_tunnel_agent_approvals":    {"agent_id", "tenant_id", "owner_id", "site_id", "generation", "site_revision", "config_hash", "targets_hash", "build_id", "source_hash", "source_revision", "capability", "approved", "approved_by", "authority_version", "version", "approved_at", "updated_at", "catalog_revision"},
 	"starter_tunnel_sites":              {"id", "tenant_id", "owner_id", "title", "enabled", "deleted", "version", "safety_revision", "created_at", "updated_at"},
 	"starter_tunnel_agents":             {"id", "tenant_id", "owner_id", "site_id", "title", "enabled", "deleted", "generation", "credential_hash", "version", "created_at", "updated_at"},
 	"starter_tunnel_applications":       {"id", "tenant_id", "owner_id", "site_id", "title", "public_host", "public_hostname", "target_url", "entry_id", "enabled", "deleted", "version", "routing_revision", "created_at", "updated_at"},
@@ -64,7 +65,7 @@ func CheckSchema(ctx context.Context, db *gorm.DB) error {
 		if db.Dialector.Name() == "postgres" {
 			privileges := []string{"SELECT", "INSERT", "UPDATE"}
 			switch table {
-			case "starter_tunnel_entries":
+			case "starter_tunnel_entries", "starter_tunnel_agent_catalog":
 				privileges = []string{"SELECT"}
 			case "starter_tunnel_health_capacity":
 				privileges = []string{"SELECT"}
@@ -90,6 +91,9 @@ func CheckSchema(ctx context.Context, db *gorm.DB) error {
 			return ErrSchema
 		}
 		rows.Close()
+	}
+	if _, err := readAgentCatalog(db.WithContext(ctx), false); err != nil {
+		return ErrSchema
 	}
 	var capacity int64
 	if err := db.WithContext(ctx).Table("starter_tunnel_health_capacity").Where("id=1").Count(&capacity).Error; err != nil || capacity != 1 {

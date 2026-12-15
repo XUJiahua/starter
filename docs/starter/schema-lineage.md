@@ -50,3 +50,9 @@ profile与target routing修订分别保存，改健康path/status不改变业务
 新增last_run_state=never，其余实际执行/采样时间和存储状态为空；不以active推断一次采样。
 原表库存、最小SIU grants不扩；full-row restore哈希覆盖新增列。离线迁移后worker才能运行，
 不开HTTP/startup自动迁移；原始历史与当前连接证明仍分开。
+
+`0021_tunnel_agent_catalog.sql`追加离线catalog单例及approval.catalog_revision。
+旧行映射0仍只原exact-current，未自动批准新Build。显式停机catalog apply递增revision/digest，
+清全部旧approval并同事务审计；撤回再加不重用revision。runtime仅catalog SELECT，不能写目录。
+当前checkpoint只交存储/CLI，非零目录在wire全接前明确拒启动；不可据此声称双Build已支持。
+恢复/切profile仍必须原显式trust reset清旧批准/nonce，不能从备份复制当前连接证明。

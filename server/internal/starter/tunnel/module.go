@@ -128,6 +128,9 @@ func NewModule(ctx context.Context, db *gorm.DB, options ModuleOptions) (*Module
 	if e := CheckSchema(ctx, db); e != nil {
 		return nil, e
 	}
+	if e := requireDefaultAgentCatalog(ctx, db); e != nil {
+		return nil, e
+	}
 	options.ApplicationHosts = append([]string(nil), options.ApplicationHosts...)
 	root, cancel := context.WithCancel(context.Background())
 	m := &Module{options: options, devices: NewConnections(), root: root, cancel: cancel, requests: map[uint64]activeRequest{}, deviceRequests: map[uint64]activeDevice{}, deviceGate: make(chan struct{}, 2), perSite: map[string]int{}, streams: make(chan struct{}, 16), pending: make(chan struct{}, pendingRequestLimit), enrollment: make(chan struct{}, 4), verification: make(chan struct{}, 1), downloads: make(chan struct{}, 2), closed: make(chan struct{})}

@@ -24,12 +24,15 @@ import (
 )
 
 func ownedDownloadBundle(t *testing.T) *agentartifact.Bundle {
+	return ownedDownloadBundleInfo(t, testConnectionHello().Info)
+}
+
+func ownedDownloadBundleInfo(t *testing.T, info agentmeta.Info) *agentartifact.Bundle {
 	t.Helper()
 	dir := t.TempDir()
 	if os.Chmod(dir, 0700) != nil {
 		t.Fatal("owned bundle root unavailable")
 	}
-	info := testConnectionHello().Info
 	pkg := "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
 	flags := "-s -w -buildid= -X " + pkg + ".Revision=" + info.Revision + " -X " + pkg + ".SourceHash=" + info.SourceHash + " -X " + pkg + ".BuildID=" + info.BuildID + " -X " + pkg + ".ReleaseStamp=" + agentmeta.IdentityStamp(info)
 	binary := filepath.Join(dir, "starteredge")

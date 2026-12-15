@@ -470,3 +470,72 @@ network/5xx unknown与已确认POST后读取403；并核重读期间新输入仍
 相关eslint exit0、HealthPanel真实compiler-sfc parse/compileScript/compileTemplate通过，diff检查0。
 未动后端/DDL/keys/budget/driver等待，没有Go/PG/CSS重跑/build/browser/CI/新资源；原所有human
 仍原Source。此为实施者受影响回归，不自行关闭独立review或体验pending；固定后仅89..新源复核。
+
+
+## P3-C1 可信Agent Bundle/catalog离线基础（下一独立实质切片）
+
+9c健康slice体验由root实际独立浏览器走查通过、UX1真实焦点pending关闭；root真实12:20:46
+后台采样与12:22:52手工检查均独立归属，未追写实施者更早never/null。配置草稿继续/明确放弃、
+返回维护H2焦点实走，root未保存配置/改schedule/撤准入/verify/rotate/访问目标；移动仅看图。
+现有owner/receipt已追加root reviews+previousSHA，源状态不另commit。所有预览原样保留。
+
+本切片scope=冻结P3-R03/AC人工升级可信目录前置；不混journal/2slot/native/manager/新UI。
+C1-01 原agentartifact.Load逐份完整静态校验，最多current+previous，两份合计<=32MiB；
+私有immutable Bundle快照，descriptor投影/目录摘要不暴露可变Info/数据，不每请求复制二进制。
+C1-02 离线plan/apply仅明确operator；固定版本JSON+两个显式可信目录/expectedInfo，拒未知字段、
+symlink/路径穿越/变造descriptor、SHA/stamp/平台/GoVersion不符。信任来自operator受信清单和精确
+binary SHA，非远程attestation；不执行待检binary，不用协议相同冒兼容。
+C1-03 实际最新ledger0020，追加0021：catalog单例revision/digest/有限descriptor manifest与
+approval.catalog_revision（legacy0）。迁移只创建零态，不推断新批准/扩key。runtime对catalog
+仅SELECT，离线schema-owner写；无HTTP/startup seed或治理入口，无新业务权限键。
+C1-04 stopped ack+精确plan hash+DB版本，治理锁→catalog单例→旧approval清理，digest/单调
+revision+全部旧批准失效+audit同事务，溢出/过期计划/audit故障全回滚；相同集合再apply仍新revision。
+撤回再加不能恢复旧proof；restore/profile reset沿原清approval/nonce，不恢复旧批准。
+C1-05 允许存储/CLI与wire两checkpoint。当前先不开放Module双Build选项；catalog revision0
+仍原default exact-current，不改Hello.Compatible。非零catalog在wire全接之前启动明确failclosed，
+不能只拓宽hello而漏ACK/批准/恢复/诊断/health/lease；下一独立wire增量再统一私有actualInfo。
+
+权限矩阵：offline operator需DB治理/目录写/approval update/audit insert和停机确认；HTTP角色仅
+可选模块catalog SELECT，无catalog mutation；新table基础runtime默认off仍无读写。现有四health/
+credential/probe/connect/read/create各自权限不变，tenant/owner/同SQLDecision不变。
+消费者同步：精确schema/table/approval列、tunnel-grants SELECT-only、defaultoff DROP/拒绝SQL、
+restore完整行hash/库存、离线CLI allowlist与flag检查；旧迁移不改，生成按实际新ledger重放。
+预算原5GiB/8GiB/RSS/2s/global16/edge8/pending不动；仅owned TempDir/SQLite与必要原Go窄集。
+验证命令拟 Go1.27.2 env-unset-PG -race-count1 agentartifact/catalog治理/CLI/defaultoff/schema小集、
+Python delivery AST库存负例、diff。可复用现有bundle测试的真实ELF构造，不运行待检二进制；
+不受管release、PG fixture、root/native操作、browser/preview、fullverify、CI或push。
+先产catalog基础可复核checkpoint再接wire，半接线阶段明确不可部署catalog功能。
+
+本次具体接口进一步限定：每份Reference含绝对目录、精确Info和operator从受信release manifest
+抄取的starteredge SHA256；Load原校验之后还必须与该独立expected SHA相同，不以同目录sidecar
+自声明SHA代替operator批准。输入不是Agent header或HTTP；两个Reference在入口复制，私有
+Catalog不保留调用方可写Info。此为原信任合同的收紧，非签名/远程attestation。
+中间实际SQLite首次迁移红定位0021注释含分号被既有statement分割器拆成SQL，改本新增注释
+为逗号（原迁移/分割器不改）；元数据零值Manifest最初为空slice而测试要求nil，统一零值方法
+不产生有效metadata，原Plan零值拒绝未失效。不将这两项归为旧健康/CI根因。
+
+
+C1开发反馈收敛：真实ELF测试文件由原formatter/Go1.27.2构造，未执行binary；不是两份
+已审生产release/同control/native兼容证明。实际SQLite+opaque Catalog覆盖完整Load后独立
+expectedSHA/Info/重复Build/目录symlink/第二binary篡改拒绝、私有投影副本、default旧Build拒、
+实际Module零态可启/非零拒启、stopped ack/plan hash、audit rollback、单调3代撤回再加不复活、
+approval与catalog版本耗尽全回滚。审计计数首次红为测试漏原writeAudit的`tunnel.`前缀，
+修正查询保真实审计合同；原error和失败日志保留，不冒产品审计漏写。
+
+实际受影响检查（Go1.27.2、race/count=1、GOPROXY/GOSUMDB off、无PG DSN）：
+- 原窄组合9顶层：8通过/1目录审计计数失败；其16子项全通过。修正后仅目录治理1项重跑
+  通过，并加双version overflow回滚断言；不重跑其它已绿包。
+- CLI负例再强化为调用真实run+有效owned SQLite，避免nil DB使错误输入也假绿；仅该CLI1项
+  重跑通过，含plan/apply单JSON、stale、未知/重复/超长JSON、symlink和多余flag拒绝。
+- 最终逐来源共9顶层均已通过：tunnel5（目录1/旧approval reset1/schema约束1/permission1/
+  real-index drift1含8子项），agentartifact1含8子项，migrate1，starterctl1，defaultoff1。
+- Python原delivery snapshot AST 8/8，通过精确table闭包/完整行hash/四条defaultoff拒绝；
+  syntax/diff/gofmt检查通过。PG最小grants预置catalog单例COUNT=1消费者同步，但本批未执行PG。
+
+源码消费者包括新表SELECT-only、旧approval catalog_revision=0默认映射、Schema有限状态核验、
+restore全行与defaultoff精确库存、原PG grants缺SELECT/禁DML和单例只读计数、离线CLI严格flag；
+原0020及以前迁移/Hello兼容/单Bundle Load/业务角色/人类会话/所有human身份不改。
+owned TempDir由Go testing原finally清理；本批0新受管build/PG/fixture/Docker/browser/native/CI/
+preview，0push，未对现有人验执行迁移/apply/轮换/refresh。完整gate/RSS/真实PG与双Build
+wire尚未运行；非零catalog目前故意不可运行，下一独立actualInfo全接线前不开放兼容。
+本checkpoint供9c之后独立源码review，不自行宣称review通过或完整P3完成。

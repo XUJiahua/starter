@@ -134,6 +134,9 @@ func (s *Service) commitApproval(ctx context.Context, start approvalCapture, hel
 		return result, ErrInvalid
 	}
 	err := identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
+		if err := requireDefaultAgentCatalog(ctx, tx); err != nil {
+			return err
+		}
 		current, err := s.captureApprovalTx(ctx, tx, start.Agent.TenantID, start.Agent.ID, VerifyInput{start.Agent.Version, start.ApprovalVersion})
 		if err != nil {
 			return err
@@ -174,6 +177,8 @@ func (s *Service) approvedConfig(ctx context.Context, id AgentIdentity, hello ag
 		return out, ErrAdmissionChanged
 	}
 	err := s.db.WithContext(ctx).Table("starter_tunnel_agent_approvals p").Select("p.*").
+		Joins("JOIN starter_tunnel_agent_catalog catalog ON catalog.id=1 AND catalog.revision=0").
+		Where("p.catalog_revision=0").
 		Joins("JOIN starter_tunnel_agents a ON a.id=p.agent_id AND a.site_id=p.site_id AND a.tenant_id=p.tenant_id AND a.owner_id=p.owner_id AND a.generation=p.generation").
 		Joins("JOIN starter_tunnel_sites s ON s.id=p.site_id AND s.tenant_id=p.tenant_id AND s.safety_revision=p.site_revision").
 		Where("p.agent_id = ? AND p.tenant_id = ? AND p.site_id = ? AND p.generation = ? AND p.approved = ? AND a.enabled = ? AND a.deleted = ? AND a.credential_hash <> ? AND s.enabled = ? AND s.deleted = ?", id.AgentID, id.TenantID, id.SiteID, id.Generation, true, true, false, "", true, false).

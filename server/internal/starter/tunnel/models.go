@@ -47,7 +47,7 @@ func (Application) TableName() string { return "starter_tunnel_applications" }
 type agentApproval struct {
 	AgentID                                         string `gorm:"primaryKey"`
 	TenantID, OwnerID, SiteID                       string
-	Generation, SiteRevision                        int64
+	Generation, SiteRevision, CatalogRevision       int64
 	ConfigHash, TargetsHash                         string
 	BuildID, SourceHash, SourceRevision, Capability string
 	Approved                                        bool

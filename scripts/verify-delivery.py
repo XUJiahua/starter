@@ -123,7 +123,7 @@ def browser(base, suffix):
 
 def snapshot(db):
     tables = ['starter_v2_schema_migrations', 'starter_identity_settings', 'starter_accounts', 'starter_password_credentials', 'starter_oidc_providers', 'starter_oidc_provider_checks', 'starter_tenants', 'starter_tenant_members', 'starter_roles', 'starter_role_permissions', 'starter_platform_assignments', 'starter_tenant_assignments', 'starter_external_identities', 'starter_sessions', 'starter_oidc_flows', 'starter_identity_audit_events', 'starter_projects', 'starter_workorders', 'starter_customers', 'starter_customer_imports', 'starter_attachments', 'starter_attachment_blobs', 'starter_attachment_imports', 'starter_audit_events']
-    tables += ['starter_tunnel_agent_approvals','starter_tunnel_sites','starter_tunnel_agents','starter_tunnel_applications','starter_tunnel_enrollments','starter_tunnel_tickets','starter_tunnel_sessions','starter_tunnel_entries','starter_tunnel_setups','starter_tunnel_health_profiles','starter_tunnel_health_delegations','starter_tunnel_health_samples','starter_tunnel_health_capacity']
+    tables += ['starter_tunnel_agent_catalog','starter_tunnel_agent_approvals','starter_tunnel_sites','starter_tunnel_agents','starter_tunnel_applications','starter_tunnel_enrollments','starter_tunnel_tickets','starter_tunnel_sessions','starter_tunnel_entries','starter_tunnel_setups','starter_tunnel_health_profiles','starter_tunnel_health_delegations','starter_tunnel_health_samples','starter_tunnel_health_capacity']
     actual=scalar("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename",db).splitlines()
     assert set(actual)==set(tables), ('snapshot inventory drift',actual)
 
@@ -156,6 +156,7 @@ def main():
     # Default-off runtime grants must not acquire any optional tunnel access.
     for table in ['starter_tunnel_agent_approvals','starter_tunnel_sites','starter_tunnel_agents','starter_tunnel_applications','starter_tunnel_enrollments','starter_tunnel_tickets','starter_tunnel_sessions','starter_tunnel_health_profiles','starter_tunnel_health_delegations','starter_tunnel_health_samples']:
         denied += [f'SELECT * FROM {table}',f'INSERT INTO {table} DEFAULT VALUES',f'UPDATE {table} SET tenant_id=tenant_id WHERE false',f'DELETE FROM {table} WHERE false']
+    denied += ['SELECT * FROM starter_tunnel_agent_catalog LIMIT 0','INSERT INTO starter_tunnel_agent_catalog(id) VALUES(1)','UPDATE starter_tunnel_agent_catalog SET id=id WHERE FALSE','DELETE FROM starter_tunnel_agent_catalog WHERE FALSE']
     denied += ['SELECT * FROM starter_tunnel_health_capacity LIMIT 0','INSERT INTO starter_tunnel_health_capacity(id) VALUES(1)','UPDATE starter_tunnel_health_capacity SET id=id WHERE FALSE','DELETE FROM starter_tunnel_health_capacity WHERE FALSE']
     for query in denied:
         result = sql(query, role=APP, password='app-ci-only', check=False)

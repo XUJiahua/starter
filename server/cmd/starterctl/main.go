@@ -42,18 +42,18 @@ func run() error {
 	afterEvent := flags.String("after-event", "", "exclusive audit event cursor in selected scope")
 	driver := flags.String("driver", "pgsql", "pgsql or sqlite")
 	tenant := flags.String("tenant", "", "tenant slug for audit selection")
-	plan := flags.String("plan", "", "reviewed attachment or customer import plan")
+	plan := flags.String("plan", "", "reviewed import plan or tunnel catalogue input")
 	sourceRoot := flags.String("source-root", "", "immutable local legacy snapshot root for attachment import")
 	afterID := flags.Int64("after-id", 0, "exclusive legacy customer ID cursor for customer-import-scan")
 	scanLimit := flags.Int("limit", 100, "customer-import-scan page size 1..100")
 	passwordEnv := flags.String("password-env", "", "environment variable with first administrator temporary password (init only)")
-	planSHA := flags.String("plan-sha256", "", "exact reviewed raw plan SHA-256 for import apply")
+	planSHA := flags.String("plan-sha256", "", "exact reviewed plan SHA-256 for offline apply")
 	if err := flags.Parse(os.Args[2:]); err != nil {
 		return err
 	}
 	command := os.Args[1]
 	switch command {
-	case "tunnel-health-owner-permission-plan", "tunnel-health-owner-permission-apply", "tunnel-owner-permission-plan", "tunnel-owner-permission-apply", "tunnel-entry-plan", "tunnel-entry-apply", "identity-sessions-reset", "tunnel-restore-reset", "init", "install", "migrate", "check", "audit-read", "attachment-import-check", "attachment-import-apply", "customer-import-scan", "customer-import-check", "customer-import-apply":
+	case "tunnel-agent-catalog-plan", "tunnel-agent-catalog-apply", "tunnel-health-owner-permission-plan", "tunnel-health-owner-permission-apply", "tunnel-owner-permission-plan", "tunnel-owner-permission-apply", "tunnel-entry-plan", "tunnel-entry-apply", "identity-sessions-reset", "tunnel-restore-reset", "init", "install", "migrate", "check", "audit-read", "attachment-import-check", "attachment-import-apply", "customer-import-scan", "customer-import-check", "customer-import-apply":
 	default:
 		return fmt.Errorf("unknown or retired command; manage accounts, tenants and roles in the platform UI")
 	}
@@ -74,6 +74,17 @@ func run() error {
 		}
 	}
 
+	if command == "tunnel-agent-catalog-plan" || command == "tunnel-agent-catalog-apply" {
+		valid := *plan != "" && (command != "tunnel-agent-catalog-apply" || (*ackStopped && len(*planSHA) == 64))
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name != "driver" && f.Name != "plan" && !(command == "tunnel-agent-catalog-apply" && (f.Name == "ack-stopped" || f.Name == "plan-sha256")) {
+				valid = false
+			}
+		})
+		if !valid {
+			return fmt.Errorf("agent catalogue requires -plan; apply requires -ack-stopped and exact -plan-sha256")
+		}
+	}
 	if command == "tunnel-entry-plan" || command == "tunnel-entry-apply" {
 		valid := *plan != "" && (command != "tunnel-entry-apply" || (*ackStopped && len(*planSHA) == 64))
 		flags.Visit(func(f *flag.Flag) {
@@ -122,6 +133,15 @@ func run() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	switch command {
+	case "tunnel-agent-catalog-plan", "tunnel-agent-catalog-apply":
+		if e := migrate.Check(ctx, db); e != nil {
+			return e
+		}
+		result, e := agentCatalogue(ctx, db, *plan, *planSHA, command == "tunnel-agent-catalog-apply", *ackStopped)
+		if e != nil {
+			return fmt.Errorf("agent catalogue operation rejected")
+		}
+		return json.NewEncoder(os.Stdout).Encode(result)
 	case "tunnel-health-owner-permission-plan", "tunnel-health-owner-permission-apply", "tunnel-owner-permission-plan", "tunnel-owner-permission-apply":
 		if e := migrate.Check(ctx, db); e != nil {
 			return e
@@ -232,7 +252,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if len(os.Args) > 1 && (os.Args[1] == "tunnel-health-owner-permission-plan" || os.Args[1] == "tunnel-health-owner-permission-apply" || os.Args[1] == "tunnel-owner-permission-plan" || os.Args[1] == "tunnel-owner-permission-apply" || os.Args[1] == "agent-build-stamp" || os.Args[1] == "tunnel-entry-plan" || os.Args[1] == "tunnel-entry-apply" || os.Args[1] == "advanced-check" || os.Args[1] == "identity-sessions-reset" || os.Args[1] == "tunnel-restore-reset" || os.Args[1] == "init" || os.Args[1] == "audit-read" || os.Args[1] == "attachment-import-check" || os.Args[1] == "attachment-import-apply" || os.Args[1] == "customer-import-scan" || os.Args[1] == "customer-import-check" || os.Args[1] == "customer-import-apply") {
+	if len(os.Args) > 1 && (os.Args[1] == "tunnel-agent-catalog-plan" || os.Args[1] == "tunnel-agent-catalog-apply" || os.Args[1] == "tunnel-health-owner-permission-plan" || os.Args[1] == "tunnel-health-owner-permission-apply" || os.Args[1] == "tunnel-owner-permission-plan" || os.Args[1] == "tunnel-owner-permission-apply" || os.Args[1] == "agent-build-stamp" || os.Args[1] == "tunnel-entry-plan" || os.Args[1] == "tunnel-entry-apply" || os.Args[1] == "advanced-check" || os.Args[1] == "identity-sessions-reset" || os.Args[1] == "tunnel-restore-reset" || os.Args[1] == "init" || os.Args[1] == "audit-read" || os.Args[1] == "attachment-import-check" || os.Args[1] == "attachment-import-apply" || os.Args[1] == "customer-import-scan" || os.Args[1] == "customer-import-check" || os.Args[1] == "customer-import-apply") {
 		return
 	}
 	fmt.Println("starter operation completed")

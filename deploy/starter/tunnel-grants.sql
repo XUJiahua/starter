@@ -3,6 +3,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
 GRANT EXECUTE ON FUNCTION pg_catalog.pg_advisory_xact_lock(integer,integer) TO :"app_role";
+GRANT SELECT ON starter_tunnel_agent_catalog TO :"app_role";
 GRANT SELECT ON starter_tunnel_entries TO :"app_role";
 GRANT SELECT,INSERT,UPDATE ON starter_tunnel_setups TO :"app_role";
 GRANT SELECT,INSERT,UPDATE ON starter_tunnel_agent_approvals TO :"app_role";

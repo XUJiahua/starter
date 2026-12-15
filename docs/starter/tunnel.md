@@ -459,3 +459,19 @@ starterctl tunnel-health-owner-permission-apply -driver pgsql -tenant alpha -ack
 DSN只通过私有STARTER_DATABASE_DSN环境传入。该计划仅现有builtin tenant owner缺失的四个health键，
 保留已有较低范围，不修改自定义角色/成员分配，版本更新与审计同事务；旧P2三键计划不扩权。
 完整状态与未执行项见[012 P3台账](../../plans/012-P3-EXECUTION.md)。
+
+### Agent可信目录离线基础（开发checkpoint，运行时尚未启用）
+
+operator可提供固定格式 `starter-edge-catalog-input/v1` JSON，含 `current` 与可选 `previous`。
+每份都是 `{directory, info, sha256}`：绝对路径、非symlink且无group/other写位的目录、受信release的完整Info及
+manifest批准的starteredge精确SHA。原完整Bundle校验逐份执行，不运行待检文件；
+sidecar/SHA/stamp/实际Go平台/toolchain任一不符即拒。最多两份，每份16MiB、合计32MiB，
+快照只加载一次，不按下载请求复制完整二进制。元数据摘要不是签名或远程attestation。
+
+离线命令 `starterctl tunnel-agent-catalog-plan -driver pgsql -plan /private/catalog.json`
+只输出有限plan SHA/revision/目录digest/份数；apply另需 `-ack-stopped -plan-sha256 REVIEWED_SHA`。
+先停全部deployment进程再操作，不能对live preview执行。apply与全部旧批准失效/audit一个
+事务；过期计划或审计失败不改目录/旧批准，相同集合再apply也新revision。
+当前只存储/CLI：非零catalog在所有actualInfo调用点接齐前会明确failclosed，**不能用于当前
+运行部署**。没有放松全局Hello.Compatible，也没有新增HTTP修改目录或自动兼容/回退能力。
+后续真实双Build/同control与native升级证据尚待独立切片，不以此章声称已支持。
