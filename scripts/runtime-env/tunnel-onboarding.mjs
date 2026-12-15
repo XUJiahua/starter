@@ -211,6 +211,7 @@ export async function onboarding(h,expect){
  await continueAgentSetup(h,expect,committed.setup.id)
  for(const width of [1440,390,320]){
   await page.setViewportSize({width,height:1000})
+  await page.bringToFront()
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
   await page.screenshot({path:h.evidence+'/onboarding-'+width+'.png',fullPage:true})
  }

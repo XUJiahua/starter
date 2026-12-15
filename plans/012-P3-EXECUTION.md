@@ -1771,3 +1771,16 @@ with installed eslint js-yaml (PyYAML unavailable, no install). Logs/checks in e
 remaining-ac-proof directory. No PG/Docker/browser/fixture/managedrelease/native/CI/push/root calls.
 httptest was in-memory; Node test temporary files cleaned; new native TempDirs not executed.
 No historical red/unknown cause or earlier Source/Build proof moved to this source.
+
+### Final onboarding screenshot preparation
+
+The single aff/CI-B local diagnostic reproduced original1440 fullPage timeout10012ms;
+same page/geometry bringToFront24ms then one diagnostic screenshot196ms succeeded.
+DOM visibility/focus stayed true: this is empirical screenshot preparation, not a proven
+background/font/product cause; elapsed-time recovery remains a competing explanation.
+Only the original three-width driver loop changes: viewport → await bringToFront →
+original overflow assertion → original single fullPage screenshot. No retry/catch,
+popup close/reload/font/animation change;1440/390/320,10s/180s/retry0 and all case counts stay.
+The original diagnostic error/counts remain retained. This reversible driver adjustment
+uses syntax/flat lint/diff only, no mirror unit test or new resource/build/CI in development.
+Final same-HEAD full CI/local ownedPG/restore and independent final diff review remain due.
