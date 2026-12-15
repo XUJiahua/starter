@@ -1,0 +1,221 @@
+# 012 P3 维护、健康历史与受管预览执行记录
+
+状态：实施中，非整包通过。唯一实施者沿用原 agent；体验 owner 为父/root。
+2026-12-15 再 fetch 后 main 为 `ca4d3efc832b07b45345a1a7ff9ade6392b1e829`。
+Paseo workspace `wks_22f5455b7a319707`，分支 `feat/tunnel-operations-history`，
+工作区 `/home/jiahua/.paseo/worktrees/11my3o3u/tunnel-operations-history`。
+从 origin/main branch-off，再显式正常 merge 已交付 `00500f03970ed463e49e000567abff93ce6887e1`，
+integrationBase 为 `1bc28d0b26f1871058b4f934d33cecd9e4e1d975`。
+旧 PR53/54/57 未合并/改写；未来 stacked Draft 依赖 PR57，独立 review 仅本 base 后增量。
+P2 的 full49350122641/localPG 通过只归005，不计本包通过；历史失败原因仍原属 unknown。
+
+## 范围、旅程和分包
+
+整体依 012 主计划5.1–5.3/8/9与 AC31–40、63–68：维护编辑/改名/停用/设备撤销轮换、
+断线与未知恢复、本机 ACL/CA 变更重启验证；单Agent人工升级/回退；有限持久健康历史；
+现有 Environment/Dataset/Process 的有限 tunnel profile up/status/routes/stop/recover/refresh/destroy。
+不做 P4共享gateway、P5 SSO、P6 HTTP交互代理、多Agent、HA、自动签名升级、外部通知、SLA或新平台。
+保留核心不依赖KC、core11/OIDC9原分母及全部授权/时间/CPU/内存/网络预算。
+
+第一可用切片 P3-A：从应用概览进入“维护接入”→核当前独立事实→按明确影响撤准入→
+核对当前状态→本机修正/重新验证→返回应用。复用已有真实 API，非 mock 安全成功。
+普通重启不引导轮换；准备、材料、验证、诊断和连接仍分别授权。应用编辑沿原 drawer，
+不把所有站点/设备 CRUD 常驻堆进概览。后续 P3-B 健康/profile/history，P3-C 双真实构建升级，
+P3-D 既有受管preview收口，相关高风险决定先集中设计review；A 不等待它们停工。
+
+主要状态与下一步：
+
+| 状态 | 呈现及下一步 |
+| --- | --- |
+| 在线、已准入 | 独立显示在线/准入/本次目标观察；打开应用或维护，不默认下载/轮换 |
+| 离线/复验中 | 说明保留有效凭据，在主机核服务/CA/WSS；重连按原固定目标复验，未重放业务 |
+| 明确撤准入 | 标明影响本站全部启用应用及活动流；保留注册凭据，重新指定验证后恢复 |
+| 写入结果未知 | 当前proof待核对；只读核当前版本，不重放撤销/轮换/验证；失败保留未知 |
+| 无对应权限 | 可读事实和交接标识；不补grant、不请求credential来展示概览 |
+| 目标可达/健康未知 | 只表示本次有响应；401/503不等于健康；无健康配置/样本不画绿或假趋势 |
+| 健康历史失败 | 保本次有限结果和 historyStored=false，历史不可用不映射离线或成功 |
+
+## 编号 AC 与权限
+
+P3-01/AC31、34、35：维护入口、保凭据恢复、明确对象影响、unknown先读回与无重放。
+P3-02/AC32、33：改名不撤proof；目标/启停安全变化撤旧观察/流，版本与审计不减。
+P3-03/AC36：两份实际可信兼容构建的stage/切换/坏候选回退，凭据保留，真实原生服务验收。
+P3-04/AC37：追加迁移/最小grants/整库restore及信任重置消费者闭包。
+P3-05/AC38：HEAD/GET、安全相对path、精确/默认status、真实WSS/TLS/ACL、有限截止。
+P3-06/AC39：UTC历史7天/每deployment1440/global100000、有限清理及当前owner联合授权。
+P3-07/AC40：1h/24h/7d趋势明细、连续3失败/恢复、deferred未知不计失败、存储故障可见。
+P3-08/AC63–68：同manager真实生命周期、ready/smoke分离、保数据/身份/URL、exactcleanup。
+P3-UX01：维护任务进入→动作→结果→返回，真实1440/390/320、长名/键盘/焦点；实施者亲看、root实走，
+体验审阅与源码review/技术门禁分开。模拟/待API部分明确标记，不用假按钮冒完成。
+
+| 动作 | 现有/拟新增授权及范围 |
+| --- | --- |
+| 概览/维护事实 | 现sites.read+agents.read+applications.read；tenant/owner不变 |
+| 编辑应用/停用 | applications.update+read+sites.read，同快照/版本/事务审计 |
+| 设备改名/停用 | agents.update+read+sites.read，原generation合同 |
+| 撤准入 | agents.unapprove 动作，即agents.verify+read+sites.read；精确approvalVersion |
+| 轮换/撤设备凭据 | agents.credential+read+sites.read；不得因read/verify自动调用 |
+| 指定验证 | 现agents.verify +完整appset read/probe，同SQL Decision/ABA与nonce |
+| 诊断/连接 | applications.diagnostics 或 connect，各自read；不互授 |
+| 健康配置/主动检查/历史 | 提案新增applications.health.configure(write)、health.check(read)、health.history(read)，
+| | 各含app/site read；后台opt-in另health.schedule(write)，不得借普通probe自动后台化；待设计review |
+| 下载/升级批准目录 | runtime只读operator目录；主机root显式操作与站点业务权分开 |
+
+P3-A 权限/schema/API变更均0；直接调用已有后端，不搬PoC身份/allowlist。
+
+## 高风险接缝设计提案（未review，不先改授权/DDL/wire/root操作）
+
+### 健康配置、授权与采样
+
+现 `agent_diagnostics.go` 只有到达性、Healthy=nil；`agent_verification.go:checkFixedTarget`
+固定HEAD /，不是健康实现。新增有限模块内 `healthProfile`/`healthSample`，不改原verify的到达语义。
+配置DTO仅enabled、HEAD/GET、相对path、可选单个expectedStatus、version；默认200–399。
+path限制为起始单/、最多512ASCII字节、无query/fragment/%/反斜杠/点段/双斜杠/控制字符，
+不允许origin/认证头/body/redirect。配置相对已批准base，host/端口/TLS/CA/ACL全部复用真实通道。
+profile revision独立于routing安全修订：健康path/status改动只清当前健康观察，target变化撤安全proof。
+
+后台只在有权人显式opt-in后采样。提案持久保存 schedule授权人accountID/tenant/app/profile revision，
+是可撤销的监测委托，不是browser session或永久角色授权；每次资格/最终提交用identitystore单SQL
+当前live account/member/role键范围复核，撤权只停止该监测，不撤他人业务准入。
+不能构造假的人类session或用tenant-owner绕过；拟在 access/identitystore 内加明确scheduled授权投影接缝，
+复用现snapshot决策，不在tunnel另拼身份表/伪造identity.FromContext。此接口需父设计review后再实施。
+profile写入先identitystore.Locked，继而site→app→profile；网络零DB锁/Module mutex。
+后台开始捕获profile版本、target routingRevision、agent generation/connection nonce/approval revision，
+结束重查资格和所有fence；过期/撤销/deferred不发布healthy事实。不重放写入、不持锁等WSS。
+后台唯一goroutine/最多1inflight、每app默认5min，按稳定ID有界轮转；一次query<=100候选，
+deadline沿原2s，总容量沿global16/edge8/pending16/site限制，不新增无限队列/worker；stop取消并join。
+存储错误保真实本次结果，有限historyStored=false；scheduler错误不终止业务连接。
+
+### DDL、grants、恢复及容量
+
+当前ledger最新0018，暂拟0019（实际写入前再核），仅追加checksummed离线迁移。
+profiles 独立app FK+tenant/owner/schedule actor/version，samples FK当前app/profile revision，
+只存UTC时间、finite code/stage/requestId/latency/status、online/reachable/healthynullable；不存原地址DNS/secret。
+7天/每app1440/global100000逻辑上限；插入与有限清理同事务并串行容量行锁，超界清理未完成则
+本次historyStored=false，不无限DELETE/全表加载，不暗称物理文件上限。每次清理最多256行，批次有界。
+新/旧行不伪填健康：旧app无profile、无样本；显式opt-in才后台采样。display rename保原profile身份，
+target修订使旧样本标历史配置，不冒当前proof。审计同事务；样本遥测非人类操作审计，不记录原错误正文。
+最小runtime仅新profile所需SELECT/INSERT/UPDATE，新sample SELECT/INSERT/有限DELETE，审计仍仅INSERT。
+消费者必须同步：`tunnel/schema.go`精确schema/index、`deploy/starter/tunnel-grants.sql`、offline migrations/checksums、
+runtime disabled-schema测试、`grants_postgres_test.go`、`runtime/runtime_postgres_test.go`依赖DROP顺序、
+`oidcauth/restore_postgres_test.go`/`tunnel/restore.go`离线信任重置、`scripts/verify-delivery.py:snapshot`
+exact inventory/所有行hash、`scripts/tests/test_delivery_snapshot.py`、新库/旧行/审计回滚/PG+SQLite。
+restore/profile reset须停scheduler，清monitor委托审批（保历史但标旧profile），无旧proof复活。
+
+### 人工升级与可信兼容目录
+
+实际 `agentmeta.Hello.Compatible` 当前是完整Info相等，module全部入口及恢复/诊断都依此；
+`agentartifact` 静态校验不可变<=16MiB snapshot、真实Go平台/全stamp/SHA；不能仅改protocol比较。
+提案operator显式只读可信目录最多2份完整Bundle（当前+approvedPrevious），各完整manifest/Source/Build/descriptor/SHA
+经过原校验；模块构造冻结目录，不从Agent header/request/线上上传扩容。默认仍只当前，目录缺省不宽松。
+用模块私有 exact-approved Info选择，所有握手/verify/恢复/诊断调用点一致；原Info.Compatible不全局变宽。
+持久审批仍绑定实际hello完整Info，切binary换nonce进入pending并重新批准；普通同binary重连自动复验不人工重装。
+离线目录撤回旧Build时断旧proof/长流；授权目录更改不是租户角色/凭据权限。
+本机复用`edgeservice`固定根、instance锁、2slot与版本/owner/nofollow guard，新增明确stage/switch/rollback合同：
+候选完整写入校验后保留current/previous；停旧确认退出→原子发布unit/record→启候选→真实管理验证/访问；
+失败只回到已校验且目录仍接受previous，不自动降schema/改凭据。小journal仅本instance固定字段与版本，
+未知结果先service-status；不能删除foreign slot/复用候选同ID冒不同字节。root系统动作仅专用Ubuntu24 CI。
+待设计review后先两个真实受审构建最短原生proof，复用已验证native platform restore/exactcleanup，
+不在最后全gate才发现同Build限制；本机绝不systemctl/useradd/chmod系统路径。
+
+### 受管预览
+
+读现 Environment/preview-tunnel有限入口；扩当前方法支持既有finite tunnel profile，
+不新增第三manager/临时ingress控制器。up不更新；status分URL/processes-ready/完整ready/smoke；
+stop保Dataset/CA/凭据/ID/端口，recover先核owner/source/ledger，refresh先校兼容且失败保旧/明确恢复，
+不reseed/reset。公网无operator固定一层DNS/ingress则not-configured，继续严格私有TLS但不冒公网验收。
+
+## 允许路径、资源与验证
+
+允许 `web/src/view/starter/tunnel`/原API及必要既有shared/page接缝、原state/UI driver/tests；
+`tunnel`健康与edge/service/catalog、access/identitystore明确授权接缝、runtime配置装配、追加migrate/sql、
+grants/schema/restore与已有delivery/native/preview入口及tests、012与必要使用文档。不得为绿改安全断言/预算/CI选择。
+第一切片只维护UI/原API接线+actualSFC回归，无schema/grants/授权生产变化。
+私有root `/tmp/starter-tunnel-p3-w3nhoawq`；state/build分离0700，owner0600，尚无fixture/allocation。
+原>=5GiB持久空闲/<=8GiB scratch不改；slots在真正分配前确认全新，绝不借human Dataset/端口。
+保护35485/43629/40351/42781/33401/36929、P1/P2/UI/prototype worktrees及原证据，不stop/refresh/reseed。
+
+开发命令按影响：actualSFC/finite纯函数 `node --test web/tests/unit/page-read-failure.test.js`，
+受影响ESLint/SFC/CSS，Go原工具链 `go test -race`仅health/catalog/service定向；PG/SQLite实际边界与
+native最短proof在具体安全设计review/原budget后新owned资源，失败先原私有首错，不叠observer/反复全gate。
+体验收敛/pinned clean后才同源受管release+原UI case、亲看真实图/root走查，最终单次
+显式ownedPG `bash scripts/verify.sh`、适用完整CI/starter-gate+独立源码review；旧005结果不可挪本包。
+目前未启动新build/CI/full/PG/native/browser。本文是唯一P3任务台账，后续事实追加本处/原私有receipt。
+
+## 早审收敛决定（替换上文提案中的待定接口，实施前固定）
+
+父/root固定早审snapshot `433effd1915605477460898532303dd8c10a4b54d03a5388778416517cc0acb6`
+为只读设计review，方向可继续，不是源码/资源验收。以下为此次集中修订的具体合同。
+
+| 接缝 | 最小接口/持久状态 | 拒绝与恢复 |
+| --- | --- | --- |
+| 健康委托创建/撤销 | 仅真实authenticated `health.schedule` 动作；profile+delegation+audit同治理事务；DB保存随机委托ID、tenant/app/当前owner、actor、profileVersion、固定requiredKeys版本、version/state | 不收调用者subject/任意keys；失权、换owner、profile/target变更使委托suspended/revoked；不得自动regrant复活，需有权人显式新opt-in |
+| scheduled查权 | `access.Guard.AuthorizeHealthDelegation(ctx, delegationRef)`，仅此特定用途；identitystore一条SQL从委托JOIN当前app/profile及live account/tenant/member/assignment/roles | 不加通用AuthorizeAs，不插假Principal/session到context；不接受任意accountID；返回同一原Decision约束当前app/owner；HTTP不能借此接口成为指定actor |
+| 采样提交 | 开始capture AuthorityVersion+委托version+profile/routing/agentGeneration/nonce/approval，网络后治理锁内再次同SQL查权且全部相等 | revoke→regrant ABA使AuthorityVersion变化，丢旧结果；失权只停监测，不撤他人业务准入。结果未知/deferred不当健康失败 |
+| 容量行 | 拟0019离线创建 `starter_tunnel_health_capacity(id SMALLINT PRIMARY KEY CHECK(id=1))`并INSERT唯一行1；runtime无INSERT/DELETE此行，SELECT+仅该列UPDATE授予PG行锁所需权限 | 不依赖易漂移计数器；索引bounded子查询只COUNT最多100001个全局/1441个本app样本，不加载行到Go；超界拒插且保本次结果historyStored=false |
+
+所有手工/后台sample写入、清理、配置停用/删除、restore/reset共用容量串行合同。
+完整锁顺序：**governance → site → agent → 按ID排序的被触app行 → approval → profile → delegation → capacity**。
+只触子集时跳过不需的锁，不反向抢锁；网络阶段无DB/Module/connection锁。
+最终fence+sample插入+容量判断一个事务；audit用于配置/委托动作，同事务失败全部回滚。
+TTL清理只 governance→capacity，单次最多256行，绝不循环占治理锁；有独立timer进展，
+即使无新样本/满额也清到期数据。历史查询始终过滤七天外数据，不用清理是否完成决定可见期。
+scheduler单goroutine/一inflight在成功、deferred、无权、存储拒绝时均推进稳定ID cursor，
+最多100候选后有限绕回，不补跑错过周期；下一次仍按每app至少5min。停用即取消并join。
+当前app/site为软删除：scope JOIN enabled/deleted即时阻采样，保历史到TTL且不泄露；
+不存在计数器漂移。物理FK删除/整库恢复仅停机operator独占，先清委托批准/nonce，
+重建容量行沿离线migration，绝无HTTP/startup seed；restore保留旧样本但失效委托和profile批准。
+
+兼容目录明确为**受控停机应用**，无livewatch：新增离线catalog plan/apply，输入两份完整
+`agentartifact.Load`原静态校验Bundle，最多current+previous，生成精确descriptor有序摘要。
+DB记录单调catalog revision+digest；apply须ack-stopped/版本/plan hash，同事务增加revision、
+清全部旧设备批准并audit；再加回相同目录仍新revision，不复活撤回前proof。普通不变目录重启不apply。
+Module构造冻结两Bundle/精确Info与DB catalog revision/digest一致，defaultcurrent仍一份；
+ReadHello、ACK后确认、verify、approvedConfig、恢复、诊断、proxy/liveLease所有调用点选择同一actualInfo。
+approval新增catalogRevision并绑定实际hello Source/Build/capability，不全局放宽Hello.Compatible。
+最坏额外不可变字节16MiB（一份变两份合计<=32MiB），所有下载复用共享snapshot不每request复制；
+原RSS门槛不变，原双edge/cold专项实测预算；不够则优化/阻塞，不加缓存预算。
+
+本机2slot流程：current+oldPrevious满时先显式核验oldPrevious非运行、精确owner/closed内容，
+用原slot discard动作清除它，再stage candidate；保current为本次唯一rollback，foreign/extra拒清。
+固定journal仅UUID/version/两个slot/SHA与枚举phase；每次写0600临时文件→fsync→rename→父目录fsync。
+commit点：`staged`(旧unit仍current) → `old-stopped`(确认PID退出) → `published`(unit/record原子目标已定)
+→ `reloaded` → `candidate-started`。中断后status按journal+实际unit/record/PID报告：
+staged仍旧current；old-stopped可显式recover旧current；published但record/unit不一致先停，不猜恢复；
+published一致后recover同candidate或显式rollback，daemonReload/start未知先核status而非重放。
+rollback同样记录phase，只切已校验且目录仍接受的previous二进制，不恢复旧ACL/CA/config/credential；
+previous撤回则停。每次新PID必须新nonce+指定准入/实际访问，无旧请求重放。
+先在原专用Ubuntu24 native job同一control接受两真实已审build跑最短proof，再扩大断点/回退矩阵；
+共享宿主绝不root操作，既有platform/exactcleanup不改成runner销毁即成功。
+
+最小红绿出口：P3-R01真实委托SQL撤权/重授ABA、wrong ref/owner/tenant、auditrollback；
+R02 SQLite/PG并发最后名额/满额无insert、256TTL进展/游标公平/软删/restore；R03默认仅current、
+未知/篡改/撤回再加catalog仍拒旧批准、所有actualInfo调用一致；R04 owned临时journal各断点纯决策与
+两实际build原生服务最短A→B→失败回A（含nonce/业务/cleanup/restore）。未跑前均不记通过。
+第一切片/P3-A继续仅原API UI与状态测试；健康profile纯函数先限制literal ASCII path<=512，
+默认HEAD /、精确status200–599或0=200–399；不带query/%/dot段/redirect/凭据，不新增网络能力。
+
+## P3-A 第一个开发 checkpoint
+
+父/root复算上述修订snapshot并完成设计核验：**原两轴早审意见+root本次修订核验通过**，
+不是原reviewer亲跑/新源码reviewpassed，亦无生产/runtime证据。后续高风险沿本冻结合同实施。
+
+本checkpoint只交付维护入口、事实/时间区分、已有撤准入API与原unknown/operation控制器的
+真实接线；后台profile/DDL/history/catalog/journal尚未接入。不能把“尚未取得业务健康结果”
+当健康通过、假趋势或采样失败。改名/目标编辑仍走P2原drawer；应用停用等后续维护动作未新增。
+维护页保留准备草稿；撤准入独立权限、明确site/agent与全站活动流影响、安全默认取消、
+approvalVersion/当前selection/session fence，409/未知写及已确认POST后读失败均锁住动作、
+只能只读核对，不重放POST/轮换。实际接口只给既有unapprove请求加可选AbortSignal，后端不变。
+
+低成本 actualSFC 红48项=原41pass+新增7fail，原脚本修复后48/48；补充目标变更确认fence及
+核对失败保unknown后，actualSFC49+原CSS2=51/51。受影响ESLint通过，actual script/template编译通过。
+healthprofile新独立纯包的测试先因缺实现编译拒绝（不冒运行红），实现后3个顶层测试含路径负例
+在Go1.27.2 `go test -race -count=1 ./internal/starter/tunnel/healthprofile`通过；无dial/SQL/委托权限。
+普通HTTP401/503不在默认健康成功范围，只有明确expectedStatus可精确接受；不输出路径/raw错误。
+上述均非browser/真实授权/完整验收，原11/9/等待/预算不动；未build/CI/PG/native。
+
+下一步在此clean checkpoint按原budget/preflight做一次同Source新Build受管release及唯一新owned
+人工preview，预期source为本checkpoint的完整fingerprint（不预填SHA/Build）；先真实smoke
+概览→维护→撤准入确认→只读核对→再verify→实际应用访问→返回，亲看1440/390/320/长名/键盘。
+preview权限/unknown若仅状态单位或模拟则明确，不冒真人负例；不以早期preview代替P3验收。
+所有旧human与其credentials/资源仍完整保留，当前不push/full/CI；父只审integrationBase后新增量。

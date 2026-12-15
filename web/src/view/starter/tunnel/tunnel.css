@@ -93,6 +93,11 @@
 .tunnel-connection-facts dd { margin: 0; }
 .tunnel-connection-facts .starter-status { min-inline-size: 0; }
 .tunnel-health-note { font-size: .8rem; margin-block: 1rem; }
+.tunnel-maintenance > header p { margin-block-end: 0; }
+.tunnel-maintenance-task { display: grid; gap: .75rem; margin-block-start: 1.5rem; padding-block-start: 1.25rem; border-block-start: 1px solid var(--starter-border); }
+.tunnel-maintenance-task p { margin: 0; font-size: .875rem; }
+.tunnel-maintenance-task > .el-button { justify-self: start; white-space: normal; block-size: auto; }
+.tunnel-maintenance-danger h3 { color: var(--starter-danger); }
 .tunnel-overview-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
 .tunnel-onboarding-steps .tunnel-step-card { padding: 0; overflow-wrap: anywhere; }
 .tunnel-step-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); list-style: none; margin: 0; padding: 1rem; gap: .5rem; background: var(--starter-raised); border-block-end: 1px solid var(--starter-border); border-radius: var(--starter-radius) var(--starter-radius) 0 0; }

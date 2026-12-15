@@ -5,14 +5,24 @@
       <p v-if="blocked" class="tunnel-notice">请先保存或核对应用编辑，再继续设备操作。安装准备和注册结果不会自动重放。</p>
       <p v-if="message" role="status" class="tunnel-notice">{{ message }}</p>
       <p v-if="error" ref="errorSummary" class="tunnel-notice is-error" role="alert" tabindex="-1">{{ error }}</p>
-      <div v-if="unknown" class="tunnel-notice"><h3>上次操作结果待核对</h3><p>上次{{ unknown === 'material' ? '材料签发' : unknown === 'verify-status' ? '验证后的连接状态读取' : '验证或撤准入' }}结果不明确。先核对服务器状态；不会再次提交原操作。</p><el-button native-type="button" :disabled="busy || reading || !available" @click="recover">核对上次操作</el-button></div>
+      <div v-if="unknown" class="tunnel-notice"><h3>上次操作结果待核对</h3><p>{{ unknown === 'unapprove-conflict' ? '准入版本已变化，请先核对当前版本。' : `上次${unknown === 'material' ? '材料签发' : unknown === 'verify-status' ? '验证后的连接状态读取' : unknown === 'unapprove-status' ? '撤准入后的连接状态读取' : '验证或撤准入'}结果不明确。` }}先核对服务器状态；不会再次提交原操作。</p><el-button native-type="button" :disabled="busy || reading || !available" @click="recover">核对上次操作</el-button></div>
       <section v-if="panel === 'overview'" class="tunnel-card tunnel-overview" :aria-labelledby="`${id}-overview`">
         <div class="tunnel-overview-intro"><span class="tunnel-overview-icon"><el-icon><CircleCheck v-if="admitted" /><Clock v-else /></el-icon></span><div><h2 :id="`${id}-overview`" ref="overviewHeading" tabindex="-1">{{ summary.label }}</h2><p class="tunnel-help">{{ admitted ? '连接验证已完成。通过业务入口打开应用，继续日常工作。' : status ? '配置已保存。继续完成主机准备、连接或验证，不必重新创建应用。' : '正在读取当前接入状态；尚不能确认连接或准入。' }}</p></div></div>
         <div class="tunnel-actions tunnel-main-actions"><el-button v-if="admitted && can('applications', 'connect', setup.application)" type="primary" native-type="button" :disabled="!usable || busy || reading || !!unknown" @click="launch">打开应用 <el-icon><ArrowRight /></el-icon></el-button><el-button :type="admitted && can('applications', 'connect', setup.application) ? undefined : 'primary'" native-type="button" :disabled="busy || !available" @click="changeStep(suggestedStep)">{{ admitted ? '管理接入' : '继续完成接入' }}</el-button></div>
         <p v-if="admitted && !can('applications', 'connect', setup.application)" class="tunnel-help">已准入不代表你有应用连接权限；请联系有权人员处理。</p>
         <dl class="tunnel-connection-facts"><div><dt>Agent 连接</dt><dd><StatusBadge :label="currentStatus ? status.online ? 'Agent 在线' : stateText(status.state) : '尚未核对'" :tone="currentStatus && status.online ? 'success' : 'neutral'" /></dd></div><div><dt>当前准入</dt><dd><StatusBadge :label="admitted ? '已准入' : currentStatus && status.state === 'recovering' ? '复验中' : unknown || setupUnknown || !statusReady ? '结果待核对' : '尚未准入'" :tone="admitted ? 'success' : 'neutral'" /></dd></div><div><dt>目标可达性</dt><dd><StatusBadge :label="targetFact.label" :tone="targetFact.tone" /></dd></div></dl>
         <p class="tunnel-help tunnel-health-note">在线、准入与目标可达是不同事实。可达不代表业务健康；HTTP 401 / 503 也可能可达。</p>
-        <div class="tunnel-overview-footer"><el-button native-type="button" text :disabled="busy || reading || !available" @click="refresh">刷新接入状态</el-button><el-button native-type="button" text :disabled="busy || !available" @click="changeStep(1)">查看安装步骤 <el-icon><ArrowRight /></el-icon></el-button></div>
+        <div class="tunnel-overview-footer"><el-button native-type="button" text :disabled="busy || reading || !available" @click="refresh">刷新接入状态</el-button><el-button native-type="button" text :disabled="busy || !available" @click="showMaintenance">维护接入 <el-icon><ArrowRight /></el-icon></el-button><el-button native-type="button" text :disabled="busy || !available" @click="changeStep(1)">查看安装步骤 <el-icon><ArrowRight /></el-icon></el-button></div>
+      </section>
+      <section v-show="panel === 'maintenance'" class="tunnel-card tunnel-maintenance" :aria-labelledby="`${id}-maintenance`">
+        <header><div><h2 :id="`${id}-maintenance`" ref="maintenanceHeading" tabindex="-1">维护接入</h2><p class="tunnel-help">{{ setup.application.title }} · {{ setup.site.title }}</p></div><el-button native-type="button" :disabled="busy" @click="showOverview">返回应用概览</el-button></header>
+        <dl class="tunnel-summary"><dt>Agent 连接</dt><dd><StatusBadge :label="currentStatus ? status.online ? 'Agent 在线' : stateText(status.state) : '尚未核对'" :tone="currentStatus && status.online ? 'success' : 'neutral'" /></dd><dt>当前准入</dt><dd><StatusBadge :label="admitted ? '已准入' : currentStatus ? stateText(status.state) : '结果待核对'" :tone="admitted ? 'success' : 'neutral'" /></dd><dt>目标可达性</dt><dd><StatusBadge :label="targetFact.label" :tone="targetFact.tone" /></dd><dt>业务健康</dt><dd>尚未取得业务健康结果</dd></dl>
+        <p v-if="currentStatus && statusCheckedAt" class="tunnel-help">本页连接状态核对时间：<time :datetime="statusCheckedAt">{{ statusCheckedAt }}</time>。这不是持续在线或历史健康保证。</p>
+        <p v-else class="tunnel-help">当前连接结果尚未核对；不会把未知当成离线或沿用旧准入。</p>
+        <div class="tunnel-actions"><el-button native-type="button" :disabled="busy || reading || !available" @click="unknown ? recover() : refresh()">{{ unknown ? '核对上次操作' : '核对当前连接' }}</el-button><el-button v-if="busy" native-type="button" @click="cancelOperation">取消等待并核对</el-button></div>
+        <section class="tunnel-maintenance-task" :aria-labelledby="`${id}-reconnect`"><h3 :id="`${id}-reconnect`">恢复连接与本机配置</h3><p>普通刷新、服务重启或短断线不需要轮换有效凭据。先在 Agent 主机核对服务、控制面 CA 和 WSS；重新连接后会复验已批准目标，不重放业务写入。</p><p>修改本机 ACL 或 CA 后需重启并重新验证。此页不会修改主机文件或扩大规则；改应用地址或名称请使用右侧“修改配置”。</p><div class="tunnel-actions"><el-button native-type="button" :disabled="busy || !available" @click="changeStep(1)">查看本机配置与安装步骤</el-button><el-button native-type="button" :disabled="busy || !available" @click="changeStep(3)">前往指定验证</el-button></div></section>
+        <section class="tunnel-maintenance-task" :aria-labelledby="`${id}-diagnose`"><h3 :id="`${id}-diagnose`">核对目标响应</h3><p>目标可达与业务健康不同。HTTP 401 / 503 也可能可达；本次诊断不代替健康配置、历史或目标应用自己的登录。</p><p v-if="diagnosis">诊断应用 <EntityId :value="diagnosis.applicationId" />：{{ diagnosis.code }} / {{ diagnosis.stage }}；关联标识 <EntityId :value="diagnosis.requestId" />。</p><el-button v-if="diagnosticTarget && can('applications', 'diagnostics', diagnosticTarget)" native-type="button" :disabled="!usable || busy || reading || !!unknown" @click="diagnose">{{ verification?.failureApplicationId ? '查看失败应用诊断' : '查看分层诊断' }}</el-button><p v-else class="tunnel-help">目标诊断需要该应用的独立诊断权限；不会改查其他应用或自动加权。</p></section>
+        <section class="tunnel-maintenance-task tunnel-maintenance-danger" :aria-labelledby="`${id}-unapprove`"><h3 :id="`${id}-unapprove`">暂停设备的业务准入</h3><p>撤销 {{ setup.agent.title }} 的准入会中断 {{ setup.site.title }} 全部启用应用的访问与活动流，不只影响此应用。注册凭据仍保留；修正后由有权人员重新指定验证。</p><el-button v-if="can('agents', 'unapprove', setup.agent)" native-type="button" type="danger" plain :disabled="!usable || busy || reading || confirmingMaintenance || !!unknown || !currentStatus || !status.approvalVersion" @click="unapprove">撤销此设备准入</el-button><p v-else class="tunnel-help">需要设备验证权限及关联读取权限；普通读取或连接权限不能撤准入。</p></section>
       </section>
       <section v-show="panel === 'steps'" class="tunnel-card tunnel-step-card" aria-label="应用接入向导">
         <nav aria-label="应用接入步骤"><ol class="tunnel-step-list"><li v-for="item in steps" :key="item.id"><button type="button" :aria-label="`${item.id}. ${item.title}`" :aria-current="step === item.id ? 'step' : undefined" :disabled="busy || !available" @click="changeStep(item.id)"><span class="tunnel-step-number">{{ item.id }}</span>{{ item.title }}</button></li></ol></nav>
@@ -83,17 +93,18 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { CircleCheck, Clock, ArrowRight } from '@element-plus/icons-vue'
 import StatusBadge from '@/components/starter/StatusBadge.vue'
-import { useModalPause } from '@/starter/presentation'
+import { discardOptions, useModalPause } from '@/starter/presentation'
 import EntityId from '@/components/starter/EntityId.vue'
 import { canAct } from '@/starter/permissions'
 import { epochs, session } from '@/starter/session'
 import { confirmAction, errorText, usePageContext, usePageLoader } from '@/starter/page'
-import { agentPreparation, agentArtifact, agentStatus, registrationStatus, rotateAgent, verifyAgent, launchApplication, diagnoseApplication, getApplication } from '@/api/starter/tunnel'
+import { agentPreparation, agentArtifact, agentStatus, registrationStatus, rotateAgent, verifyAgent, unapproveAgent, launchApplication, diagnoseApplication, getApplication } from '@/api/starter/tunnel'
 import EnrollmentDialog from './EnrollmentDialog.vue'
 const props = defineProps({ setup: { type: Object, required: true }, blocked: Boolean, setupUnknown: Boolean })
 const emit = defineEmits(['dirty', 'state'])
 const { tenant, principal, available } = usePageContext(), id = useId()
 const panel = ref('overview'), overviewHeading = ref(null)
+const maintenanceHeading = ref(null), confirmingMaintenance = ref(false), statusCheckedAt = ref('')
 const step = ref(1), stepHeading = ref(null), errorSummary = ref(null), materialDialog = ref(null)
 const preparation = ref(null), status = ref(null), registration = ref(null), verification = ref(null), diagnosis = ref(null), failureApplication = ref(null)
 const busy = ref(false), reading = ref(false), unknown = ref(''), error = ref(''), message = ref('')
@@ -105,7 +116,7 @@ useModalPause(copyOpen)
 const currentStatus = computed(() => !unknown.value && !props.setupUnknown && statusReady.value && !!status.value)
 const admitted = computed(() => currentStatus.value && status.value.state === 'admitted')
 const suggestedStep = computed(() => !status.value || status.value.state === 'unregistered' ? 1 : !status.value.online ? 2 : 3)
-const summary = computed(() => ({ label: unknown.value || props.setupUnknown ? '结果待核对' : !statusReady.value ? '状态待核对' : admitted.value ? '应用已接入' : ({ disabled: '设备已停用', site_disabled: '接入位置已停用', recovering: '连接复验中' })[status.value.state] || '接入尚未完成', tone: admitted.value ? 'success' : unknown.value || props.setupUnknown ? 'warning' : 'neutral', busy: busy.value }))
+const summary = computed(() => ({ label: unknown.value || props.setupUnknown ? '结果待核对' : !statusReady.value ? '状态待核对' : admitted.value ? '应用已接入' : ({ disabled: '设备已停用', site_disabled: '接入位置已停用', recovering: '连接复验中' })[status.value.state] || '接入尚未完成', tone: admitted.value ? 'success' : unknown.value || props.setupUnknown ? 'warning' : 'neutral', busy: busy.value || confirmingMaintenance.value }))
 const targetStamp = () => JSON.stringify([props.setup.application.id, props.setup.application.routingRevision, status.value?.agentVersion, status.value?.approvalVersion, status.value?.state, statusReady.value, unknown.value, props.setupUnknown])
 const targetFact = computed(() => {
   const seen = targetObservation.value
@@ -124,6 +135,7 @@ async function copyText(value, label) {
 }
 function closeCopy() { copyValue.value = ''; copyOpen.value = false }
 async function showOverview() { panel.value = 'overview'; await nextTick(); overviewHeading.value?.focus() }
+async function showMaintenance() { if (busy.value || !available.value) return; const stamp = session.capture(); panel.value = 'maintenance'; await nextTick(); if (mounted && session.current(stamp)) maintenanceHeading.value?.focus() }
 const diagnosticTarget = computed(() => verification.value?.failureApplicationId ? (failureApplication.value?.id === verification.value.failureApplicationId ? failureApplication.value : null) : props.setup.application)
 const usable = computed(() => available.value && !props.blocked)
 const preparationAction = computed(() => `/api/starter/tenants/${encodeURIComponent(tenant.value)}/tunnel/setups/${encodeURIComponent(props.setup.setup.id)}/preparation`)
@@ -138,7 +150,7 @@ async function action(work, success, mutation = '') {
   if (!usable.value || busy.value || reading.value || unknown.value) return
   const own = { stamp: session.capture(), abort: new AbortController(), mutation }; operation = own; revision++; busy.value = true; error.value = ''; message.value = ''
   try { const result = await work(own.abort.signal); if (owns(own)) await success(result, own) }
-  catch (err) { if (owns(own)) { if (mutation && (!err.response || err.response.status >= 500)) unknown.value = mutation; error.value = errorText(err); await nextTick(); if (owns(own)) errorSummary.value?.focus() } }
+  catch (err) { if (owns(own)) { if (mutation && (!err.response || err.response.status >= 500)) unknown.value = own.confirmed ? `${mutation}-status` : mutation; if (mutation === 'unapprove' && err.response?.status === 409) { unknown.value = 'unapprove-conflict'; statusReady.value = false } error.value = errorText(err); await nextTick(); if (owns(own)) errorSummary.value?.focus() } }
   finally { if (operation === own) { operation = null; if (mounted) busy.value = false } }
 }
 async function refresh() {
@@ -149,7 +161,7 @@ async function refresh() {
   try {
     try {
       const result = await agentStatus(tenant.value, props.setup.agent.id)
-      if (current()) { status.value = result.data; statusReady.value = true }
+      if (current()) { status.value = result.data; statusReady.value = true; statusCheckedAt.value = new Date().toISOString() }
     } catch (err) { if (current()) { statusReady.value = false; error.value = errorText(err) } }
     // Installation preparation has an independent permission and read outcome.
     // Its failure cannot invalidate a successfully read current connection.
@@ -162,12 +174,29 @@ async function refresh() {
 async function recover() {
   if (!usable.value || busy.value || reading.value) return
   const kind = unknown.value, own = { stamp: session.capture(), abort: new AbortController() }; operation = own; revision++; busy.value = true
-  try { const result = kind === 'material' ? await registrationStatus(tenant.value, props.setup.agent.id, own.abort.signal) : await agentStatus(tenant.value, props.setup.agent.id, own.abort.signal); if (owns(own)) { if (kind === 'material') { statusReady.value = false; registration.value = result.data; status.value = { ...status.value, agentVersion: result.data.agentVersion } } else { status.value = result.data; statusReady.value = true } unknown.value = ''; message.value = '已核对权威状态，未重放写入或重发材料。' } }
+  try { const result = kind === 'material' ? await registrationStatus(tenant.value, props.setup.agent.id, own.abort.signal) : await agentStatus(tenant.value, props.setup.agent.id, own.abort.signal); if (owns(own)) { if (kind === 'material') { statusReady.value = false; registration.value = result.data; status.value = { ...status.value, agentVersion: result.data.agentVersion } } else { status.value = result.data; statusReady.value = true; statusCheckedAt.value = new Date().toISOString() } unknown.value = ''; message.value = '已核对权威状态，未重放写入或重发材料。' } }
   catch (err) { if (owns(own)) error.value = errorText(err) }
   finally { if (operation === own) { operation = null; if (mounted) busy.value = false } }
   if (mounted && session.current(own.stamp) && !unknown.value) await refresh()
 }
-function cancelOperation() { if (!operation) return; if (operation.mutation) unknown.value = operation.confirmed ? 'verify-status' : operation.mutation; operation.abort.abort(); message.value = operation.confirmed ? '验证结果已返回；已取消后续读取，请核对当前连接状态。不会再次提交验证。' : operation.mutation ? '已取消等待；操作可能已经提交，请核对状态。' : '已取消下载或读取；不会提交写入。' }
+function cancelOperation() { if (!operation) return; if (operation.mutation) unknown.value = operation.confirmed ? `${operation.mutation}-status` : operation.mutation; operation.abort.abort(); message.value = operation.confirmed ? '操作结果已返回；已取消后续读取，请核对当前连接状态。不会再次提交原操作。' : operation.mutation ? '已取消等待；操作可能已经提交，请核对状态。' : '已取消下载或读取；不会提交写入。' }
+async function unapprove() {
+  if (!usable.value || busy.value || reading.value || unknown.value || confirmingMaintenance.value || !currentStatus.value || !status.value.approvalVersion || !can('agents', 'unapprove', props.setup.agent)) return
+  const stamp = session.capture(), version = status.value.approvalVersion, agent = props.setup.agent.id
+  const selection = () => JSON.stringify([props.setup.setup.id, props.setup.site.id, props.setup.agent.id, props.setup.application.id, props.setup.application.routingRevision])
+  const selected = selection()
+  confirmingMaintenance.value = true
+  try {
+    await confirmAction(`撤销 ${props.setup.site.title} 的设备 ${props.setup.agent.title} 准入，将中断此站点全部启用应用的访问与活动流。保留注册凭据；重新指定验证后才能恢复。`, '撤销此设备准入？', discardOptions({ confirmButtonText: '撤销此设备准入', cancelButtonText: '保留准入' }))
+    if (!mounted || !session.current(stamp) || selection() !== selected || !currentStatus.value || status.value.approvalVersion !== version || !can('agents', 'unapprove', props.setup.agent)) return
+    await action(signal => unapproveAgent(tenant.value, agent, version, signal), async (_, own) => {
+      own.confirmed = true; statusReady.value = false; unknown.value = 'unapprove-status'
+      const latest = await agentStatus(tenant.value, agent, own.abort.signal)
+      if (owns(own)) { status.value = latest.data; statusReady.value = true; statusCheckedAt.value = new Date().toISOString(); unknown.value = ''; message.value = '已核对撤准入后的当前状态；未轮换凭据。修正后可重新指定验证。' }
+    }, 'unapprove')
+  } catch (err) { if (mounted && session.current(stamp) && err !== 'cancel' && err !== 'close') error.value = errorText(err) }
+  finally { confirmingMaintenance.value = false }
+}
 async function changeStep(value) { if (busy.value || !available.value) return; const stamp = session.capture(); panel.value = 'steps'; step.value = value; await nextTick(); if (mounted && session.current(stamp)) stepHeading.value?.focus() }
 async function downloadArtifact() {
   if (!can('agents', 'artifact', props.setup.agent) || !preparation.value?.artifact) return
@@ -218,7 +247,7 @@ async function verify() {
     try {
       const current = await agentStatus(tenant.value, props.setup.agent.id, own.abort.signal)
       if (!owns(own)) return
-      status.value = current.data; statusReady.value = true
+      status.value = current.data; statusReady.value = true; statusCheckedAt.value = new Date().toISOString()
       if (current.data.agentVersion === result.data.agentVersion && current.data.approvalVersion === result.data.approvalVersion) {
         verification.value = result.data; failureApplication.value = failed
         if (result.data.state === 'admitted' && current.data.state === 'admitted') targetObservation.value = { stamp: targetStamp(), kind: 'verify', reachable: true }
@@ -262,7 +291,7 @@ async function launch() {
   await action(() => launchApplication(tenant.value, props.setup.application), response => { const url = new URL(response.data.entryURL); if (url.protocol !== 'https:' || url.host !== props.setup.application.publicHost || url.pathname !== '/_starter/entry' || url.username || url.password) throw new Error('应用入口与批准主机不匹配'); popup.location.replace(url.href); opened = true })
   if (!opened) popup.close()
 }
-function reset() { sequence++; revision++; operation?.abort.abort(); operation = null; busy.value = false; preparation.value = null; targetObservation.value = null; panel.value = 'overview'; statusReady.value = false; status.value = null; registration.value = null; verification.value = null; diagnosis.value = null; failureApplication.value = null; unknown.value = ''; cidr.value = ''; baseline = ''; localACL.value = false; localPrepared.value = false; artifactChecked.value = false; step.value = 1; materialDialog.value?.close(); copyDialog.value?.close(); closeCopy(); clearURL(); emit('dirty', false); refresh() }
+function reset() { sequence++; revision++; operation?.abort.abort(); operation = null; busy.value = false; preparation.value = null; targetObservation.value = null; panel.value = 'overview'; statusReady.value = false; statusCheckedAt.value = ''; status.value = null; registration.value = null; verification.value = null; diagnosis.value = null; failureApplication.value = null; unknown.value = ''; cidr.value = ''; baseline = ''; localACL.value = false; localPrepared.value = false; artifactChecked.value = false; step.value = 1; materialDialog.value?.close(); copyDialog.value?.close(); closeCopy(); clearURL(); emit('dirty', false); refresh() }
 watch(cidr, value => emit('dirty', !!preparation.value && value !== baseline))
 watch([tenant, principal, () => props.setup.setup.id], reset)
 watch(() => props.setup.application.routingRevision, () => { sequence++; revision++; operation?.abort.abort(); if (operation?.mutation) unknown.value = operation.mutation; operation = null; busy.value = false; targetObservation.value = null; verification.value = null; diagnosis.value = null; failureApplication.value = null; statusReady.value = false; status.value = null; preparation.value = null; panel.value = 'steps'; step.value = 3; refresh() })

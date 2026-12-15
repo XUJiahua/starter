@@ -13,7 +13,7 @@ export const agentPreparation = (tenant, id, signal) => request({ url: `${base(t
 export const registrationStatus = (tenant, id, signal) => request({ url: `${resource(tenant, 'agents', id)}/registration`, signal })
 export const agentArtifact = (tenant, id, signal) => request({ url: `${resource(tenant, 'agents', id)}/artifact`, responseType: 'blob', signal })
 export const verifyAgent = (tenant, id, input, signal) => request({ url: `${resource(tenant, 'agents', id)}/verify`, method: 'post', data: input, signal })
-export const unapproveAgent = (tenant, id, version) => request({ url: `${resource(tenant, 'agents', id)}/unapprove`, method: 'post', data: { version } })
+export const unapproveAgent = (tenant, id, version, signal) => request({ url: `${resource(tenant, 'agents', id)}/unapprove`, method: 'post', data: { version }, signal })
 export const rotateAgent = (tenant, row, signal) => request({ url: `${resource(tenant, 'agents', row.id)}/rotate`, method: 'post', data: { version: row.version }, signal })
 export const revokeAgent = (tenant, row) => request({ url: `${resource(tenant, 'agents', row.id)}/revoke`, method: 'post', data: { version: row.version } })
 export const probeApplication = (tenant, row) => request({ url: `${resource(tenant, 'applications', row.id)}/probe`, method: 'post', data: {} })

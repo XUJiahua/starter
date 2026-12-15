@@ -93,9 +93,10 @@ async function onboardingController(t) {
   const scope = vue.effectScope(), controller = {}, epochs = vue.reactive({ sessionEpoch: 0, viewEpoch: 0 })
   const context = { ...vue, epochs, defineProps: () => props, defineEmits: () => (key, value) => fixture.emitted.push({ key, value }), defineExpose: () => {}, useId: () => 'unit-onboarding', useModalPause: () => {}, onMounted: () => {}, onBeforeUnmount: () => {}, usePageLoader: () => {}, usePageContext: () => ({ tenant: vue.ref('alpha'), principal: vue.ref('user'), available: vue.ref(true) }),
     session: { capture: () => ({ sessionEpoch: epochs.sessionEpoch, viewEpoch: epochs.viewEpoch }), current: value => value.sessionEpoch === epochs.sessionEpoch && value.viewEpoch === epochs.viewEpoch }, canAct: (_module, key) => fixture.allowed.has(key), AbortController, clearTimeout, setTimeout, URL, Blob, document: { createElement: () => ({ click() {} }) },
+    confirmAction: async (...args) => { fixture.confirmations ??= []; fixture.confirmations.push(args); if (fixture.confirmBarrier) await fixture.confirmBarrier; if (fixture.confirmRejected) throw 'cancel' }, discardOptions: value => value, unapproveAgent: async (_tenant, id, version, signal) => { fixture.calls.push('unapprove:' + id + ':' + version); fixture.unapproveSignal = signal; if (fixture.unapproveError) throw fixture.unapproveError; fixture.status = { ...fixture.status, state: 'pending', approvalVersion: version + 1 }; if (fixture.afterUnapprove) fixture.afterUnapprove() },
     agentStatus: async () => { fixture.calls.push('status'); if (fixture.readError) throw fixture.readError; if (fixture.readBarrier) { fixture.readEntered?.resolve(); await fixture.readBarrier } return { data: { ...fixture.status } } }, registrationStatus: async () => ({ data: { state: 'issued', agentVersion: 5, generation: 2 } }), agentPreparation: async () => { fixture.calls.push('preparation'); if (fixture.preparationError) throw fixture.preparationError; throw Error('unexpected artifact requirement') },
     verifyAgent: async (_tenant, _id, input) => { fixture.calls.push('verify'); if (fixture.verifyBarrier) { fixture.verifyEntered?.resolve(); await fixture.verifyBarrier } return { data: { agentVersion: input.agentVersion, approvalVersion: fixture.status.approvalVersion, state: 'admitted', ...fixture.verification } } }, diagnoseApplication: async (_tenant, id) => { fixture.calls.push('diagnose:' + id); return { data: { reachable: true } } }, getApplication: async (_tenant, id) => { fixture.calls.push('application:' + id); if (fixture.failureApplication?.id === id) return { data: fixture.failureApplication }; throw Error('not currently visible') }, errorText: () => 'finite failure', controller }
-  scope.run(() => vm.runInNewContext(setup + '\nObject.assign(controller,{ refresh, recover, verify, diagnose, action, cancelOperation, changeStep, showOverview, status, statusReady, panel, step, admitted, summary, targetFact, targetObservation, cidr, localPrepared, unknown, busy, message, error, diagnosticTarget, verification, stateText, currentStatus: typeof currentStatus === "undefined" ? undefined : currentStatus });', context))
+  scope.run(() => vm.runInNewContext(setup + '\nObject.assign(controller,{ refresh, recover, verify, diagnose, action, cancelOperation, changeStep, showOverview, showMaintenance: typeof showMaintenance === "undefined" ? undefined : showMaintenance, unapprove: typeof unapprove === "undefined" ? undefined : unapprove, statusCheckedAt: typeof statusCheckedAt === "undefined" ? undefined : statusCheckedAt, confirmingMaintenance: typeof confirmingMaintenance === "undefined" ? undefined : confirmingMaintenance, status, statusReady, panel, step, admitted, summary, targetFact, targetObservation, cidr, localPrepared, unknown, busy, message, error, diagnosticTarget, verification, stateText, currentStatus: typeof currentStatus === "undefined" ? undefined : currentStatus });', context))
   t.after(() => scope.stop())
   return { fixture, props, c: controller, vue, epochs }
 }
@@ -405,4 +406,104 @@ test('confirmed receipt cannot be reattached by a late authoritative read after 
   epochs.viewEpoch++; assert.equal(c.verification.value, null)
   response.resolve(); await pending
   assert.equal(c.verification.value, null); assert.equal(c.busy.value, false)
+})
+
+
+test('maintenance navigation preserves preparation drafts and never rotates valid credentials', async t => {
+  const { c, fixture } = await onboardingController(t)
+  await c.refresh(); c.cidr.value = '192.0.2.8/32'; c.localPrepared.value = true
+  await c.showMaintenance()
+  assert.equal(c.panel.value, 'maintenance'); assert.equal(c.admitted.value, true)
+  await c.changeStep(1); await c.showOverview(); await c.showMaintenance()
+  assert.equal(c.cidr.value, '192.0.2.8/32'); assert.equal(c.localPrepared.value, true)
+  assert.deepEqual(fixture.calls, ['status'])
+  assert.match(c.statusCheckedAt.value, /^\d{4}-\d{2}-\d{2}T/)
+})
+test('maintenance unapprove needs its own permission and explicit object-impact confirmation', async t => {
+  const { c, fixture, props } = await onboardingController(t)
+  props.setup.site.title = 'alpha-office'; props.setup.agent.title = 'edge-a'
+  await c.refresh(); await c.unapprove()
+  assert.deepEqual(fixture.calls, ['status']); assert.equal(fixture.confirmations, undefined)
+  fixture.allowed.add('agents.unapprove'); fixture.confirmRejected = true
+  await c.unapprove(); assert.deepEqual(fixture.calls, ['status'])
+  fixture.confirmRejected = false
+  await c.unapprove()
+  assert.deepEqual(fixture.calls, ['status', 'unapprove:agent:7', 'status'])
+  assert.equal(c.admitted.value, false); assert.equal(c.status.value.state, 'pending')
+  assert.equal(c.unknown.value, ''); assert.equal(c.busy.value, false)
+  assert.match(fixture.confirmations.at(-1)[0], /alpha-office/)
+  assert.match(fixture.confirmations.at(-1)[0], /edge-a/)
+  assert.match(fixture.confirmations.at(-1)[0], /全部启用应用/)
+  assert.match(fixture.confirmations.at(-1)[0], /凭据/)
+  assert.equal(fixture.confirmations.at(-1)[2].cancelButtonText, '保留准入')
+})
+test('maintenance confirmation cannot authorize after epoch, permission, target or approval version changed', async t => {
+  for (const change of ['epoch', 'permission', 'version', 'target']) {
+    const { c, fixture, epochs, props, vue } = await onboardingController(t)
+    fixture.allowed.add('agents.unapprove'); await c.refresh()
+    const barrier = Promise.withResolvers(); fixture.confirmBarrier = barrier.promise
+    const pending = c.unapprove()
+    if (change === 'epoch') epochs.viewEpoch++
+    else if (change === 'permission') fixture.allowed.delete('agents.unapprove')
+    else if (change === 'target') { props.setup.application.routingRevision++; await vue.nextTick(); await c.refresh() }
+    else { fixture.status.approvalVersion++; await c.refresh() }
+    barrier.resolve(); await pending
+    assert.equal(fixture.calls.some(x => x.startsWith('unapprove:')), false, change)
+    assert.equal(c.confirmingMaintenance.value, false)
+  }
+})
+test('maintenance unknown unapprove is reconciled by GET only, never replayed by refresh or recover', async t => {
+  const { c, fixture } = await onboardingController(t)
+  fixture.allowed.add('agents.unapprove'); await c.refresh(); await c.verify()
+  fixture.unapproveError = Object.assign(Error('private failure'), { response: { status: 503 } })
+  await c.unapprove()
+  assert.equal(c.unknown.value, 'unapprove'); assert.equal(c.admitted.value, false)
+  assert.equal(c.targetFact.value.label, '尚未核对')
+  await c.refresh(); await c.unapprove()
+  assert.equal(c.unknown.value, 'unapprove'); assert.equal(c.admitted.value, false)
+  await c.recover()
+  assert.equal(c.unknown.value, ''); assert.equal(c.admitted.value, true)
+  assert.equal(fixture.calls.filter(x => x.startsWith('unapprove:')).length, 1)
+})
+test('maintenance confirmed revoke survives failed subsequent status read as unknown without old proof', async t => {
+  const { c, fixture } = await onboardingController(t)
+  fixture.allowed.add('agents.unapprove'); await c.refresh()
+  fixture.afterUnapprove = () => { fixture.readError = Object.assign(Error('private read'), { response: { status: 503 } }) }
+  await c.unapprove()
+  assert.equal(c.unknown.value, 'unapprove-status'); assert.equal(c.statusReady.value, false)
+  assert.equal(c.admitted.value, false)
+  fixture.readError = null; await c.recover()
+  assert.equal(c.status.value.state, 'pending'); assert.equal(c.unknown.value, '')
+  assert.equal(fixture.calls.filter(x => x.startsWith('unapprove:')).length, 1)
+})
+test('maintenance cancellation after known revoke keeps its read-only reconciliation and releases its own lock', async t => {
+  const { c, fixture } = await onboardingController(t)
+  fixture.allowed.add('agents.unapprove'); await c.refresh()
+  const barrier = Promise.withResolvers(), entered = Promise.withResolvers()
+  fixture.afterUnapprove = () => { fixture.readBarrier = barrier.promise; fixture.readEntered = entered }
+  const pending = c.unapprove(); await entered.promise
+  c.cancelOperation(); assert.equal(c.unknown.value, 'unapprove-status')
+  barrier.resolve(); await pending
+  assert.equal(c.busy.value, false); assert.equal(c.admitted.value, false)
+  fixture.readBarrier = null; await c.recover()
+  assert.equal(c.unknown.value, ''); assert.equal(c.status.value.state, 'pending')
+  assert.equal(fixture.calls.filter(x => x.startsWith('unapprove:')).length, 1)
+})
+test('maintenance stale approval conflict requires read-back before another explicit revoke', async t => {
+  const { c, fixture } = await onboardingController(t)
+  fixture.allowed.add('agents.unapprove'); await c.refresh()
+  fixture.unapproveError = Object.assign(Error('version'), { response: { status: 409 } })
+  await c.unapprove(); assert.equal(c.unknown.value, 'unapprove-conflict')
+  await c.unapprove(); assert.equal(fixture.calls.filter(x => x.startsWith('unapprove:')).length, 1)
+  fixture.unapproveError = null; await c.recover()
+  assert.equal(fixture.calls.filter(x => x.startsWith('unapprove:')).length, 1)
+})
+test('maintenance failed reconciliation keeps unknown and the original single mutation', async t => {
+  const { c, fixture } = await onboardingController(t)
+  fixture.allowed.add('agents.unapprove'); await c.refresh()
+  fixture.unapproveError = Object.assign(Error('private unknown'), { response: { status: 503 } })
+  await c.unapprove()
+  fixture.readError = Error('private read error'); await c.recover()
+  assert.equal(c.unknown.value, 'unapprove'); assert.equal(c.admitted.value, false)
+  assert.equal(c.busy.value, false); assert.equal(fixture.calls.filter(x => x.startsWith('unapprove:')).length, 1)
 })
