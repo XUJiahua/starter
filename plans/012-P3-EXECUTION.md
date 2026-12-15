@@ -1122,3 +1122,77 @@ unitSHA；loadedSwitchCurrent再比实际loadedCurrent返回的slot，而不是�
 创建op与当前安全材料。纯值回归包括所有五阶段，不是系统服务副作用counter实测；owned
 journal与FD错误、CAS/no-replace为真实临时文件IO，未知/语义错仍拒。原finally清理临时
 目录及FD成功，无新增宿主/受管资源；native proof输入/namespace清理的既有只读准备保留。
+
+### C3-N 最短专用原生proof入口（base a813；开发阶段0特权执行）
+
+a813两finding微审关闭：Standards亲跑cause1顶层0子项+diff、Spec亲跑slot1顶层13子项，
+均固定clean/offline/noDSN/race/count1非缓存；只IO/值与源码顺序，非系统counter/native。
+现receipt保2a两个blocked与本repairReview/previousSHA，不新增状态提交。
+
+本切片只现agent-native runner/fixture/严格receipt/新namespace exactcleanup消费者，权限与
+schema0；不扩executor/manager/UI/恢复矩阵。AC-C3-N01保原native7stage与150s/90s主链、
+20s cleanup、5s restore、原15分钟job，新增独立case同等时限串行而非挤入原case；N02
+control/candidate B用本轮完整shared release；A用同固定已审HEAD原正常受管build producer
+完整生成一次，source/mode/toolchain相同、BuildID/stamp/SHA不同，不冒功能版本不同。
+两份均原loadArtifact完整manifest/inventory/SHA后，再原LoadCatalog完整静态Load；单个
+A构建沿原锁/5GiB/8GiB，私有产物只登记一次，无重制manifest/markedELF/替换binary。
+N03真正offline plan/apply后同control接受B+previousA，v1A→stop→samebinaryA2 adopt→
+fresh startA2→stage/switchB→新PIDnonce/verify/访问→fresh rollbackA2→新PIDnonce/访问，
+安全config/CA/credentialhash全程不回滚；running/admitted独立核对。N04初始与最终/etc/
+starteredge双父/UUID/deployment/安全集/journal缺席独立证明；known terminal/partial闭包
+按本次UUID/op/marker/hash/identity清理、未知保留，unit/UID/group/lock/state与platform
+恢复仍严格AND；runner销毁不能算cleanup。N05只无特权JSON/命令构造/ownedIO/decision
+回归与语法/diff；本阶段不构建A/B、不下载、不PG/Docker/browser/preview/native/full/CI/push。
+
+准备构建A在Go测试计时之外，旧case与新case各原`go test -timeout=150s`，原job15分钟
+不增加；每个真实case先90s主操作、finally20s精确cleanup+5s平台恢复。`go test -timeout=150s`管test binary而不含Go编译；
+余35s是静态Load/报告准备/退出的余量，不冒编译也被该150s约束。Go编译与完整A producer
+在test计时外、仍都受原15分钟job deadline与原受管budget限制；不足则环境/构建失败，
+不跳旧case或扩预算。
+所有旧human/P1/父dirty排除。首次真实proof只在固定此源review后原专用Ubuntu24 job运行；
+开发检查不是原生通过。环境准备失败0case与实际服务红独立归属，首错不自动重跑。
+
+入口已实现：原`verify-agent-native.mjs --artifact ... --upgrade`先完整执行原case与原native/
+platform oracle，才同manager artifacts目录正常build一次A，再串行单选新增原生case。
+caseCount按实际原case+新case计，A producer失败新case0，原cause不被报告写失败盖掉，
+原releaseBuildEvidence有限再投影，不复制error.message/raw。两个artifact complete loader
+先行，Go再原LoadCatalog每份完整静态验证且仅保两份共享snapshot（不多留一对ELF buffer）。
+B的候选输入仅两文件byte-exact投影，仍绑完整父release的manifest/SHA；无新manifest或
+额外release export，A只原producer登记一次。新native结果与raw-Go/platform放原attempt的
+upgrade子目录，原upload只取普通result/native/platform JSON，不导出raw-Go/buildlog。
+
+新增case实际计划动作：v1A注册/run/pending→stop→B CLI显式adopt同SHA A2→fresh startA2→
+指定verify与实际GET→stageB且核A2原PID/nonce/连接未断→fresh switchB→新PID/nonce/
+低UID/no-new-privs/无cap+verify/访问→fresh rollbackA2→新PID/nonce+verify/访问。目录version
+来自实际Module/DB pin，不靠协议相同兜底；控制面沿原Go-test冻结源码Module/WSS/TLS/SQLite
+夹具，BuildInfo精确来自完整B，不冒额外starterd B进程/PG/浏览器验收。B阶段及回退阶段
+都比当前config/CA/credential bytes hash，adopt另比有效安全摘要；slot观测1/1/2/2（历史
+UUID共3个不等于同时3槽）。有权actor用原真实DB角色/Service，非新增万能身份旁路。
+
+清理只固定UUID/已记录creation-op/已校验A或B descriptor：每个slot三文件closed proof，
+本operation生成marker/slot与binary hash；/etc安全集/deployment/journal完整受限JSON读取，
+先原生产status/uninstall完整校验再精确树清理。每次unlink前复核全部remaining files与闭包
+目录，marker每slot最后删；单层rmdir及父fsync、实际UID/GID/dev/ino/mode/nlink/bytes核对，
+无rm-f/RemoveAll。这里只全known terminal允许fixture精确清理；staged/old-stopped先用原
+显式cancel、cancelling/legacy-cleaning仅原精确remaining-proof recover，更多partial/混合/
+未知保留failed/unconfirmed，不自动start/reload或猜删。新/etc父最终缺席单独AND原unit/
+slot/account/group/lock/state清理与原platformrestore；无额外namespace时才可恢复0777。
+≤10文件/6目录，清理原20s，不为文件扫描扩时或自动retry；真实性能待专用runner。
+
+开发检查范围：Go新4顶层0子项为slot/marker历史op边界、真实owned file hash/metadata/
+symlink变化、partial/未知journal不授权清理、固定路径/closed-tree负例；不是root syscall。
+Node原4+新4共8项：双Build/source/toolchain绑定、原150s单case命令、严格receipt/分母/
+namespace/平台AND、原正常managed producer的固定失败stub（不执行真实build），非空
+0case有限failure记录与原Error恒等/不retry/任意secret拒绝。Go1.27.2 offline/noDSN
+-race-count1，Node24；syntax/diff。YAML parser本机不可用，保原job结构只加Node窄检查和
+同入口--upgrade，供源码review核接线；不宣称已跑workflow。最终本片影响runner/root清理
+安全，仍须后续同finalHEAD完整verify/ownedPG及适用专项/完整CI，当前只是开发反馈。
+本候选footer `ci-lanes: agent-native`仅规划审后唯一专用诊断，不改selector/预算，不push。
+
+最终开发出口：Go新4顶层0子项全过（非缓存/race/count1/offline/noDSN），Node8/8（旧4
++新4）全过无skip，三个脚本node--check及gitdiffcheck0。日志`c3-native-fixture-ready.log`
+与`c3-native-receipt-ready.log`保私有，源码/日志SHA写现有checkpoint receipt。新namespace
+额外记录before全absent、完整owned capture后prepared全verified-owned、after全absent；
+不是权限不足当不存在。v1A运行及每次新版本连接都先实际读pending，再显式verify，不用
+running冒admitted。准备代码收敛，真实双release生产、systemd/PID/nonce/访问/精确清理和
+20s性能尚未执行；不能用本次值/ownedIO或fake-producer单测替代。所有旧human/P1未动。

@@ -1672,8 +1672,10 @@ jobs:
           path: ${{ runner.temp }}/shared-release
       - name: Verify exact reviewed native release
         run: node scripts/verify-artifact.mjs --restore-modes --source "$(git rev-parse HEAD)" "$RUNNER_TEMP/shared-release/manifest.json"
+      - name: Native lifecycle and upgrade receipt safety
+        run: node --test scripts/verify-agent-native.test.mjs scripts/verify-agent-native-upgrade.test.mjs
       - name: Native low privilege systemd registration fault recovery WSS and actual business
-        run: node scripts/verify-agent-native.mjs --artifact "$RUNNER_TEMP/shared-release/manifest.json"
+        run: node scripts/verify-agent-native.mjs --artifact "$RUNNER_TEMP/shared-release/manifest.json" --upgrade
       - name: Verify native lifecycle did not change reviewed source
         run: git diff --exit-code
       - uses: ./.github/actions/preview-cleanup
