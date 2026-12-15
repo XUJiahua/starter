@@ -1384,3 +1384,115 @@ partial/foreign仍保留拒删。stage/cancel已有精确proof不松，最终nam
 terminal/closed cleanup2顶层共5/5、0子项/noncache。只是JSON/值/固定命令对象与编译，
 没有实际Go-native执行或pgrep。未重跑431的33+53；原case/event计数器、producer、workflow、
 timeout与platform oracle零改。固定源码交独立review，真正维护链结果待后继专用runner。
+
+### P3-D — 原manager有限tunnel preview生命周期
+
+本切片AC63–68；权限/API/DB schema/grants0。只现Environment/Dataset/Process/
+TunnelResources/TunnelMaterials/preview-tunnel及原integration消费者；普通profile行为不变，
+只tunnel(local)与既有tunnel-oidc。不做P4/P5 profile/新manager/公网自动配置/重seed。
+
+D01 up不更新已有Source/Build/fixture；status/routes只读检查身份，URL、processes-ready、
+完整ready、显式smoke分别呈现。public无operator route固定not-configured，私有密码显式取。
+D02 stop前核完整owner/容器fullID/immutable image/network/endpoints/mount/environment/PID，
+保Dataset ID+PG systemIdentifier/OID/账号+runtime env/agent credential/CA/端口/URL。
+D03 recover只既有容器start，绝不走startTunnel/seed/CREATE ROLE/install/生成CA。前置重核
+PG文件/目录identity、初始schema/grants快照及真实ledger、私有静态materials来源；已启动
+agent才恢复其原启动步骤，未注册agent不轮换/不假启动。浏览器仅按原有NSS/APT路径重启。
+D04 refresh先完整load候选+协议/fixture输入/ledger/grants兼容，失败build在停旧前拒；schema
+不兼容needs-offline-plan，复用原显式迁移治理，不自动migrate。所有动作保持原2slot/原预算。
+D05 兼容refresh更换execution组件而保PG/IdP/网络与所有安全材料；失败原实现能精确回旧，
+未知mixed/root/对象缺失blocked，不由descriptor反推信任或重置身份；连续第二次可做。
+D06 exactdestroy同时覆盖pending新旧execution refs，foreign/unknown不删；原日志私有。
+完整风险切片含CLI/manager/strict私有material消费者、负例、原integration可执行接线，一次
+源码审后再一次new-owned真实主链；本开发0build/PG/Docker/browser/CI/人验/宿主root。
+
+**需root早核的真实挂载/发布接缝（同期继续独立status/recover实现）：**
+
+- 旧路径：每component `/fixture` 只读绑定
+  `<instance>/private/tunnel-components/<component>`；各`/release/<binary>`逐文件只读绑定
+  原`<BuildA>/release/<name>`，PG `/var/lib/postgresql/data` 与agent `/agent-state`分别绑定
+  `<instance>/private/tunnel-data/pg-X`、`.../agent-X`。现有stop保容器，但/tmp为tmpfs会消失；
+  recover必须原固定touch启动步骤/原有CA/NSS，不能重新调用seed或以空dataDir建PG。
+- 新路径不增可变release目录、不覆盖原artifact：保PG/IdP/front/browser/echo等fixture锚点
+  BuildA及容器不变，仅starter-control/a/b与agent-a/b五个execution容器按原固定component
+  recipes重建，`/release/...`改绑完整已校验BuildB；`/fixture`、可写agent-state与全部env值
+  原样沿用。固定recipes仍在原模块代码，不新增可接受任意command/root/path的配置。
+- 私有lifecycle seal在原`private/tunnel/lifecycle.json`：静态material receipt原SHA/owner/
+  mode/nofollow/封闭目录+preflight mount/env，mutable目录dev/ino/UID/GID/mode与合法已存在
+  agent credential rawSHA、PG身份/ledger、原启动状态；descriptor只有限状态/摘要，不存
+  新secret。stop前只能核原来源，不能把未知现状hash后当可信。recover重建maps也只从
+  这个已核原receipt和private config取环境，不放宽生产source/owner/信任。
+- 切换：先候选/全部五components固定计划通过→durable refresh intent(old/new SourceBuild
+  与refs)→停五旧execution→逐个完整label/fullID精确退役并记日志→按固定recipes用原
+  material/env挂B创建，所有ref在mutation前durable→实际source/static probe成功后发布
+  current BuildB；若失败，只在所有新对象exact退役后重建旧五组件A。混合/未知则保存
+  recovery-required，明确不自动猜。停旧之前artifact/ledger不合绝不动旧；无自动SQL。
+- fixture Anchor A仍有不可变二进制bind，必须加进原retention live refs，不能被新
+  previousBuild覆盖后GC。每component记录实际artifact引用并完整load；不会把所有容器
+  冒同Build。Agent升级后nonce/admission可能重新待验证，不能把processes-ready称业务ready；
+  explicit smoke/有权verify单列，不自动轮换有效credential或补权限。
+
+P3剩余事实（非本切片新功能）：
+| AC | 当前事实/待证明 |
+| --- | --- |
+| 36 | 两正式Build升级/显式rollback/退役再stage-cancel真过；坏候选/中断真实proof未全 |
+| 37/39 | 已有SQLite/WSS/worker/窄PG来源各自保留；PG+restore/finalHEAD完整验收待最终源 |
+| 40 | 1h/24h/7d历史与趋势文案已实现；实际连续3次失败/恢复仍待证明，非7日SLA观察 |
+| 63–68 | 本P3-D manager闭环开发中，旧各human仍独立保留不接管；公网未配置单列 |
+
+**Root固定04d905快照设计核验（非独立源码/runtime通过）已吸收：**
+- D04前置实际逐一读control/a/b PG systemIdentifier+business/owner/app OID、<=256条
+  checksum ledger、app最小table/column/advisory/schema/connect grants与非owner/DDL；固定
+  原fixture/protocol/recipes及grant/迁移源一致才兼容，否则停旧前明确offline-plan或new-allocation。
+  所有恢复/rollback再次核原三库，不用普通Dataset占位对象、不自动SQL。
+- D02 seal在原up完成时钉operator config/material/runtime-source原receipt SHA；恢复maps仅
+  原私有receiver值，不读Docker Env倒灌。静态闭包与PG/agent-state mutable目录分离，后者
+  pin dev/ino/UID/GID/mode；credential须原格式/32byte canonical secret/AgentID/gen且真实
+  control+site当前接受才记录，保文件身份，无register/rotate。只恢复已证start marker。
+- D05全过程refreshing/current未发布，component独立实际Build（fixture永远A）；三starter
+  instance/Source/Build/asset identity及原canonical TLS HTML/JS完整hash全过才current提交。
+  smoke是独立显式本地登录/context并logout，不冒准入或业务健康；OIDC不回退本地认证。
+  中途失败先原错误私有记录→精确退新→重核旧ledger/原plan→重建旧5；rollback不明保
+  recovery-required、原首错和rollback失败分别保留，不返回假全ready。
+- D06沿原create-intent先存unique operation/name/component/labels/recipe/Source计划，fullID
+  返回即bind/save；pending/active/retired角色有journal/phase，非由Docker list接管。原GC refs
+  加fixture锚点、各component及current/previous/pending/rollback journal，含stop状态。
+- 原64 processProof cap不变：同component/current fullID/phase只留最新物理proof，旧事实
+  原runtime私有日志留存；preflight同样单component active值+历史文件，retired log不无限
+  append active descriptor。正常第二次stop/recover/refresh纳本次生产接缝回归与真实入口。
+
+实际入口/消费者：`preview-tunnel up|status|routes|stop|recover|refresh|smoke|destroy`，非up
+均精确instance/allocation；pending刷新恢复另带operation。通用start/reset/migrate对tunnel
+明确拒绝，不能拿普通Dataset路径重seed/自动DDL。status/routes实际核retained事实，异常
+为blocked/unknown；URL配置、processes、static、explicit smoke四项分开，public始终
+not-configured，无DNS/Host/信任改动。原普通profile分支行为保留。
+
+原`preview.integration.mjs --tunnel --artifact A/manifest.json --candidate-artifact B/manifest.json`
+增加有限可执行支路：两份完整load的真实输入、全新test allocation/owned source+browser依赖，
+原TunnelBrowser login/seedEdges一次→保留project/账号/credential/CA/端口→stop/recover两次→
+兼容refresh B再refresh A（fixture锚点A始终不变）→分别显式有权verify与真实target访问→
+坏artifact停旧前拒→原exactdestroy/browserSource/worktree finally。此代码尚未实际执行；
+它不改core11/OIDC9/nativecase或选择器、超时、预算、原suite分母，也不拿stub算真实生命周期。
+
+开发验证只Node24 `--test scripts/tunnel-lifecycle.test.mjs`及受影响原mount/profile/identity/
+preview tests、`node --check`全部本批mjs、`git diff --check`。新12顶层/0子项含原receiver
+复建/硬链symlink权限篡改拒、三PG读序与独立失配、兼容拒绝停旧前、80次有限identity库存、
+锚点retention、CLI分派、两次refresh+重复stop/recover真实producer（资源方法stub）、部分
+create清退+原error、rollback失败/精确operation恢复、stop publication的HostConfig/live区别。
+最初PG stub把grants SQL中的table名误当ledger查询导致1红，为测试stub分支错误，修为精确
+SELECT前缀后绿；不伪称产品故障。现101/101受影响组合已过（新11时口径），新增stop
+binding后新文件12/12另列，不累加冒113个独立项。原组合含owned临时文件/子进程检查，
+非Docker/PG/browser/native/ELF/managedbuild/CI；所有临时对象t.after结束。最终新增量固定
+后交两轴，仅审f2c..本checkpoint；实际new-owned生命周期与全P3最终localPG/fullCI仍未跑。
+
+收口自查新增一项必要来源约束：原`TunnelResources.exec`固定register成功及start marker调用点
+只记录已真实control/site接受的当前credential来源；读取/记录不明只令command私有记录为
+unconfirmed，不改原命令exit/原负例执行。首次stop绝不把手工放入的有效credential、任意
+现状marker当新信任；缺原register/start来源、文件更换或当前generation已撤销均在停旧前拒。
+新第13项owned文件+原producer回归实际覆盖，所用control应答是域方法stub，未冒WSS证明。
+
+lint边界准确披露：现成ESLint8第一次未设置flat开关，配置被当旧YAML解析，属命令准备错误，
+0产品测试；设`ESLINT_USE_FLAT_CONFIG=true`后新增/相关7文件0error。其余5个既有修改文件
+逐一以`git show HEAD:<file>`同配置stdin作baseline比对：原24项/当前24项（旧unused解构/导入、
+empty及extra-semi），新增0；没有为此改全局规则/清理无关旧代码，不冒这5文件lint全绿。
+12个本批mjs语法检查通过。最终新增量归新source，不把前次native两Build/partial成功搬来验收。

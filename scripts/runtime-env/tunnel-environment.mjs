@@ -1,3 +1,4 @@
+import {initializeTunnelLifecycle,retainedTunnel,sealTunnelStop,recoverTunnel,probeTunnelStatic,probeExecutionSources} from './tunnel-lifecycle.mjs'
 import {tunnelProfile,tunnelFixtureProfile,isTunnelSuite} from './tunnel-profile.mjs'
 import {fixtureOwner,fixtureContainerUser} from './tunnel-identity.mjs'
 import {verifyTunnelSource} from './tunnel-source.mjs'
@@ -229,23 +230,23 @@ exec setpriv --reuid=${owner.uid} --regid=${owner.gid} --clear-groups --bounding
  d.tunnel.phase='processes-ready';d.tunnel.interfaces=[]
  for(const ref of d.tunnel.containers)d.tunnel.interfaces.push({key:ref.key,containerId:ref.id,endpoints:await resources.endpoints(ref)})
  d.tunnel.preview={origin:origins.control,frontLoopbackPort:d.slot,browserEndpoint:d.tunnel.browserEndpoint,credentialsFile:join(privateRoot,'config.json')}
- d.origins={local:origins.control,public:null};await probeTunnel(manager,d);d.state='ready';d.activeBuildId=b.buildId;d.readiness.local='ready';await manager.save(d)
+ d.origins={local:origins.control,public:null};await initializeTunnelLifecycle(manager,d,materials);await probeTunnel(manager,d);d.state='ready';d.activeBuildId=b.buildId;d.readiness.local='ready';await manager.save(d)
  return d
 }
 
 export async function probeTunnel(manager,d){
  if(d.targetKind!=='tunnel-topology'||!d.build||!d.tunnel?.identityProof)fail('incomplete finite tunnel allocation')
- const resources=new TunnelResources(manager,d),browser=d.tunnel.containers.find(item=>item.key==='browser')
+ const {resources}=await retainedTunnel(manager,d),browser=d.tunnel.containers.find(item=>item.key==='browser')
  for(const ref of d.tunnel.containers){const c=await resources.inspectContainer(ref);if(!c.State.Running)fail('owned tunnel component is stopped');await resources.endpoints(ref)}
  await resources.published(browser,'9223/tcp',d.slot+200)
  await resources.published(d.tunnel.containers.find(item=>item.key==='front'),'8443/tcp',d.slot)
  const r=JSON.parse(await resources.exec(browser,['node','/fixture/fetch-trusted.mjs'],{environment:{NODE_EXTRA_CA_CERTS:'/fixture/tls/ca.crt'},input:JSON.stringify({url:d.tunnel.origins.control+'/__starter/preview',options:{}})})),m=r.body
  if(r.status!==200||m.instanceId!==d.instanceId||m.buildId!==d.build.buildId||m.sourceHash!==d.build.source.sourceHash||m.revision!==d.build.source.commit||m.assetManifestHash!==d.build.manifest.files['assets.json'])fail('actual control process Build/Source identity mismatch')
- d.tunnel.controlBuildProof=m;await manager.save(d)
+ d.tunnel.controlBuildProof=m;d.tunnel.executionBuildProofs=await probeExecutionSources(resources,d);await probeTunnelStatic(resources,d)
  return 'processes-ready; agents require explicit approved registration'
 }
 
-async function proveRealmBeforeRetirement(manager,d,config){
+export async function proveRealmBeforeRetirement(manager,d,config){
  if(tunnelFixtureProfile(d.fixture).authentication==='local')return
  if(!d.tunnel.identityProof)return // Before successful discovery: fresh exclusive intent only.
  const resources=new TunnelResources(manager,d),idp=d.tunnel.containers.find(item=>item.key==='idp'),actual=await resources.inspectContainer(idp,{allowAbsent:true})
@@ -268,10 +269,13 @@ async function proveRealmBeforeRetirement(manager,d,config){
 
 export async function stopTunnel(manager,d){
  if(d.targetKind!=='tunnel-topology')fail('wrong topology stop kind')
- const resources=new TunnelResources(manager,d)
+ if(d.state==='stopped'){const {actuals}=await retainedTunnel(manager,d,{allowStopped:true});if(Object.values(actuals).some(a=>a.State.Running))fail('stopped allocation contains running components');return d}
+ if(d.state!=='ready')fail('known ready topology required; recover pending operations explicitly')
+ const {resources}=await sealTunnelStop(manager,d)
  await proveRealmBeforeRetirement(manager,d,await tunnelPrivate(d))
- for(const ref of d.tunnel.containers.toReversed()){const actual=await resources.inspectContainer(ref,{allowAbsent:true});if(actual?.State.Running)await run('docker',['stop','--time','10',ref.id]);if(ref.key==='idp'&&actual){const after=await resources.inspectContainer(ref);d.tunnel.realmRetirementProof.finishedAt=after.State.FinishedAt;await manager.save(d)}}
- d.state='stopped';d.readiness.local='not-ready';await manager.save(d)
+ d.state='stopping';d.readiness.local='not-ready';d.tunnel.readiness={url:'configured',processes:'stopping',static:'not-checked',smoke:'not-run'};await manager.save(d)
+ for(const ref of d.tunnel.containers.toReversed()){const actual=await resources.inspectContainer(ref,{allowAbsent:true});if(actual?.State.Running)await resources.stop(ref);if(ref.key==='idp'&&actual){const after=await resources.inspectContainer(ref);d.tunnel.realmRetirementProof.finishedAt=after.State.FinishedAt;await manager.save(d)}}
+ d.state='stopped';d.readiness.local='not-ready';d.tunnel.readiness={url:'configured',processes:'stopped',static:'not-checked',smoke:'not-run'};await manager.save(d)
 }
 export async function destroyTunnel(manager,d){
  const resources=new TunnelResources(manager,d)
@@ -314,4 +318,29 @@ export async function destroyTunnel(manager,d){
   }
  }
  await resources.cleanup()
+}
+
+export {recoverTunnel}
+
+// Refresh recreates only these five execution compartments. Recipes remain
+// code-owned; no persisted command/argument/path is executed as configuration.
+export async function recreateTunnelExecution(manager,d,key,materials,resources){
+ const starter=key.match(/^starter-(control|a|b)$/),agent=key.match(/^agent-(a|b)$/)
+ if(!starter&&!agent)fail('fixed execution component required')
+ const saved=materials.boundary.plans.get(key)?.environment;if(!saved)fail('original receiver values missing')
+ materials.boundary.plans.delete(key)
+ const network=name=>{const ref=d.tunnel.networks.find(r=>r.key===name);if(!ref)fail('owned fixed network missing');return ref}
+ let ref
+ if(starter){
+  const name=starter[1],primary=network(name==='control'?'control':'edge-'+name)
+  ref=await resources.container(key,{image:d.tunnel.images.postgres.reference,network:primary,offset:3,aliases:[key],environment:saved.values,environmentResources:saved.resourceIds,args:[...common(key),...noAnonymousPGVolume,'--memory=256m','--entrypoint','sh'],command:['-c','trap "exit 0" TERM INT; while [ ! -e /tmp/start-app ]; do sleep .1; done; exec /release/starterd']})
+  await resources.connect(ref,network(name==='control'?'public':'egress-'+name),3)
+  await resources.exec(ref,['touch','/tmp/start-app'])
+ }else{
+  const name=agent[1]
+  ref=await resources.container(key,{image:d.tunnel.images.postgres.reference,network:network('edge-'+name),offset:5,environment:saved.values,environmentResources:saved.resourceIds,args:[...common(key),...noAnonymousPGVolume,'--memory=128m','--entrypoint','sh'],command:['-c','trap "exit 0" TERM INT; while [ ! -e /tmp/start-agent ]; do sleep .1; done; exec /release/starteredge run -config /fixture/edge.json']})
+  await resources.connect(ref,network('egress-'+name),5)
+  const seal=await json(join(d.root,'private/tunnel/lifecycle.json'));if(seal.agents[key]?.started)await resources.exec(ref,['touch','/tmp/start-agent'])
+ }
+ return ref
 }

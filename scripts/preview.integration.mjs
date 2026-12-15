@@ -17,7 +17,9 @@ import { sql,inspectDataset,destroyDataset } from './runtime-env/dataset.mjs'
 import { fingerprint,checkoutSource } from './runtime-env/source.mjs'
 import { probe } from './runtime-env/probe.mjs'
 const {installCancellation}=await import('./runtime-env/core.mjs');installCancellation()
-const {values}=parseArgs({options:{artifact:{type:'string'}}})
+const {values}=parseArgs({options:{artifact:{type:'string'},tunnel:{type:'boolean'},'candidate-artifact':{type:'string'}}})
+if(values['candidate-artifact']&&!values.tunnel)fail('candidate-artifact requires the finite tunnel integration branch')
+if(values.tunnel){await (await import('./runtime-env/tunnel-integration.mjs')).verifyTunnelLifecycle(values.artifact,values['candidate-artifact'])}else{
 const build=await loadArtifact(values.artifact),manager=new Environment();await manager.init()
 const runId=uuid(),root=join(manager.root,'integration',runId);await fs.mkdir(root,{recursive:true,mode:0o700})
 const worktrees=[join(root,'worktree-a'),join(root,'worktree-b')],allocated=[],checks=[]
@@ -127,4 +129,6 @@ finally{
  for(const worktree of worktrees){try{if(await fs.lstat(worktree).then(()=>true,error=>{if(error.code==='ENOENT')return false;throw error}))await run('git',['worktree','remove','--force',worktree])}catch(error){cleanup.push({worktree,error:error.message})}}
  result.cleanup={status:cleanup.length?'failed':'success',errors:cleanup};await write(join(root,'result.json'),result)
  console.log(JSON.stringify({status:result.status,cleanup:result.cleanup.status,evidence:root}));if(result.status!=='passed'||cleanup.length)process.exitCode=1
+}
+
 }

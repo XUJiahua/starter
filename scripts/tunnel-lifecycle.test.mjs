@@ -1,0 +1,211 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import * as fs from 'node:fs/promises'
+import {join} from 'node:path'
+import {tmpdir} from 'node:os'
+import {hash,write,uuid} from './runtime-env/core.mjs'
+import {fixtureOwner} from './runtime-env/tunnel-identity.mjs'
+import {TunnelMaterials,readTunnelPrivate} from './runtime-env/tunnel-materials.mjs'
+import {TunnelResources,nextTunnelIdentityProofs} from './runtime-env/tunnel-resources.mjs'
+import {assertTunnelCandidate,liveTunnelDatabases,tunnelRoutes,refreshTunnel} from './runtime-env/tunnel-lifecycle.mjs'
+import {tunnelFixtureFiles} from './runtime-env/tunnel-source.mjs'
+import {referencedBuilds} from './runtime-env/retention.mjs'
+import {publicState} from './runtime-env/state.mjs'
+import {previewTunnel} from './preview-tunnel.mjs'
+
+async function directory(t){const root=await fs.mkdtemp(join(tmpdir(),'starter-tunnel-lifecycle-'));await fs.chmod(root,0o700);t.after(()=>fs.rm(root,{recursive:true}));return root}
+async function materials(t){
+ const root=await directory(t),d={root,instanceId:uuid(),allocationId:uuid(),worktree:root,fixture:'tunnel-local/v1',tunnel:{authentication:'local',runtimeOwner:fixtureOwner()},build:{releaseDirectory:join(root,'release'),source:{files:[]},manifest:{files:{'tunnel-fixture':hash('fixture unit bytes')}}}}
+ await fs.mkdir(d.build.releaseDirectory,{mode:0o700});await fs.writeFile(join(d.build.releaseDirectory,'tunnel-fixture'),'fixture unit bytes',{mode:0o755})
+ const m=new TunnelMaterials(d),key='echo-a';await fs.mkdir(m.operator,{recursive:true,mode:0o700})
+ await m.config(key,'echo.json','config:echo-a',{mode:'echo'})
+ m.secret('echo-password',key,'private-unit-secret-not-for-report')
+ const env=m.environment(key,{PASSWORD:'private-unit-secret-not-for-report'},{PASSWORD:'echo-password'}),{plan}=await m.plan(key,env)
+ const actual={Id:'a'.repeat(64),State:{Running:false},Config:{User:process.getuid()+':'+process.getgid(),Env:['PASSWORD=private-unit-secret-not-for-report']},Mounts:plan.bindings.map(b=>({Type:b.type,Source:b.source,Destination:b.target,RW:b.rw}))}
+ const proof=await m.boundary.assert(key,actual);proof.environmentSHA256=hash(JSON.stringify(actual.Config.Env));d.tunnel.preflights=[proof]
+ await m.receipt();d.tunnel.materialsSHA256=hash(await readTunnelPrivate(join(root,'private/tunnel/materials.json')));d.tunnel.runtimeSourcesSHA256=hash(await readTunnelPrivate(join(root,'private/tunnel/runtime-sources.json')))
+ return {d,m,actual}
+}
+test('original material receivers restore from trusted private source, never Docker Env',async t=>{
+ const {d,m,actual}=await materials(t),restored=await new TunnelMaterials(d).restore();actual.State.Running=true
+ await restored.boundary.retained('echo-a',actual,d.tunnel.preflights[0])
+ assert.equal(restored.boundary.plans.get('echo-a').environment.values.PASSWORD,'private-unit-secret-not-for-report')
+ actual.Config.Env=['PASSWORD=foreign-private-value'];await assert.rejects(restored.boundary.retained('echo-a',actual,d.tunnel.preflights[0]),/original proof/)
+ await fs.appendFile(join(m.operator,'materials/config-echo-a.json'),' ');await assert.rejects(new TunnelMaterials(d).restore(),/original material changed/)
+})
+test('private source rejects symlink, hardlink, public mode and changed receipt rather than sealing it',async t=>{
+ const {d}=await materials(t),path=join(d.root,'private/tunnel/runtime-sources.json'),other=path+'.other'
+ await fs.link(path,other);await assert.rejects(readTunnelPrivate(path),/owner\/type\/mode/);await fs.unlink(other)
+ await fs.rename(path,other);await fs.symlink(other,path);await assert.rejects(readTunnelPrivate(path),/symlink/);await fs.unlink(path);await fs.rename(other,path)
+ await fs.chmod(path,0o644);await assert.rejects(readTunnelPrivate(path),/owner\/type\/mode/);await fs.chmod(path,0o600)
+ await fs.appendFile(path,' ');await assert.rejects(new TunnelMaterials(d).restore(),/source identity/)
+})
+test('candidate refuses ledger/grants/recipe changes before any stop or manager save',async()=>{
+ const paths=[...tunnelFixtureFiles,'contracts/advanced/tunnel.json','scripts/runtime-env/tunnel-profile.mjs','scripts/runtime-env/tunnel-identity.mjs',...['environment','resources','materials','mounts','lifecycle'].map(n=>'scripts/runtime-env/tunnel-'+n+'.mjs')]
+ const b={buildId:uuid(),source:{dirty:false,files:paths.map(path=>({path,mode:0o644,sha256:hash(path)}))},manifest:{migrations:{'0001.sql':hash('sql')},files:{starteredge:hash('edge'),'tunnel-fixture':hash('fixture'),'runtime-grants.sql':hash('runtime'),'tunnel-grants.sql':hash('tunnel')}}},d={state:'ready',build:b,tunnel:{fixtureBuild:b}}
+ assertTunnelCandidate(d,structuredClone(b))
+ for(const mutation of ['ledger','grants','recipe','dirty']){
+  const c=structuredClone(b)
+  if(mutation==='ledger')c.manifest.migrations['0002.sql']=hash('new')
+  if(mutation==='grants')c.manifest.files['tunnel-grants.sql']=hash('new')
+  if(mutation==='recipe')c.source.files[0].mode=0o755
+  if(mutation==='dirty')c.source.dirty=true
+  let saves=0;await assert.rejects(refreshTunnel({save:async()=>saves++},d,c));assert.equal(saves,0);assert.equal(d.state,'ready')
+ }
+})
+test('three actual PG identities, ledgers and minimum privileges are checked independently',async t=>{
+ const root=await directory(t),files=['runtime-grants.sql','tunnel-grants.sql'];for(const name of files)await fs.copyFile(new URL('../deploy/starter/'+name,import.meta.url),join(root,name))
+ const build={releaseDirectory:root,manifest:{migrations:{'0001_projects.sql':hash('migration')}}},config={databases:{}},d={tunnel:{containers:[]}},calls=[]
+ for(const key of ['control','a','b']){const id=hash(key);config.databases[key]={containerId:id,systemIdentifier:'system-'+key,objectIdentity:'business:'+key+'\n'};d.tunnel.containers.push({key:'pg-'+key,id})}
+ let bad=null
+ const resources={exec:async(ref,args,{input})=>{
+  const key=ref.key.slice(3);calls.push({key,input})
+  if(input.includes('pg_control_system'))return Buffer.from(bad===key?'foreign':'system-'+key+'\n')
+  if(input.includes('UNION ALL'))return Buffer.from(config.databases[key].objectIdentity)
+  if(input.startsWith("SELECT version||':'||checksum"))return Buffer.from('sql/0001_projects.sql:'+hash('migration')+'\n')
+  return Buffer.from('true\n')
+ }}
+ const proof=await liveTunnelDatabases(resources,d,config,build);assert.deepEqual(Object.keys(proof),['control','a','b'])
+ for(const key of ['control','a','b'])assert.ok(calls.some(c=>c.key===key&&c.input.includes('has_schema_privilege')))
+ assert.ok(calls.some(c=>c.key==='control'&&c.input.includes('pg_advisory_xact_lock')))
+ bad='b';await assert.rejects(liveTunnelDatabases(resources,d,config,build),/cluster\/OID/)
+ assert.ok(calls.every(c=>!/^\s*(CREATE|GRANT|ALTER|DROP|UPDATE|INSERT|DELETE)/i.test(c.input)))
+})
+test('successive recover/refresh identity inventories remain bounded without increasing 64',()=>{
+ let proofs=[]
+ for(let cycle=0;cycle<80;cycle++)for(const component of ['starter-control','starter-a','starter-b','agent-a','agent-b','browser']){
+  const ref={key:component,id:hash(component+cycle)},next=nextTunnelIdentityProofs(proofs,ref,{component,phase:'started',pid:cycle+1,startedAt:String(cycle)})
+  if(cycle)assert.ok(next.obsolete.length);proofs=next.current;assert.ok(proofs.length<=6)
+ }
+ assert.throws(()=>nextTunnelIdentityProofs(Array.from({length:64},(_,i)=>({component:'unrelated-'+i})),{key:'browser',id:'id'},{component:'browser',phase:'started'}),/limit/)
+})
+test('fixture anchor, stopped/current/previous/pending/component and journal builds remain referenced',()=>{
+ const b=id=>({buildId:id}),d={state:'stopped',build:b('D'),previousBuild:b('C'),pendingBuild:b('E'),tunnel:{fixtureBuild:b('A'),componentBuilds:{browser:b('A'),control:b('D'),agent:b('B')},refreshJournal:{oldBuild:b('C'),candidate:b('E')}}}
+ assert.deepEqual([...referencedBuilds([d])].sort(),['A','B','C','D','E'])
+ const pub=publicState(d);assert.equal(pub.tunnel.fixtureBuild.buildId,'A');assert.equal(pub.tunnel.refreshJournal.candidate.buildId,'E');assert.equal(pub.tunnel.refreshJournal.oldRefs,undefined)
+})
+test('routes distinguish private URL, per-component Build, process/static/smoke and unconfigured public',()=>{
+ const d={targetKind:'tunnel-topology',instanceId:uuid(),allocationId:uuid(),root:'/owned',slot:40001,source:{sourceHash:hash('A')},build:{buildId:uuid()},state:'refreshing',tunnel:{origins:{control:'https://control.tunnel.test:8443'},readiness:{url:'configured',processes:'refreshing',static:'not-checked',smoke:'not-run'},componentBuilds:{front:{buildId:'A',source:{sourceHash:hash('A')}},control:{buildId:'B',source:{sourceHash:hash('B')}}},refreshJournal:{operationId:uuid(),phase:'creating'}}}
+ const r=tunnelRoutes(d);assert.equal(r.public.url,null);assert.equal(r.public.status,'not-configured');assert.equal(r.readiness.smoke,'not-run');assert.equal(r.components.front.buildId,'A');assert.equal(r.components.control.buildId,'B');assert.match(r.nextAction,/recover --operation /)
+})
+test('finite CLI dispatches only existing methods with exact owned allocation; errors are original',async()=>{
+ const instance=uuid(),allocation=uuid(),d={targetKind:'tunnel-topology',instanceId:instance,allocationId:allocation,root:'/owned',state:'ready',slot:40000,build:{buildId:uuid()},tunnel:{origins:{control:'https://control.tunnel.test:8443'},readiness:{processes:'ready'}}},calls=[],primary=new Error('private-operation-error')
+ const manager={init:async()=>{},select:async()=>d,routes:async i=>{calls.push(['routes',i]);return {public:{status:'not-configured'}}},recover:async(...v)=>{calls.push(['recover',...v]);return d},stop:async()=>{throw primary},status:async()=>[d]}
+ const args=['--instance',instance,'--allocation',allocation]
+ await previewTunnel(['routes',...args],manager);assert.deepEqual(calls.shift(),['routes',instance])
+ const operation=uuid();await previewTunnel(['recover',...args,'--operation',operation],manager);assert.deepEqual(calls.shift(),['recover',instance,undefined,operation])
+ await assert.rejects(previewTunnel(['stop',...args],manager),e=>e===primary)
+ await assert.rejects(previewTunnel(['routes','--instance',instance,'--allocation',uuid()],manager),/exact owned/)
+ await assert.rejects(previewTunnel(['routes',...args,'--artifact','untrusted'],manager),/option not valid/)
+})
+
+// These are owned byte/JSON fixtures and domain-method stubs, NOT executable
+// releases, Docker observations or native proof. They exercise the real public
+// lifecycle producer and its persistence/publication/error ordering.
+async function lifecycleFixture(t){
+ const {mock}=t,root=await directory(t),{loadArtifact}=await import('./runtime-env/artifact.mjs'),{initializeTunnelLifecycle}=await import('./runtime-env/tunnel-lifecycle.mjs'),{tunnelProfile}=await import('./runtime-env/tunnel-profile.mjs')
+ const paths=[...tunnelFixtureFiles,'contracts/advanced/tunnel.json','server/internal/starter/tunnel/agentartifact/bundle.go','scripts/runtime-env/tunnel-profile.mjs','scripts/runtime-env/tunnel-identity.mjs',...['environment','resources','materials','mounts','lifecycle'].map(n=>'scripts/runtime-env/tunnel-'+n+'.mjs')]
+ const files=paths.map(path=>({path,mode:0o644,sha256:hash(path)})),source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files,sourceHash:hash(JSON.stringify(files))}
+ async function artifact(){
+  const buildId=uuid(),dir=join(root,'build-'+buildId),bytes={starterd:'unit-server-'+buildId,starterctl:'unit-ctl',starteredge:'unit-edge-'+buildId,'tunnel-fixture':'unit-fixture','assets.json':'{}','e2e-fixture.py':'# unit','starter_fixture.py':'# unit','tunnel.json':'{}','tunnel-control.example.json':'{}','tunnel-edge.example.json':'{}','source.json':JSON.stringify(source)}
+  const info={revision:source.commit,sourceHash:source.sourceHash,buildId,goos:'linux',goarch:'amd64',protocol:'starter-tunnel/1',capability:'starter-edge-admission/1'}
+  bytes['starteredge-version.json']=JSON.stringify({...info,command:'starteredge'})
+  bytes['starteredge-artifact.json']=JSON.stringify({format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:'go1.27.2',size:Buffer.byteLength(bytes.starteredge),sha256:hash(bytes.starteredge)})
+  for(const name of ['runtime-grants.sql','tunnel-grants.sql'])bytes[name]=await fs.readFile(new URL('../deploy/starter/'+name,import.meta.url),'utf8')
+  await fs.mkdir(dir,{mode:0o700});const modes={},digests={}
+  for(const [name,raw]of Object.entries(bytes)){modes[name]=['starterd','starterctl','starteredge','tunnel-fixture'].includes(name)?0o755:0o644;await fs.writeFile(join(dir,name),raw,{mode:modes[name]});await fs.chmod(join(dir,name),modes[name]);digests[name]=hash(raw)}
+  await write(join(dir,'manifest.json'),{format:'starter-release/v1',buildId,sourceHash:source.sourceHash,revision:source.commit,sourceDateEpoch:1,files:digests,modes,migrations:{'0001_projects.sql':hash('migration')},toolchain:{go:'go version go1.27.2 linux/amd64'}})
+  return loadArtifact(join(dir,'manifest.json'))
+ }
+ const A=await artifact(),B=await artifact(),C=await artifact(),profile=tunnelProfile('tunnel'),d={root,worktree:root,instanceId:uuid(),allocationId:uuid(),managerId:uuid(),task:'unit',targetKind:'tunnel-topology',mode:'test',fixture:profile.fixture,state:'ready',slot:40001,build:A,source:A.source,readiness:{local:'ready'},dataset:{datasetId:uuid()},tunnel:{authentication:'local',identityProof:{authentication:'local'},runtimeOwner:fixtureOwner(),origins:{control:'https://control.tunnel.test:8443'},images:{postgres:{reference:'fixed-unit-image'}},networks:['control','public','edge-a','edge-b','egress-a','egress-b'].map(key=>({key,id:hash(key)})),containers:[],preflights:[]}},states=new Map(),events=[],snapshots=[],fault={candidate:false,rollback:false,static:false}
+ const config={instanceId:d.instanceId,allocationId:d.allocationId,buildId:A.buildId,runtimeEnvironments:{},databases:{}}
+ for(const key of profile.components){const ref={key,id:hash(key),name:key};d.tunnel.containers.push(ref);states.set(ref.id,{State:{Running:true}});d.tunnel.preflights.push({component:key,containerId:ref.id});if(key.startsWith('pg-')||key.startsWith('agent-')){const dir=join(root,'private/tunnel-data',key);await fs.mkdir(join(dir,'global'),{recursive:true,mode:0o700});if(key.startsWith('pg-')){await fs.writeFile(join(dir,'PG_VERSION'),'17',{mode:0o600});await fs.writeFile(join(dir,'global/pg_control'),'unit existing control',{mode:0o600})}}}
+ for(const key of ['control','a','b']){config.runtimeEnvironments[key]={STARTER_LISTEN:'10.0.0.3:8080'};config.databases[key]={containerId:hash('pg-'+key),systemIdentifier:'system-'+key,objectIdentity:'business:'+key+'\n'}}
+ await write(join(root,'private/tunnel/config.json'),config)
+ const manager={save:async()=>{snapshots.push(structuredClone(d));events.push('save:'+d.state)}}
+ const makeMaterials=()=>({boundary:{plans:new Map(profile.components.map(component=>[component,{environment:{values:{},resourceIds:{}}}])),retained:async()=>{}},receipt:async()=>{for(const name of ['materials.json','runtime-sources.json'])await write(join(root,'private/tunnel',name),{unit:true})}})
+ mock.method(TunnelMaterials.prototype,'restore',async function(){return makeMaterials()})
+ mock.method(TunnelResources.prototype,'inspectNetwork',async()=>({}))
+ mock.method(TunnelResources.prototype,'inspectContainer',async function(ref,{allowAbsent=false}={}){if(!states.has(ref.id)){if(allowAbsent)return null;throw Error('unit missing owned reference')}return states.get(ref.id)})
+ mock.method(TunnelResources.prototype,'endpoints',async()=>[])
+ mock.method(TunnelResources.prototype,'published',async()=>{})
+ mock.method(TunnelResources.prototype,'identity',async()=>({}))
+ mock.method(TunnelResources.prototype,'start',async ref=>{events.push('start:'+ref.key);states.get(ref.id).State.Running=true})
+ mock.method(TunnelResources.prototype,'stop',async ref=>{events.push('stop:'+ref.key);states.get(ref.id).State.Running=false})
+ mock.method(TunnelResources.prototype,'retire',async ref=>{events.push('retire:'+ref.key);states.delete(ref.id)})
+ const first=new Error('first candidate failure; private'),rollbackError=new Error('rollback failure; private')
+ mock.method(TunnelResources.prototype,'container',async function(key){
+  const ref={key,id:uuid(),name:key+'-'+d.tunnel.refreshJournal.operationId};d.tunnel.containers.push(ref);d.tunnel.refreshJournal.newRefs.push(ref);states.set(ref.id,{State:{Running:true}});this.materials.boundary.plans.set(key,{environment:{values:{},resourceIds:{}}});d.tunnel.preflights=d.tunnel.preflights.filter(p=>p.component!==key);d.tunnel.preflights.push({component:key,containerId:ref.id});await manager.save(d)
+  if(fault.candidate&&d.tunnel.refreshJournal.phase==='creating'&&key==='starter-a'){fault.candidate=false;throw first}
+  if(fault.rollback&&d.tunnel.refreshJournal.phase==='rollback-creating'&&key==='starter-a')throw rollbackError
+  return ref
+ })
+ mock.method(TunnelResources.prototype,'connect',async()=>{})
+ mock.method(TunnelResources.prototype,'exec',async function(ref,args,{input}={}){
+  if(args[0]==='test'&&args.at(-1)==='/tmp/start-agent')throw Object.assign(new Error('not previously started'),{exitCode:1})
+  if(args[0]==='psql'){
+   if(input.includes('pg_control_system'))return Buffer.from(config.databases[ref.key.slice(3)].systemIdentifier+'\n')
+   if(input.startsWith("SELECT a.generation||':'||a.credential_hash")){for(const key of ['agent-a','agent-b']){try{const c=JSON.parse(await fs.readFile(join(root,'private/tunnel-data',key,'credential.json')));if(input.includes(c.agentId))return Buffer.from(c.generation+':'+hash('starter-tunnel/1\0device\0'+c.secret)+'\n')}catch{/* Unregistered peer has no credential in this domain stub. */}}return Buffer.from('')}
+   if(input.includes('UNION ALL'))return Buffer.from(config.databases[ref.key.slice(3)].objectIdentity)
+   if(input.startsWith("SELECT version||':'||checksum"))return Buffer.from('sql/0001_projects.sql:'+hash('migration')+'\n')
+   return Buffer.from('true\n')
+  }
+  if(args[0]==='wget'){const b=d.tunnel.componentBuilds[ref.key];events.push('source:'+ref.key);return Buffer.from(JSON.stringify({instanceId:d.instanceId,buildId:b.buildId,sourceHash:b.source.sourceHash,revision:b.source.commit,assetManifestHash:b.manifest.files['assets.json']}))}
+  if(args.includes('--input-type=module')){events.push('static');if(fault.static){fault.static=false;throw first}return Buffer.from(JSON.stringify({status:'passed',html:true,entries:1}))}
+  return Buffer.from('{}')
+ })
+ await initializeTunnelLifecycle(manager,d,makeMaterials());events.length=0;snapshots.length=0
+ return {root,A,B,C,d,manager,states,events,snapshots,fault,first,rollbackError}
+}
+test('real lifecycle producer supports two refreshes and two stop/recover cycles without reseed',async t=>{
+ const f=await lifecycleFixture(t),{d,manager,A,B,C,snapshots,events}=f,{stopTunnel}=await import('./runtime-env/tunnel-environment.mjs'),{recoverTunnel}=await import('./runtime-env/tunnel-lifecycle.mjs')
+ const pg=d.tunnel.containers.filter(r=>r.key.startsWith('pg-')).map(r=>r.id),datasetId=d.dataset.datasetId
+ for(const candidate of [B,C]){
+  await refreshTunnel(manager,d,candidate);assert.equal(d.build.buildId,candidate.buildId);assert.equal(d.tunnel.fixtureBuild.buildId,A.buildId);assert.equal(d.tunnel.containers.length,14)
+  assert.equal(d.tunnel.componentBuilds.front.buildId,A.buildId);assert.equal(d.tunnel.componentBuilds['starter-control'].buildId,candidate.buildId)
+  assert.deepEqual(d.tunnel.containers.filter(r=>r.key.startsWith('pg-')).map(r=>r.id),pg)
+  for(let n=0;n<2;n++){await stopTunnel(manager,d);const count=events.filter(e=>e.startsWith('stop:')).length;await stopTunnel(manager,d);assert.equal(events.filter(e=>e.startsWith('stop:')).length,count);await recoverTunnel(manager,d);assert.equal(d.state,'ready');assert.equal(d.dataset.datasetId,datasetId)}
+ }
+ assert.ok(snapshots.some(s=>s.state==='refreshing'&&s.tunnel.readiness.processes==='refreshing'&&s.readiness.local==='not-ready'))
+ for(const s of snapshots.filter(s=>s.state==='ready'))for(const key of ['starter-control','starter-a','starter-b','agent-a','agent-b'])assert.equal(s.tunnel.componentBuilds[key].buildId,s.build.buildId)
+ assert.ok(events.includes('static'));assert.equal(d.tunnel.readiness.smoke,'not-run')
+})
+test('partial candidate creation is retired before rollback and primary error is retained',async t=>{
+ const f=await lifecycleFixture(t);f.fault.candidate=true
+ await assert.rejects(refreshTunnel(f.manager,f.d,f.B),error=>error===f.first)
+ assert.equal(f.d.state,'ready');assert.equal(f.d.build.buildId,f.A.buildId);assert.equal(f.d.pendingBuild,null);assert.equal(f.d.tunnel.refreshJournal.phase,'rolled-back');assert.equal(f.d.tunnel.containers.length,14)
+ assert.equal(f.d.runtimeFailures.length,1);assert.equal((await fs.readdir(join(f.root,'runtime'))).filter(p=>p.startsWith('runtime-failure-')&&p.endsWith('.json')).length,1)
+ assert.ok(f.events.filter(e=>e==='retire:starter-a').length>=2)
+})
+test('failed rollback remains recovery-required with actual mixed components, exact operation required',async t=>{
+ const f=await lifecycleFixture(t);f.fault.candidate=true;f.fault.rollback=true
+ await assert.rejects(refreshTunnel(f.manager,f.d,f.B),error=>error===f.first)
+ assert.equal(f.d.state,'recovery-required');assert.equal(f.d.tunnel.readiness.processes,'unknown');assert.equal(f.d.runtimeFailures.length,2)
+ const {rollbackTunnelRefresh}=await import('./runtime-env/tunnel-lifecycle.mjs')
+ const oldEvents=f.events.length;await assert.rejects(rollbackTunnelRefresh(f.manager,f.d,uuid()),/exact known refresh/);assert.equal(f.events.length,oldEvents)
+ f.fault.rollback=false;await rollbackTunnelRefresh(f.manager,f.d,f.d.tunnel.refreshJournal.operationId);assert.equal(f.d.state,'ready');assert.equal(f.d.build.buildId,f.A.buildId)
+})
+
+test('stopped publication checks original HostConfig while running requires the actual live binding',async t=>{
+ const actual={State:{Running:false},NetworkSettings:{Ports:{}},HostConfig:{PortBindings:{'8443/tcp':[{HostIp:'127.0.0.1',HostPort:'40001'}]}}}
+ const resources=new TunnelResources({},{tunnel:{runtimeOwner:fixtureOwner()}})
+ t.mock.method(resources,'inspectContainer',async()=>actual)
+ await resources.published({},'8443/tcp',40001,{allowStopped:true})
+ actual.State.Running=true;await assert.rejects(resources.published({},'8443/tcp',40001,{allowStopped:true}),/publication/)
+ actual.State.Running=false;actual.HostConfig.PortBindings['8443/tcp'][0].HostIp='0.0.0.0';await assert.rejects(resources.published({},'8443/tcp',40001,{allowStopped:true}),/publication/)
+})
+
+test('first stop never adopts an arbitrary valid current credential; original register/start provenance is required',async t=>{
+ const f=await lifecycleFixture(t),{noteTunnelAgentOperation,sealTunnelStop}=await import('./runtime-env/tunnel-lifecycle.mjs'),ref=f.d.tunnel.containers.find(r=>r.key==='agent-a'),file=join(f.root,'private/tunnel-data/agent-a/credential.json'),credential={agentId:uuid(),generation:1,secret:Buffer.alloc(32,1).toString('base64url')}
+ await write(file,credential)
+ await assert.rejects(sealTunnelStop(f.manager,f.d),/lacks original registration provenance/)
+ const resources=new TunnelResources(f.manager,f.d),registration=['/release/starteredge','register','-config','/fixture/edge.json','-enrollment-file','/agent-state/enrollment.json']
+ await noteTunnelAgentOperation(resources,ref,registration,Buffer.from('{"status":"registered"}'))
+ assert.equal(f.d.tunnel.registrations['agent-a'].credential.agentId,credential.agentId)
+ await noteTunnelAgentOperation(resources,ref,['touch','/tmp/start-agent'],Buffer.from(''))
+ assert.deepEqual(f.d.tunnel.startedAgents['agent-a'],{agentId:credential.agentId,generation:1})
+ // A later credential that the control stub accepts is insufficient by itself.
+ await write(file,{...credential,generation:2,secret:Buffer.alloc(32,2).toString('base64url')})
+ await assert.rejects(noteTunnelAgentOperation(resources,ref,['touch','/tmp/start-agent'],Buffer.from('')),/original authenticated registration provenance/)
+ await assert.rejects(sealTunnelStop(f.manager,f.d),/lacks original registration provenance/)
+})
