@@ -28,11 +28,11 @@ func (s *Service) captureManualHealth(ctx context.Context, tenant, id string, in
 	}
 	var out manualHealthAttempt
 	err := identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
-		if err := s.checkCatalog(ctx, tx); err != nil {
-			return err
-		}
 		app, d, err := s.lockHealthApplication(ctx, tx, tenant, id, "health.check")
 		if err != nil {
+			return err
+		}
+		if err := s.checkCatalog(ctx, tx); err != nil {
 			return err
 		}
 		if !app.Enabled || app.RoutingRevision != input.RoutingRevision {
@@ -107,9 +107,6 @@ func (s *Service) commitManualHealth(ctx context.Context, start manualHealthAtte
 	}
 	validated := false
 	err = identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
-		if err := s.checkCatalog(ctx, tx); err != nil {
-			return err
-		}
 		d, e := permission(ctx, tx, start.app.TenantID, "applications", "health.check")
 		if e != nil {
 			return e
@@ -131,6 +128,9 @@ func (s *Service) commitManualHealth(ctx context.Context, start manualHealthAtte
 		var app Application
 		if e = scopedResource(tx, d, "applications").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND enabled=TRUE", start.app.ID).Take(&app).Error; e != nil {
 			return notFound(e)
+		}
+		if e = s.checkCatalog(ctx, tx); e != nil {
+			return e
 		}
 		if app.RoutingRevision != start.app.RoutingRevision || app.OwnerID != start.app.OwnerID || app.SiteID != pinned.Binding.Identity.SiteID {
 			return ErrConflict

@@ -611,3 +611,44 @@ SQLite违反停机前提模拟竞态，不授权在human环境live apply。
 Docker allocation/PG/browser/native/new preview/CI/push，所有human/40939/P1/父dirty保留。
 本C2固定后只供d550..新HEAD独立review。正式双release/native、PG/RSS、journal/2slot、manager
 与完整local/fullCI仍后续，旧历史unknown不关闭，不称P3完成。
+
+
+### C2 0f8 手工健康授权顺序 P2：限定修复
+
+固定d550..0f8原两轴：Standards0 findings，Spec1 P2未通过；双方仅亲跑Go1.27.2 offline/
+noDSN/race/count1两顶层、0子项（ConnectionProofCatalogRevision/ModuleDefaultCatalog），非缓存；
+Standards另diff，均前后clean。未冒实施者23+21为reviewer亲跑。原receipt已追加实际review及
+previousSHA，保0f8原来源blocked，不作状态源码commit。此为明确错误语义回归，无越权网络/
+写证据，非历史CI根因，正常stop/apply通常不触发。
+
+限定scope只health_manual.capture/commit授权与catalog顺序+实际SQLite/原HTTP adapter窄回归。
+AC-C2-P2-1：独立health.check同SQL授权/资源scope先核，再checkCatalog；无权仍403，自己有权
+但catalog失配仍409；同租户foreign owner/foreign tenant仍404，不先泄露catalog变化。
+AC-C2-P2-2：最终提交先同SQL重新授权（撤权Forbidden），再catalog/原Authority/资源/连接与
+approval/nonce/gen/actualInfo fence，不移出治理事务、不删除比较；拒绝不写样本、不当storagefault。
+AC-C2-P2-3：真实SQLite+原route/DTO/send映射与实际Service先红后绿；正常有权匹配状态保留。
+失配仅在本次owned测试内模拟私有stale revision，不加载ELF/受管release，不声称完整catalog/
+网络/浏览器验收。权限矩阵/schema/HTTP错误映射/健康路径/原2s与所有资源预算0变更，scheduler
+不扩。命令Go1.27.2 offline/noDSN `go test -race -count=1`仅本新两测试与必要原窄反馈，gofmt/diff；
+不PG/ELF/managedbuild/browser/full/CI/native/preview/push/root，不journal/slots/manager。
+所有9c/40939与oldhuman/P1/父dirty/原0f8保持归属，固定独立修复commit仅0f8..新源复核。
+
+
+本次actual红：2顶层均失败，7子项中4红/3绿；HTTP原route+Module+DTO+send实际无check键409，
+foreign owner/tenant也409；最终撤权Service为ErrAdmissionChanged。修复只移动两块checkCatalog：
+capture在原lockHealthApplication授权/完整资源scope成功后；commit在原permission/Authority/
+site-agent-app scope重新核对后、approval/profile/capacity之前。检查仍在原governance事务，
+catalog读取无FOR UPDATE，不新增反向锁；所有原DB/nonce/gen/actualInfo/approval fence保留。
+HTTP映射/路由/独立key/scheduler未改。最终同一命令Go1.27.2 offline/noDSN/race/count1的2顶层+
+7子项全部通过，非缓存；gofmt/diff通过，不额外重复旧23+21或健康全包。
+
+覆盖边界：第1项实际Gin Routes→health_http→Module.checkApplicationHealth→SQLite capture→
+原send；身份为既有live DB fixture Principal，未运行浏览器/真实token中间件。正常有权匹配
+返回200 deferred（无已连接Agent，非健康成功），失配有权409/无权403/foreign scope404；
+零样本、未占network gate。第2项是原syntheticHealthProof DB-fence-only fixture，正常有权匹配
+真实SQLite提交1样本；随后失配有权Changed/实际send409，最终撤权Forbidden/实际send403，
+拒绝不新增样本且storageFailed=false。没有模拟HTTP最终提交全网链或冒真实目标采样。
+失配只改变本次owned私有pin的revision，DB零态不改，不加载Bundle/Agent ELF。原Go cleanup
+成功关闭/join1个Module及worker、两个owned SQLite/TempDir；所有human与0f8证据不变。
+无PG/Agent ELF/受管build/browser/native/preview/full/CI/push/宿主root动作。仅0f8..本修复供
+两轴微查，原C2 Spec blocked保留，修复尚不自行称独立review通过。
