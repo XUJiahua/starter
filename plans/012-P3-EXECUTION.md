@@ -963,3 +963,46 @@ fresh两次请求计数与projection副本不修改pin/credential；disabled/hos
 allocation/正式release/PG/Docker/browser/newpreview/native/full/CI/push。所有既有人验不变。
 v2固定路径安全集、adopt/root CLI、loaded-unit/PID、旧v1未终结journal绕过防护与restart
 freshtrust仍后继切片，不把只读GET或J通过当已接线；完整P3验收保持待最终固定源原合同。
+
+
+### C3-M05容量合同修订：短请求共用注册容量4（base5c108c72）
+
+固定5c source review：Standards hard0/smell0但设计容量P2=1；Spec同一P2/其它新问题0。
+Standards实际4顶层4子项、Spec3顶层0子项，offline/noDSN/race/count1非缓存；双WSS容量
+问题是双方静态生命周期追踪，不冒之前真实双WSS测过。既有receipt保previousSHA与blocked历史。
+父纠正早审reuse deviceGate遗漏长生命周期：原connect将gate2持有至WSS结束，正常2在线
+设备使fresh catalog恒429，不是暂时拥塞；本段覆盖上方C3-M05/revision2的旧容量约定。
+
+限定变更：catalog与原注册enroll共享现m.enrollment短机器容量4，deviceGate2只保长WSS
+原职责；不添池/增总额/队列/retry/自动断连接。两入口只共享容量、互不共享权限或动作。
+原machineSecret/lifecycle/2s/no-store8KiB/DBpin与TLS客户端不变，unknown不读旧receipt授权。
+权限/schema/DDL/grants/HTTP DTO/timeout预算变化0，0rootexecutor/journal改造。
+
+真实红绿出口：同一个control的两条已接受真实WSS占满deviceGate2、旧A持续在线，旧实现
+fresh严格TLS GET429红；修复后GET成功且精确agent/gen/revision/digest，前后两binding/nonce/
+原broker session不变，第三connect仍429。4个实际catalog请求在原SQL barrier持短池，第5
+catalog及enroll均429；取消释放一个、新短请求可入，明确失败/正常返回/drain最终池0。
+只原marked ELF静态Load+窄Go race/count1、diff，单次红后集中绿，不重跑全10+39；所有
+inprocess fixture/HTTP/SQLite/TempDir原finally精确清理，不执行待检binary/宿主root。
+0managedrelease/正式双build/PG/Docker/browser/preview/native/full/CI/push，所有human/P1保护。
+
+
+C3-M05实际红绿收口：原5c实现下，两条实际accepted Agent（同control/current+previous
+两份原marked ELF静态Load metadata）均占deviceGate2，fresh ReadCatalog真实返回有限错误，
+整case红。原客户端不投影HTTPstatus，429归因为该现场固定容量分支的源码映射，不伪称
+原日志采到了status字段。修复只换GET获取/释放m.enrollment4，原connect/注册行为不变。
+修后同两条WSS未stop/rotate/换nonce，A/B各fresh ReadCatalog成功并精确匹配AgentID/gen/
+revision/digest；前后binding与两个broker session均不变；第三实际WSS连接尝试仍429。
+仅证明已有broker连接保留，不冒实际业务访问/正式双Build/native证明。
+
+另四个真实TLS GET在原GORM认证SQL barrier持短池（非fake token），第5 GET与原enroll
+POST都429；取消一个请求后槽位归还，新真实GET可进入；放开剩余请求按默认catalog0
+有限拒绝并最终enrollment0；early401也不漏槽。原drain用实际SQL barrier确认取消/join，
+最终短池/长池均0。原短pool429/DBpin失配/gen变动/credential撤销9个子项仍绿，未删旧oracle。
+实际命令：Go1.27.2 offline/noDSN/race/count1，`go test -race -count=1 -v
+ ./internal/starter/tunnel -run
+ '^TestMachineCatalog(FreshReadWhileTwoActualAgentsKeepTheirWSS|AndRegistrationShareFourActualShortRequests|DrainCancelsAndJoinsOriginalModuleRequest|ActualLoadedBundlesFiniteHTTPBoundariesAndLiveFences)$'`。
+实际4顶层9子项全部通过，非缓存；未重复10+39或J/health/全套。gofmt/diff通过。
+所有inprocess Agent goroutine/Module/HTTPS/SQLite/TempDir原finally成功，只有本次私有
+log/receipt保留；0其它资源/managedrelease/PG/Docker/browser/native/CI/full/push。此仅容量
+修复源码候选，等原两轴限定5c..repair核验；旧5c共同设计P2归属保留，不称已通过native/P3。

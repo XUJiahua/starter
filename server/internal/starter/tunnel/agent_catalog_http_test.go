@@ -10,13 +10,18 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/routecontract"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentartifact"
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/edge"
+	"github.com/gorilla/websocket"
+	"github.com/rancher/remotedialer"
 	"gorm.io/gorm"
 )
 
@@ -31,6 +36,92 @@ func machineCatalogCredential(t *testing.T, a *agentRuntimeFixture) edge.Credent
 		t.Fatal("owned credential invalid")
 	}
 	return c
+}
+
+func TestMachineCatalogFreshReadWhileTwoActualAgentsKeepTheirWSS(t *testing.T) {
+	catalog, current, previous := wireCatalogFixture(t)
+	a := newAgentRuntimeCatalog(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }, current.Info, true, catalog)
+	a.start(t)
+	site := createSite(t, a.f, a.f.alice, "alpha")
+	agent := createAgent(t, a.f, a.f.alice, site)
+	material, err := a.f.s.RotateAgent(a.f.alice, "alpha", agent.ID, agent.Version)
+	if err != nil {
+		t.Fatal("second owned Agent material failed")
+	}
+	dir := t.TempDir()
+	if err = os.Chmod(dir, 0700); err != nil {
+		t.Fatal("private second Agent directory failed")
+	}
+	cfg := a.cfg
+	cfg.CredentialFile = filepath.Join(dir, "credential.json")
+	raw, _ := json.Marshal(material)
+	path := filepath.Join(dir, "material.json")
+	if err = os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal("private second Agent material failed")
+	}
+	if err = edge.Register(context.Background(), cfg, path); err != nil {
+		t.Fatal("second actual HTTPS registration failed")
+	}
+	b := &agentRuntimeFixture{build: previous.Info, f: a.f, m: a.m, agent: agent, cfg: cfg, roots: a.roots}
+	t.Cleanup(func() {
+		if b.cancel != nil {
+			b.cancel()
+			select {
+			case <-b.done:
+			case <-time.After(5 * time.Second):
+				t.Error("second owned Agent did not join")
+			}
+		}
+	})
+	b.start(t)
+	first, ok := a.m.devices.snapshot(a.agent.ID)
+	if !ok {
+		t.Fatal("first accepted Agent absent")
+	}
+	second, ok := a.m.devices.snapshot(b.agent.ID)
+	if !ok {
+		t.Fatal("second accepted Agent absent")
+	}
+	if cap(a.m.deviceGate) != 2 || len(a.m.deviceGate) != 2 || !a.m.broker.HasSession(first.Binding.brokerKey()) || !a.m.broker.HasSession(second.Binding.brokerKey()) {
+		t.Fatal("test did not reach two actual persistent WSS sessions")
+	}
+	for _, active := range []*agentRuntimeFixture{a, b} {
+		credential := machineCatalogCredential(t, active)
+		observation, err := edge.ReadCatalog(context.Background(), active.cfg)
+		if err != nil {
+			t.Fatal("fresh catalogue blocked while two actual WSS are online")
+		}
+		if observation.AgentID() != credential.AgentID || observation.Generation() != credential.Generation || observation.Revision() != 1 || observation.Digest() != catalog.Digest() {
+			t.Fatal("fresh catalogue lost exact live identity")
+		}
+	}
+	// No third persistent connection or larger lifetime pool is introduced.
+	credential := machineCatalogCredential(t, b)
+	hello := agentmeta.Hello{Info: previous.Info, ConfigHash: strings.Repeat("d", 64)}
+	metadata, err := hello.HeaderValue()
+	if err != nil {
+		t.Fatal("fixed third attempt metadata invalid")
+	}
+	dialer := websocket.Dialer{Proxy: nil, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: a.roots}, HandshakeTimeout: time.Second}
+	conn, response, err := dialer.Dial("wss"+strings.TrimPrefix(cfg.ControlURL, "https")+"/api/starter/tunnel/agent/connect", http.Header{"Authorization": []string{"Bearer " + credential.Secret}, agentmeta.HelloHeader: []string{metadata}, remotedialer.ProtocolHeader: []string{remotedialer.ProtocolVersion}})
+	if conn != nil {
+		conn.Close()
+	}
+	if response != nil {
+		response.Body.Close()
+	}
+	if err == nil || response == nil || response.StatusCode != 429 {
+		t.Fatal("third WSS attempt bypassed original capacity2")
+	}
+	for _, before := range []connectionSnapshot{first, second} {
+		after, ok := a.m.devices.snapshot(before.Binding.Identity.AgentID)
+		if !ok || after.Binding != before.Binding || !a.m.broker.HasSession(after.Binding.brokerKey()) {
+			t.Fatal("catalogue read or overload disconnected an existing WSS")
+		}
+	}
+	if len(a.m.deviceGate) != 2 || len(a.m.enrollment) != 0 {
+		t.Fatal("catalogue request leaked or changed lifetime capacity")
+	}
 }
 
 func machineCatalogRequest(t *testing.T, a *agentRuntimeFixture, method, suffix string, h http.Header) (int, http.Header, []byte) {
@@ -121,12 +212,14 @@ func TestMachineCatalogActualLoadedBundlesFiniteHTTPBoundariesAndLiveFences(t *t
 			}
 		})
 	}
-	// Same original two-device gate, no independent unbounded catalogue pool.
-	a.m.deviceGate <- struct{}{}
-	a.m.deviceGate <- struct{}{}
+	// Same original four short-request slots, shared with registration.
+	for range 4 {
+		a.m.enrollment <- struct{}{}
+	}
 	status, headers, _ = machineCatalogRequest(t, a, "GET", "", valid)
-	<-a.m.deviceGate
-	<-a.m.deviceGate
+	for range 4 {
+		<-a.m.enrollment
+	}
 	if status != 429 || headers.Get("X-Starter-Tunnel-Error") != "gateway_capacity" {
 		t.Fatal("catalog bypassed original handshake capacity")
 	}
@@ -206,7 +299,112 @@ func TestMachineCatalogDrainCancelsAndJoinsOriginalModuleRequest(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("owned TLS client did not join")
 	}
-	if len(a.m.deviceGate) != 0 {
-		t.Fatal("drain leaked original device slot")
+	if len(a.m.enrollment) != 0 || len(a.m.deviceGate) != 0 {
+		t.Fatal("drain leaked original machine request slot")
+	}
+}
+
+func TestMachineCatalogAndRegistrationShareFourActualShortRequests(t *testing.T) {
+	a := newAgentRuntime(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
+	credential := machineCatalogCredential(t, a)
+	arrived := make(chan struct{}, 5)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	if err := a.f.db.Callback().Query().Before("gorm:query").Register("test:catalog_shared_capacity", func(tx *gorm.DB) {
+		if !strings.Contains(tx.Statement.SQL.String(), "a.credential_hash=") {
+			return
+		}
+		arrived <- struct{}{}
+		select {
+		case <-release:
+		case <-tx.Statement.Context.Done():
+		}
+	}); err != nil {
+		t.Fatal("owned shared capacity barrier failed")
+	}
+	var cancels []context.CancelFunc
+	var requests sync.WaitGroup
+	t.Cleanup(func() {
+		for _, cancel := range cancels {
+			cancel()
+		}
+		releaseOnce.Do(func() { close(release) })
+		requests.Wait()
+		a.f.db.Callback().Query().Remove("test:catalog_shared_capacity")
+	})
+	start := func() <-chan error {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancels = append(cancels, cancel)
+		done := make(chan error, 1)
+		requests.Add(1)
+		go func() { defer requests.Done(); _, err := edge.ReadCatalog(ctx, a.cfg); done <- err }()
+		return done
+	}
+	results := make([]<-chan error, 4)
+	for i := range results {
+		results[i] = start()
+	}
+	for range 4 {
+		select {
+		case <-arrived:
+		case <-time.After(time.Second):
+			t.Fatal("four actual catalog requests did not reach auth")
+		}
+	}
+	if cap(a.m.enrollment) != 4 || len(a.m.enrollment) != 4 || len(a.m.deviceGate) != 0 {
+		t.Fatal("short requests consumed WSS slots or changed original short limit")
+	}
+	status, headers, _ := machineCatalogRequest(t, a, "GET", "", http.Header{"Authorization": []string{"Bearer " + credential.Secret}})
+	if status != 429 || headers.Get("X-Starter-Tunnel-Error") != "gateway_capacity" {
+		t.Fatal("fifth short catalogue request bypassed capacity")
+	}
+	client := &http.Client{Transport: &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: a.roots}, DisableKeepAlives: true}, Timeout: time.Second}
+	defer client.CloseIdleConnections()
+	req, err := http.NewRequest("POST", a.cfg.ControlURL+routecontract.TunnelEnrollmentPath, strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal("owned registration request failed")
+	}
+	response, err := client.Do(req)
+	if err != nil {
+		t.Fatal("bounded registration overload request failed")
+	}
+	response.Body.Close()
+	if response.StatusCode != 429 || response.Header.Get("X-Starter-Tunnel-Error") != "gateway_capacity" {
+		t.Fatal("registration did not share the same four short slots")
+	}
+	cancels[0]()
+	select {
+	case err := <-results[0]:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal("caller cancellation lost")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cancelled short request did not finish")
+	}
+	runtimeEventually(t, time.Now().Add(time.Second), func() bool { return len(a.m.enrollment) == 3 })
+	last := start()
+	select {
+	case <-arrived:
+	case <-time.After(time.Second):
+		t.Fatal("cancel did not release a usable short slot")
+	}
+	if len(a.m.enrollment) != 4 {
+		t.Fatal("replacement request did not share original short capacity")
+	}
+	releaseOnce.Do(func() { close(release) })
+	for _, done := range append(results[1:], last) {
+		select {
+		case err := <-done:
+			if !errors.Is(err, edge.ErrCatalogNotConfigured) {
+				t.Fatal("completed short request changed default refusal")
+			}
+		case <-time.After(time.Second):
+			t.Fatal("short response did not finish")
+		}
+	}
+	runtimeEventually(t, time.Now().Add(time.Second), func() bool { return len(a.m.enrollment) == 0 })
+	status, _, _ = machineCatalogRequest(t, a, "GET", "?rejected=1", http.Header{"Authorization": []string{"Bearer " + credential.Secret}})
+	if status != 401 || len(a.m.enrollment) != 0 {
+		t.Fatal("early machine rejection leaked short slot")
 	}
 }

@@ -86,7 +86,7 @@ type Module struct {
 	capacityChanged chan struct{}
 	streams         chan struct{}
 	pending         chan struct{}
-	enrollment      chan struct{}
+	enrollment      chan struct{} // Shared short machine requests: registration and catalog GET.
 	verification    chan struct{}
 	downloads       chan struct{}
 	wg              sync.WaitGroup

@@ -9,12 +9,12 @@ import (
 )
 
 // This machine read supplies current operator acceptance, not business proof.
-// It shares the original device handshake gate and lifecycle, not a new worker.
+// It shares enrollment's short-request gate; deviceGate holds long-lived WSS.
 func (m *Module) agentCatalog(w http.ResponseWriter, r *http.Request) {
 	noStore(w)
 	select {
-	case m.deviceGate <- struct{}{}:
-		defer func() { <-m.deviceGate }()
+	case m.enrollment <- struct{}{}:
+		defer func() { <-m.enrollment }()
 	default:
 		gatewayFailure(w, ErrCapacity)
 		return
