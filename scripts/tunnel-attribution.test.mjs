@@ -365,3 +365,13 @@ test('computed style throw or unknown value preserves unavailable nulls and the 
   assert.doesNotMatch(JSON.stringify(h.attribution),/private-unknown-style|private computed style failure/)
  }
 })
+
+test('finite health proof location uses only its exact existing-driver filename and bounded line',()=>{
+ const e=Error('locator.waitFor: hidden https://private.invalid/?secret=hidden')
+ e.stack='Error: hidden\n at /owned/scripts/runtime-env/tunnel-health.mjs:88:14'
+ assert.deepEqual(finiteBrowserError(e),{name:'Error',locations:[{file:'tunnel-health.mjs',line:88,column:14}],operation:'locator.waitFor',browserErrorCode:'unknown'})
+ for(const file of ['tunnel-health-extra.mjs','tunnel-health.mjs?private=hidden','tunnel-health.mjs:0','tunnel-health.mjs:1000001']){
+  e.stack='Error: hidden\n at /owned/scripts/runtime-env/'+file+':88:14'
+  assert.deepEqual(finiteBrowserError(e).locations,[])
+ }
+})

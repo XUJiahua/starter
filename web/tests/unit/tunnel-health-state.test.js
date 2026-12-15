@@ -24,7 +24,7 @@ async function healthController(t) {
     if (name === 'setSchedule') { fixture.profile = { ...fixture.profile, version: fixture.profile.version + 1 }; fixture.schedule = { profileVersion: fixture.profile.version, state: 'active', lastRunState: 'never' }; return { data: fixture.schedule } }
   }
   const c = {}, scope = vue.effectScope()
-  scope.run(() => vm.runInNewContext(script + '\nObject.assign(c,{load,readHistory,save,runCheck,toggleSchedule,recover,cancelOperation,openEditor,discardEditor,fields,dirty,baselineVersion,profile,monitor,monitorReady,result,rows,unknown,conflict,busy,ready,reading,editing,error,profileError,historyError,scheduleError,resultLabel,resultTone,scheduleLabel,heading,editHeading,actionable,comparison:typeof comparison === "undefined"?undefined:comparison,useComparedVersion:typeof useComparedVersion === "undefined"?undefined:useComparedVersion});', {
+  scope.run(() => vm.runInNewContext(script + '\nObject.assign(c,{load,readHistory,save,runCheck,toggleSchedule,recover,cancelOperation,openEditor,discardEditor,fields,dirty,baselineVersion,profile,monitor,monitorReady,result,rows,unknown,conflict,busy,ready,reading,editing,error,profileError,historyError,scheduleError,resultLabel,resultTone,trendText,scheduleLabel,heading,editHeading,actionable,comparison:typeof comparison === "undefined"?undefined:comparison,useComparedVersion:typeof useComparedVersion === "undefined"?undefined:useComparedVersion});', {
     ...vue, c, defineProps: () => props, defineEmits: () => () => {}, defineExpose: () => {}, useId: () => 'health', epochs, AbortController,
     session: { capture: () => ({ session: epochs.sessionEpoch, view: epochs.viewEpoch }), current: x => x.session === epochs.sessionEpoch && x.view === epochs.viewEpoch },
     usePageContext: () => ({ tenant: vue.ref('alpha'), principal: vue.ref('actor'), available }), usePageLoader: () => {}, onBeforeUnmount: fn => { fixture.unmount = fn },
@@ -247,4 +247,23 @@ test('health conflict read finishing after a newly opened editor preserves the n
   const recovering = c.recover(); await entered.promise
   await c.openEditor(); c.fields.path = '/new-draft'; held.resolve(); await recovering
   assert.equal(c.fields.path, '/new-draft'); assert.equal(c.comparison.value.version, 2); assert.equal(c.baselineVersion.value, 1)
+})
+
+test('health real component trend keeps profile routing and unknown facts distinct across three failures and recovery', async t => {
+  const { c, fixture } = await healthController(t)
+  const failed = i => ({ id: String(i), profileVersion: 1, routingRevision: 2, healthy: false, httpStatus: 503 })
+  fixture.rows = [failed(3), failed(2), failed(1)]; await c.load()
+  assert.equal(c.trendText.value, '最近连续 3 次实际观测不符合预期，请核对目标应用')
+  fixture.rows = [{ ...failed(4), healthy: true, httpStatus: 200 }, ...fixture.rows]; await c.readHistory()
+  assert.equal(c.trendText.value, '最近一次实际观测已恢复符合预期')
+  fixture.rows = [failed(3), { ...failed(2), healthy: null }, failed(1)]; await c.readHistory()
+  assert.equal(c.trendText.value, '本页按时间倒序展示实际观测；延后和未知不作健康失败')
+  fixture.rows = [failed(3), { ...failed(2), profileVersion: 99 }, failed(1)]; await c.readHistory()
+  assert.equal(c.trendText.value, '本页按时间倒序展示实际观测；延后和未知不作健康失败')
+  fixture.rows = [failed(3), { ...failed(2), routingRevision: 99 }, failed(1)]; await c.readHistory()
+  assert.equal(c.trendText.value, '本页按时间倒序展示实际观测；延后和未知不作健康失败')
+  await c.runCheck(); assert.equal(c.result.value.historyStored, false)
+  assert.equal(c.resultLabel.value, '本次检查不符合预期')
+  fixture.hooks = { check: async () => ({ data: { state: 'deferred', healthy: null, historyStored: false } }) }
+  await c.runCheck(); assert.equal(c.resultLabel.value, '检查已延后，请先核对连接、准入或容量')
 })

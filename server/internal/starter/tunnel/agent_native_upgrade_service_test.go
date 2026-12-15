@@ -50,6 +50,8 @@ type nativeUpgradeReport struct {
 	NamespaceAfter      nativeUpgradeNamespace   `json:"namespaceAfter"`
 	Cleanup             string                   `json:"cleanup"`
 	Maintenance         *nativeMaintenanceReport `json:"maintenance"`
+
+	FailureRecovery *nativeFailureRecoveryReport `json:"failureRecovery"`
 }
 
 func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
@@ -469,6 +471,51 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 		}
 	}
 	trust := []string{"-catalog-revision", strconv.FormatInt(evidence.CatalogRevision, 10), "-catalog-digest", catalog.Digest()}
+	preserved := func() bool {
+		currentConfig, okc := nativeUpgradeHash(ctx, "/etc/starteredge/"+id+"/edge.json")
+		currentCA, oka := nativeUpgradeHash(ctx, "/etc/starteredge/"+id+"/control-ca.pem")
+		currentCredential, okk := nativeUpgradeHash(ctx, credentialPath)
+		return okc && oka && okk && currentConfig == configHash && currentCA == caHash && currentCredential == credentialHash
+	}
+
+	// A complete copy of the real B bundle with one corrupt binary byte is a
+	// negative input, never another valid Build. Check the original full loader,
+	// then the actual stage command reaches that same loader after fresh trust.
+	badDir := t.TempDir()
+	for _, name := range []string{"starteredge", "starteredge-artifact.json"} {
+		content, err := os.ReadFile(filepath.Join(bundleDir, name))
+		if err != nil {
+			t.Fatal("native bad bundle input unavailable")
+		}
+		mode := os.FileMode(0600)
+		if name == "starteredge" {
+			if len(content) == 0 {
+				t.Fatal("native candidate empty")
+			}
+			content[len(content)-1] ^= 1
+			mode = 0700
+		}
+		if os.WriteFile(filepath.Join(badDir, name), content, mode) != nil {
+			t.Fatal("native bad bundle copy failed")
+		}
+	}
+	if _, err := agentartifact.Load(badDir, infoB); err == nil {
+		t.Fatal("corrupt complete bundle was accepted")
+	}
+	badArgs := append([]string{"-version", "2", "-journal-version", strconv.FormatInt(journalVersion, 10), "-operation", uuid.NewString(), "-bundle-dir", badDir, "-build-id", infoB.BuildID, "-binary-sha256", bDesc.SHA256}, trust...)
+	bad, badErr := invoke(binaryB, "service-stage", badArgs...)
+	if badErr == nil || bad.Stage != "stage_bundle" || bad.Version != 2 || bad.JournalVersion != journalVersion || len(bad.PreparedSlots) != 0 {
+		t.Fatal("bad bundle did not fail at full loader before staging")
+	}
+	unchanged, statusErr := invoke(binaryB, "service-upgrade-status")
+	conn, online := a.m.devices.snapshot(id)
+	names, listed := nativeCleanupList(ctx, "/opt/starteredge/"+id)
+	if statusErr != nil || !unchanged.Running || unchanged.MainPID != evidence.MainPIDs[1] || unchanged.Version != 2 || unchanged.JournalVersion != journalVersion || unchanged.SlotID != a2 || !online || nativeUpgradeFileDigest([]byte(conn.Binding.Nonce)) != evidence.NonceHashes[1] || !a.m.broker.HasSession(conn.Binding.brokerKey()) || !listed || strings.TrimSpace(names) != a2 || !preserved() {
+		t.Fatal("bad bundle changed current service")
+	}
+	readAccess()
+	evidence.FailureRecovery = &nativeFailureRecoveryReport{Format: "starter-edge-native-failure-recovery/v1", Mode: "controlled-stopped-candidate", BadBundleStage: bad.Stage, BadBundleRejected: true, BadBundleCurrentPID: unchanged.MainPID, BadBundleCurrentNonce: evidence.NonceHashes[1], BadBundleCurrentUnchanged: true}
+	save()
 	stageOp := uuid.NewString()
 	args := append([]string{"-version", "2", "-journal-version", strconv.FormatInt(journalVersion, 10), "-operation", stageOp, "-bundle-dir", bundleDir, "-build-id", infoB.BuildID, "-binary-sha256", bDesc.SHA256}, trust...)
 	r, e = invoke(binaryB, "service-stage", args...)
@@ -500,18 +547,36 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 	if e != nil || version != 3 || r.SlotID != bSlot {
 		t.Fatal("native B switch failed")
 	}
-	preserved := func() bool {
-		currentConfig, okc := nativeUpgradeHash(ctx, "/etc/starteredge/"+id+"/edge.json")
-		currentCA, oka := nativeUpgradeHash(ctx, "/etc/starteredge/"+id+"/control-ca.pem")
-		currentCredential, okk := nativeUpgradeHash(ctx, credentialPath)
-		return okc && oka && okk && currentConfig == configHash && currentCA == caHash && currentCredential == credentialHash
-	}
+
 	captureConnection(r, infoB)
 	if !preserved() {
 		t.Fatal("native B switch changed security or credential")
 	}
 	verifyAccess()
 	stage("b_switched_verified_access")
+	// Explicit controlled unavailability, not a naturally occurring crash.
+	// The production CLI already supports known inactive rollback; no executor
+	// changes, fake process state or recovery of old security material.
+	candidateConnection, connected := a.m.devices.snapshot(id)
+	if !connected || candidateConnection.Binding.Hello.Info != infoB || nativeUpgradeFileDigest([]byte(candidateConnection.Binding.Nonce)) != evidence.NonceHashes[2] || !a.m.broker.HasSession(candidateConnection.Binding.brokerKey()) {
+		t.Fatal("candidate connection changed before explicit stop")
+	}
+	stopped, stopErr := invoke(binaryB, "service-stop", "-version", "3")
+	if stopErr != nil || stopped.Running || stopped.MainPID != 0 || stopped.Version != 3 || stopped.JournalVersion != journalVersion || stopped.SlotID != bSlot {
+		t.Fatal("candidate explicit stop unconfirmed")
+	}
+	runtimeEventually(t, time.Now().Add(10*time.Second), func() bool {
+		state, err := a.m.agentStatus(a.f.alice, a.agent)
+		return err == nil && !state.Online && state.State != "admitted"
+	})
+	if !preserved() {
+		t.Fatal("stopping candidate changed safety set")
+	}
+	evidence.FailureRecovery.StoppedBuildID = infoB.BuildID
+	evidence.FailureRecovery.StoppedPID = evidence.MainPIDs[2]
+	evidence.FailureRecovery.StoppedNonce = evidence.NonceHashes[2]
+	evidence.FailureRecovery.CandidateInactive = true
+	save()
 	rollbackOp := uuid.NewString()
 	args = append([]string{"-version", "3", "-journal-version", strconv.FormatInt(journalVersion, 10), "-operation", rollbackOp}, trust...)
 	r, e = invoke(binaryB, "service-rollback", args...)
@@ -543,6 +608,12 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 			}
 		}
 	}
+	evidence.FailureRecovery.RecoveredBuildID = infoA.BuildID
+	evidence.FailureRecovery.RecoveredPID = evidence.MainPIDs[3]
+	evidence.FailureRecovery.RecoveredNonce = evidence.NonceHashes[3]
+	evidence.FailureRecovery.AccessVerified = true
+	evidence.FailureRecovery.SecurityPreserved = evidence.SecurityPreserved
+	evidence.FailureRecovery.CredentialPreserved = evidence.CredentialPreserved
 	stage("a2_rollback_verified_access")
 	// The original seven-stage/four-connection oracle above is complete before
 	// maintenance begins. This section never rotates, re-admits or restarts A2.

@@ -1704,3 +1704,70 @@ wrong wire Host仍421，material/registry slot/endpoint漂移在任何request/pu
 原task取消仍经resources.exec/core owned child，原120/500ms readiness不改；HTTP只加
 3s子请求与64KiB读取硬界、agent:false/proxyEnv:{}，不打印响应正文、不重试/redirect。
 当前仅普通consumer修复，由root核受影响diff，不另派两轴/不新增验收框架或真实运行。
+
+### P3 remaining-AC proof batch (after manager491 + runtimee12 diagnostic)
+
+Scope: existing core UI case AC40 real three-unhealthy/one-healthy observations,
+existing native --upgrade AC36 bad-bundle and controlled stopped-candidate rollback,
+and original preview-manager CI tunnel lifecycle wiring. No production auth/API/schema,
+permission matrix, time/resource budget, case title/count or selector changes. Fixture-only
+health sequence GET/HEAD uses each echo instance's bounded first-three-503 then200;
+four health-own keys are granted explicitly by the real governor audited role API,
+never startup auto-grants. Manual checks only; no accelerated/background sampling.
+Experience owner remains root. Old human previews/evidence are excluded from all actions.
+
+| AC | Implemented / actual proof | Remaining final-head proof |
+| --- | --- | --- |
+|31|Independent status/unknown recovery; b86/9c root maintenance and original real WSS recovery tests|Final core11/OIDC9 and fresh-source manual recovery; no old proof relabel|
+|32|Rename/routing binding service semantics; safety_revision TestGatewayRoutingBindingSurvivesRenameButNotTargetChange; original UI stale-version coverage|Final regression; no claim root separately renamed site/agent under live streams|
+|33|Safety revisions withdraw old contexts; actual WSS late-response/nonce/profile/role ABA tests; health config retains business proof|Final core/health regressions and strict source binding|
+|34|Service enrollment rotation/revocation tests and original native registration/config repair; target-only generation semantics|Final original native/core cases; no implicit rotation in this new proof|
+|35|Existing config/CA/ACL validation + native original config-fix/restart and actual WSS ACL-restart-pending tests|Final original native case remains required, separate from new stopped-candidate proof|
+|36|Two complete approved builds, seven native stages/four PID+nonce and repeat-use discard/stage/cancel passed f2c native partial49515762040; ownedIO journal/lock/unknown and WSS trust negatives|Add complete bad-bundle rejection with current unchanged and explicitly stopped B→fresh rollback A2. Not natural crash/all interruption recovery|
+|37|Append-only migrations/restore consumers and narrow SQLite/PG foundation evidence|Final explicit ownedPG and real backup/restore/drill on final source|
+|38|Real loopback WSS 204/503/401, TLS/redirect/ACL, auth/final fences; 9c actual health config/check|Final original actual WSS health suite; new four-check UI proof supplements it|
+|39|Bounded samples/delegation/worker and SQLite/PG foundation narrow checks; 9c real history/root UI|Final ownedPG/grants/restore and sample bounds/owner/UTC checks; no seven-day observation claim|
+|40|HealthPanel 1h/24h/7d/trend/storage-state UI; 9c actual healthy history|Same profile/routing/connection three actual503 then200 in original UI case; SFC result/trend state for unknown/deferred/storage-failure (not browser fault injection); final release required for new fixture path|
+|63|Existing Environment finite tunnel profile, manager491/runtimee12 actual lifecycle|Final preview-manager same branch; no third manager/new profile|
+|64|Manager491/runtimee12 actual process identity, three metadata Source probes, canonical TLS/static separate readiness|Final new-source two-build --tunnel run; public not-configured stays separate|
+|65|Manager491/runtimee12 2recover/2refresh/30businessGET, data/credential/CA/URL preserved, no-stop bad-artifact negative|Final same-source two-build lifecycle via existing preview-manager; old negative's exact exception was not retained|
+|66|Private strict TLS only; public route not-configured|Approved public domain/ingress absent; not claimed P3 public/P4 acceptance|
+|67|Independent two-edge/account/permission/actual accesses in original core/OIDC; maintenance9c and manager491/e12 diagnostic|Final full suites plus new health history; shared/MFA restricted profiles outside this P3 slice|
+|68|Humans retained under exact owner-stop; native/manager diagnostic cleanup/platform proofs|Final head full cleanup, no stop/reseed of existing humans|
+
+Native inactive rollback is already supported: loadedCurrent accepts verified inactive
+systemd facts; planBinaryChange→switchBinary keeps fresh catalog/slot/journal guards.
+Existing service-stop provides explicit stopped candidate without changing production.
+Source tests: actual echo httptest; actual HealthPanel SFC/driver consumers; native JSON
+strict oracle tests and owned-value fixture helpers; syntax/lint/diff. No resource/build/CI
+in development. Fixed batch gets root affected-diff review; only new privileged/trust
+boundary requires targeted review. Later one diagnostic native+tunnel CI, then same final
+HEAD complete local verify with explicit ownedPG plus applicable restore/fullCI/gate.
+Stop on concrete failure; do not silently replay checks, weaken oracle or add a framework.
+P3-D passed diagnostic remains manager491/runtimee12, not this source's release proof.
+
+Concrete consumers: continueAgentSetup calls healthSequence after original access/install.
+Original governor role-preview/PATCH adds only four own keys; Alice logs in explicitly.
+Echo-a four manual HEAD checks pin profile/routing/status plus owned PID/start and original
+bounded connection-event stream. Real history responses/IDs drive all three windows;
+schedule remains not-configured. Storage-fault browser injection is not claimed: existing
+actual Module/WSS + new SFC state cover historyStored=false. New driver filename alone
+joins existing finite error attribution; no broader file/message/URL/operation exposure.
+Native owned corrupt copy keeps original manifest: original Load and actual stage_bundle
+refuse before current/journal/slot/PID/nonce/access/safety change. Valid B is explicitly
+stopped, then existing fresh-catalog rollback produces new A2 PID/nonce/verify/access.
+Original7stages/4connections/4maintenance observations remain strict AND; failureRecovery
+adds finite AND, not a new case or deadline. No executor/trust/cleanup implementation change.
+Preview-manager retains all original commands, then shared A + one normal managed B,
+signed NSS/artifact validation/original --tunnel branch. No native cross-job artifact.
+Final tunnel restore, postgres snapshot/mutant, delivery restore and fresh-postgres stay required.
+
+Development only: actual echo httptest red200-vs405→green1top race/count1. Native missing
+failureRecovery consumer red→mandatory AND green. Distinct Node21: native14 + health3 +
+finite attribution1 + actualSFC1 + CI graph/image2 (no repeated counts). Native Go compile
+only0tests, no systemd proof. JS syntax8/diff/affected lint passed; native producer retains
+exact original no-unsafe-finally baseline135→142, not declared full lint green. YAML parsed
+with installed eslint js-yaml (PyYAML unavailable, no install). Logs/checks in existing private
+remaining-ac-proof directory. No PG/Docker/browser/fixture/managedrelease/native/CI/push/root calls.
+httptest was in-memory; Node test temporary files cleaned; new native TempDirs not executed.
+No historical red/unknown cause or earlier Source/Build proof moved to this source.

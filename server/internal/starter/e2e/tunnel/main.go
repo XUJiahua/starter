@@ -268,12 +268,33 @@ func browserCDP(c configuration) (http.Handler, error) {
 
 func echo(edge string) http.Handler {
 	var writes atomic.Int64
+	// Task-only health oracle: no reset/control input and no unbounded counter.
+	// HEAD and GET share the same per-instance three-failure sequence.
+	var healthMu sync.Mutex
+	healthReads := 0
 	var largeMu sync.Mutex
 	largeStates := map[string]*largeState{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Tunnel-Fixture-Edge", edge)
 		switch r.URL.Path {
+		case "/health-sequence":
+			if r.URL.RawQuery != "" || r.URL.ForceQuery {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			healthMu.Lock()
+			status := http.StatusOK
+			if healthReads < 3 {
+				healthReads++
+				status = http.StatusServiceUnavailable
+			}
+			healthMu.Unlock()
+			w.WriteHeader(status)
 		case "/ws":
 			conn, e := (&websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == "https://"+r.Host }}).Upgrade(w, r, nil)
 			if e != nil {

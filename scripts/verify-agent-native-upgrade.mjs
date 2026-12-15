@@ -74,7 +74,7 @@ export async function publishNativeUpgradeResult(directory,result,raw){
  await write(join(directory,'result.json'),result);await secureEvidence(directory)
 }
 export function requireNativeUpgradeEvidence(r,raw,binding){
- const keys=['format','status','managerId','allocationId','sourceHash','buildId','previousBuildId','previousBinarySHA256','currentBinarySHA256','agentId','slots','mainPids','nonceHashes','nativeUid','slotCounts','securityPreserved','credentialPreserved','catalogRevision','catalogDigest','stages','namespaceBefore','namespacePrepared','namespaceAfter','cleanup','maintenance']
+ const keys=['format','status','managerId','allocationId','sourceHash','buildId','previousBuildId','previousBinarySHA256','currentBinarySHA256','agentId','slots','mainPids','nonceHashes','nativeUid','slotCounts','securityPreserved','credentialPreserved','catalogRevision','catalogDigest','stages','namespaceBefore','namespacePrepared','namespaceAfter','cleanup','maintenance','failureRecovery']
  const fail=()=>{throw Error('incomplete native upgrade identity lifecycle or cleanup proof')}
  if(!exact(r,keys)||r.format!=='starter-edge-native-upgrade/v1'||r.status!=='passed'||r.cleanup!=='success'||!id(r.agentId)||!Number.isSafeInteger(r.nativeUid)||r.nativeUid<1||r.nativeUid>0xffffffff)fail()
  for(const key of ['managerId','allocationId','sourceHash','buildId','previousBuildId','previousBinarySHA256','currentBinarySHA256'])if(r[key]!==binding[key])fail()
@@ -82,6 +82,7 @@ export function requireNativeUpgradeEvidence(r,raw,binding){
  if(!Array.isArray(r.slots)||r.slots.length!==3||r.slots.some(s=>!id(s))||new Set(r.slots).size!==3||!Array.isArray(r.mainPids)||r.mainPids.length!==4||r.mainPids.some(p=>!Number.isSafeInteger(p)||p<1||p>0x7fffffff)||new Set(r.mainPids).size!==4||!Array.isArray(r.nonceHashes)||r.nonceHashes.length!==4||!r.nonceHashes.every(digest)||new Set(r.nonceHashes).size!==4)fail()
  if(JSON.stringify(r.slotCounts)!==JSON.stringify([1,1,2,2])||r.securityPreserved!==true||r.credentialPreserved!==true||JSON.stringify(r.stages)!==JSON.stringify(upgradeStages))fail()
  requireNativeMaintenance(r.maintenance,r,fail)
+ requireNativeFailureRecovery(r.failureRecovery,r,fail)
  const ns=['parent','instance','deployment','config','ca','journalDirectory','journal']
  for(const k of ['namespaceBefore','namespacePrepared','namespaceAfter'])if(!exact(r[k],ns)||!ns.every(n=>r[k][n]===(k==='namespacePrepared'?'verified-owned':'absent')))fail()
  const pkg='github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel'
@@ -89,6 +90,12 @@ export function requireNativeUpgradeEvidence(r,raw,binding){
  const execution=nativeUpgradeExecution(raw)
  if(execution.caseCount!==1||execution.caseCountState!=='ran'||results.length!==1||results[0].Action!=='pass'||results[0].Package!==pkg||packages.length!==1||packages[0].Action!=='pass'||packages[0].Package!==pkg||events.some(e=>e.Action==='fail'||e.Action==='skip'||e.Test&&e.Test!==upgradeTestName))fail()
  return true
+}
+// Finite actual observations; original counts/stages, raw Go and cleanup AND
+// remain mandatory. A stopped candidate is never reported as a natural crash.
+function requireNativeFailureRecovery(f,r,fail){
+ const keys=['format','mode','badBundleStage','badBundleRejected','badBundleCurrentPid','badBundleCurrentNonceHash','badBundleCurrentUnchanged','stoppedBuildId','stoppedPid','stoppedNonceHash','candidateInactive','recoveredBuildId','recoveredPid','recoveredNonceHash','accessVerified','securityPreserved','credentialPreserved']
+ if(!exact(f,keys)||f.format!=='starter-edge-native-failure-recovery/v1'||f.mode!=='controlled-stopped-candidate'||f.badBundleStage!=='stage_bundle'||f.badBundleRejected!==true||f.badBundleCurrentUnchanged!==true||f.badBundleCurrentPid!==r.mainPids[1]||f.badBundleCurrentNonceHash!==r.nonceHashes[1]||f.stoppedBuildId!==r.buildId||f.stoppedPid!==r.mainPids[2]||f.stoppedNonceHash!==r.nonceHashes[2]||f.candidateInactive!==true||f.recoveredBuildId!==r.previousBuildId||f.recoveredPid!==r.mainPids[3]||f.recoveredNonceHash!==r.nonceHashes[3]||f.accessVerified!==true||f.securityPreserved!==true||f.credentialPreserved!==true)fail()
 }
 // An additional AND after the unchanged seven-stage/four-process oracle. This
 // describes real observations in the same case, not another synthetic case.

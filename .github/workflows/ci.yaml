@@ -104,6 +104,8 @@ jobs:
         with:
           package_json_file: web/package.json
       - uses: ./.github/actions/preview-setup
+        with:
+          image-suites: tunnel
       - uses: actions/download-artifact@v4
         with:
           name: starter-shared-embedded
@@ -128,6 +130,14 @@ jobs:
       - run: node scripts/preview-tls-lifecycle.mjs --artifact "$RUNNER_TEMP/shared-release/manifest.json"
       - run: node scripts/preview-migrations.mjs --artifact "$RUNNER_TEMP/shared-release/manifest.json"
       - run: node scripts/verify-preview-retention.mjs
+      - name: Prepare signed NSS dependencies for the finite tunnel lifecycle
+        run: node scripts/prepare-browser-apt.mjs
+      - name: Build one independent trusted candidate for the tunnel lifecycle
+        run: node scripts/preview.mjs build --source "$(git rev-parse HEAD)" --out "$RUNNER_TEMP/tunnel-lifecycle-candidate" --report "$RUNNER_TEMP/tunnel-lifecycle-release-result.json"
+      - name: Verify the complete candidate before any tunnel allocation
+        run: node scripts/verify-artifact.mjs --restore-modes --source "$(git rev-parse HEAD)" "$RUNNER_TEMP/tunnel-lifecycle-candidate/manifest.json"
+      - name: Prove retained tunnel identity through repeated recover and refresh
+        run: node scripts/preview.integration.mjs --tunnel --artifact "$RUNNER_TEMP/shared-release/manifest.json" --candidate-artifact "$RUNNER_TEMP/tunnel-lifecycle-candidate/manifest.json"
       - uses: ./.github/actions/preview-cleanup
         if: always()
 
@@ -140,6 +150,7 @@ jobs:
             ${{ runner.temp }}/starter-preview-state/case-maps/**/case-map.json
             ${{ runner.temp }}/starter-preview-state/case-maps/**/failure.json
             ${{ runner.temp }}/starter-preview-state/dataset-intent-proofs/**/summary.json
+            ${{ runner.temp }}/tunnel-lifecycle-release-result.json
             ${{ runner.temp }}/starter-preview-state/integration/**/result.json
             ${{ runner.temp }}/starter-preview-state/integration/**/preview-ui/result.json
             ${{ runner.temp }}/starter-preview-state/chaos/**/result.json
@@ -1554,7 +1565,7 @@ jobs:
       - name: Verify source provenance and finite mount negatives
         run: |
           python3 scripts/verify-tunnel-provenance.py
-          node --test scripts/tunnel-mounts.test.mjs scripts/tunnel-subnets.test.mjs scripts/browser-apt.test.mjs scripts/tunnel-source.test.mjs scripts/tunnel-identity.test.mjs scripts/tunnel-attribution.test.mjs scripts/tunnel-profiles.test.mjs
+          node --test scripts/tunnel-mounts.test.mjs scripts/tunnel-subnets.test.mjs scripts/browser-apt.test.mjs scripts/tunnel-source.test.mjs scripts/tunnel-identity.test.mjs scripts/tunnel-attribution.test.mjs scripts/tunnel-profiles.test.mjs scripts/tunnel-health-proof.test.mjs
           node scripts/verify-browser-apt-install.mjs
       - name: Preserve nested remotedialer race and vet checks
         working-directory: server/third_party/remotedialer
