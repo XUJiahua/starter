@@ -150,6 +150,8 @@ func NewModule(ctx context.Context, db *gorm.DB, options ModuleOptions) (*Module
 	}, func(w http.ResponseWriter, r *http.Request, status int, e error) {
 		http.Error(w, "device channel rejected", status)
 	})
+	m.wg.Add(1)
+	go m.healthWorker()
 	return m, nil
 }
 func (m *Module) ManagementRoutes() []routecontract.Route {

@@ -16,14 +16,16 @@
       </section>
       <section v-show="panel === 'maintenance'" class="tunnel-card tunnel-maintenance" :aria-labelledby="`${id}-maintenance`">
         <header><div><h2 :id="`${id}-maintenance`" ref="maintenanceHeading" tabindex="-1">维护接入</h2><p class="tunnel-help">{{ setup.application.title }} · {{ setup.site.title }}</p></div><el-button native-type="button" :disabled="busy" @click="showOverview">返回应用概览</el-button></header>
-        <dl class="tunnel-summary"><dt>Agent 连接</dt><dd><StatusBadge :label="currentStatus ? status.online ? 'Agent 在线' : stateText(status.state) : '尚未核对'" :tone="currentStatus && status.online ? 'success' : 'neutral'" /></dd><dt>当前准入</dt><dd><StatusBadge :label="admitted ? '已准入' : currentStatus ? stateText(status.state) : '结果待核对'" :tone="admitted ? 'success' : 'neutral'" /></dd><dt>目标可达性</dt><dd><StatusBadge :label="targetFact.label" :tone="targetFact.tone" /></dd><dt>业务健康</dt><dd>尚未取得业务健康结果</dd></dl>
-        <p v-if="currentStatus && statusCheckedAt" class="tunnel-help">本页连接状态核对时间：<time :datetime="statusCheckedAt">{{ statusCheckedAt }}</time>。这不是持续在线或历史健康保证。</p>
+        <dl class="tunnel-summary"><dt>Agent 连接</dt><dd><StatusBadge :label="currentStatus ? status.online ? 'Agent 在线' : stateText(status.state) : '尚未核对'" :tone="currentStatus && status.online ? 'success' : 'neutral'" /></dd><dt>当前准入</dt><dd><StatusBadge :label="admitted ? '已准入' : currentStatus ? stateText(status.state) : '结果待核对'" :tone="admitted ? 'success' : 'neutral'" /></dd><dt>目标可达性</dt><dd><StatusBadge :label="targetFact.label" :tone="targetFact.tone" /></dd><dt>业务健康</dt><dd>独立检查与按时间记录，不由在线或准入推断</dd></dl>
+        <p v-if="currentStatus && statusCheckedAt" class="tunnel-help">本页连接状态核对时间：<RecordTime :value="statusCheckedAt" />。这不是持续在线或历史健康保证。</p>
         <p v-else class="tunnel-help">当前连接结果尚未核对；不会把未知当成离线或沿用旧准入。</p>
         <div class="tunnel-actions"><el-button native-type="button" :disabled="busy || reading || !available" @click="unknown ? recover() : refresh()">{{ unknown ? '核对上次操作' : '核对当前连接' }}</el-button><el-button v-if="busy" native-type="button" @click="cancelOperation">取消等待并核对</el-button></div>
         <section class="tunnel-maintenance-task" :aria-labelledby="`${id}-reconnect`"><h3 :id="`${id}-reconnect`">恢复连接与本机配置</h3><p>普通刷新、服务重启或短断线不需要轮换有效凭据。先在 Agent 主机核对服务、控制面 CA 和 WSS；重新连接后会复验已批准目标，不重放业务写入。</p><p>修改本机 ACL 或 CA 后需重启并重新验证。此页不会修改主机文件或扩大规则；改应用地址或名称请使用右侧“修改配置”。</p><div class="tunnel-actions"><el-button native-type="button" :disabled="busy || !available" @click="changeStep(1)">查看本机配置与安装步骤</el-button><el-button native-type="button" :disabled="busy || !available" @click="changeStep(3)">前往指定验证</el-button></div></section>
         <section class="tunnel-maintenance-task" :aria-labelledby="`${id}-diagnose`"><h3 :id="`${id}-diagnose`">核对目标响应</h3><p>目标可达与业务健康不同。HTTP 401 / 503 也可能可达；本次诊断不代替健康配置、历史或目标应用自己的登录。</p><p v-if="diagnosis">诊断应用 <EntityId :value="diagnosis.applicationId" />：{{ diagnosis.code }} / {{ diagnosis.stage }}；关联标识 <EntityId :value="diagnosis.requestId" />。</p><el-button v-if="diagnosticTarget && can('applications', 'diagnostics', diagnosticTarget)" native-type="button" :disabled="!usable || busy || reading || !!unknown" @click="diagnose">{{ verification?.failureApplicationId ? '查看失败应用诊断' : '查看分层诊断' }}</el-button><p v-else class="tunnel-help">目标诊断需要该应用的独立诊断权限；不会改查其他应用或自动加权。</p></section>
+        <section class="tunnel-maintenance-task"><h3>业务健康与历史</h3><p>为当前目标明确配置 HEAD / GET 检查，查看本次结果和有限历史；配置、检查、历史与后台授权分别查权。</p><el-button native-type="button" :disabled="busy || !available" @click="showHealth">业务健康与历史</el-button></section>
         <section class="tunnel-maintenance-task tunnel-maintenance-danger" :aria-labelledby="`${id}-unapprove`"><h3 :id="`${id}-unapprove`">暂停设备的业务准入</h3><p>撤销 {{ setup.agent.title }} 的准入会中断 {{ setup.site.title }} 全部启用应用的访问与活动流，不只影响此应用。注册凭据仍保留；修正后由有权人员重新指定验证。</p><el-button v-if="can('agents', 'unapprove', setup.agent)" native-type="button" type="danger" plain :disabled="!usable || busy || reading || confirmingMaintenance || !!unknown || !currentStatus || !status.approvalVersion" @click="unapprove">撤销此设备准入</el-button><p v-else class="tunnel-help">需要设备验证权限及关联读取权限；普通读取或连接权限不能撤准入。</p></section>
       </section>
+      <HealthPanel ref="healthPanel" :application="setup.application" :active="panel === 'health'" :admitted="admitted" :blocked="blocked || !!unknown || !!setupUnknown" :connection-stamp="targetStamp()" @back="showMaintenance" @busy="healthBusy = $event" @dirty="healthDirty = $event" />
       <section v-show="panel === 'steps'" class="tunnel-card tunnel-step-card" aria-label="应用接入向导">
         <nav aria-label="应用接入步骤"><ol class="tunnel-step-list"><li v-for="item in steps" :key="item.id"><button type="button" :aria-label="`${item.id}. ${item.title}`" :aria-current="step === item.id ? 'step' : undefined" :disabled="busy || !available" @click="changeStep(item.id)"><span class="tunnel-step-number">{{ item.id }}</span>{{ item.title }}</button></li></ol></nav>
         <div class="tunnel-step-status"><span v-if="currentStatus">设备：{{ stateText(status.state) }}</span><span v-else>当前连接状态尚未核对</span><el-button native-type="button" text :disabled="busy || reading || !available" @click="unknown ? recover() : refresh()">{{ unknown ? '核对上次操作' : '刷新接入状态' }}</el-button><el-button v-if="busy" native-type="button" @click="cancelOperation">取消等待并核对</el-button></div>
@@ -93,6 +95,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { CircleCheck, Clock, ArrowRight } from '@element-plus/icons-vue'
 import StatusBadge from '@/components/starter/StatusBadge.vue'
+import RecordTime from '@/components/starter/RecordTime.vue'
+import HealthPanel from './HealthPanel.vue'
 import { discardOptions, useModalPause } from '@/starter/presentation'
 import EntityId from '@/components/starter/EntityId.vue'
 import { canAct } from '@/starter/permissions'
@@ -104,6 +108,7 @@ const props = defineProps({ setup: { type: Object, required: true }, blocked: Bo
 const emit = defineEmits(['dirty', 'state'])
 const { tenant, principal, available } = usePageContext(), id = useId()
 const panel = ref('overview'), overviewHeading = ref(null)
+const healthPanel = ref(null), healthBusy = ref(false), healthDirty = ref(false)
 const maintenanceHeading = ref(null), confirmingMaintenance = ref(false), statusCheckedAt = ref('')
 const step = ref(1), stepHeading = ref(null), errorSummary = ref(null), materialDialog = ref(null)
 const preparation = ref(null), status = ref(null), registration = ref(null), verification = ref(null), diagnosis = ref(null), failureApplication = ref(null)
@@ -116,7 +121,7 @@ useModalPause(copyOpen)
 const currentStatus = computed(() => !unknown.value && !props.setupUnknown && statusReady.value && !!status.value)
 const admitted = computed(() => currentStatus.value && status.value.state === 'admitted')
 const suggestedStep = computed(() => !status.value || status.value.state === 'unregistered' ? 1 : !status.value.online ? 2 : 3)
-const summary = computed(() => ({ label: unknown.value || props.setupUnknown ? '结果待核对' : !statusReady.value ? '状态待核对' : admitted.value ? '应用已接入' : ({ disabled: '设备已停用', site_disabled: '接入位置已停用', recovering: '连接复验中' })[status.value.state] || '接入尚未完成', tone: admitted.value ? 'success' : unknown.value || props.setupUnknown ? 'warning' : 'neutral', busy: busy.value || confirmingMaintenance.value }))
+const summary = computed(() => ({ label: unknown.value || props.setupUnknown ? '结果待核对' : !statusReady.value ? '状态待核对' : admitted.value ? '应用已接入' : ({ disabled: '设备已停用', site_disabled: '接入位置已停用', recovering: '连接复验中' })[status.value.state] || '接入尚未完成', tone: admitted.value ? 'success' : unknown.value || props.setupUnknown ? 'warning' : 'neutral', busy: busy.value || healthBusy.value || confirmingMaintenance.value }))
 const targetStamp = () => JSON.stringify([props.setup.application.id, props.setup.application.routingRevision, status.value?.agentVersion, status.value?.approvalVersion, status.value?.state, statusReady.value, unknown.value, props.setupUnknown])
 const targetFact = computed(() => {
   const seen = targetObservation.value
@@ -134,8 +139,9 @@ async function copyText(value, label) {
   catch { if (!mounted || !session.current(stamp)) return; copyValue.value = value; copyLabel.value = label; copyFallback.value = true; copyDialog.value.showModal(); copyOpen.value = true; await nextTick(); copyInput.value?.focus(); copyInput.value?.select() }
 }
 function closeCopy() { copyValue.value = ''; copyOpen.value = false }
-async function showOverview() { panel.value = 'overview'; await nextTick(); overviewHeading.value?.focus() }
-async function showMaintenance() { if (busy.value || !available.value) return; const stamp = session.capture(); panel.value = 'maintenance'; await nextTick(); if (mounted && session.current(stamp)) maintenanceHeading.value?.focus() }
+async function showOverview() { if (healthBusy.value) return; panel.value = 'overview'; await nextTick(); overviewHeading.value?.focus() }
+async function showHealth() { if (busy.value || !available.value) return; panel.value = 'health' }
+async function showMaintenance() { if (healthBusy.value || busy.value || !available.value) return; const stamp = session.capture(); panel.value = 'maintenance'; await nextTick(); if (mounted && session.current(stamp)) maintenanceHeading.value?.focus() }
 const diagnosticTarget = computed(() => verification.value?.failureApplicationId ? (failureApplication.value?.id === verification.value.failureApplicationId ? failureApplication.value : null) : props.setup.application)
 const usable = computed(() => available.value && !props.blocked)
 const preparationAction = computed(() => `/api/starter/tenants/${encodeURIComponent(tenant.value)}/tunnel/setups/${encodeURIComponent(props.setup.setup.id)}/preparation`)
@@ -222,7 +228,7 @@ function downloadConfig() {
   if (!usable.value || busy.value || reading.value || !preparation.value || !localACL.value) return
   const config = { ...preparation.value.config, rules: [{ ...preparation.value.config.rules[0], cidr: cidr.value.trim() }] }
   saveBlob(new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' }), `starteredge-config-${props.setup.agent.id}.json`)
-  baseline = cidr.value; emit('dirty', false); message.value = '已请求下载非秘密样例。DNS、CIDR 和 CA 必须在 Agent 主机确认；不会自动修改本机规则。'
+  baseline = cidr.value; emit('dirty', healthDirty.value); message.value = '已请求下载非秘密样例。DNS、CIDR 和 CA 必须在 Agent 主机确认；不会自动修改本机规则。'
 }
 async function checkRegistration() { if (can('agents', 'credential', props.setup.agent)) await action(signal => registrationStatus(tenant.value, props.setup.agent.id, signal), result => { registration.value = result.data }) }
 async function issueMaterial(event) {
@@ -299,8 +305,8 @@ async function launch() {
   await action(() => launchApplication(tenant.value, props.setup.application), response => { const url = new URL(response.data.entryURL); if (url.protocol !== 'https:' || url.host !== props.setup.application.publicHost || url.pathname !== '/_starter/entry' || url.username || url.password) throw new Error('应用入口与批准主机不匹配'); popup.location.replace(url.href); opened = true })
   if (!opened) popup.close()
 }
-function reset() { sequence++; revision++; operation?.abort.abort(); operation = null; busy.value = false; preparation.value = null; targetObservation.value = null; panel.value = 'overview'; statusReady.value = false; statusCheckedAt.value = ''; status.value = null; registration.value = null; verification.value = null; diagnosis.value = null; failureApplication.value = null; unknown.value = ''; cidr.value = ''; baseline = ''; localACL.value = false; localPrepared.value = false; artifactChecked.value = false; step.value = 1; materialDialog.value?.close(); copyDialog.value?.close(); closeCopy(); clearURL(); emit('dirty', false); refresh() }
-watch(cidr, value => emit('dirty', !!preparation.value && value !== baseline))
+function reset() { sequence++; revision++; operation?.abort.abort(); operation = null; busy.value = false; preparation.value = null; targetObservation.value = null; panel.value = 'overview'; statusReady.value = false; statusCheckedAt.value = ''; status.value = null; registration.value = null; verification.value = null; diagnosis.value = null; failureApplication.value = null; unknown.value = ''; cidr.value = ''; baseline = ''; localACL.value = false; localPrepared.value = false; artifactChecked.value = false; step.value = 1; materialDialog.value?.close(); copyDialog.value?.close(); closeCopy(); clearURL(); emit('dirty', healthDirty.value); refresh() }
+watch([cidr, healthDirty], () => emit('dirty', healthDirty.value || !!preparation.value && cidr.value !== baseline))
 watch([tenant, principal, () => props.setup.setup.id], reset)
 watch(() => props.setup.application.routingRevision, () => { sequence++; revision++; operation?.abort.abort(); if (operation?.mutation) unknown.value = operation.mutation; operation = null; busy.value = false; targetObservation.value = null; verification.value = null; diagnosis.value = null; failureApplication.value = null; statusReady.value = false; status.value = null; preparation.value = null; panel.value = 'steps'; step.value = 3; refresh() })
 usePageLoader(refresh)

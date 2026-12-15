@@ -34,12 +34,22 @@ func (m *Module) checkApplicationHealth(parent context.Context, tenant, id strin
 	if err != nil {
 		return HealthCheckResult{}, err
 	}
+	return m.runHealthCheck(ctx, start.app, start.profile, func(pinned connectionSnapshot, row HealthSample, current func() bool) (bool, bool, error) {
+		return m.service.commitManualHealth(ctx, start, pinned, row, current)
+	})
+}
+
+// Only manual and persisted-delegation callers construct this private commit
+// closure; it never accepts external URLs, identity or an authorization hook.
+type healthCommit func(connectionSnapshot, HealthSample, func() bool) (bool, bool, error)
+
+func (m *Module) runHealthCheck(ctx context.Context, app Application, profile HealthProfile, commit healthCommit) (HealthCheckResult, error) {
 	rid := requestmeta.From(ctx).RequestID
 	if !healthUUID(rid) {
 		rid = uuid.NewString()
 	}
-	result := HealthCheckResult{HealthSample: HealthSample{ID: uuid.NewString(), ApplicationID: id, ProfileVersion: start.profile.Version, RoutingRevision: start.app.RoutingRevision, RequestID: rid, Code: "agent_offline", Stage: "agent_connection"}, State: "deferred", HistoryCode: "not-recorded"}
-	pinned, online, err := m.healthConnection(ctx, start.app)
+	result := HealthCheckResult{HealthSample: HealthSample{ID: uuid.NewString(), ApplicationID: app.ID, ProfileVersion: profile.Version, RoutingRevision: app.RoutingRevision, RequestID: rid, Code: "agent_offline", Stage: "agent_connection"}, State: "deferred", HistoryCode: "not-recorded"}
+	pinned, online, err := m.healthConnection(ctx, app)
 	if err != nil {
 		if !errors.Is(err, ErrAdmissionChanged) && !errors.Is(err, ErrDeviceAuthentication) {
 			return HealthCheckResult{}, err
@@ -52,7 +62,7 @@ func (m *Module) checkApplicationHealth(parent context.Context, tenant, id strin
 		return result, nil
 	}
 	result.Online = true
-	release, err := m.reserveVerification(start.app.SiteID)
+	release, err := m.reserveVerification(app.SiteID)
 	if err != nil {
 		if errors.Is(err, ErrCapacity) {
 			result.Code = "capacity"
@@ -71,20 +81,20 @@ func (m *Module) checkApplicationHealth(parent context.Context, tenant, id strin
 		return HealthCheckResult{}, ErrAdmissionChanged
 	}
 	began := time.Now()
-	result.Code, result.Stage, result.HTTPStatus = m.checkHealthTarget(ctx, pinned.Binding, start.app, start.profile)
+	result.Code, result.Stage, result.HTTPStatus = m.checkHealthTarget(ctx, pinned.Binding, app, profile)
 	result.ObservedAt = time.Now().UTC()
 	result.LatencyMS = int(time.Since(began).Milliseconds())
 	result.Reachable = result.HTTPStatus >= 200 && result.HTTPStatus <= 599
 	result.State = "complete"
 	if result.Reachable {
-		healthy := (healthprofile.Profile{Method: start.profile.Method, Path: start.profile.Path, ExpectedStatus: start.profile.ExpectedStatus}).Accepts(result.HTTPStatus)
+		healthy := (healthprofile.Profile{Method: profile.Method, Path: profile.Path, ExpectedStatus: profile.ExpectedStatus}).Accepts(result.HTTPStatus)
 		result.Healthy = &healthy
 		result.Code = "health_failed"
 		if healthy {
 			result.Code = "health_passed"
 		}
 	}
-	stored, storageFailed, err := m.service.commitManualHealth(ctx, start, pinned, result.HealthSample, stillCurrent)
+	stored, storageFailed, err := commit(pinned, result.HealthSample, stillCurrent)
 	if !stillCurrent() {
 		return HealthCheckResult{}, ErrAdmissionChanged
 	}

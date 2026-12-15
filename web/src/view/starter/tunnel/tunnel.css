@@ -144,3 +144,16 @@
   .tunnel-onboarding-steps .el-button { white-space: normal; height: auto; }
   .tunnel-drawer-actions { flex-direction: column; align-items: stretch; }
 }
+
+/* Health remains one maintenance task; no new global workflow/chrome. */
+.tunnel-health { min-inline-size: 0; }
+.tunnel-health-header { display: flex; align-items: flex-start; justify-content: space-between; gap: calc(var(--starter-space) * 2); flex-wrap: wrap; }
+.tunnel-health > section, .tunnel-health > form { margin-block-start: calc(var(--starter-space) * 3); }
+.tunnel-health fieldset { min-inline-size: 0; border: 0; padding: 0; margin: 0 0 calc(var(--starter-space) * 2); }
+.tunnel-health legend { font-weight: 600; margin-block-end: calc(var(--starter-space) * 1.5); }
+.tunnel-health-choice { display: flex; align-items: center; gap: var(--starter-space); min-block-size: 48px; overflow-wrap: anywhere; }
+.tunnel-health .tunnel-health-choice input { min-block-size: 1.125rem; padding: 0; flex: 0 0 auto; inline-size: 1.125rem; block-size: 1.125rem; }
+.tunnel-health .el-button { min-block-size: 48px; }
+.tunnel-health-history { list-style: none; padding: 0; margin: 0; }
+.tunnel-health-history li { display: grid; gap: var(--starter-space); padding-block: calc(var(--starter-space) * 2); border-block-end: 1px solid var(--starter-border); overflow-wrap: anywhere; }
+.tunnel-health .tunnel-actions { flex-wrap: wrap; }

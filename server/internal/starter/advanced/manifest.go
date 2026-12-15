@@ -49,7 +49,7 @@ func Tunnel() Manifest {
 		Dependencies: []string{"access", "identitystore", "passwordauth", "oidcauth", "audit"},
 		Entries:      []Entry{{"authenticated", "management"}, {"machine", "enroll"}, {"machine", "connect"}, {"virtualhost", "gateway"}},
 		Secrets:      []string{},
-		Workers:      []string{"leases", "sessions", "status"},
+		Workers:      []string{"leases", "sessions", "status", "health"},
 		Budget:       Budget{Edges: 2, Streams: 16, StreamsPerEdge: 8, BodyBytes: 32 << 20, HeaderBytes: 64 << 10, BufferBytesPerStream: 1 << 20, LeaseSeconds: 10, PendingRequests: 16, AdmissionMilliseconds: 2000},
 	}
 }

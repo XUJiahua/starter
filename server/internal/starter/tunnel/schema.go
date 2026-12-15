@@ -13,7 +13,7 @@ var ErrSchema = errors.New("tunnel offline schema/grants check failed")
 var schemaColumns = map[string][]string{
 	"starter_tunnel_health_capacity":    {"id"},
 	"starter_tunnel_health_profiles":    {"application_id", "tenant_id", "site_id", "owner_id", "enabled", "method", "path", "expected_status", "routing_revision", "version", "updated_at"},
-	"starter_tunnel_health_delegations": {"id", "application_id", "tenant_id", "site_id", "owner_id", "actor_account_id", "profile_version", "routing_revision", "required_keys_version", "authority_version", "state", "version", "created_at", "updated_at"},
+	"starter_tunnel_health_delegations": {"id", "application_id", "tenant_id", "site_id", "owner_id", "actor_account_id", "profile_version", "routing_revision", "required_keys_version", "authority_version", "state", "version", "created_at", "updated_at", "last_run_at", "last_run_state", "last_run_code", "last_sample_at", "last_history_stored"},
 	"starter_tunnel_health_samples":     {"id", "application_id", "tenant_id", "site_id", "profile_version", "routing_revision", "observed_at", "online", "reachable", "healthy", "http_status", "latency_ms", "code", "stage", "request_id"},
 	"starter_tunnel_entries":            {"id", "public_host", "public_hostname", "profile", "enabled", "version"},
 	"starter_tunnel_setups":             {"id", "tenant_id", "owner_id", "request_id", "input_hash", "site_id", "agent_id", "application_id", "version", "created_at", "updated_at"},

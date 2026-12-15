@@ -45,3 +45,8 @@ profile与target routing修订分别保存，改健康path/status不改变业务
 独立tunnel-grants仅profile/委托SIU、sample SID与容量SELECT/UPDATE(id)，基础runtime默认仍不可访问。
 新health权限需显式分配，不借旧probe/verify自动授予。当前开发接缝和未接线部分见
 [012 P3](../../plans/012-P3-EXECUTION.md)，不能据迁移已存在声称后台采样/历史页面已交付。
+
+`0020_tunnel_health_runs.sql`仅追加委托运行观察列。旧授权保留原version/Authority/时间与范围，
+新增last_run_state=never，其余实际执行/采样时间和存储状态为空；不以active推断一次采样。
+原表库存、最小SIU grants不扩；full-row restore哈希覆盖新增列。离线迁移后worker才能运行，
+不开HTTP/startup自动迁移；原始历史与当前连接证明仍分开。

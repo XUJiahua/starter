@@ -38,6 +38,10 @@ type healthDelegation struct {
 	AuthorityVersion, State                                  string
 	Version                                                  int64
 	CreatedAt, UpdatedAt                                     time.Time
+	LastRunAt, LastSampleAt                                  *time.Time
+	LastRunState                                             string `gorm:"default:never"`
+	LastRunCode                                              string
+	LastHistoryStored                                        *bool
 }
 
 func (healthDelegation) TableName() string { return "starter_tunnel_health_delegations" }
@@ -58,10 +62,16 @@ type HealthScheduleInput struct {
 }
 
 type HealthSchedule struct {
-	Reference      string `json:"reference,omitempty"`
-	State          string `json:"state"`
-	Version        int64  `json:"version"`
-	ProfileVersion int64  `json:"profileVersion"`
+	Reference         string     `json:"reference,omitempty"`
+	State             string     `json:"state"`
+	Version           int64      `json:"version"`
+	ProfileVersion    int64      `json:"profileVersion"`
+	LastRunAt         *time.Time `json:"lastRunAt"`
+	LastRunState      string     `json:"lastRunState"`
+	LastRunCode       string     `json:"lastRunCode"`
+	LastSampleAt      *time.Time `json:"lastSampleAt"`
+	LastHistoryStored *bool      `json:"lastHistoryStored"`
+	NextEligibleAt    *time.Time `json:"nextEligibleAt"`
 }
 
 func (s *Service) HealthSchedule(ctx context.Context, tenant, id string) (HealthSchedule, error) {
@@ -75,14 +85,14 @@ func (s *Service) HealthSchedule(ctx context.Context, tenant, id string) (Health
 	}
 	var profile HealthProfile
 	if err = s.db.WithContext(ctx).Where("application_id=? AND tenant_id=? AND owner_id=?", app.ID, tenant, app.OwnerID).Take(&profile).Error; errors.Is(err, gorm.ErrRecordNotFound) {
-		return HealthSchedule{State: "not-configured"}, nil
+		return HealthSchedule{State: "not-configured", LastRunState: "never"}, nil
 	} else if err != nil {
 		return HealthSchedule{}, err
 	}
 	var grant healthDelegation
 	err = s.db.WithContext(ctx).Where("application_id=? AND profile_version=?", app.ID, profile.Version).Order("created_at DESC,id DESC").Take(&grant).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return HealthSchedule{State: "not-configured", ProfileVersion: profile.Version}, nil
+		return HealthSchedule{State: "not-configured", ProfileVersion: profile.Version, LastRunState: "never"}, nil
 	}
 	if err != nil {
 		return HealthSchedule{}, err
@@ -95,7 +105,16 @@ func (s *Service) HealthSchedule(ctx context.Context, tenant, id string) (Health
 			return HealthSchedule{}, err
 		}
 	}
-	return HealthSchedule{Reference: grant.ID, State: state, Version: grant.Version, ProfileVersion: profile.Version}, nil
+	base := grant.CreatedAt
+	if grant.LastRunAt != nil {
+		base = *grant.LastRunAt
+	}
+	next := base.Add(healthInterval)
+	var eligible *time.Time
+	if state == "active" {
+		eligible = &next
+	}
+	return HealthSchedule{Reference: grant.ID, State: state, Version: grant.Version, ProfileVersion: profile.Version, LastRunAt: grant.LastRunAt, LastRunState: grant.LastRunState, LastRunCode: grant.LastRunCode, LastSampleAt: grant.LastSampleAt, LastHistoryStored: grant.LastHistoryStored, NextEligibleAt: eligible}, nil
 }
 
 // Every caller already holds governance. Lock only the existing subsequence
@@ -234,7 +253,7 @@ func (s *Service) SetHealthSchedule(ctx context.Context, tenant, id string, inpu
 		if err = revokeHealthDelegations(tx, app.ID); err != nil {
 			return err
 		}
-		out = HealthSchedule{State: "revoked", ProfileVersion: profile.Version}
+		out = HealthSchedule{State: "revoked", ProfileVersion: profile.Version, LastRunState: "never"}
 		if input.Enabled {
 			if !profile.Enabled || !app.Enabled {
 				return ErrConflict
@@ -259,7 +278,8 @@ func (s *Service) SetHealthSchedule(ctx context.Context, tenant, id string, inpu
 			if err = tx.Create(&row).Error; err != nil {
 				return err
 			}
-			out = HealthSchedule{Reference: row.ID, State: "active", Version: row.Version, ProfileVersion: row.ProfileVersion}
+			next := now.Add(healthInterval)
+			out = HealthSchedule{Reference: row.ID, State: "active", Version: row.Version, ProfileVersion: row.ProfileVersion, LastRunState: "never", NextEligibleAt: &next}
 		}
 		return writeAudit(tx, tenant, d.Principal().Subject, "applications.health.schedule", app.ID)
 	})

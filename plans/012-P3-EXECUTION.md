@@ -366,3 +366,66 @@ CLI及原HTTP hints安全集通过：14个顶层（tunnel13、CLI1，另有原�
 SQLite临时目录由测试精确清理。未冒原生systemd、隔离容器网络/RSS或浏览器体验证据。
 下一步按冻结设计继续单scheduler/1inflight/独立TTL/cursor，再维护健康UI与同源新真实预览；
 所有旧human/P1及b86/39275不refresh，focusUX1真实浏览器仍pending，历史失败原因不追溯关闭。
+
+### Worker与维护健康UI切片
+
+10fb固定网络接缝两轴各0，双方Go1.27.2 race/count1/noPG/noCache tunnel13+CLI1，root已
+精确移除其detached审查树；不在实施者cleanup内，不重复该窄集。以下仅继续worker/UI。
+scope=P3-06/07与UX01；四keys/原proof与2s/容量/单Agent不扩，所有human不动。
+追加0020仅在委托表增加last_run_at/state/code、last_sample_at、last_history_stored五个有限
+运行观察列，旧active授权默认never/null，不伪造一次实际检查；不复用授权updated_at冒执行时间。
+同步schema字段/迁移默认映射/原full-row restore与grants消费者（表与SIU权限不变）。
+默认5min最小间隔以最后claim或初始created_at判断；governance下精确ref/version和due条件原子claim，
+不增加授权version或人类lease，不补跑错过周期。claim记录unknown直至完成，重启不冒旧任务仍运行。
+单goroutine、1inflight、稳定ID cursor、最多100个候选缓冲，所有deferred/无权/存储拒绝先推进cursor；
+每批/每网络动作之间检查独立1min TTL时点，单次<=256，零样本/满额也有进展；stop取消并join。
+后台只经原持久委托与单SQL live Decision复核，和手工复用同一固定目标/WSS/最终connection fence；
+失权仅精确suspend旧ref并事务审计，不能借系统actor发新授权或伪人类session，显式reoptin才恢复。
+维护UI把授权、最近执行摘要、实际样本/本次结果分别显示；epoch/选择/版本/operation owner、
+dirty/unknown/读失败/缺权限不省略，历史时间locale呈现且time保ISO。无需新通用框架/后台队列。
+先Go小实际worker/授权/TTL/停止边界与现有actualSFC回归，不full/CI/build/native；
+真正可操作单条UI链收敛后才一个同源新preview，39275不refresh，UX1一起实核。
+
+
+#### Worker/维护健康页开发checkpoint收口（非最终验收）
+
+实际网络复用原Module/Agent/WSS，新增scheduled caller最终查真实委托/Authority及当前proof，
+不使用人类session。原2s/global16/edge8/pending/RSS不改，advanced worker声明明确增加health；
+未加第二scheduler或通用网络接口。授权active不等于执行；claim只更新运行观察、不更新授权version，
+延后/未知不擦掉带时间的上一真实样本，历史UI仍标当时配置及有限窗口。
+
+用户主链已接现有维护入口和真实六条API：配置健康→明确保存→单次检查→读取有限历史→
+修改profile清本次结果；后台opt-in/停用仍单独动作，四keys独立，不自动补权。旧owner使用
+10fb已审的有限离线健康权限plan/apply，不以fixture初始授权冒生产回填。新HealthPanel是本页
+任务组件，保挂载/输入、原父dirty/operation归属，非活动内容display:none不入Tab；无新通用框架。
+后台refresh不adopt编辑草稿；新版本冲突拦统一提交；取消等待保unknown，只读核对、不重放。
+profile/历史/监测授权读取分别处理，历史失败不作无样本或成功，监测GET失败不清unknown。
+维护核对时间改用原RecordTime locale展示、datetime仍ISO；R-P3-UX1源码修正原样保留，
+本次未browser，真实取消焦点仍pending，不冒b86预览已修。
+
+本批有意义红绿：actualSFC中父setup进入待核对时旧health操作仍busy，新增同步可用性/
+blocked fence后取消、保unknown，迟到结果不发布；scheduled延后曾清上次样本时间，改为只有
+真实complete观测更新last_sample_at/storage；POST新增运行字段最初为空，改为never/null及
+新授权最早可执行时间（非执行承诺）。原红日志私有留存。
+两项测试自身准备误差单列：TTL对照用now+1min忽略内部单调elapsed，改用实际nextTTL；
+stale读取stub错误把同一旧barrier交给新view，改为仅旧请求挂起。无放超时或生产时钟。
+另相对cwd导致未执行的文件/format命令按准备错误保留，未当产品红或已执行测试。
+
+受影响检查（Go1.27.2、race/count1/noPG/非cache）按实际日志分别归属：
+- Worker 8顶层+原受影响attempt 1：due/CAS、100候选SQL边界与cursor、公平推进、无样本独立
+  TTL256、实际WSS503/存储失败204、取消join1inflight、角色ABA/新nonce迟到0历史、延后保旧样本。
+- 运行初态DTO 1顶层单独红绿；0020原迁移/历史0019升级2顶层；schema安全3、advanced声明3。
+- actual Vue setup/真实reactivity：原52+新health10=62；原CSS2，共64。API仅内存stub，
+  不当browser/真实授权或网络证据。相关eslint0，两个SFC parse/script/template通过，diff检查通过。
+
+原0020迁移在真实SQLite历史0019含active委托行上验证：原scope/version/Authority/时间不变，
+last_run_state=never且实际时间/存储nullable；拒任意state/超长code。当前health表库存不变，
+runtime grants原表SIU不扩，默认off无新表要求，restore全行hash自动含五列；后续最终PG/
+restore/grants真实专项仍需在final-head执行，旧PG绿不挪本源。
+
+本批只in-process HTTP/WSS/SQLite TempDir及Node，均原finally关闭/join/清理；0新受管PG、
+build、fixture/Docker、人验preview、browser、native、fullverify、CI或push。所有human/P1/
+39275数据身份与Source不动。下一步固定此增量供仅10fb之后源码review，然后单一同源
+release/新owned真实预览供体验owner/root走配置→检查→历史→改profile及UX1焦点。
+当前没有新Build/浏览器证明，不声明自动监测、原生升级、完整P3或最终gate已通过；
+catalog/journal双真实Build/native proof及既有manager生命周期仍后续独立范围。

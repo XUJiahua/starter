@@ -28,3 +28,9 @@ export const editSetup = (tenant, id, input) => request({ url: `${base(tenant)}/
 export const diagnoseApplication = (tenant, id, signal) => request({ url: `${resource(tenant, 'applications', id)}/diagnostics`, signal })
 
 export const getApplication = (tenant, id, signal) => request({ url: resource(tenant, 'applications', id), signal })
+export const healthProfile = (tenant, id, signal) => request({ url: `${resource(tenant, 'applications', id)}/health-profile`, signal })
+export const saveHealthProfile = (tenant, id, input, signal) => request({ url: `${resource(tenant, 'applications', id)}/health-profile`, method: 'patch', data: input, signal })
+export const checkHealth = (tenant, id, input, signal) => request({ url: `${resource(tenant, 'applications', id)}/health-check`, method: 'post', data: input, signal })
+export const healthHistory = (tenant, id, window, offset = 0, signal) => request({ url: `${resource(tenant, 'applications', id)}/health-history`, params: { window, limit: 100, offset }, signal })
+export const healthSchedule = (tenant, id, signal) => request({ url: `${resource(tenant, 'applications', id)}/health-schedule`, signal })
+export const saveHealthSchedule = (tenant, id, input, signal) => request({ url: `${resource(tenant, 'applications', id)}/health-schedule`, method: 'post', data: input, signal })

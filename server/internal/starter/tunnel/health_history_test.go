@@ -268,7 +268,7 @@ func TestHealthAttemptFinalAuthorizationRejectsRevokeRegrantAndProfileABA(t *tes
 				t.Fatal(err)
 			}
 			now := time.Now().UTC()
-			stored, err := f.s.commitScheduledHealth(context.Background(), start, healthRow(app, p, now), now)
+			stored, _, err := f.s.commitScheduledHealth(context.Background(), start, syntheticHealthProof(t, f, app), healthRow(app, p, now), func() bool { return true })
 			var count int64
 			if e := f.db.Model(&HealthSample{}).Count(&count).Error; e != nil {
 				t.Fatal(e)
@@ -282,4 +282,28 @@ func TestHealthAttemptFinalAuthorizationRejectsRevokeRegrantAndProfileABA(t *tes
 			}
 		})
 	}
+}
+
+// DB-fence-only fixture; actual scheduled nonce/proof and network behavior are
+// tested separately at Module level with the original real WSS Agent fixture.
+func syntheticHealthProof(t *testing.T, f *serviceFixture, app Application) connectionSnapshot {
+	t.Helper()
+	var agent Agent
+	var site Site
+	if err := f.db.Where("site_id=?", app.SiteID).Take(&agent).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Where("id=?", app.SiteID).Take(&site).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Model(&Agent{}).Where("id=?", agent.ID).Update("credential_hash", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").Error; err != nil {
+		t.Fatal(err)
+	}
+	hello := testConnectionHello()
+	now := time.Now().UTC()
+	row := agentApproval{AgentID: agent.ID, TenantID: app.TenantID, OwnerID: agent.OwnerID, SiteID: app.SiteID, Generation: agent.Generation, SiteRevision: site.SafetyRevision, ConfigHash: hello.ConfigHash, TargetsHash: targetSetHash([]Application{app}), BuildID: hello.BuildID, SourceHash: hello.SourceHash, SourceRevision: hello.Revision, Capability: hello.Capability, Approved: true, ApprovedBy: app.OwnerID, AuthorityVersion: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Version: 1, ApprovedAt: now, UpdatedAt: now}
+	if err := f.db.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	return connectionSnapshot{Binding: connectionBinding{Identity: AgentIdentity{TenantID: app.TenantID, SiteID: app.SiteID, AgentID: agent.ID, Generation: agent.Generation}, Nonce: uuid.NewString(), Sequence: 1, Hello: hello, SiteRevision: site.SafetyRevision}, Proof: approvalProof(row)}
 }

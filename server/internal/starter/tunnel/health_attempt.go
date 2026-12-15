@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access"
@@ -11,9 +12,8 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// This is only the DB portion of an attempt. It is private and not connected
-// to a scheduler/HTTP route until Module also fences the actual connection
-// nonce, generation and admission proof around its network operation.
+// A persisted delegation capture is independent of any human session. The
+// Module supplies the actual connection proof for final network publication.
 type scheduledHealthAttempt struct {
 	decision access.HealthDelegationDecision
 	profile  HealthProfile
@@ -40,8 +40,11 @@ func (s *Service) captureScheduledHealth(ctx context.Context, ref string) (sched
 	return scheduledHealthAttempt{decision: d, profile: profile, app: app}, nil
 }
 
-func (s *Service) commitScheduledHealth(ctx context.Context, start scheduledHealthAttempt, row HealthSample, now time.Time) (bool, error) {
-	var stored bool
+func (s *Service) commitScheduledHealth(ctx context.Context, start scheduledHealthAttempt, pinned connectionSnapshot, row HealthSample, stillCurrent func() bool) (bool, bool, error) {
+	if stillCurrent == nil {
+		return false, false, ErrInvalid
+	}
+	var stored, storageFailed, validated bool
 	err := identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
 		captured := start.decision.Binding()
 		d, err := access.NewGuard(tx, Spec).AuthorizeHealthDelegation(ctx, captured.DelegationID)
@@ -64,12 +67,18 @@ func (s *Service) commitScheduledHealth(ctx context.Context, start scheduledHeal
 		if err = d.ConstrainSite(tx.Model(&Site{})).Clauses(clause.Locking{Strength: "UPDATE"}).Where("enabled=TRUE").Take(&site).Error; err != nil {
 			return err
 		}
+		if err = lockHealthAgent(tx, pinned); err != nil {
+			return err
+		}
 		var app Application
 		if err = d.ConstrainApplication(tx.Model(&Application{})).Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND enabled=TRUE", start.app.ID).Take(&app).Error; err != nil {
 			return notFound(err)
 		}
 		if app.RoutingRevision != start.app.RoutingRevision || app.OwnerID != start.app.OwnerID {
 			return ErrConflict
+		}
+		if err = lockHealthApproval(tx, pinned, site); err != nil {
+			return err
 		}
 		var profile HealthProfile
 		if err = d.ConstrainProfile(tx.Model(&HealthProfile{})).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&profile).Error; err != nil {
@@ -88,17 +97,25 @@ func (s *Service) commitScheduledHealth(ctx context.Context, start scheduledHeal
 		if err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND state='active' AND version=?", binding.DelegationID, binding.DelegationVersion).Take(&grant).Error; err != nil {
 			return notFound(err)
 		}
+		if !stillCurrent() {
+			return ErrAdmissionChanged
+		}
 		// Scope/revisions are always server-assigned from the qualified attempt.
 		row.ApplicationID = app.ID
 		row.TenantID = app.TenantID
 		row.SiteID = app.SiteID
 		row.ProfileVersion = profile.Version
 		row.RoutingRevision = app.RoutingRevision
-		stored, err = storeHealthSample(tx, row, now)
+		validated = true
+		stored, err = storeHealthSample(tx, row, time.Now().UTC())
+		if !stillCurrent() {
+			return ErrAdmissionChanged
+		}
 		return err
 	})
 	if err != nil {
-		return false, err
+		storageFailed = validated && !errors.Is(err, ErrAdmissionChanged) && !errors.Is(err, ErrInvalid)
+		return false, storageFailed, err
 	}
-	return stored, nil
+	return stored, false, nil
 }
