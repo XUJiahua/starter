@@ -1680,3 +1680,27 @@ GET→显式status版本verify→transport访问→badartifact→finally的API/D
 local readiness仍残留stop的not-ready。原lifecycle producer新断言实红后，仅在原成功提交点
 同步local=ready（1行，无guard/信任/清理/取消行为改变）；原选中正常循环1项绿。
 此为有限剩余主旅程一致性修复，非扩功能或恢复矩阵；不为它新增环境/build/专项review。
+
+### P3-D retained CDP readiness authority consumer
+
+原c080+e12实链D01/初始六GET确过，stop实际过，首次recover在browser内裸fetch
+127.0.0.1:9223/json/version原120次全exit1；未记录HTTP status，不追称实际抓到421。
+root已核同字节Go browserCDP只接受原material hosts[0]=127.0.0.1:slot+200，consumer
+自动Host9223不匹配。CDP01 仅由原sealed browser-cdp材料、active registry slot+200、
+原browserEndpoint三者一致的有限authority生成一条固定browser内Node HTTP GET命令。
+仍127.0.0.1:9223/json/version，不提供caller URL/Host/headers/proxy输入，不改Go/TLS/
+CA/原publisher/owner/source检查；原120/500ms readiness保留，单请求有限并保原任务取消。
+CDP02 实际命令producer接owned ephemeral HTTP：旧Host被等价guard拒，新Host确实发送
+并200；错material/slot/endpoint/原Error拒。生产不连宿主新增端口，不引工具/runner/observer。
+本轮仅lifecycle producer/原Node tests/012，权限/schema/预算0；0fixture/预算/build/download/
+PG/Docker/browser/native/CI，e12 A/B及human/P1/父dirty/历史红全保持。
+
+本批实际：旧命令producer在owned HTTP等价Host guard返回421（单次旧fetch child内部
+实际两次421，非真实c080 HTTP状态复原）；新固定Node http命令收到200且server记录的
+Host正是原authority。新4顶层5子项9/9+受影响原lifecycle正常循环1/1=5顶层5子项10/10；
+wrong wire Host仍421，material/registry slot/endpoint漂移在任何request/publication前拒，
+原registry/publication Error对象不变。2JS lint/syntax/diff绿。测试只child transport重定向
+到owned ephemeral endpoint，命令原地址仍browser内127.0.0.1:9223，未触宿主9223/19310。
+原task取消仍经resources.exec/core owned child，原120/500ms readiness不改；HTTP只加
+3s子请求与64KiB读取硬界、agent:false/proxyEnv:{}，不打印响应正文、不重试/redirect。
+当前仅普通consumer修复，由root核受影响diff，不另派两轴/不新增验收框架或真实运行。

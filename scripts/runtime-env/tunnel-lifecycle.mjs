@@ -166,6 +166,31 @@ export async function sealTunnelStop(manager,d){
  }
  state.seal.stop={operationId:uuid(),source:d.source,buildId:d.build.buildId};await saveLifecycle(manager,d,state.seal);return state
 }
+// This is executed only inside the already-owned browser compartment. The
+// socket address is fixed; Host comes from its original CDP material, not input.
+const browserCDPRequest=String.raw`
+const http=require('node:http'),authority=process.argv[1];
+if(!/^127\.0\.0\.1:\d{4,5}$/.test(authority))throw Error('invalid fixed CDP authority');
+let timer,response,done=false;
+const finish=error=>{if(done)return;done=true;clearTimeout(timer);if(error){response?.destroy();request.destroy();console.error(error);process.exitCode=1}};
+const request=http.request({hostname:'127.0.0.1',port:9223,path:'/json/version',method:'GET',headers:{Host:authority},agent:false,proxyEnv:{},maxHeaderSize:4096},r=>{
+ response=r;r.once('error',finish);
+ if(r.statusCode!==200){finish(Error('browser CDP status '+r.statusCode));return}
+ let size=0;r.on('data',b=>{size+=b.length;if(size>65536)finish(Error('browser CDP response exceeded'))});
+ r.once('aborted',()=>finish(Error('browser CDP response interrupted')));r.once('end',()=>finish());
+});
+request.once('error',finish);timer=setTimeout(()=>finish(Error('browser CDP request deadline exceeded')),3000);request.end();`
+export async function browserCDPProbeCommand(resources,d){
+ const registry=await resources.manager.registry(),entries=registry.instances.filter(r=>r.instanceId===d.instanceId&&r.allocationId===d.allocationId)
+ if(registry.managerId!==d.managerId||(registry.task||'starter-preview')!==d.task||entries.length!==1||entries[0].destroyed||entries[0].slot!==d.slot||!registry.slots.includes(d.slot)||!Number.isSafeInteger(d.slot)||d.slot<1025||d.slot>65335)fail('original CDP registry slot required')
+ const authority='127.0.0.1:'+(d.slot+200),material=resources.materials.boundary.materials.get('config:browser-cdp')
+ if(d.tunnel.browserEndpoint!=='http://'+authority||!material||material.id!=='config:browser-cdp'||material.owner!=='browser'||material.kind!=='config'||material.path!==join(d.root,'private/tunnel/operator/materials/config-browser-cdp.json'))fail('original CDP endpoint/material required')
+ const raw=await readTunnelPrivate(material.path,8192)
+ if(hash(raw)!==material.sha256||!exact(JSON.parse(raw),{mode:'cdp',listen:'0.0.0.0:9223',hosts:[authority]}))fail('original CDP material/authority changed')
+ const browsers=d.tunnel.containers.filter(r=>r.key==='browser');if(browsers.length!==1)fail('one owned browser required')
+ await resources.published(browsers[0],'9223/tcp',d.slot+200)
+ return ['node','-e',browserCDPRequest,authority]
+}
 export async function recoverTunnel(manager,d,buildId,expectedOperation){
  if(buildId&&buildId!==d.build.buildId)fail('recover never selects a new Build; use refresh')
  if(d.tunnel.refreshJournal&&!['complete','rolled-back'].includes(d.tunnel.refreshJournal.phase))return rollbackTunnelRefresh(manager,d,expectedOperation)
@@ -180,7 +205,8 @@ export async function recoverTunnel(manager,d,buildId,expectedOperation){
   await state.resources.exec(browser,['touch','/tmp/start-browser'])
   for(const ref of d.tunnel.containers.filter(r=>r.key.startsWith('starter-')))await state.resources.exec(ref,['touch','/tmp/start-app'])
   for(const ref of d.tunnel.containers.filter(r=>r.key.startsWith('agent-')))if(state.seal.agents[ref.key]?.started)await state.resources.exec(ref,['touch','/tmp/start-agent'])
-  await waitForComponent(state.resources,browser,()=>state.resources.exec(browser,['node','-e',"fetch('http://127.0.0.1:9223/json/version').then(r=>{if(r.status!==200)process.exit(1)})"]))
+  const cdpProbe=await browserCDPProbeCommand(state.resources,d)
+  await waitForComponent(state.resources,browser,()=>state.resources.exec(browser,cdpProbe))
   await state.resources.identity(browser,'ready');const {proveRealmBeforeRetirement}=await import('./tunnel-environment.mjs');await proveRealmBeforeRetirement(manager,d,await originalConfig(d));d.tunnel.executionBuildProofs=await probeExecutionSources(state.resources,d);await probeTunnelStatic(state.resources,d);d.state='ready';d.readiness.local='ready';d.tunnel.readiness.processes='ready';await manager.save(d);return d
  }catch(error){d.state='recovery-required';d.tunnel.readiness.processes='failed';try{await manager.save(d)}catch{/* Preserve original recovery failure; never publish success. */}throw error}
 }

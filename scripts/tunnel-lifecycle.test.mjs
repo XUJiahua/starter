@@ -123,8 +123,11 @@ async function lifecycleFixture(t){
  for(const key of profile.components){const ref={key,id:hash(key),name:key};d.tunnel.containers.push(ref);states.set(ref.id,{State:{Running:true}});d.tunnel.preflights.push({component:key,containerId:ref.id});if(key.startsWith('pg-')||key.startsWith('agent-')){const dir=join(root,'private/tunnel-data',key);await fs.mkdir(join(dir,'global'),{recursive:true,mode:0o700});if(key.startsWith('pg-')){await fs.writeFile(join(dir,'PG_VERSION'),'17',{mode:0o600});await fs.writeFile(join(dir,'global/pg_control'),'unit existing control',{mode:0o600})}}}
  for(const key of ['control','a','b']){config.runtimeEnvironments[key]={STARTER_LISTEN:'10.0.0.3:8080',STARTER_PUBLIC_URL:d.tunnel.origins[key]};config.databases[key]={containerId:hash('pg-'+key),systemIdentifier:'system-'+key,objectIdentity:'business:'+key+'\n'}}
  await write(join(root,'private/tunnel/config.json'),config)
- const manager={save:async()=>{snapshots.push(structuredClone(d));events.push('save:'+d.state)}}
- const makeMaterials=()=>({boundary:{plans:new Map(profile.components.map(component=>[component,{environment:{values:{STARTER_LISTEN:'10.0.0.3:8080',STARTER_PUBLIC_URL:d.tunnel.origins[component.slice('starter-'.length)]},resourceIds:{}}}])),retained:async()=>{}},receipt:async()=>{for(const name of ['materials.json','runtime-sources.json'])await write(join(root,'private/tunnel',name),{unit:true})}})
+ const manager={save:async()=>{snapshots.push(structuredClone(d));events.push('save:'+d.state)},registry:async()=>({managerId:d.managerId,task:d.task,slots:[d.slot],instances:[{instanceId:d.instanceId,allocationId:d.allocationId,slot:d.slot}]})}
+ d.tunnel.browserEndpoint='http://127.0.0.1:'+(d.slot+200)
+ const cdpPath=join(root,'private/tunnel/operator/materials/config-browser-cdp.json');await write(cdpPath,{mode:'cdp',listen:'0.0.0.0:9223',hosts:['127.0.0.1:'+(d.slot+200)]})
+ const cdpMaterial={id:'config:browser-cdp',owner:'browser',kind:'config',path:cdpPath,sha256:hash(await fs.readFile(cdpPath))}
+ const makeMaterials=()=>({boundary:{materials:new Map([[cdpMaterial.id,cdpMaterial]]),plans:new Map(profile.components.map(component=>[component,{environment:{values:{STARTER_LISTEN:'10.0.0.3:8080',STARTER_PUBLIC_URL:d.tunnel.origins[component.slice('starter-'.length)]},resourceIds:{}}}])),retained:async()=>{}},receipt:async()=>{for(const name of ['materials.json','runtime-sources.json'])await write(join(root,'private/tunnel',name),{unit:true})}})
  mock.method(TunnelMaterials.prototype,'restore',async function(){return makeMaterials()})
  mock.method(TunnelResources.prototype,'inspectNetwork',async()=>({}))
  mock.method(TunnelResources.prototype,'inspectContainer',async function(ref,{allowAbsent=false}={}){if(!states.has(ref.id)){if(allowAbsent)return null;throw Error('unit missing owned reference')}return states.get(ref.id)})
@@ -385,4 +388,59 @@ test('retained business snapshot propagates the original request error and rejec
  f.h.page.evaluate=async(...args)=>{if(args[1].path.endsWith(f.sites.a.site.id))throw original;return evaluate(...args)}
  await assert.rejects(readTunnelBusiness(f.h,f.sites),error=>error===original)
  await assert.rejects(readTunnelBusiness(f.h,{}));assert.equal(f.calls.length,0)
+})
+
+
+// Only the child HTTP transport maps the production fixed port to an owned
+// ephemeral server. No host 9223/slot service, Docker or Chromium is contacted.
+async function cdpCommandFixture(t){
+ const root=await directory(t),id=uuid(),allocation=uuid(),managerId=uuid(),authority='127.0.0.1:19310',d={root,instanceId:id,allocationId:allocation,managerId,task:'owned-cdp-unit',slot:19110,tunnel:{containers:[{key:'browser',id:hash('browser')}],browserEndpoint:'http://'+authority}}
+ const registry={managerId,task:d.task,slots:[19110,19127],instances:[{instanceId:id,allocationId:allocation,slot:19110}]},path=join(root,'private/tunnel/operator/materials/config-browser-cdp.json')
+ await write(path,{mode:'cdp',listen:'0.0.0.0:9223',hosts:[authority]})
+ const material={id:'config:browser-cdp',owner:'browser',kind:'config',path,sha256:hash(await fs.readFile(path))},calls=[]
+ const resources={manager:{registry:async()=>registry},materials:{boundary:{materials:new Map([[material.id,material]])}},published:async(...v)=>calls.push(v)},requests=[],statuses=[]
+ const {createServer}=await import('node:http'),server=createServer((req,res)=>{requests.push({method:req.method,path:req.url,host:req.headers.host});res.setHeader('content-type','application/json');const status=req.headers.host===authority?200:421;statuses.push(status);res.writeHead(status);res.end('{}')})
+ const sockets=new Set();server.on('connection',s=>{sockets.add(s);s.once('close',()=>sockets.delete(s))})
+ await new Promise((yes,no)=>{server.once('error',no);server.listen({host:'127.0.0.1',port:0,exclusive:true},yes)})
+ t.after(async()=>{for(const socket of sockets)socket.destroy();await new Promise((yes,no)=>server.close(error=>error?no(error):yes()))})
+ const preload=join(root,'http-boundary.mjs'),port=server.address().port
+ await fs.writeFile(preload,`import assert from 'node:assert/strict';import http from 'node:http';const request=http.request,fetch=globalThis.fetch;
+ http.request=(options,cb)=>{assert.equal(options.hostname,'127.0.0.1');assert.equal(options.port,9223);assert.equal(options.path,'/json/version');return request({...options,port:${port}},cb)};
+ globalThis.fetch=(url,options={})=>{assert.equal(url,'http://127.0.0.1:9223/json/version');return fetch('http://127.0.0.1:${port}/json/version',{...options,headers:{Host:'127.0.0.1:9223',...options.headers}})};`,{mode:0o600})
+ const execute=async args=>{const {run}=await import('./runtime-env/core.mjs');assert.equal(args[0],'node');return run(process.execPath,['--import',preload,...args.slice(1)])}
+ return {root,d,registry,material,path,resources,calls,requests,statuses,execute,authority}
+}
+test('recovery CDP command sends the original allowed Host through an actual owned HTTP guard',async t=>{
+ const {browserCDPProbeCommand}=await import('./runtime-env/tunnel-lifecycle.mjs'),f=await cdpCommandFixture(t)
+ let primary;try{await f.execute(await browserCDPProbeCommand(f.resources,f.d))}catch(error){primary=error}
+ assert.deepEqual(f.statuses,[200]);if(primary)throw primary
+ assert.deepEqual(f.requests,[{method:'GET',path:'/json/version',host:f.authority}])
+ assert.deepEqual(f.calls,[[f.d.tunnel.containers[0],'9223/tcp',19310]])
+})
+
+test('recovery CDP command keeps a wrong wire authority rejected by the actual HTTP guard',async t=>{
+ const {browserCDPProbeCommand}=await import('./runtime-env/tunnel-lifecycle.mjs'),f=await cdpCommandFixture(t),args=await browserCDPProbeCommand(f.resources,f.d)
+ // Deliberately corrupt the test copy after the production producer; its valid
+ // private material is unchanged and never authorizes this alternate Host.
+ const wrong=[...args.slice(0,-1),'127.0.0.1:19327']
+ await assert.rejects(f.execute(wrong),error=>error.exitCode===1&&String(error.cause).includes('browser CDP status 421'))
+ assert.deepEqual(f.statuses,[421]);assert.equal(f.requests[0].host,'127.0.0.1:19327')
+})
+test('recovery CDP producer rejects inconsistent trusted authority before any HTTP or publication',async t=>{
+ for(const kind of ['material-host','registry-slot','browser-endpoint','tampered-material','material-owner'])await t.test(kind,async sub=>{
+  const {browserCDPProbeCommand}=await import('./runtime-env/tunnel-lifecycle.mjs'),f=await cdpCommandFixture(sub)
+  if(kind==='material-host'){await write(f.path,{mode:'cdp',listen:'0.0.0.0:9223',hosts:['127.0.0.1:19327']});f.material.sha256=hash(await fs.readFile(f.path))}
+  if(kind==='registry-slot')f.registry.instances[0].slot=19127
+  if(kind==='browser-endpoint')f.d.tunnel.browserEndpoint='http://127.0.0.1:19327'
+  if(kind==='tampered-material')await fs.appendFile(f.path,' ')
+  if(kind==='material-owner')f.material.owner='starter-control'
+  await assert.rejects(browserCDPProbeCommand(f.resources,f.d),/CDP/)
+  assert.equal(f.calls.length,0);assert.equal(f.requests.length,0)
+ })
+})
+test('recovery CDP producer retains original registry and publication errors',async t=>{
+ const {browserCDPProbeCommand}=await import('./runtime-env/tunnel-lifecycle.mjs'),f=await cdpCommandFixture(t),original=new Error('private original CDP check failure'),registry=f.resources.manager.registry
+ f.resources.manager.registry=async()=>{throw original};await assert.rejects(browserCDPProbeCommand(f.resources,f.d),error=>error===original)
+ f.resources.manager.registry=registry;f.resources.published=async()=>{throw original};await assert.rejects(browserCDPProbeCommand(f.resources,f.d),error=>error===original)
+ assert.equal(f.requests.length,0)
 })
