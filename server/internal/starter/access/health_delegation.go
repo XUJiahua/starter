@@ -12,9 +12,19 @@ import (
 // It is not a session, a liveLease or authority to access any other resource.
 type HealthDelegationDecision struct {
 	decision                                           Decision
-	siteID                                             string
-	DelegationID, ApplicationID                        string
+	delegationID, applicationID, siteID                string
+	delegationVersion, profileVersion, routingRevision int64
+}
+
+// HealthDelegationBinding is a finite observation of the captured scope. All
+// fields are scalar copies, never the storage used by authorization selectors.
+type HealthDelegationBinding struct {
+	DelegationID, ApplicationID, SiteID                string
 	DelegationVersion, ProfileVersion, RoutingRevision int64
+}
+
+func (d HealthDelegationDecision) Binding() HealthDelegationBinding {
+	return HealthDelegationBinding{DelegationID: d.delegationID, ApplicationID: d.applicationID, SiteID: d.siteID, DelegationVersion: d.delegationVersion, ProfileVersion: d.profileVersion, RoutingRevision: d.routingRevision}
 }
 
 // No general Decision/Principal escapes this capability. Each query is bound
@@ -23,13 +33,13 @@ func (d HealthDelegationDecision) AuthorityVersion() (string, error) {
 	return d.decision.AuthorityVersion()
 }
 func (d HealthDelegationDecision) ConstrainApplication(q *gorm.DB) *gorm.DB {
-	return d.decision.Constrain(q).Where("id=? AND deleted=FALSE", d.ApplicationID)
+	return d.decision.Constrain(q).Where("id=? AND deleted=FALSE", d.applicationID)
 }
 func (d HealthDelegationDecision) ConstrainSite(q *gorm.DB) *gorm.DB {
 	return d.decision.Constrain(q).Where("id=? AND deleted=FALSE", d.siteID)
 }
 func (d HealthDelegationDecision) ConstrainProfile(q *gorm.DB) *gorm.DB {
-	return d.decision.Constrain(q).Where("application_id=?", d.ApplicationID)
+	return d.decision.Constrain(q).Where("application_id=?", d.applicationID)
 }
 
 func (g *Guard) AuthorizeHealthDelegation(ctx context.Context, ref string) (HealthDelegationDecision, error) {
@@ -72,5 +82,5 @@ func (g *Guard) AuthorizeHealthDelegation(ctx context.Context, ref string) (Heal
 	if err != nil || version != first.GrantedAuthorityVersion || d.Range() == "own" && (first.ApplicationOwnerID != subject || first.SiteOwnerID != subject) {
 		return HealthDelegationDecision{}, ErrForbidden
 	}
-	return HealthDelegationDecision{decision: d, siteID: first.SiteID, DelegationID: ref, ApplicationID: first.ApplicationID, DelegationVersion: first.DelegationVersion, ProfileVersion: first.ProfileVersion, RoutingRevision: first.RoutingRevision}, nil
+	return HealthDelegationDecision{decision: d, siteID: first.SiteID, delegationID: ref, applicationID: first.ApplicationID, delegationVersion: first.DelegationVersion, profileVersion: first.ProfileVersion, routingRevision: first.RoutingRevision}, nil
 }

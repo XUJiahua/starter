@@ -25,15 +25,16 @@ func (s *Service) captureScheduledHealth(ctx context.Context, ref string) (sched
 	if err != nil {
 		return scheduledHealthAttempt{}, err
 	}
+	binding := d.Binding()
 	var profile HealthProfile
-	if err = d.ConstrainProfile(s.db.WithContext(ctx)).Where("application_id=? AND version=? AND routing_revision=? AND enabled=TRUE", d.ApplicationID, d.ProfileVersion, d.RoutingRevision).Take(&profile).Error; err != nil {
+	if err = d.ConstrainProfile(s.db.WithContext(ctx)).Where("version=? AND routing_revision=? AND enabled=TRUE", binding.ProfileVersion, binding.RoutingRevision).Take(&profile).Error; err != nil {
 		return scheduledHealthAttempt{}, notFound(err)
 	}
 	if _, err = healthprofile.Normalize(healthprofile.Profile{Method: profile.Method, Path: profile.Path, ExpectedStatus: profile.ExpectedStatus}); err != nil {
 		return scheduledHealthAttempt{}, ErrInvalid
 	}
 	var app Application
-	if err = d.ConstrainApplication(s.db.WithContext(ctx).Model(&Application{})).Where("id=? AND routing_revision=? AND enabled=TRUE", d.ApplicationID, d.RoutingRevision).Take(&app).Error; err != nil {
+	if err = d.ConstrainApplication(s.db.WithContext(ctx).Model(&Application{})).Where("routing_revision=? AND enabled=TRUE", binding.RoutingRevision).Take(&app).Error; err != nil {
 		return scheduledHealthAttempt{}, notFound(err)
 	}
 	return scheduledHealthAttempt{decision: d, profile: profile, app: app}, nil
@@ -42,7 +43,8 @@ func (s *Service) captureScheduledHealth(ctx context.Context, ref string) (sched
 func (s *Service) commitScheduledHealth(ctx context.Context, start scheduledHealthAttempt, row HealthSample, now time.Time) (bool, error) {
 	var stored bool
 	err := identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
-		d, err := access.NewGuard(tx, Spec).AuthorizeHealthDelegation(ctx, start.decision.DelegationID)
+		captured := start.decision.Binding()
+		d, err := access.NewGuard(tx, Spec).AuthorizeHealthDelegation(ctx, captured.DelegationID)
 		if err != nil {
 			return err
 		}
@@ -54,7 +56,8 @@ func (s *Service) commitScheduledHealth(ctx context.Context, start scheduledHeal
 		if err != nil {
 			return err
 		}
-		if before != after || d.DelegationVersion != start.decision.DelegationVersion || d.ProfileVersion != start.profile.Version || d.RoutingRevision != start.app.RoutingRevision || d.ApplicationID != start.app.ID {
+		binding := d.Binding()
+		if before != after || binding != captured || binding.ProfileVersion != start.profile.Version || binding.RoutingRevision != start.app.RoutingRevision || binding.ApplicationID != start.app.ID || binding.SiteID != start.app.SiteID {
 			return ErrConflict
 		}
 		var site Site
@@ -69,7 +72,7 @@ func (s *Service) commitScheduledHealth(ctx context.Context, start scheduledHeal
 			return ErrConflict
 		}
 		var profile HealthProfile
-		if err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("application_id=?", app.ID).Take(&profile).Error; err != nil {
+		if err = d.ConstrainProfile(tx.Model(&HealthProfile{})).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&profile).Error; err != nil {
 			return err
 		}
 		if !profile.Enabled || profile.Version != start.profile.Version || profile.OwnerID != app.OwnerID || profile.RoutingRevision != app.RoutingRevision {
@@ -82,7 +85,7 @@ func (s *Service) commitScheduledHealth(ctx context.Context, start scheduledHeal
 			}
 		}
 		var grant healthDelegation
-		if err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND state='active' AND version=?", d.DelegationID, d.DelegationVersion).Take(&grant).Error; err != nil {
+		if err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND state='active' AND version=?", binding.DelegationID, binding.DelegationVersion).Take(&grant).Error; err != nil {
 			return notFound(err)
 		}
 		// Scope/revisions are always server-assigned from the qualified attempt.

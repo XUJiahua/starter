@@ -77,7 +77,7 @@ func TestHealthDelegationHasOneSQLSnapshotAndNoBrowserPrincipal(t *testing.T) {
 	}
 	t.Cleanup(func() { f.db.Callback().Row().Remove(hook) })
 	d, err := access.NewGuard(f.db, Spec).AuthorizeHealthDelegation(context.Background(), grant.Reference)
-	if err != nil || reads.Load() != 1 || d.ApplicationID != app.ID || d.ProfileVersion != grant.ProfileVersion {
+	if err != nil || reads.Load() != 1 || d.Binding().ApplicationID != app.ID || d.Binding().ProfileVersion != grant.ProfileVersion {
 		t.Fatal("delegation did not qualify scope in exactly one SQL", err, reads.Load())
 	}
 	var apps []Application
@@ -86,6 +86,73 @@ func TestHealthDelegationHasOneSQLSnapshotAndNoBrowserPrincipal(t *testing.T) {
 	}
 	_, err = access.NewGuard(f.db, Spec).AuthorizeHealthDelegation(context.Background(), uuid.NewString())
 	requireError(t, err, access.ErrForbidden)
+}
+
+func TestHealthDelegationBindingCannotRedirectSiblingScope(t *testing.T) {
+	f, app, p := configuredHealth(t)
+	peerSite := createSite(t, f, f.alice, "alpha")
+	peer := createApp(t, f, f.alice, peerSite, "other.example")
+	if _, err := f.s.ConfigureHealth(f.alice, "alpha", peer.ID, HealthProfileInput{Enabled: true, ApplicationVersion: peer.Version}); err != nil {
+		t.Fatal(err)
+	}
+	grant, err := f.s.SetHealthSchedule(f.alice, "alpha", app.ID, HealthScheduleInput{Enabled: true, ProfileVersion: p.Version, ApplicationVersion: app.Version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := access.NewGuard(f.db, Spec).AuthorizeHealthDelegation(context.Background(), grant.Reference)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := d.Binding()
+	version, err := d.AuthorityVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.ApplicationID != app.ID || before.SiteID != app.SiteID || before.DelegationID != grant.Reference || before.ProfileVersion != grant.ProfileVersion || before.RoutingRevision != app.RoutingRevision || before.DelegationVersion != grant.Version {
+		t.Fatal("captured scope observation is inaccurate")
+	}
+	projection := d.Binding()
+	projection.ApplicationID = peer.ID
+	projection.SiteID = peer.SiteID
+	projection.DelegationID = uuid.NewString()
+	projection.DelegationVersion++
+	projection.ProfileVersion++
+	projection.RoutingRevision++
+	if projection == before || d.Binding() != before {
+		t.Fatal("observation mutation changed private authorization binding")
+	}
+	if after, e := d.AuthorityVersion(); e != nil || after != version {
+		t.Fatal("observation mutation changed authority", e)
+	}
+	var apps []Application
+	if err = d.ConstrainApplication(f.db.Model(&Application{})).Find(&apps).Error; err != nil || len(apps) != 1 || apps[0].ID != app.ID {
+		t.Fatal("application selector redirected from authorized A", err)
+	}
+	var profiles []HealthProfile
+	if err = d.ConstrainProfile(f.db.Model(&HealthProfile{})).Find(&profiles).Error; err != nil || len(profiles) != 1 || profiles[0].ApplicationID != app.ID {
+		t.Fatal("profile selector redirected from authorized A", err)
+	}
+	var sites []Site
+	if err = d.ConstrainSite(f.db.Model(&Site{})).Find(&sites).Error; err != nil || len(sites) != 1 || sites[0].ID != app.SiteID {
+		t.Fatal("site selector redirected from authorized parent", err)
+	}
+	for _, test := range []struct {
+		name  string
+		query *gorm.DB
+	}{
+		{"sibling app", d.ConstrainApplication(f.db.Model(&Application{})).Where("id=?", peer.ID)},
+		{"sibling profile", d.ConstrainProfile(f.db.Model(&HealthProfile{})).Where("application_id=?", peer.ID)},
+		{"sibling site", d.ConstrainSite(f.db.Model(&Site{})).Where("id=?", peer.SiteID)},
+		{"zero app", (access.HealthDelegationDecision{}).ConstrainApplication(f.db.Model(&Application{}))},
+		{"zero profile", (access.HealthDelegationDecision{}).ConstrainProfile(f.db.Model(&HealthProfile{}))},
+		{"zero site", (access.HealthDelegationDecision{}).ConstrainSite(f.db.Model(&Site{}))},
+	} {
+		var count int64
+		if err = test.query.Count(&count).Error; err != nil || count != 0 {
+			t.Fatalf("%s escaped captured scope: %v", test.name, err)
+		}
+	}
+
 }
 
 func TestHealthDelegationRevocationRegrantABANeedsExplicitNewOptIn(t *testing.T) {

@@ -290,3 +290,28 @@ schedule CAS/精确委托范围/最终DB fence做第二窄批，两批各自新o
 普通证据在本任务reports/health-pg与health-pg-version-scope；私有原日志不export。
 这均为开发checkpoint证据，不冒final SHA/fullgate/真实WSS健康或体验修复通过；
 39275仍b86/Build45770不refresh，root体验UX1待后继同批真实页核验，其他human不动。
+
+### ea08源码审查：专用授权绑定封装修复
+
+固定b86..ea08两轴各1 P2，为同一项：HealthDelegationDecision.ApplicationID公开可写，
+取得A合法委托后包外改为同tenant/owner的B，原app/profile selector会跟随改写。
+尚无健康HTTP/网络接线，不能冒外部已利用；接线前必须关闭此接口缺口。
+本批仅将app/site/ref及委托/profile/routing版本统一收为私有值，有限Binding只返回独立标量副本；
+selector与Authority仍只读内部捕获值，调用者同步读投影，不接受回写或新Principal/session/token。
+对应P3-R01精确范围；权限语义/schema/grants/预算均无变化，不混新功能。
+先用真实SQLite A/B和现有selector证明改写可重定向，再覆盖修改投影副本不能改变app/site/profile
+选择、额外B条件仍空结果、Authority与原绑定不变；同时跑受影响attempt/CAS及access版本小集。
+不重跑100k容量/PG两批/full/build/browser/native/CI，不push、不触全部human。
+原review blocked历史保留：Standards Node52/lint/Python7、Go Health8/access5/migrate1/defaultoff1；
+Spec Node52/lint/Python7、Go Health12/access5/migrate1/schema3/defaultoff1，均Go1.27.2 race/count1、
+无PG/无cache，不把两轴分母合并。修复后仅ea08..新HEAD待两轴复核，UX1真实browser仍pending。
+
+真实红命令 `go test -count=1 ./internal/starter/tunnel -run '^TestHealthDelegationBindingCannotRedirectSiblingScope$'`
+在SQLite运行，A合法ref改公开ApplicationID=B后，原application与profile两个selector均返回B，exit1。
+修复将全部绑定字段私有化；Binding()只返回三个string/三个int64的独立值副本，无pointer/map/slice。
+原selector直接用私有字段；capture/final只读从原decision取得的新副本，不接受外部metadata回写。
+同一真实A/B夹具验证：修改副本全部六项、含父site/ref/三个版本后，原app/site/profile仍精确A，
+额外B条件与zero decision均空，AuthorityVersion/原绑定保持；最终DB recheck也比较完整原绑定。
+新scope/oneSQL/revoke-regrant/attempt/CAS与access AuthorityVersion/union小集共10个顶层测试
+（tunnel5、access5及其原子场景）Go1.27.2 race/count1/noPG通过，gofmt与diff通过。
+未重跑原Node52/Python7/容量100k/PG/full，未build/browser/CI/资源变更；本微修源码仍待独立增量复核。
