@@ -26,7 +26,7 @@ func TestTunnelDisabledDoesNotRequireTablesSecretsOrEntrypoints(t *testing.T) {
 	if e != nil || app.module != nil {
 		t.Fatal("disabled tunnel required module resources")
 	}
-	for _, path := range []string{"/api/starter/tunnel/agent/enroll", "/api/starter/tunnel/agent/connect", "/_starter/entry"} {
+	for _, path := range []string{"/api/starter/tunnel/agent/enroll", "/api/starter/tunnel/agent/connect", "/api/starter/tunnel/agent/catalog", "/_starter/entry"} {
 		r := httptest.NewRequest("GET", path, nil)
 		r.Host = "unconfigured-app.example"
 		w := httptest.NewRecorder()

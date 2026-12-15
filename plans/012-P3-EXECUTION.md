@@ -878,6 +878,28 @@ machineGET与v2特权layout/lifecycle仍独立后继，不在当前journal IO测
 完整P3 final仍需同最终HEAD完整verify+显式ownedPG/适用专项/完整CI与独立review，不挪窄绿。
 
 
+### C3-M：固定machine catalog GET与单次TLS读取（review base cc155354）
+
+实施范围：已有routecontract的第三个有限machine只读入口、Module内部完整machineSecret与
+begin/finish/drain/deviceGate2、AuthenticateAgent实时generation与原DB catalog pin；
+固定GET /api/starter/tunnel/agent/catalog，no-store且<=8KiB。无business proof、secret或新权限key。
+响应仅当前AgentID/generation/catalog revision/digest/完整已Load descriptors。零catalog返回
+upgrade_catalog_not_configured；DB不匹配拒绝，不从actualInfo伪造descriptor。默认disabled路由
+与host隔离消费者同步，CRUD Route.Validate不扩匿名入口。schema/grants/DDL变化0。
+
+C3-M01完整机器边界/错误方法与非console host拒绝；C3-M02已认证无catalog有限拒绝、
+有catalog严格DBpin且generation绑定；C3-M03有限canonical DTO/digest/descriptor校验；
+C3-M04本机仅从当前Config+private credential读取，fresh单次GET2s，严格CA/SNI、无proxy/
+redirect/retry/额外probe；输出为本次操作只读快照，旧receipt不作下一操作授权。C3-M05 drain/
+取消与容量退出原handler，测试真实loopbackHTTPS，不root/syscall/正式二进制执行。
+
+预测/停止条件：route旧console fallback不能提供受认证catalog；无key/坏Bearer/撤回generation必须
+先拒绝，不泄漏catalog；catalog0与DBpin变化必须不同有限拒绝；坏CA/异主机/redirect/超界或
+不匹配metadata拒绝，单次请求无retry。仅受影响Go offline/noDSN/race/count1与diff；失败先
+原私有首错，不新build/fixture框架/PG/Docker/browser/native/full/CI/push。v2 CLI/lifecycle仍未
+接线，C2最终fence处理TOCTOU，fresh GET不等同admitted。所有human/P1不变。
+
+
 ### C3-J repair：old-stopped可显式取消，不被迫出版B（base7197d682）
 
 固定7197原source review实际结果保留：Standards0（亲跑6顶层16子项+diff），Spec1P2
@@ -898,3 +920,46 @@ restart仍必须由后继执行器核当前安全集/live信任/PID，不把旧r
 权限/schema/HTTP/budget/deps均0变化。修复commit只本段+3个journal文件；工作树已授权machine
 GET后继dirty保留不纳入本commit，测试在该开发树仅执行本journal小集，源边界明确记录。
 0ELF/release/PG/Docker/browser/native/preview/full/CI/push。复核仅7197..repair固定源，不重审C2。
+
+
+C3-J repair review父确认：固定cc155两轴均0新finding、原Spec P2关闭；双方各亲跑2顶层4子项
+Go1.27.2 offline/noDSN/race/count1非缓存，Standards另diff。原7197 Spec1blocked历史及
+previousSHA保留在既有私有receipt，非rootexecutor/native/freshtrust证明，不状态commit。
+
+#### C3-M实际实现/验证收口
+
+- Module只在console固定GET提供机器只读目录；machineSecret原拒hint/唯一Bearer/64KiB
+  header预算全部复用，另拒bare query；原deviceGate2/begin/finish/root drain/2s socket guard，
+  AuthenticateAgent实际查当前DB generation后比较原opaque runtime catalog DB pin。不增加新
+  机器身份、角色或business proof；catalog0有限not-configured，失配拒绝而不生成descriptor。
+- wire DTO独立于opaque Catalog，8KiB strictJSON/无额外字段/无duplicate/canonical编码，
+  AgentID/gen与本机当前private credential精确匹配；完整descriptor清单/digest由原manifest
+  规则再核。返回projection不能构造已Load Bundle或修改runtime pin。
+- edge ReadCatalog当前config要求显式CA；HTTPS证书/SNI/credential、single fresh GET2s，
+  无proxy/redirect/retry/附加probe、不写credential。只读snapshot每次重新GET，历史文件非授权。
+  网络/读取error用有限Error文本、原cause保留Unwrap/Is；未知schema不返回原正文/地址。
+- 入口消费者同步：TunnelHosts三machine handler参数、HTTP host/GET405与CRUD注册拒绝；
+  默认disabled路径404（即使optional tables已全drop）。未注册成普通Gin匿名business route。
+
+实际反馈：原host入口控制红1顶层（catalog落console而非新handler）；未钉CA红1顶层（不应
+  fallback系统roots），后严格要求显式CA。首次多包检查中tunnel新测试误引用不存在Approved
+  字段属编译准备0tunnel tests，其他包6顶层28子项已绿；修正测试按Proof值比较。后HTTP批次
+  测试把原capacity429误预期503，只有断言预期错误，生产gateway映射与门槛未改。
+最新同源窄命令：Go1.27.2、offline/noDSN、race/count1，
+`go test -race -count=1 -v ./internal/starter/tunnel/agentartifact ./internal/starter/tunnel/edge
+ ./internal/starter/tunnel ./internal/starter/routecontract ./internal/starter/runtime -run
+ 'Test(CatalogResponseExact|ReadCatalog|MachineCatalog|TunnelHostAssembly|TunnelDisabledDoesNotRequireTablesSecretsOrEntrypoints)'`
+实际10顶层39子项全部通过：strictDTO17子项；真实loopbackHTTPS current credential/catalog
+绑定、9种machine拒绝、default0有限拒绝、DBpin失配、真实generation变化/credential撤销；
+原capacity429；Module实际认证SQL Promise barrier中drain取消/socket join/slot释放；客户端
+redirect/截断/超界/错身份/unknown/no-store9子项，取消/真实2s截止/坏PEM/SNI拒绝4子项；
+fresh两次请求计数与projection副本不修改pin/credential；disabled/host消费者。gofmt/diff通过。
+
+容量边界如实保留：connect原deviceGate token持有至WSS结束，两个占满时catalog也返回原429，
+不会自动断开其它Agent或新增池/重试/提高预算；后继CLI须明确呈现capacity，不能把读取失败
+当旧receipt仍有效。该限制不是本次测试失败/新权限，源复核时显式检查此预算行为。
+测试使用原小型marked ELF fixture静态Load作为两Bundle输入，不执行待检binary，不是正式
+双release/native/root证明。真实测试服务器/SQLite/TempDir均原finally关闭清理，0managed
+allocation/正式release/PG/Docker/browser/newpreview/native/full/CI/push。所有既有人验不变。
+v2固定路径安全集、adopt/root CLI、loaded-unit/PID、旧v1未终结journal绕过防护与restart
+freshtrust仍后继切片，不把只读GET或J通过当已接线；完整P3验收保持待最终固定源原合同。

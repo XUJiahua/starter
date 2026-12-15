@@ -177,7 +177,7 @@ func (m *Module) Handler(console http.Handler) (http.Handler, error) {
 	if e != nil {
 		return nil, e
 	}
-	return routecontract.TunnelHosts(u.Host, m.options.ApplicationHosts, console, http.HandlerFunc(m.enroll), http.HandlerFunc(m.connect), http.HandlerFunc(m.gateway))
+	return routecontract.TunnelHosts(u.Host, m.options.ApplicationHosts, console, http.HandlerFunc(m.enroll), http.HandlerFunc(m.connect), http.HandlerFunc(m.agentCatalog), http.HandlerFunc(m.gateway))
 }
 func (m *Module) Ready(ctx context.Context) error {
 	m.mu.Lock()
