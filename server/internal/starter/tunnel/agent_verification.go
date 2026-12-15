@@ -30,7 +30,7 @@ func (m *Module) approvedConnection(ctx context.Context, app Application) (conne
 		return connectionSnapshot{}, err
 	}
 	current, ok := m.devices.snapshot(id.AgentID)
-	if !ok || current.Binding.Identity != id || !current.Binding.Hello.Compatible(m.options.Build) || !m.broker.HasSession(current.Binding.brokerKey()) {
+	if !ok || current.Binding.Identity != id || !m.acceptsBinding(current.Binding) || !m.broker.HasSession(current.Binding.brokerKey()) {
 		return connectionSnapshot{}, ErrAdmissionChanged
 	}
 	approved, err := m.service.approvedConfig(ctx, id, current.Binding.Hello)
@@ -101,7 +101,7 @@ func (m *Module) verifyAgent(parent context.Context, tenant, id string, input Ve
 	}
 	binding, ok := m.devices.snapshot(id)
 	expected := AgentIdentity{TenantID: tenant, SiteID: start.Agent.SiteID, AgentID: id, Generation: start.Agent.Generation}
-	if !ok || binding.Binding.Identity != expected || !binding.Binding.Hello.Compatible(m.options.Build) || !m.broker.HasSession(binding.Binding.brokerKey()) {
+	if !ok || binding.Binding.Identity != expected || !m.acceptsBinding(binding.Binding) || !m.broker.HasSession(binding.Binding.brokerKey()) {
 		return result, nil
 	}
 	release, err := m.reserveVerification(start.Agent.SiteID)
@@ -133,7 +133,7 @@ func (m *Module) verifyAgent(parent context.Context, tenant, id string, input Ve
 	if err != nil {
 		return result, err
 	}
-	if !m.devices.publish(binding, approvalProof(approval)) {
+	if !m.publishApproval(check, binding, approval) {
 		return result, ErrAdmissionChanged
 	}
 	result.State = "admitted"

@@ -40,6 +40,7 @@ type ServiceOptions struct {
 }
 type Service struct {
 	db      *gorm.DB
+	catalog *runtimeAgentCatalog
 	options ServiceOptions
 }
 

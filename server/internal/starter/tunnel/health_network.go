@@ -124,7 +124,7 @@ func (m *Module) healthConnection(ctx context.Context, app Application) (connect
 	}
 	id := AgentIdentity{TenantID: agent.TenantID, SiteID: agent.SiteID, AgentID: agent.ID, Generation: agent.Generation}
 	current, ok := m.devices.snapshot(agent.ID)
-	if !ok || current.Binding.Identity != id || !current.Binding.Hello.Compatible(m.options.Build) || !m.broker.HasSession(current.Binding.brokerKey()) {
+	if !ok || current.Binding.Identity != id || !m.acceptsBinding(current.Binding) || !m.broker.HasSession(current.Binding.brokerKey()) {
 		return connectionSnapshot{}, false, ErrDeviceAuthentication
 	}
 	approval, err := m.service.approvedConfig(ctx, id, current.Binding.Hello)

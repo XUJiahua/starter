@@ -28,6 +28,9 @@ func (s *Service) captureManualHealth(ctx context.Context, tenant, id string, in
 	}
 	var out manualHealthAttempt
 	err := identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
+		if err := s.checkCatalog(ctx, tx); err != nil {
+			return err
+		}
 		app, d, err := s.lockHealthApplication(ctx, tx, tenant, id, "health.check")
 		if err != nil {
 			return err
@@ -78,7 +81,10 @@ func lockHealthAgent(tx *gorm.DB, pinned connectionSnapshot) error {
 
 // After the app lock, before profile/capacity. No connection mutex is held
 // while acquiring these locks or doing SQL. The caller checks memory separately.
-func lockHealthApproval(tx *gorm.DB, pinned connectionSnapshot, site Site) error {
+func (s *Service) lockHealthApproval(tx *gorm.DB, pinned connectionSnapshot, site Site) error {
+	if s.catalog != nil && (!s.catalog.accepts(pinned.Binding.Hello) || pinned.Binding.CatalogRevision != s.catalog.revision) {
+		return ErrAdmissionChanged
+	}
 	var row agentApproval
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("agent_id=?", pinned.Binding.Identity.AgentID).Take(&row).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -87,7 +93,7 @@ func lockHealthApproval(tx *gorm.DB, pinned connectionSnapshot, site Site) error
 		return err
 	}
 	id, hello := pinned.Binding.Identity, pinned.Binding.Hello
-	if !row.Approved || row.TenantID != id.TenantID || row.SiteID != id.SiteID || row.Generation != id.Generation || row.SiteRevision != site.SafetyRevision || approvalProof(row) != pinned.Proof || row.ConfigHash != hello.ConfigHash || row.BuildID != hello.BuildID || row.SourceHash != hello.SourceHash || row.SourceRevision != hello.Revision || row.Capability != hello.Capability {
+	if !row.Approved || row.CatalogRevision != pinned.Binding.CatalogRevision || row.TenantID != id.TenantID || row.SiteID != id.SiteID || row.Generation != id.Generation || row.SiteRevision != site.SafetyRevision || approvalProof(row) != pinned.Proof || row.ConfigHash != hello.ConfigHash || row.BuildID != hello.BuildID || row.SourceHash != hello.SourceHash || row.SourceRevision != hello.Revision || row.Capability != hello.Capability {
 		return ErrAdmissionChanged
 	}
 	return nil
@@ -101,6 +107,9 @@ func (s *Service) commitManualHealth(ctx context.Context, start manualHealthAtte
 	}
 	validated := false
 	err = identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
+		if err := s.checkCatalog(ctx, tx); err != nil {
+			return err
+		}
 		d, e := permission(ctx, tx, start.app.TenantID, "applications", "health.check")
 		if e != nil {
 			return e
@@ -129,7 +138,7 @@ func (s *Service) commitManualHealth(ctx context.Context, start manualHealthAtte
 		if e = entryAdmitted(tx, app); e != nil {
 			return e
 		}
-		if e = lockHealthApproval(tx, pinned, site); e != nil {
+		if e = s.lockHealthApproval(tx, pinned, site); e != nil {
 			return e
 		}
 		var profile HealthProfile

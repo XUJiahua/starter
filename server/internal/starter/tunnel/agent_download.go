@@ -33,6 +33,9 @@ func (m *Module) serveAgentArtifact(w http.ResponseWriter, r *http.Request, tena
 	if err = scopedResource(m.service.db.WithContext(r.Context()), d, "agents").Where("id = ?", id).Take(&agent).Error; err != nil {
 		return notFound(err)
 	}
+	if err = m.service.checkCatalog(r.Context(), m.service.db); err != nil {
+		return err
+	}
 	if m.options.AgentBundle == nil {
 		return agentartifact.ErrArtifact
 	}

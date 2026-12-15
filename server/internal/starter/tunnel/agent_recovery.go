@@ -20,6 +20,12 @@ type recoveryCapture struct {
 // credential, and never depends on the original verifier's current employment.
 func (s *Service) captureRecoveryTx(ctx context.Context, tx *gorm.DB, binding connectionBinding) (recoveryCapture, error) {
 	var out recoveryCapture
+	if err := s.checkCatalog(ctx, tx); err != nil {
+		return out, err
+	}
+	if s.catalog != nil && (!s.catalog.accepts(binding.Hello) || binding.CatalogRevision != s.catalog.revision) {
+		return out, ErrAdmissionChanged
+	}
 	id := binding.Identity
 	var site Site
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND tenant_id = ? AND enabled = ? AND deleted = ?", id.SiteID, id.TenantID, true, false).Take(&site).Error; err != nil {
@@ -46,7 +52,7 @@ func (s *Service) captureRecoveryTx(ctx context.Context, tx *gorm.DB, binding co
 	}
 	p := out.Approval
 	h := binding.Hello
-	if !h.Valid() || !p.Approved || p.TenantID != id.TenantID || p.OwnerID != agent.OwnerID || p.SiteID != id.SiteID || p.Generation != id.Generation || p.SiteRevision != site.SafetyRevision || p.ConfigHash != h.ConfigHash || p.BuildID != h.BuildID || p.SourceHash != h.SourceHash || p.SourceRevision != h.Revision || p.Capability != h.Capability || p.TargetsHash != targetSetHash(out.Targets) {
+	if !h.Valid() || p.CatalogRevision != binding.CatalogRevision || !p.Approved || p.TenantID != id.TenantID || p.OwnerID != agent.OwnerID || p.SiteID != id.SiteID || p.Generation != id.Generation || p.SiteRevision != site.SafetyRevision || p.ConfigHash != h.ConfigHash || p.BuildID != h.BuildID || p.SourceHash != h.SourceHash || p.SourceRevision != h.Revision || p.Capability != h.Capability || p.TargetsHash != targetSetHash(out.Targets) {
 		return out, ErrAdmissionChanged
 	}
 	for _, app := range out.Targets {
@@ -84,7 +90,7 @@ func (s *Service) commitRecovery(ctx context.Context, binding connectionBinding,
 // one owned task; capacity contention is simply deferred to a later lease tick.
 func (m *Module) scheduleRecovery(binding connectionBinding) {
 	start, ok := m.devices.snapshot(binding.Identity.AgentID)
-	if !ok || start.Binding != binding || start.Proof != (connectionProof{}) || !m.broker.HasSession(binding.brokerKey()) {
+	if !ok || !m.acceptsBinding(binding) || start.Binding != binding || start.Proof != (connectionProof{}) || !m.broker.HasSession(binding.brokerKey()) {
 		return
 	}
 	release, err := m.reserveVerification(binding.Identity.SiteID)
@@ -128,6 +134,6 @@ func (m *Module) scheduleRecovery(binding connectionBinding) {
 		if m.service.commitRecovery(check, binding, captured, stillCurrent) != nil {
 			return
 		}
-		m.devices.publish(start, approvalProof(captured.Approval))
+		m.publishApproval(check, start, captured.Approval)
 	}()
 }

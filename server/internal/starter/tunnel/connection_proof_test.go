@@ -28,7 +28,7 @@ func TestConnectionProofCannotPublishAcrossDetachOrReconnect(t *testing.T) {
 	if !ok || start.Proof != (connectionProof{}) {
 		t.Fatal("new connection inherited proof")
 	}
-	proof := connectionProof{1, 1, hello.ConfigHash, strings.Repeat("d", 64)}
+	proof := connectionProof{1, 1, 0, hello.ConfigHash, strings.Repeat("d", 64)}
 	// Model an approval transaction committed while this network result was
 	// in flight, then disconnect before its in-memory publication.
 	c.Revoke(id.AgentID, id.Generation)
@@ -63,7 +63,7 @@ func TestConnectionInvalidationFencesCommitPublicationAndKeepsManagement(t *test
 		t.Fatal(err)
 	}
 	start, _ := c.snapshot(id.AgentID)
-	proof := connectionProof{1, 2, hello.ConfigHash, strings.Repeat("d", 64)}
+	proof := connectionProof{1, 2, 0, hello.ConfigHash, strings.Repeat("d", 64)}
 	if !c.publish(start, proof) {
 		t.Fatal("first valid publication failed")
 	}
@@ -98,7 +98,7 @@ func TestLegacyAttachCannotCreateAdmissionProof(t *testing.T) {
 		t.Fatal(err)
 	}
 	start, _ := c.snapshot("device")
-	if c.publish(start, connectionProof{1, 1, strings.Repeat("c", 64), strings.Repeat("d", 64)}) {
+	if c.publish(start, connectionProof{1, 1, 0, strings.Repeat("c", 64), strings.Repeat("d", 64)}) {
 		t.Fatal("legacy connection acquired new capability")
 	}
 }
@@ -124,10 +124,10 @@ func TestDelayedSafetyChangeCannotInvalidateNewerConnectionOrProof(t *testing.T)
 	if !ok || start.Binding != newer || start.Fence != 0 {
 		t.Fatal("old security event affected new connection")
 	}
-	if c.publish(start, connectionProof{1, 2, hello.ConfigHash, strings.Repeat("d", 64)}) {
+	if c.publish(start, connectionProof{1, 2, 0, hello.ConfigHash, strings.Repeat("d", 64)}) {
 		t.Fatal("older site proof published on newer connection")
 	}
-	if !c.publish(start, connectionProof{1, 3, hello.ConfigHash, strings.Repeat("d", 64)}) {
+	if !c.publish(start, connectionProof{1, 3, 0, hello.ConfigHash, strings.Repeat("d", 64)}) {
 		t.Fatal("new current proof refused")
 	}
 	c.invalidateBeforeRevision(id.AgentID, 2)
@@ -152,7 +152,7 @@ func TestApprovalWithdrawalFloorFencesOldPublicationWithoutFencingNewCommit(t *t
 		t.Fatal(err)
 	}
 	captured, _ := c.snapshot(id.AgentID)
-	proof := connectionProof{1, 1, hello.ConfigHash, strings.Repeat("d", 64)}
+	proof := connectionProof{1, 1, 0, hello.ConfigHash, strings.Repeat("d", 64)}
 	if !c.publish(captured, proof) {
 		t.Fatal("initial proof failed")
 	}
@@ -182,5 +182,45 @@ func TestApprovalWithdrawalFloorFencesOldPublicationWithoutFencingNewCommit(t *t
 	stale.ApprovalVersion = 2
 	if c.publish(captured, stale) {
 		t.Fatal("stale publication replaced newer proof")
+	}
+}
+
+func TestConnectionProofCatalogRevisionCannotCrossBinding(t *testing.T) {
+	c := NewConnections()
+	defer c.Close()
+	id := AgentIdentity{AgentID: "device", TenantID: "alpha", SiteID: "site", Generation: 1}
+	hello := testConnectionHello()
+	_, _, err := c.attachAtCatalogRevision(id, hello, 1, 3, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start, _ := c.snapshot(id.AgentID)
+	proof := connectionProof{ApprovalVersion: 1, SiteRevision: 1, CatalogRevision: 2, ConfigHash: hello.ConfigHash, TargetsHash: strings.Repeat("d", 64)}
+	if c.publish(start, proof) {
+		t.Fatal("another catalogue revision published")
+	}
+	proof.CatalogRevision = 3
+	if !c.publish(start, proof) {
+		t.Fatal("exact catalogue proof refused")
+	}
+	wrong := start
+	wrong.Binding.Identity.Generation++
+	if c.publish(wrong, proof) {
+		t.Fatal("another generation published")
+	}
+	wrong = start
+	wrong.Binding.Hello.SourceHash = strings.Repeat("e", 64)
+	if c.publish(wrong, proof) {
+		t.Fatal("another actual Source published")
+	}
+	wrong = start
+	wrong.Binding.Hello.BuildID = "22222222-2222-4222-8222-222222222222"
+	if c.publish(wrong, proof) {
+		t.Fatal("another actual Build published")
+	}
+	wrong = start
+	wrong.Binding.Hello.Capability = "unsupported"
+	if c.publish(wrong, proof) {
+		t.Fatal("another capability published")
 	}
 }

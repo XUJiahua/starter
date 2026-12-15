@@ -78,3 +78,10 @@ func TestEnabledLocalTunnelUsesCanonicalOpaqueIdentityWithoutOIDCSecrets(t *test
 		t.Fatal("local tunnel workers did not join", e)
 	}
 }
+
+func TestTunnelRejectsAmbiguousCatalogAndSingleBundleBeforeAssembly(t *testing.T) {
+	cfg := config.Server{Starter: config.Starter{Tunnel: config.StarterTunnel{Enabled: true, AgentCatalogFile: "/private/catalog.json", AgentBundleDirectory: "/private/bundle"}}}
+	if _, err := NewApplication(nil, cfg, zap.NewNop()); err == nil {
+		t.Fatal("two overlapping artifact sources accepted")
+	}
+}

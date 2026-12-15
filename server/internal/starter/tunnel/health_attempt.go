@@ -46,6 +46,9 @@ func (s *Service) commitScheduledHealth(ctx context.Context, start scheduledHeal
 	}
 	var stored, storageFailed, validated bool
 	err := identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
+		if err := s.checkCatalog(ctx, tx); err != nil {
+			return err
+		}
 		captured := start.decision.Binding()
 		d, err := access.NewGuard(tx, Spec).AuthorizeHealthDelegation(ctx, captured.DelegationID)
 		if err != nil {
@@ -77,7 +80,7 @@ func (s *Service) commitScheduledHealth(ctx context.Context, start scheduledHeal
 		if app.RoutingRevision != start.app.RoutingRevision || app.OwnerID != start.app.OwnerID {
 			return ErrConflict
 		}
-		if err = lockHealthApproval(tx, pinned, site); err != nil {
+		if err = s.lockHealthApproval(tx, pinned, site); err != nil {
 			return err
 		}
 		var profile HealthProfile

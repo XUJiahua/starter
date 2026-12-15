@@ -460,7 +460,7 @@ DSN只通过私有STARTER_DATABASE_DSN环境传入。该计划仅现有builtin t
 保留已有较低范围，不修改自定义角色/成员分配，版本更新与审计同事务；旧P2三键计划不扩权。
 完整状态与未执行项见[012 P3台账](../../plans/012-P3-EXECUTION.md)。
 
-### Agent可信目录离线基础（开发checkpoint，运行时尚未启用）
+### Agent可信目录与静态运行装配（开发checkpoint）
 
 operator可提供固定格式 `starter-edge-catalog-input/v1` JSON，含 `current` 与可选 `previous`。
 每份都是 `{directory, info, sha256}`：绝对路径、非symlink且无group/other写位的目录、受信release的完整Info及
@@ -472,6 +472,13 @@ sidecar/SHA/stamp/实际Go平台/toolchain任一不符即拒。最多两份，�
 只输出有限plan SHA/revision/目录digest/份数；apply另需 `-ack-stopped -plan-sha256 REVIEWED_SHA`。
 先停全部deployment进程再操作，不能对live preview执行。apply与全部旧批准失效/audit一个
 事务；过期计划或审计失败不改目录/旧批准，相同集合再apply也新revision。
-当前只存储/CLI：非零catalog在所有actualInfo调用点接齐前会明确failclosed，**不能用于当前
-运行部署**。没有放松全局Hello.Compatible，也没有新增HTTP修改目录或自动兼容/回退能力。
-后续真实双Build/同control与native升级证据尚待独立切片，不以此章声称已支持。
+C1只交存储/CLI，非零catalog明确failclosed；C2追加可选静态 `agentCatalogFile`，与
+`agentBundleDirectory`互斥。它读取同一严格operator JSON，并与DB revision/digest/完整清单
+精确相符，current还必须等于本control真实发布Info。未配置仍只exact-current，已有非零目录
+但未配置、两份清单错配或旧Module跨revision均拒绝。没有livewatch；先停/drain旧进程，
+离线apply，再受控重启；撤回再加不能复活旧批准。没有放松全局Hello.Compatible，也没有新增
+HTTP修改目录或自动兼容/回退能力。
+实际hello/101ACK/批准/恢复/lease/诊断/health均使用同一私有受信版本选择，批准保
+catalog_revision；下载/安装说明只给当前Bundle，不提供请求选旧版本入口。两份snapshot共享、
+每份原16MiB合计32MiB，下载仍原并发2。C2窄真实WSS测试不替代两份正式release/原生升级、
+RSS与最终PG/fullgate验收，native升级/slot journal仍后续独立范围。

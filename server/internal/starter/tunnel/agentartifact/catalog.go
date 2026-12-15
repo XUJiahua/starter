@@ -5,6 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
 	"runtime"
 
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/httpinput"
@@ -133,4 +136,62 @@ func InspectCatalogManifest(raw []byte) (string, error) {
 	}
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:]), nil
+}
+
+// Current and Bundle expose only already-loaded immutable snapshots. Metadata
+// alone cannot construct one; callers receive no writable executable bytes.
+func (c *Catalog) Current() *Bundle {
+	if c == nil || c.count < 1 || c.count > 2 || c.digest == "" {
+		return nil
+	}
+	return c.bundles[0]
+}
+func (c *Catalog) Bundle(info agentmeta.Info) *Bundle {
+	if c.Current() == nil {
+		return nil
+	}
+	for n := 0; n < c.count; n++ {
+		if c.bundles[n].descriptor.Info == info {
+			return c.bundles[n]
+		}
+	}
+	return nil
+}
+
+// LoadCatalogFile is the shared offline/runtime configuration reader. This
+// fixed operator input is never accepted from HTTP, an Agent or a download URL.
+func LoadCatalogFile(path string) (*Catalog, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return nil, ErrArtifact
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil || real != path {
+		return nil, ErrArtifact
+	}
+	before, err := os.Lstat(path)
+	if err != nil || !before.Mode().IsRegular() || before.Mode().Perm()&0022 != 0 || before.Size() < 1 || before.Size() > 8192 {
+		return nil, ErrArtifact
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, ErrArtifact
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(before, opened) || !opened.Mode().IsRegular() || opened.Mode().Perm()&0022 != 0 {
+		return nil, ErrArtifact
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, 8193))
+	if err != nil || len(raw) > 8192 || int64(len(raw)) != before.Size() {
+		return nil, ErrArtifact
+	}
+	real, err = filepath.EvalSymlinks(path)
+	if err != nil || real != path {
+		return nil, ErrArtifact
+	}
+	var input CatalogInput
+	if httpinput.Decode(raw, &input) != nil {
+		return nil, ErrArtifact
+	}
+	return LoadCatalog(input)
 }

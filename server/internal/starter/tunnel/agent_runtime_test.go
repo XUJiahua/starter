@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentartifact"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/edge"
 	"github.com/gorilla/websocket"
@@ -69,7 +70,20 @@ func newAgentRuntime(t *testing.T, target http.HandlerFunc) *agentRuntimeFixture
 }
 func newAgentRuntimeBuild(t *testing.T, target http.HandlerFunc, build agentmeta.Info, enroll bool) *agentRuntimeFixture {
 	t.Helper()
+	return newAgentRuntimeCatalog(t, target, build, enroll, nil)
+}
+func newAgentRuntimeCatalog(t *testing.T, target http.HandlerFunc, build agentmeta.Info, enroll bool, catalog *agentartifact.Catalog) *agentRuntimeFixture {
+	t.Helper()
 	a := &agentRuntimeFixture{f: setupService(t), build: build}
+	if catalog != nil {
+		plan, e := PlanAgentCatalog(context.Background(), a.f.db, catalog)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if _, e = ApplyAgentCatalog(context.Background(), a.f.db, catalog, plan.SHA256, true); e != nil {
+			t.Fatal(e)
+		}
+	}
 	certificate, pem, roots := moduleCertificate(t)
 	a.roots = roots
 	a.control = httptest.NewUnstartedServer(http.NotFoundHandler())
@@ -78,7 +92,7 @@ func newAgentRuntimeBuild(t *testing.T, target http.HandlerFunc, build agentmeta
 	host := net.JoinHostPort("127.0.0.2", port)
 	principal, _ := identity.FromContext(a.f.alice)
 	var err error
-	a.m, err = NewModule(context.Background(), a.f.db, ModuleOptions{Build: build, ConsoleURL: console, ApplicationHosts: []string{host}, Verify: func(_ context.Context, ref SessionReference) (identity.Principal, error) {
+	a.m, err = NewModule(context.Background(), a.f.db, ModuleOptions{Build: build, AgentCatalog: catalog, ConsoleURL: console, ApplicationHosts: []string{host}, Verify: func(_ context.Context, ref SessionReference) (identity.Principal, error) {
 		if ref.Reference != fixtureReference().Reference {
 			return identity.Principal{}, identity.ErrUnauthenticated
 		}

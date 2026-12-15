@@ -28,6 +28,7 @@ type approvalCapture struct {
 	Targets                                []Application
 	TargetsHash, AuthorityVersion, ActorID string
 	ApprovalVersion                        int64
+	CatalogRevision                        int64
 }
 
 type safetyTarget struct {
@@ -52,6 +53,10 @@ func (s *Service) captureApprovalTx(ctx context.Context, tx *gorm.DB, tenant, id
 	if err != nil {
 		return out, err
 	}
+	if err := s.checkCatalog(ctx, tx); err != nil {
+		return out, err
+	}
+	out.CatalogRevision, _, _ = s.catalogPin()
 	if input.AgentVersion < 1 || input.ApprovalVersion < 0 {
 		return out, ErrInvalid
 	}
@@ -134,21 +139,18 @@ func (s *Service) commitApproval(ctx context.Context, start approvalCapture, hel
 		return result, ErrInvalid
 	}
 	err := identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
-		if err := requireDefaultAgentCatalog(ctx, tx); err != nil {
-			return err
-		}
 		current, err := s.captureApprovalTx(ctx, tx, start.Agent.TenantID, start.Agent.ID, VerifyInput{start.Agent.Version, start.ApprovalVersion})
 		if err != nil {
 			return err
 		}
-		if current.Agent.Generation != start.Agent.Generation || current.SiteRevision != start.SiteRevision || current.TargetsHash != start.TargetsHash || current.AuthorityVersion != start.AuthorityVersion || !stillCurrent() {
+		if current.CatalogRevision != start.CatalogRevision || s.catalog != nil && !s.catalog.accepts(hello) || current.Agent.Generation != start.Agent.Generation || current.SiteRevision != start.SiteRevision || current.TargetsHash != start.TargetsHash || current.AuthorityVersion != start.AuthorityVersion || !stillCurrent() {
 			return ErrAdmissionChanged
 		}
 		if start.ApprovalVersion == math.MaxInt64 {
 			return ErrConflict
 		}
 		now := time.Now().UTC()
-		result = agentApproval{AgentID: start.Agent.ID, TenantID: start.Agent.TenantID, OwnerID: start.Agent.OwnerID, SiteID: start.Agent.SiteID, Generation: start.Agent.Generation, SiteRevision: start.SiteRevision, ConfigHash: hello.ConfigHash, TargetsHash: start.TargetsHash, BuildID: hello.BuildID, SourceHash: hello.SourceHash, SourceRevision: hello.Revision, Capability: hello.Capability, Approved: true, ApprovedBy: current.ActorID, AuthorityVersion: start.AuthorityVersion, Version: start.ApprovalVersion + 1, ApprovedAt: now, UpdatedAt: now}
+		result = agentApproval{AgentID: start.Agent.ID, TenantID: start.Agent.TenantID, OwnerID: start.Agent.OwnerID, SiteID: start.Agent.SiteID, Generation: start.Agent.Generation, CatalogRevision: start.CatalogRevision, SiteRevision: start.SiteRevision, ConfigHash: hello.ConfigHash, TargetsHash: start.TargetsHash, BuildID: hello.BuildID, SourceHash: hello.SourceHash, SourceRevision: hello.Revision, Capability: hello.Capability, Approved: true, ApprovedBy: current.ActorID, AuthorityVersion: start.AuthorityVersion, Version: start.ApprovalVersion + 1, ApprovedAt: now, UpdatedAt: now}
 		if start.ApprovalVersion == 0 {
 			err = tx.Create(&result).Error
 		} else {
@@ -176,9 +178,13 @@ func (s *Service) approvedConfig(ctx context.Context, id AgentIdentity, hello ag
 	if !hello.Valid() {
 		return out, ErrAdmissionChanged
 	}
+	revision, digest, manifest := s.catalogPin()
+	if s.catalog != nil && !s.catalog.accepts(hello) {
+		return out, ErrAdmissionChanged
+	}
 	err := s.db.WithContext(ctx).Table("starter_tunnel_agent_approvals p").Select("p.*").
-		Joins("JOIN starter_tunnel_agent_catalog catalog ON catalog.id=1 AND catalog.revision=0").
-		Where("p.catalog_revision=0").
+		Joins("JOIN starter_tunnel_agent_catalog catalog ON catalog.id=1 AND catalog.revision=? AND catalog.digest=? AND catalog.manifest=?", revision, digest, manifest).
+		Where("p.catalog_revision=catalog.revision").
 		Joins("JOIN starter_tunnel_agents a ON a.id=p.agent_id AND a.site_id=p.site_id AND a.tenant_id=p.tenant_id AND a.owner_id=p.owner_id AND a.generation=p.generation").
 		Joins("JOIN starter_tunnel_sites s ON s.id=p.site_id AND s.tenant_id=p.tenant_id AND s.safety_revision=p.site_revision").
 		Where("p.agent_id = ? AND p.tenant_id = ? AND p.site_id = ? AND p.generation = ? AND p.approved = ? AND a.enabled = ? AND a.deleted = ? AND a.credential_hash <> ? AND s.enabled = ? AND s.deleted = ?", id.AgentID, id.TenantID, id.SiteID, id.Generation, true, true, false, "", true, false).
@@ -190,7 +196,7 @@ func (s *Service) approvedConfig(ctx context.Context, id AgentIdentity, hello ag
 }
 
 func approvalProof(p agentApproval) connectionProof {
-	return connectionProof{p.Version, p.SiteRevision, p.ConfigHash, p.TargetsHash}
+	return connectionProof{ApprovalVersion: p.Version, SiteRevision: p.SiteRevision, CatalogRevision: p.CatalogRevision, ConfigHash: p.ConfigHash, TargetsHash: p.TargetsHash}
 }
 
 func (s *Service) revokeApproval(ctx context.Context, tenant, id string, version int64) error {

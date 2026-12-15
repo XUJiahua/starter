@@ -13,9 +13,9 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// This checkpoint does not expose a half-compatible runtime. A configured
-// catalogue can start only after the separately reviewed actualInfo wiring.
-var ErrCatalogRuntimeUnavailable = errors.New("configured agent catalogue runtime is not enabled")
+// Runtime catalogue construction must match the complete frozen bundle set
+// against the stopped-operator database revision and the current control build.
+var ErrCatalogRuntimeUnavailable = errors.New("configured agent catalogue unavailable or mismatched")
 
 type agentCatalogState struct {
 	ID               int

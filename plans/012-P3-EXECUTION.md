@@ -539,3 +539,75 @@ owned TempDir由Go testing原finally清理；本批0新受管build/PG/fixture/Do
 preview，0push，未对现有人验执行迁移/apply/轮换/refresh。完整gate/RSS/真实PG与双Build
 wire尚未运行；非零catalog目前故意不可运行，下一独立actualInfo全接线前不开放兼容。
 本checkpoint供9c之后独立源码review，不自行宣称review通过或完整P3完成。
+
+
+## P3-C2 私有actualInfo与可信catalog实际wire
+
+前置d550 C1仅源码两轴0：Standards亲跑迁移1/manifest1+8子项/Python8/diff；Spec只亲跑
+迁移1（其余只读receipt）。root核scope/code/receipt SHA。现有receipt已追加sourceReview和
+previousSHA，非双Build/PG/native/RSS/full验收。本切片不改健康UI、journal/2slot或manager。
+
+C2-01 Module仅接完整Load的opaque Catalog；其current Info必须等于control实际Build，且DB
+非零revision/digest/完整manifest精确匹配。未配置catalog仍原零态exact-current；不放宽
+Hello.Compatible。两个Bundle共享<=32MiB，不同时额外加载单Bundle，不按请求复制binary。
+C2-02 模块私有选择从原ReadHello逐一对受信Info精确解析，不接受header自报Info或公开
+可写descriptor为信任。实际连接固定实际Hello+catalog修订，101 ACK仍只从私有绑定造。
+C2-03 approval捕获/最终事务/发布CAS、重连恢复/lease、业务初查与最终fence、probe/
+diagnostics/health共用私有catalog与actualInfo；catalog revision/digest在DB最终重核、批准
+保存catalog_revision，连接证明同修订。变更撤旧批准，撤回再加旧Module/旧proof不能复活。
+网络不持DB/Module锁，不在内存CAS内读DB。默认下载/安装配置仍选当前受信Bundle，不能从
+HTTP指定旧版本；两份Bundle选择仅控制面静态配置和受信连接，不从任意请求path选择。
+C2-04 运行装配提供静态operator catalog文件入口，复用C1严格有限JSON/Load，不允许与
+单Bundle配置同时加载；无livewatch/自动seed/migrate，目录变化需停机apply+受控重启。
+C2-05 窄真实WSS：默认拒previous/伪metadata；两份完整测试ELF经Load后各自连接/验证/
+恢复及诊断/健康；错身份/ACK/nonce/gen、DB mismatch、auditrollback、迟到publication拒，
+原R5/R6/R8/健康权限与探针断言不减。测试ELF不冒两正式release/原生升级，未执行待检binary。
+
+权限矩阵不变，schema使用0021既有catalog_revision，无新迁移/权限key/HTTP写入口；runtime
+仅catalog SELECT，operator仍停机ack/hash/单调revision/audit。部署配置新增可选静态catalog
+文件，与旧单Bundle互斥；默认行为不变。原global16/site8/pending/2s/单验证/下载2/32MiB和
+5GiB/8GiB预算不变。开发命令Go1.27.2 offline/noPG `go test -race -count=1` 仅新catalog-wire
+与受影响握手/恢复/health/finalfence/静态runtime配置小集；diff/gofmt。0受管build/PG/fixture/
+browser/native/preview/full/CI/push/root动作。所有oldhuman、40939与父dirty保留，不apply它们。
+
+
+C2实现收敛：opaque Catalog增加Current/精确Bundle lookup，只返回原私有immutable snapshot；
+Module的runtimeAgentCatalog私有pin捕获current、两份对象、DB revision/digest/完整manifest。
+严格ReadHello逐一对受信Info验证后，实际Info从受信Bundle重新赋值；header只有待核声明，
+不放松全局Compatible，不把返回的可写descriptor当授权。共享JSON文件读取迁到agentartifact，
+CLI/静态runtime复用同一8KiB/regular/非symlink/单fd校验；runtime的agentCatalogFile与旧单Bundle
+目录互斥，current必须本control Build，DB清单必须完整相等。下载仍仅current/原并发2。
+
+批准capture/final都在原治理锁下核catalog；批准和私有connection binding/proof写catalogRevision，
+actualInfo仍在Hello私有绑定，site/gen/nonce/完整target/Authority ABA原比较不减。恢复、原lease、
+业务初查/watch后最终fence、probe/diagnostics、手工与持久委托health最终锁均同一pin/actualInfo。
+网络零DB/Module锁；audit事务提交后SQL重读当前批准，再内存nonce/gen/catalogRevision CAS，
+不在Connections mutex内读DB。后来的非法live目录变化仍受DB业务最终fence/原lease拒绝；
+支持的操作合同始终先stop/drain再apply/restart，无livewatch。新postcommit反例故意只在owned
+SQLite违反停机前提模拟竞态，不授权在human环境live apply。
+
+实际红绿与命令归属（logs私有0600，不导出raw remotedialer/auth正文）：
+- 新原wire链先红：非零目录在C1 NewModule启动处明确Unavailable，0实际Agent握手。
+- 接线后current通过、第二Build批准后拒发布；有限actual SQL对照确认安全proof相同，但
+  GORM UPDATE自动UpdatedAt与返回对象不同。新增重读只比较原approval version/safety hashes，
+  actual Source/Build/capability/tenant/site/gen仍由同SQL精确约束；timestamp不是第二授权版本。
+  该新比较过严不是历史CI/cold/截图根因；临时有限对照callback已从源码移除。
+- Go1.27.2 `-race -count=1`、GOPROXY/GOSUMDB off、unset PG：受影响四包组合22顶层+21子项
+  全过（tunnel18、edge1含10 ACK子项、runtime2、CLI1）；没有机械重跑健康全套/容量100k。
+- 后继仅受影响4顶层+2 worker子项重验通过：两种实际Agent同一control各自WSS准入/固定目标/
+  诊断/probe/手工health/真实业务GET/短断线新nonce恢复；previous另真实专用委托worker采样+保存。
+  owned测试只把委托created_at设为已到期（沿既有worker测试），未改原5min/1inflight/真实网络，
+  不冒真实五分钟或七天观察。并核健康final selector拒伪Source，原503/204存储失败语义保留。
+- 最终授权顺序微收口仅重验3顶层：原完整权限/Authority ABA、新真实auditrollback及postcommit
+  catalog撤回/再加拒late publication，均过。逐来源去重23顶层/21子项；非core11/OIDC9分母。
+- 静态runtime互斥配置、合法CLI单JSON/过期计划/有限reader、默认拒previous/伪Source、完整
+  WSS固定protocol/旧path/nonce由server生成、错ACK Build/Source/capability/非法nonce、old cleanup/
+  generation/Source/Build/catalogRevision publication负例及原并发2取消下载均实际通过。
+- gofmt/diff/消费者检查通过。未新增schema/permission key/dependency/CI selector/timeout/预算。
+
+测试均in-process真实TLS/WSS/ACL固定loopback HTTP目标和owned SQLite；测试ELF只静态校验，
+未执行待检binary，不能冒两份已审正式release/同control原生升级、目标TLS专项或RSS测量。
+所有Agent/Module/worker/socket/http server/TempDir/SQLite按原finally关闭/join；0受管release/
+Docker allocation/PG/browser/native/new preview/CI/push，所有human/40939/P1/父dirty保留。
+本C2固定后只供d550..新HEAD独立review。正式双release/native、PG/RSS、journal/2slot、manager
+与完整local/fullCI仍后续，旧历史unknown不关闭，不称P3完成。
