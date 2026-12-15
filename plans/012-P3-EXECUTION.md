@@ -1196,3 +1196,29 @@ namespace/平台AND、原正常managed producer的固定失败stub（不执行�
 不是权限不足当不存在。v1A运行及每次新版本连接都先实际读pending，再显式verify，不用
 running冒admitted。准备代码收敛，真实双release生产、systemd/PID/nonce/访问/精确清理和
 20s性能尚未执行；不能用本次值/ownedIO或fake-producer单测替代。所有旧human/P1未动。
+
+### C3-N 实际执行分母微修复（base c4fc；0 native）
+
+c4审查Standards0+Node8/diff；Spec1P2：Go命令前caseCount=1提前（Node8及Go纯值2顶层
+0子项亲跑），无原生/ELF/资源；现receipt保原review与previousSHA，原来源不改。
+本批仅计数producer/parent消费者/Node测试与broker就绪谓词；权限/schema/预算0变化。
+N01从精确target+package的raw-Go run事件确定0/1；无run的准备/编译失败0，真实进入后
+失败1；重复/错目标/错package/坏流为明确invalid且count=null，不能伪造正常分母。
+父总数只能原已执行1加已确定新0/1；invalid保原已执行1、总数unknown，不为[0,1]猜。
+成功仍原完整native/平台严格AND（另须唯一run），原error/stdout/rawSHA/cleanup不变。
+生产command/capture与普通publisher有限接缝上做固定失败/JSON回归，不伪造完整manifest
+或生成真release来绕producer准备。captureConnection同时等broker.HasSession，保原10s/
+pending/verify，无sleep/重试，不把此正常就绪收紧说成已复现native红。不重跑Go/J/M/E，
+仅受影响Node+语法/gofmt/diff，固定同一个实质commit微审；无下载/构建/PG/Docker/browser/
+native/full/CI/push/root，所有human/P1/父dirty不动。
+
+本次实际红绿：提取原命令尝试计数边界后，固定Go准备失败stdout无target run的ordinary
+结果与父计数、坏流精确归属两项均红（c3-native-count-red.log，2/2 failed）；修后该2项
+绿，再补真实run后失败/成功及错目标/pkg/重复/坏JSON仍重抛原Error。最后原+新Node
+`node --test scripts/verify-agent-native.test.mjs scripts/verify-agent-native-upgrade.test.mjs`
+11/11无skip（旧8+本次3），日志c3-native-count-focused.log，syntax3/diff0。没有生成或
+伪造完整manifest/release，只调用与生产相同的capture/publisher/parent计数seam；编译失败
+JSON与空stdout0，精确run1；异常流null/invalid并保父originalCaseCount=1、总数unknown。
+有限result不含任意Output/原错误正文，raw字节/RawSHA与cause原对象不变；成功加唯一run
+要求，其它native/平台proof原判据不减。broker谓词只加原HasSession；本次gofmt/静态核该
+一行，不跑Go，不称已复现原生过渡红。owned unit TempDir清理成功，实际native=0。

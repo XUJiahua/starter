@@ -50,3 +50,55 @@ test('native managed producer failure writes a nonempty zero-case finite report 
  for(const value of ['private-marker','https://','token='])assert.equal(text.includes(value),false)
  assert.equal((await fs.readFile(join(attempt,'upgrade/raw-go.json'))).length,0)
 })
+
+test('native command preparation failures do not count an unobserved case; original stdout error and ordinary parent count are preserved',async t=>{
+ const {captureNativeUpgradeRun,publishNativeUpgradeResult,applyNativeUpgradeExecution}=await import('./verify-agent-native-upgrade.mjs')
+ const fs=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path'),{createHash}=await import('node:crypto')
+ const directory=await fs.mkdtemp(join(tmpdir(),'starter-native-count-unit-'));t.after(()=>fs.rm(directory,{recursive:true}))
+ const result={format:'starter-native-upgrade-result/v1',status:'failed',...binding,caseCount:0,caseCountState:'not-run',phase:'native-case',cleanup:'unconfirmed'}
+ const primary=Error('private preparation /secret?token=not-public')
+ primary.stdout=Buffer.from([{Action:'build-output',ImportPath:pkg,Output:'private compile details'},{Action:'build-fail',ImportPath:pkg},{Action:'fail',Package:pkg}].map(e=>JSON.stringify(e)).join('\n'))
+ const output={raw:Buffer.alloc(0)},invocation=nativeUpgradeInvocation({},a,b,'/private/report',binding);let calls=0
+ await assert.rejects(captureNativeUpgradeRun(invocation,result,output,async(command,args,options)=>{calls++;assert.equal(command,'go');assert.deepEqual(args,invocation.args);assert.equal(options.privateFiles,true);throw primary}),e=>e===primary)
+ assert.equal(calls,1);assert.equal(output.raw,primary.stdout)
+ assert.equal(result.caseCount,0);assert.equal(result.caseCountState,'not-run')
+ await publishNativeUpgradeResult(directory,result,output.raw)
+ const text=await fs.readFile(join(directory,'result.json'),'utf8'),ordinary=JSON.parse(text)
+ assert.equal(ordinary.caseCount,0);assert.equal(ordinary.caseCountState,'not-run');assert.equal(ordinary.rawSHA256,createHash('sha256').update(primary.stdout).digest('hex'))
+ assert.equal((await fs.stat(join(directory,'result.json'))).mode&0o777,0o600)
+ for(const secret of ['private compile details','token=','/secret'])assert.equal(text.includes(secret),false)
+ const parent={caseCount:1};applyNativeUpgradeExecution(parent,ordinary);assert.equal(parent.caseCount,1)
+})
+
+test('native execution counts only one exact target package run and marks ambiguous or malformed streams unknown',async()=>{
+ const {nativeUpgradeExecution,applyNativeUpgradeExecution}=await import('./verify-agent-native-upgrade.mjs')
+ assert.deepEqual(nativeUpgradeExecution(Buffer.alloc(0)),{caseCount:0,caseCountState:'not-run'})
+ for(const action of ['pass','fail','skip'])assert.deepEqual(nativeUpgradeExecution(raw(action)),{caseCount:1,caseCountState:'ran'})
+ for(const bytes of [Buffer.from('not JSON'),Buffer.from('null'),Buffer.from('[]'),Buffer.from('{"Action":"run","Action":"output","Package":"'+pkg+'","Test":"'+upgradeTestName+'"}'),Buffer.from(raw().toString().replaceAll(upgradeTestName,'wrong-test')),Buffer.from(raw().toString().replaceAll(pkg,'wrong/pkg')),Buffer.concat([raw(),Buffer.from('\n'),raw()]),Buffer.from([{Action:'pass',Package:pkg,Test:upgradeTestName},{Action:'pass',Package:pkg}].map(v=>JSON.stringify(v)).join('\n'))]){
+  const execution=nativeUpgradeExecution(bytes);assert.deepEqual(execution,{caseCount:null,caseCountState:'invalid'})
+  const parent={caseCount:1};applyNativeUpgradeExecution(parent,{status:'failed',...execution});assert.equal(parent.caseCount,null);assert.equal(parent.originalCaseCount,1);assert.equal(parent.caseCountState,'invalid')
+ }
+ // A terminal pass without a real run event is no longer a success receipt.
+ const noRun=Buffer.from([{Action:'pass',Package:pkg,Test:upgradeTestName},{Action:'pass',Package:pkg}].map(v=>JSON.stringify(v)).join('\n'))
+ assert.throws(()=>requireNativeUpgradeEvidence(report(),noRun,binding))
+})
+
+test('native command actual run failure and success count one; corrupt or foreign output preserves first failure and unknown total',async t=>{
+ const {captureNativeUpgradeRun,publishNativeUpgradeResult,applyNativeUpgradeExecution}=await import('./verify-agent-native-upgrade.mjs')
+ const fs=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path')
+ const directory=await fs.mkdtemp(join(tmpdir(),'starter-native-entered-unit-'));t.after(()=>fs.rm(directory,{recursive:true}))
+ const cases=[{bytes:Buffer.alloc(0),count:0,state:'not-run'},{bytes:raw('fail'),count:1,state:'ran'},{bytes:raw(),count:1,state:'ran',success:true},{bytes:Buffer.from(raw('fail').toString().replaceAll(pkg,'foreign/pkg')),count:null,state:'invalid'},{bytes:Buffer.from(raw('fail').toString().replaceAll(upgradeTestName,'foreign-test')),count:null,state:'invalid'},{bytes:Buffer.concat([raw('fail'),Buffer.from('\n'),raw('fail')]),count:null,state:'invalid'},{bytes:Buffer.from('private broken JSON /secret?token=hidden'),count:null,state:'invalid'}]
+ for(const [index,item] of cases.entries()){
+  const result={format:'starter-native-upgrade-result/v1',status:'failed',...binding,caseCount:0,caseCountState:'not-run',phase:'native-case',cleanup:'unconfirmed'},output={raw:Buffer.alloc(0)},primary=Error('private original failure')
+  primary.stdout=item.bytes;let calls=0
+  const execute=async()=>{calls++;if(item.success)return item.bytes;throw primary}
+  const command=captureNativeUpgradeRun(nativeUpgradeInvocation({},a,b,'/private/report',binding),result,output,execute)
+  if(item.success){await command;assert.equal(requireNativeUpgradeEvidence(report(),output.raw,binding),true);result.status='passed'}else await assert.rejects(command,e=>e===primary)
+  assert.equal(calls,1);assert.equal(output.raw,item.bytes);assert.equal(result.caseCount,item.count);assert.equal(result.caseCountState,item.state)
+  const path=join(directory,String(index));await fs.mkdir(path,{mode:0o700});await publishNativeUpgradeResult(path,result,output.raw)
+  const text=await fs.readFile(join(path,'result.json'),'utf8'),ordinary=JSON.parse(text),parent={caseCount:1}
+  assert.equal(ordinary.caseCount,item.count);assert.equal(ordinary.caseCountState,item.state);assert.equal(text.includes('private'),false)
+  applyNativeUpgradeExecution(parent,ordinary);assert.equal(parent.originalCaseCount,1);assert.equal(parent.caseCount,item.count===null?null:1+item.count)
+ }
+ for(const child of [{status:'passed',caseCount:0,caseCountState:'not-run'},{status:'failed',caseCount:1},{status:'failed',caseCount:null,caseCountState:'ran'}]){const parent={caseCount:1};assert.throws(()=>applyNativeUpgradeExecution(parent,child));assert.equal(parent.caseCount,null);assert.equal(parent.originalCaseCount,1)}
+})

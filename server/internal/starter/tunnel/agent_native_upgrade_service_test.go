@@ -330,7 +330,7 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 		}
 		runtimeEventually(t, time.Now().Add(10*time.Second), func() bool {
 			c, ok := a.m.devices.snapshot(id)
-			return ok && c.Binding.Hello.Info == build && !containsNativeSlot(evidence.NonceHashes, nativeUpgradeFileDigest([]byte(c.Binding.Nonce)))
+			return ok && c.Binding.Hello.Info == build && a.m.broker.HasSession(c.Binding.brokerKey()) && !containsNativeSlot(evidence.NonceHashes, nativeUpgradeFileDigest([]byte(c.Binding.Nonce)))
 		})
 		c, ok := a.m.devices.snapshot(id)
 		if !ok {

@@ -11,7 +11,7 @@ import {fingerprint} from './runtime-env/source.mjs'
 import {setup} from './preview-setup.mjs'
 import {run,write,json,uuid,hash,privateRoot,installCancellation} from './runtime-env/core.mjs'
 import {secureEvidence} from './runtime-env/evidence.mjs'
-import {runNativeUpgrade} from './verify-agent-native-upgrade.mjs'
+import {runNativeUpgrade,applyNativeUpgradeExecution} from './verify-agent-native-upgrade.mjs'
 const testName='TestNativeUbuntuSystemdAgentLifecycle'
 export const nativeStages=Object.freeze(['intent','verified_binary_prepared_inactive','actual_low_uid_wss_pending','acl_denial_then_local_diagnosis','explicit_config_fix_preserved_registration','verified_actual_gateway_access','systemd_restart_fresh_nonce_same_credential_automatic_recovery'])
 const canonical=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value)&&!/^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(value)
@@ -79,10 +79,12 @@ async function main(){
    finally{
     try{
      const file=join(attempt,'upgrade/result.json'),upgrade=await json(file)
-     if(![0,1].includes(upgrade.caseCount)||!['passed','failed'].includes(upgrade.status))throw Error('invalid native upgrade attempt count')
-     result.caseCount=1+upgrade.caseCount;result.upgradeStatus=upgrade.status
+     applyNativeUpgradeExecution(result,upgrade)
      result.upgradeResultSHA256=hash(await fs.readFile(file))
-    }catch(error){if(!primaryError)throw error}
+    }catch(error){
+     result.originalCaseCount=1;result.caseCount=null;result.caseCountState='invalid'
+     if(!primaryError)throw error
+    }
    }
   }
   result.status='passed';result.cleanup='success'
