@@ -66,7 +66,7 @@ func actionV2Locked(ctx context.Context, id, verb string, version int64, out Res
 	if err != nil {
 		return out, err
 	}
-	if j.Phase != "adopted" && j.Phase != "candidate-started" && j.Phase != "cancelled" {
+	if j.Phase != "adopted" && j.Phase != "candidate-started" && j.Phase != "cancelled" && j.Phase != "discarded" {
 		return out, ErrService
 	}
 	if _, _, err = observeJournal(ctx, d, j); err != nil {

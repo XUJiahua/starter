@@ -48,6 +48,8 @@ type UpgradeInput struct {
 	CatalogRevision                        int64
 	CatalogDigest                          string
 	ApproveLocalACL                        bool
+	SlotID                                 string
+	ApproveDiscardPrevious                 bool
 }
 
 func unitName(id string) string { return "starteredge-" + id + ".service" }
@@ -113,6 +115,10 @@ func validUpgradeInput(verb string, in UpgradeInput) bool {
 	switch verb {
 	case "adopt":
 		return in.ApproveLocalACL && in.JournalVersion == 0 && agentmeta.Digest(in.BinarySHA256, 32)
+	case "stage-resume":
+		return filepath.IsAbs(in.BundleDirectory) && filepath.Clean(in.BundleDirectory) == in.BundleDirectory && (in.BinarySHA256 == "" || agentmeta.Digest(in.BinarySHA256, 32))
+	case "discard-previous":
+		return in.ApproveDiscardPrevious && agentmeta.CanonicalUUID(in.SlotID) && agentmeta.Digest(in.BinarySHA256, 32)
 	case "stage":
 		return filepath.IsAbs(in.BundleDirectory) && agentmeta.CanonicalUUID(in.BuildID) && agentmeta.Digest(in.BinarySHA256, 32) && in.CatalogRevision > 0 && agentmeta.Digest(in.CatalogDigest, 32)
 	case "switch", "rollback":

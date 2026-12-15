@@ -233,7 +233,7 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 		// local abort/remaining-proof recovery. Unknown/mixed state is retained.
 		if version > 0 && nativeUpgradeNamespaces(id) != nativeUpgradeAbsent() {
 			r, err := invoke(binaryB, "service-upgrade-status")
-			if err == nil && (r.NextAction == "explicit_switch_or_cancel_stage" || r.NextAction == "explicit_resume_or_abort_switch") {
+			if err == nil && (r.NextAction == "explicit_switch_or_cancel_stage" || r.NextAction == "explicit_resume_or_abort_switch" || r.NextAction == "explicit_stage_resume_or_cancel") {
 				r, err = invoke(binaryB, "service-cancel-stage", "-version", strconv.FormatInt(r.Version, 10), "-journal-version", strconv.FormatInt(r.JournalVersion, 10), "-operation", r.OperationID)
 			}
 			if err == nil && (r.NextAction == "explicit_finish_candidate_cleanup" || r.NextAction == "explicit_finish_legacy_cleanup") {

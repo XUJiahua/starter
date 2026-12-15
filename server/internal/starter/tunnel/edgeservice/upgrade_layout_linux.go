@@ -387,6 +387,16 @@ func verifyAccount(id string, uid, gid uint32) error {
 	return nil
 }
 func readDeploymentV2(id string) (deploymentV2, []byte, edge.Config, error) {
+	return readDeploymentPrepared(id, "")
+}
+func readDeploymentForJournal(id string, j upgradeJournal, prepare bool) (deploymentV2, []byte, edge.Config, error) {
+	name := ""
+	if prepare && j.PublicationPreparation != nil && (j.Phase == "old-stopped" || j.Phase == "publication-next-cleaning" || j.Phase == "discard-planned") {
+		name = "deployment.json.next-" + j.OperationID
+	}
+	return readDeploymentPrepared(id, name)
+}
+func readDeploymentPrepared(id, prepared string) (deploymentV2, []byte, edge.Config, error) {
 	var d deploymentV2
 	var cfg edge.Config
 	if !agentmeta.CanonicalUUID(id) {
@@ -395,7 +405,10 @@ func readDeploymentV2(id string) (deploymentV2, []byte, edge.Config, error) {
 	// Read the private owner-bound record first; its GID is checked against the
 	// directory/account before it can select any operation or configuration.
 	raw, err := readRegular(deploymentFile(id), 8192, 0, true)
-	if err != nil || strictJSON(raw, &d) != nil || !d.valid() || d.InstanceID != id {
+	if err != nil {
+		return d, nil, cfg, err
+	}
+	if strictJSON(raw, &d) != nil || !d.valid() || d.InstanceID != id {
 		return d, nil, cfg, ErrService
 	}
 	r, err := fixedRoot(securityDir(id), 0750, 0, d.GID)
@@ -406,7 +419,11 @@ func readDeploymentV2(id string) (deploymentV2, []byte, edge.Config, error) {
 	if verifyAccount(id, d.UID, d.GID) != nil {
 		return d, nil, cfg, ErrService
 	}
-	if err := closedLayout(r, map[string]bool{"deployment.json": false, "edge.json": false, "control-ca.pem": false, "journal": true}); err != nil {
+	allowed := map[string]bool{"deployment.json": false, "edge.json": false, "control-ca.pem": false, "journal": true}
+	if prepared != "" {
+		allowed[prepared] = false
+	}
+	if err := closedLayout(r, allowed); err != nil {
 		return d, nil, cfg, err
 	}
 	cfg, err = readSafetyV2(r, d, raw)

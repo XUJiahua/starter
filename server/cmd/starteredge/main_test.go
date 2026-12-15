@@ -26,6 +26,11 @@ func TestUpgradeCommandsRejectCrossModeFlagsAndPreserveFailedOutputCause(t *test
 		{"service-rollback", "-enrollment-file", "private-marker"},
 		{"service-stage", "-instance", "11111111-1111-4111-8111-111111111111", "-operation", "../private-marker"},
 		{"service-cancel-stage", "-catalog-digest", "private-marker"},
+		{"service-stage-resume", "-config", "private-marker"},
+		{"service-stage-resume", "-build-id", "private-marker"},
+		{"service-upgrade-recover", "-bundle-dir", "private-marker"},
+		{"service-discard-previous", "-catalog-digest", "private-marker"},
+		{"service-discard-previous", "-instance", "../private-marker"},
 	} {
 		var out strings.Builder
 		if err := serviceCommand(args, &out); err == nil || strings.Contains(err.Error(), "private-marker") || strings.Contains(out.String(), "private-marker") {

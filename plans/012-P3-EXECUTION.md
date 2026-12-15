@@ -1222,3 +1222,127 @@ JSON与空stdout0，精确run1；异常流null/invalid并保父originalCaseCount
 有限result不含任意Output/原错误正文，raw字节/RawSHA与cause原对象不变；成功加唯一run
 要求，其它native/平台proof原判据不减。broker谓词只加原HasSession；本次gofmt/静态核该
 一行，不跑Go，不称已复现原生过渡红。owned unit TempDir清理成功，实际native=0。
+
+### C3-R 显式previous退役与已知准备恢复（early interface，base d81）
+
+证据收口：原唯一run49500776986选release/native通过，expected partialgate红。root在同
+immutable artifacts各额外受控传输一次后完成普通收据恢复；原EOF和summary dbc1bc...归档
+保留，updated summary/receipt接previousSHA。两个case各实际1/总2，平台均restored，原/
+upgrade/native/manager cleanup全success；CI Source f91ee...与local ee914...分记不跨Build。
+A b18643fa...、B ae8fd17d...同reviewed源码/toolchain不同真实stamp/binary；正常升级/显式
+rollback成立，不冒坏候选/全crash/全AC36/P3/fullgate。rawGo未导出/未伪造events重放；
+runner strict oracle与root普通/平台二次复核分别归属。本次不再下载/重跑native。
+
+R01主要任务：已A→B→A的当前A2可继续服务；operator明确退役unused B previous后可stageC。
+R02不能删B后仍让deployment.previous或terminal journal把B当存在；双version、同instance
+flock、完整current/previous slot/descriptor/hash/marker/op/目录身份、loaded-unit/PID先核。
+R03只本机维护；不改current binary/config/CA/credential/业务approval，不自动stop/start/
+reload，不扩大2slots/16MiB/15s(status5s)/5GiB/8GiB；root动作仍仅后继专用VM。本开发阶段
+只值/ownedIO，未审不接特权入口。权限/API/schema/grants0；本机journal有append兼容字段
+/新枚举，旧CLI遇新记录严格拒绝，不静默接受；非新数据库迁移/第二manager。
+R04已知stage完整文件子集与完整.next只提供明确恢复动作；partial bytes/foreign/未知inode/
+混合final unit+deployment一律blocked，不把recover变自动发布/重启/自愈。
+
+**固定C3-R接口与顺序（550初稿+root具体修订；源码待独立复核）：**
+
+1. CLI新增固定`service-discard-previous -instance I -version V -journal-version J
+   -operation O -slot B -binary-sha256 SHA_B -approve-discard-previous`；不存在/空previous
+   拒。复用原status/recover；discard是已批准本机unused对象退役，不因B被catalog撤回而
+   无法删除，不借历史catalog给current start授权，后续stage/start仍fresh目录原合同。
+   从原known terminal(candidate-started或cancelled previous-origin)构造意图，明确按各自
+   before/after角色核current/previous与旧journal一致。nonrunning证据为原单实例systemd
+   loaded ExecStart只指current、真实MainPID/exe/UID/GID匹配current或明确inactive0；再
+   新增一次固定只读`/usr/bin/pgrep -U <已验证d.UID>`，stdout最多1024bytes/16个规范PID。
+   exit0必须恰好只含MainPID(若active)，exit1且stdout严格空才是明确无进程(若inactive)；
+   其它exit/解析/额外PID一律unknown拒绝。维护中的每个解绑/清理边界重核同UID进程事实，
+   不kill/枚举任意外部路径，不增deadline或自动重试；工具缺失有限拒绝不安装。terminal
+   有previous旧PID/birth时另核它已结束。这个新增只读OS接缝在早审前不执行或接root。
+2. Journal复用固定fields，新增Operation=discard-previous、CandidateOrigin=retained-previous；
+   CurrentSlot/SHA=A2，CandidateSlot/SHA=B；CurrentUnitSHA==CandidateUnitSHA=当前unit，
+   仅此维护operation允许相等。Security/Credential不变；V→V+1只因previous元数据改变。
+   CleanupDirectory/Files钉完整B三文件proof。OldPID/birth捕获本次current运行事实以防
+   维护期间unit/进程被换；新op/双version CAS，原terminal j不可原地抹pin。
+
+   | phase | durable deployment | 可明确执行/恢复的唯一动作 |
+   | --- | --- | --- |
+   | discard-planned | V/currentA2/previousB | 显式解绑previous；完整CAS写V+1/A2/empty |
+   | discard-planned但已精确新record | V+1/A2/empty | 显式confirm-detach，仅journal推进 |
+   | discard-detached | V+1/A2/empty | durable discard-cleaning意图 |
+   | discard-cleaning | V+1/A2/empty | 原remaining proof精确B清理/markerlast/父fsync |
+   | discarded | V+1/A2/empty，B明确absent | terminal保B墓碑；后续新stageC合法 |
+
+   B只在解绑已持久且cleaning意图持久后删；status不再要求已删B存在，而要求墓碑proof
+   完整absence。新stage以A2为current、d.Version=V+1，从discarded开始新op；不能错把
+   维护j.Candidate B当成运行current。current合法后续restart仍fresh，但active discard
+   journal期间其它v1/v2变更不绕过。不同inode/混合/仅部分解绑未知保持blocked。
+3. Stage当前先copy完整候选再写staged意图，存在无journal孤儿的真实缺口。新增私有
+   StagePreparation(optional/omitempty；旧record canonical字节不变)保存完整descriptor及
+   预计算slot.json/marker bytes hash。`stage-planned`先持久UUID/op/预期内容，再创建dir；
+   `stage-owned`持久dir dev/ino/UID/GID/mode后才写marker/binary/slot。mkdir之后但dir身份
+   未durable的孤儿仍unknown，不能因名字像本次UUID就删。显式recover只对该sealed目录
+   中0或完整预期文件子集继续；完整文件须精确SHA/size/mode/owner/nonlink/marker绑定，
+   读到截断字节/foreign extra/missing marker却有其它文件就blocked，不盲重写。
+   收齐三文件proof后才staged（原switch合同）。显式cancel在durable cancelling中冻结
+   实际已确认的subset proof：非空仍markerlast；空dir仅封闭empty+原dir identity专门
+   rmdir，不放松现有markerlast规则。未知不自动清；fresh catalog/source pin仍在恢复
+   copy/进入staged前重核，withdrawn B可纯本机cancel，不授current start权。
+4. 完整.next只承认原固定文件名`.next-O`、journal预先记录的before/after deploymentSHA、
+   unitSHA和对应root directory identity。新增PublicationPreparation(optional/omitempty)
+   承载这些限定hash/identity；不从未知temp反推授权。仅finals全old的已known physical
+   状态、complete temp恰好为本operation预期新bytes时，显式recover先durable
+   publication-next-cleaning(冻结临时文件inode/hash/种类+resumePhase)，精确unlink/fsync后
+   回到原准备phase，让operator重新选switch/discard；不在recover里重发publish/reload/
+   start。已经全new可仅确认原相应journal phase，不重放写；unit/deployment混合仍blocked。
+   不接受partial temp bytes/foreign op/额外未知文件。旧journal无该预先pin不推测恢复。
+   单phase状态与resume只固定old-stopped或discard-planned，不新通用workflow解释器。
+
+接口审期间独立低风险实现：用既有v2 deployment/journal/slot值算退役后record，仅改version+
+previous，保全部security/current；ownedFD实测同record CAS、陈旧expected/已改内容拒，及
+封闭partial准备分类/完整.next SHA+目录/文件身份拒绝。不是生产root执行授权；早审闭合
+后再接私有原executor和消费者，小批集中回归，不提前root/CI/manager/UI/新preview。
+
+C3-R designReview(固定snapshot550dab4e...): Standards0阻断，Spec1P2：stage-owned
+缺binary时普通recover无字节来源；均只读、0tests/resources，不记实现通过。root已规定
+修订合同：新增固定service-stage-resume，同instance/op/deployment+journal版本及显式bundle
+目录(可选binarySHA必须等sealed CandidateSHA)。只有stage-planned/stage-owned；原Load
+完整检查operator重传bundle，expected完整Descriptor/metadataSHA从原intent取得，逐项相同
+且fresh catalog revision/digest/批准相符才补missing文件，不exec待检binary、不存源path。
+ordinary recover只确认/精确清理，不能copy。撤回/换pin/foreign/截断/mixed拒resume，known
+本地cancel仍保留；seal只新增真实inode/fileproof，不更新approved内容/安全/current/op/dir。
+.next按真实deployment.json.next-O与starteredge-I.service.next-O派生，kind/op/目录/oldnew
+rawSHA预pin；allold仅清complete temp回原phase，allnew仅confirm，mixedunknown blocked。
+本修订直接据此实现原私有executor，原设计P2待后继独立源码review核合同关闭。
+
+**C3-R本次实现出口（原设计Spec P2待源码独立复核）：**
+
+- R05 `service-stage-resume`只带显式Bundle目录/原instance、operation、双version及可选
+  同SHA；普通`recover`不收目录、不copy。原`agentartifact.Load`后共用完整Descriptor
+  比较，原sealed metadata SHA不变；fresh目录必须仍是原revision/digest。slot首次意图
+  先durable，mkdir/父fsync/diridentity durable后才写marker、binary、slot；只有complete
+  预期prefix可补缺，未知孤儿/截断/foreign/mixed保留。普通recover只能对齐全文件封seal。
+- R06 `discard-previous`固定确认+exactslot/SHA，维护中不stop/start/reload、不GET旧目录作
+  删除许可。真实loaded-current/UID/PID/birth及固定pgrep约束在解绑/清理边界复核；本次
+  开发只检查命令对象/解析，不执行pgrep。V+1 detach先于durable cleaning，再原markerlast
+  精确清B，终态discarded保墓碑。后继stage以A2 current开始，不能按旧CandidateB错位。
+- R07 publication只检查固定kind/name/op及预pin的目录、old/new rawSHA。allold+complete
+  temp先durable next-cleaning再unlink/fsync，回原phase；allnew只confirm，mixedblocked。
+  system unit目录只对本instance reserved `.next` namespace拒foreign，不触别的unit；
+  单次inventory最多512，超限有限拒绝。删除成功但fsync未知后，显式recover重核缺席并
+  fsync后才终结；所有版本预留按剩余写次数有界，不在半途默许溢出。
+- R08 同步固定CLI flags/usage、原native私有journal consumer的精确可选字段与terminal
+  discarded、prepare阶段显式cancel入口；不改原nativecase/7stage/oracle/count/timeout。
+  这不等于已亲跑新native链，原d81两case成功仍仅原source/budget的正常升级/回退。
+
+权限矩阵/API/DB schema/grants均0变更；本机root专用命令仅显式operator，固定roots/UID与
+Ubuntu24原门禁不变，无通用root/path注入、无新hook/runner/manager。开发命令只现成Go
+1.27.2，`GOPROXY=off GOSUMDB=off`、unset DSNs，`go test -race -count=1 -json`针对
+edgeservice本次维护/准备/原受影响journal+switch fence、cmd/starteredge选项和tunnel原
+native journal纯consumer；gofmt/diffcheck。实际分母与日志SHA放现receipt；首个新增测试
+自身误以terminal phase初始化journal被CAS拒（测试构造错误，非产品红）已改为真实顺序
+写各phase，不冒原故障复现。所有owned TempDir原finally精确结束，0fixedroot/pgrep/
+服务/ELF构造/managedbuild/PG/Docker/browser/preview/native/full/CI/push；全部人验保留。
+
+本轮源码自查另收口terminal discarded的PID语义：维护期间严格捕获的currentPID；终态后
+可按原fresh目录授权显式restart同current，不将墓碑变永久旧PID锁。新增共享生产predicate
+纯值正负例，未执行进程查询或重启。native私有journal consumer对新可选字段严格schema，
+Stage完整元数据仍对CandidateSHA/运行Go版本，NextCleanup/非terminal不获得fixture清理权。

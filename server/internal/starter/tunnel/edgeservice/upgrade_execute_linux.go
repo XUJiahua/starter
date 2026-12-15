@@ -69,11 +69,11 @@ func Upgrade(parent context.Context, verb string, in UpgradeInput) (out Result, 
 	if verb == "status" {
 		return inspectV2Locked(ctx, in.InstanceID, h)
 	}
-	d, raw, cfg, err := readDeploymentV2(in.InstanceID)
+	j, err := h.requireRecord()
 	if err != nil {
 		return out, err
 	}
-	j, err := h.requireRecord()
+	d, raw, cfg, err := readDeploymentForJournal(in.InstanceID, j, verb == "recover")
 	if err != nil {
 		return out, err
 	}
@@ -86,10 +86,14 @@ func Upgrade(parent context.Context, verb string, in UpgradeInput) (out Result, 
 	}
 	switch verb {
 	case "stage", "rollback":
-		if j.Phase != "adopted" && j.Phase != "candidate-started" && j.Phase != "cancelled" && !(verb == "rollback" && (j.Phase == "published" || j.Phase == "reloaded")) {
+		if j.Phase != "adopted" && j.Phase != "candidate-started" && j.Phase != "cancelled" && j.Phase != "discarded" && !(verb == "rollback" && (j.Phase == "published" || j.Phase == "reloaded")) {
 			return out, ErrService
 		}
 		return planBinaryChange(ctx, in, verb, d, raw, cfg, j, h, out)
+	case "stage-resume":
+		return resumePreparedStage(ctx, in, d, cfg, j, h, out)
+	case "discard-previous":
+		return planPreviousDiscard(ctx, in, d, raw, j, h, out)
 	case "switch":
 		if j.OperationID != in.OperationID || j.Operation == "adopt" {
 			return out, ErrService
@@ -114,6 +118,21 @@ func Upgrade(parent context.Context, verb string, in UpgradeInput) (out Result, 
 	case "recover":
 		if j.OperationID != in.OperationID {
 			return out, ErrService
+		}
+		if j.Operation == "discard-previous" || j.Phase == "publication-next-cleaning" || j.Phase == "old-stopped" {
+			return recoverMaintenance(ctx, in, d, raw, cfg, j, h, out)
+		}
+		if j.Phase == "stage-owned" {
+			if j.StagePreparation == nil {
+				return out, ErrService
+			}
+			expected := in
+			expected.CatalogRevision = j.CatalogRevision
+			expected.CatalogDigest = j.CatalogDigest
+			if _, err = freshAcceptance(ctx, d, cfg, expected, j.StagePreparation.Descriptor); err != nil {
+				return upgradeTrustFailure(out, err)
+			}
+			return sealPreparedStage(ctx, d, j, h, out)
 		}
 		if j.Phase == "legacy-cleaning" {
 			return finishAdoption(ctx, d, j, h, out)
@@ -295,7 +314,11 @@ func writeBinarySlot(ctx context.Context, s slotV2, gid uint32, bundle *agentart
 	return err
 }
 func planBinaryChange(ctx context.Context, in UpgradeInput, verb string, d deploymentV2, raw []byte, cfg edge.Config, old upgradeJournal, h *upgradeJournalFiles, out Result) (Result, error) {
-	if !journalRoom(old, 5) || old.OperationID == in.OperationID {
+	steps := 5
+	if verb == "stage" {
+		steps = 7
+	}
+	if !journalRoom(old, steps) || old.OperationID == in.OperationID {
 		return out, ErrService
 	}
 	if _, _, err := observeJournal(ctx, d, old); err != nil {
@@ -326,6 +349,7 @@ func planBinaryChange(ctx context.Context, in UpgradeInput, verb string, d deplo
 	}
 	var candidate slotV2
 	var catalog *edge.CatalogObservation
+	var stageBundle *agentartifact.Bundle
 	if verb == "stage" {
 		slots, err := baseSlots(d.InstanceID)
 		if err != nil {
@@ -364,15 +388,14 @@ func planBinaryChange(ctx context.Context, in UpgradeInput, verb string, d deplo
 		}
 		out.Stage = "stage_bundle"
 		bundle, err := agentartifact.Load(in.BundleDirectory, selected.Info)
-		if err != nil || bundle.Descriptor() != selected {
+		if err != nil {
+			return out, err
+		}
+		if bundle.Descriptor() != selected {
 			return out, ErrService
 		}
 		candidate = slotV2{Format: "starter-edge-slot/v2", InstanceID: d.InstanceID, SlotID: uuid.NewString(), OperationID: in.OperationID, Descriptor: selected}
-		out.Stage = "stage_copy"
-		out.PreparedSlots = []string{candidate.SlotID}
-		if err = writeBinarySlot(ctx, candidate, d.GID, bundle); err != nil {
-			return out, err
-		}
+		stageBundle = bundle
 	} else {
 		if d.PreviousSlot == "" {
 			return out, ErrService
@@ -393,15 +416,20 @@ func planBinaryChange(ctx context.Context, in UpgradeInput, verb string, d deplo
 		j.Operation = "rollback"
 		j.CandidateOrigin = "previous-slot"
 	} else {
-		r, err := fixedRoot(slotDir(d.InstanceID, candidate.SlotID), 0750, 0, d.GID)
+		j.StagePreparation, err = stagePreparation(candidate)
 		if err != nil {
 			return out, err
 		}
-		j.CleanupDirectory, j.CleanupFiles, err = slotProof(r, []string{"starteredge", "slot.json", "preparation.json"})
-		r.Close()
-		if err != nil {
-			return out, err
-		}
+		j.Phase = "stage-planned"
+	}
+	target := d
+	target.Version++
+	target.CurrentSlot = candidate.SlotID
+	target.PreviousSlot = d.CurrentSlot
+	targetRaw, _ := json.Marshal(target)
+	j.PublicationPreparation, err = preparePublication(d, raw, targetRaw)
+	if err != nil {
+		return out, err
 	}
 	out.Stage = "stage_journal"
 	if err = h.Write(ctx, old.Version, j); err != nil {
@@ -414,7 +442,9 @@ func planBinaryChange(ctx context.Context, in UpgradeInput, verb string, d deplo
 	if verb == "rollback" {
 		return switchBinary(ctx, d, raw, j, h, out)
 	}
-	return out, nil
+	out.Code = "candidate_preparation_incomplete"
+	out.NextAction = "inspect_local_service"
+	return fillPreparedStage(ctx, d, j, h, stageBundle, out)
 }
 func safetyMatches(d deploymentV2, j upgradeJournal) bool {
 	return d.InstanceID == j.InstanceID && d.UID == j.ServiceUID && d.GID == j.ServiceGID && d.SecurityVersion == j.SecurityVersion && d.ConfigSHA == j.ConfigSHA && d.CAHash == j.CAHash && d.SecurityDigest == j.SecurityDigest
@@ -476,6 +506,11 @@ func switchBinary(ctx context.Context, d deploymentV2, raw []byte, j upgradeJour
 		return out, ErrService
 	}
 	if j.Phase == "staged" {
+		if j.PublicationPreparation != nil {
+			if e := publicationHasNoTemps(d, j); e != nil {
+				return out, e
+			}
+		}
 		out.Stage = "switch_stop"
 		s, birth, err := loadedSwitchCurrent(ctx, d, j)
 		if err != nil {
@@ -504,6 +539,11 @@ func switchBinary(ctx context.Context, d deploymentV2, raw []byte, j upgradeJour
 		}
 	}
 	if j.Phase == "old-stopped" {
+		if j.PublicationPreparation != nil {
+			if e := publicationHasNoTemps(d, j); e != nil {
+				return out, e
+			}
+		}
 		out.Stage = "switch_publish"
 		s, _, err := loadedSwitchCurrent(ctx, d, j)
 		if err != nil {

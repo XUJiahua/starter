@@ -5,8 +5,10 @@ package tunnel
 import (
 	"context"
 	"encoding/json"
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -154,6 +156,66 @@ func TestNativeUpgradeExactClosedTreeRejectsForeignPartialAndPathRedirection(t *
 		change(&next)
 		if nativeUpgradeTreeBound(id, next) {
 			t.Fatal("foreign partial or redirected tree gained deletion authority")
+		}
+	}
+}
+
+func TestNativeUpgradeJournalOptionalPreparationIsStrictAndNeverCleanupIntent(t *testing.T) {
+	id := "11111111-1111-4111-8111-111111111111"
+	op := "22222222-2222-4222-8222-222222222222"
+	keys := strings.Fields("format instanceId operationId version expectedDeploymentVersion targetDeploymentVersion operation candidateOrigin currentSlot candidateSlot currentSHA256 candidateSHA256 currentUnitSHA256 candidateUnitSHA256 securityVersion configSHA256 legacyConfigSHA256 caSHA256 securityDigest catalogRevision catalogDigest oldPID oldProcessSHA256 serviceUID serviceGID cleanupDirectory cleanupFiles phase")
+	fields := map[string]any{}
+	for _, key := range keys {
+		fields[key] = nil
+	}
+	fields["format"] = "starter-edge-upgrade-journal/v1"
+	fields["instanceId"] = id
+	fields["operationId"] = op
+	fields["version"] = int64(3)
+	fields["phase"] = "discarded"
+	publication := map[string]any{"unitDirectory": map[string]any{"device": uint64(1), "inode": uint64(2), "uid": uint32(0), "gid": uint32(0), "mode": uint32(0755)}, "deploymentDirectory": map[string]any{"device": uint64(1), "inode": uint64(3), "uid": uint32(0), "gid": uint32(1001), "mode": uint32(0750)}, "beforeDeploymentSHA256": strings.Repeat("a", 64), "afterDeploymentSHA256": strings.Repeat("b", 64)}
+	fields["publicationPreparation"] = publication
+	raw, _ := json.Marshal(fields)
+	if !nativeUpgradeJournalBound(raw, id, op, 3) {
+		t.Fatal("exact maintenance tombstone cannot be inventoried")
+	}
+
+	descriptor := agentartifact.Descriptor{Format: "starter-edge-artifact/v1", Filename: "starteredge", GoVersion: runtime.Version(), Size: 1, SHA256: strings.Repeat("c", 64), Info: agentmeta.Info{Revision: strings.Repeat("a", 40), SourceHash: strings.Repeat("b", 64), BuildID: id, GOOS: "linux", GOARCH: "amd64", Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}}
+	fields["phase"] = "candidate-started"
+	fields["candidateSHA256"] = descriptor.SHA256
+	fields["stagePreparation"] = map[string]any{"descriptor": descriptor, "slotRecordSHA256": strings.Repeat("d", 64), "markerSHA256": strings.Repeat("e", 64)}
+	stageRaw, _ := json.Marshal(fields)
+	if !nativeUpgradeJournalBound(stageRaw, id, op, 3) {
+		t.Fatal("real optional producer shape rejected")
+	}
+	fields["candidateSHA256"] = strings.Repeat("f", 64)
+	mismatch, _ := json.Marshal(fields)
+	if nativeUpgradeJournalBound(mismatch, id, op, 3) {
+		t.Fatal("changed sealed candidate accepted")
+	}
+	delete(fields, "stagePreparation")
+	fields["phase"] = "discarded"
+	fields["candidateSHA256"] = nil
+	for _, kind := range []string{"null", "unknown key", "wrong type", "unsafe owner", "nonterminal", "next cleanup"} {
+		copy := map[string]any{}
+		json.Unmarshal(raw, &copy)
+		switch kind {
+		case "null":
+			copy["publicationPreparation"] = nil
+		case "unknown key":
+			copy["publicationPreparation"].(map[string]any)["sourcePath"] = "private-never-export"
+		case "wrong type":
+			copy["publicationPreparation"].(map[string]any)["afterDeploymentSHA256"] = 3
+		case "unsafe owner":
+			copy["publicationPreparation"].(map[string]any)["unitDirectory"].(map[string]any)["uid"] = 1
+		case "nonterminal":
+			copy["phase"] = "discard-cleaning"
+		case "next cleanup":
+			copy["nextCleanup"] = map[string]any{}
+		}
+		bad, _ := json.Marshal(copy)
+		if nativeUpgradeJournalBound(bad, id, op, 3) {
+			t.Fatal("unverified preparation gained native cleanup authority", kind)
 		}
 	}
 }

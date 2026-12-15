@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -157,11 +158,55 @@ func nativeUpgradeJournalBound(raw []byte, id, operation string, version int64) 
 		return false
 	}
 	keys := strings.Fields("format instanceId operationId version expectedDeploymentVersion targetDeploymentVersion operation candidateOrigin currentSlot candidateSlot currentSHA256 candidateSHA256 currentUnitSHA256 candidateUnitSHA256 securityVersion configSHA256 legacyConfigSHA256 caSHA256 securityDigest catalogRevision catalogDigest oldPID oldProcessSHA256 serviceUID serviceGID cleanupDirectory cleanupFiles phase")
-	if len(fields) != len(keys) {
+	if len(fields) < len(keys) || len(fields) > len(keys)+2 {
 		return false
 	}
 	for _, k := range keys {
 		if _, ok := fields[k]; !ok {
+			return false
+		}
+	}
+	allowed := map[string]bool{}
+	for _, key := range keys {
+		allowed[key] = true
+	}
+	for _, key := range []string{"stagePreparation", "publicationPreparation"} {
+		allowed[key] = true
+	}
+	for key := range fields {
+		if !allowed[key] {
+			return false
+		}
+	}
+	if value, ok := fields["stagePreparation"]; ok {
+		var candidateSHA string
+		if json.Unmarshal(fields["candidateSHA256"], &candidateSHA) != nil || !agentmeta.Digest(candidateSHA, 32) || fields["publicationPreparation"] == nil {
+			return false
+		}
+		var stage *struct {
+			Descriptor    agentartifact.Descriptor `json:"descriptor"`
+			SlotRecordSHA string                   `json:"slotRecordSHA256"`
+			MarkerSHA     string                   `json:"markerSHA256"`
+		}
+		if httpinput.Decode(value, &stage) != nil || stage == nil || !stage.Descriptor.Info.Valid() || stage.Descriptor.Format != "starter-edge-artifact/v1" || stage.Descriptor.Filename != "starteredge" || stage.Descriptor.GoVersion != runtime.Version() || stage.Descriptor.SHA256 != candidateSHA || stage.Descriptor.Size < 1 || stage.Descriptor.Size > agentartifact.MaxSize || !agentmeta.Digest(stage.Descriptor.SHA256, 32) || !agentmeta.Digest(stage.SlotRecordSHA, 32) || !agentmeta.Digest(stage.MarkerSHA, 32) {
+			return false
+		}
+	}
+	if value, ok := fields["publicationPreparation"]; ok {
+		type directory struct {
+			Device uint64 `json:"device"`
+			Inode  uint64 `json:"inode"`
+			UID    uint32 `json:"uid"`
+			GID    uint32 `json:"gid"`
+			Mode   uint32 `json:"mode"`
+		}
+		var publication *struct {
+			Unit       directory `json:"unitDirectory"`
+			Deployment directory `json:"deploymentDirectory"`
+			Before     string    `json:"beforeDeploymentSHA256"`
+			After      string    `json:"afterDeploymentSHA256"`
+		}
+		if httpinput.Decode(value, &publication) != nil || publication == nil || publication.Unit.Inode == 0 || publication.Unit.UID != 0 || publication.Unit.GID != 0 || publication.Unit.Mode != 0755 || publication.Deployment.Inode == 0 || publication.Deployment.UID != 0 || publication.Deployment.GID == 0 || publication.Deployment.Mode != 0750 || !agentmeta.Digest(publication.After, 32) || publication.Before != "" && !agentmeta.Digest(publication.Before, 32) {
 			return false
 		}
 	}
@@ -170,7 +215,7 @@ func nativeUpgradeJournalBound(raw []byte, id, operation string, version int64) 
 	if json.Unmarshal(fields["format"], &format) != nil || json.Unmarshal(fields["instanceId"], &instance) != nil || json.Unmarshal(fields["operationId"], &op) != nil || json.Unmarshal(fields["version"], &v) != nil || json.Unmarshal(fields["phase"], &phase) != nil {
 		return false
 	}
-	return format == "starter-edge-upgrade-journal/v1" && instance == id && op == operation && v == version && (phase == "adopted" || phase == "candidate-started" || phase == "cancelled")
+	return format == "starter-edge-upgrade-journal/v1" && instance == id && op == operation && v == version && (phase == "adopted" || phase == "candidate-started" || phase == "cancelled" || phase == "discarded")
 }
 func nativeUpgradeCapture(ctx context.Context, id string, version, journalVersion int64, operation string, known map[string]nativeUpgradeExpectedSlot) (nativeUpgradeTree, nativeUpgradeDeployment, bool) {
 	var tree nativeUpgradeTree

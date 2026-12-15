@@ -228,6 +228,18 @@ func (h *upgradeJournalFiles) Write(ctx context.Context, expected int64, next up
 		return journalFailed("cancelled", err)
 	}
 	next.CleanupFiles = append([]upgradeFileProof(nil), next.CleanupFiles...)
+	if next.StagePreparation != nil {
+		copy := *next.StagePreparation
+		next.StagePreparation = &copy
+	}
+	if next.PublicationPreparation != nil {
+		copy := *next.PublicationPreparation
+		next.PublicationPreparation = &copy
+	}
+	if next.NextCleanup != nil {
+		copy := *next.NextCleanup
+		next.NextCleanup = &copy
+	}
 	if err := h.closedDirectory(); err != nil {
 		return err
 	}

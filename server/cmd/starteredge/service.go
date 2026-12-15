@@ -23,9 +23,10 @@ func serviceCommand(args []string, output io.Writer) error {
 	config := fs.String("config", "", "nonsecret prepared configuration")
 	ca := fs.String("ca-file", "", "explicit trusted control CA bundle")
 	sha := fs.String("binary-sha256", "", "approved release executable SHA256")
+	discard := fs.Bool("approve-discard-previous", false, "explicit exact unused previous slot retirement")
 	approve := fs.Bool("approve-local-acl", false, "explicit local operator approval of configuration/ACL")
 	material := fs.String("enrollment-file", "", "private one-time material")
-	slot := fs.String("slot", "", "exact inactive unpublished preparation UUID")
+	slot := fs.String("slot", "", "exact noncurrent local slot UUID")
 	operation := fs.String("operation", "", "canonical local upgrade operation UUID")
 	journalVersion := fs.Int64("journal-version", 0, "exact inspected upgrade journal version")
 	bundle := fs.String("bundle-dir", "", "complete approved local release bundle")
@@ -54,6 +55,10 @@ func serviceCommand(args []string, output io.Writer) error {
 			allowed = f.Name == "instance" || f.Name == "version" || f.Name == "operation" || f.Name == "binary-sha256" || f.Name == "approve-local-acl"
 		case "service-stage":
 			allowed = f.Name == "instance" || f.Name == "version" || f.Name == "operation" || f.Name == "journal-version" || f.Name == "bundle-dir" || f.Name == "build-id" || f.Name == "binary-sha256" || f.Name == "catalog-revision" || f.Name == "catalog-digest"
+		case "service-stage-resume":
+			allowed = f.Name == "instance" || f.Name == "version" || f.Name == "operation" || f.Name == "journal-version" || f.Name == "bundle-dir" || f.Name == "binary-sha256"
+		case "service-discard-previous":
+			allowed = f.Name == "instance" || f.Name == "version" || f.Name == "operation" || f.Name == "journal-version" || f.Name == "slot" || f.Name == "binary-sha256" || f.Name == "approve-discard-previous"
 		case "service-switch", "service-rollback":
 			allowed = f.Name == "instance" || f.Name == "version" || f.Name == "operation" || f.Name == "journal-version" || f.Name == "catalog-revision" || f.Name == "catalog-digest"
 		case "service-cancel-stage", "service-upgrade-recover":
@@ -73,9 +78,9 @@ func serviceCommand(args []string, output io.Writer) error {
 	var result edgeservice.Result
 	var err error
 	switch mode {
-	case "service-adopt-layout", "service-stage", "service-switch", "service-rollback", "service-cancel-stage", "service-upgrade-recover", "service-upgrade-status":
-		verb := map[string]string{"service-adopt-layout": "adopt", "service-stage": "stage", "service-switch": "switch", "service-rollback": "rollback", "service-cancel-stage": "cancel-stage", "service-upgrade-recover": "recover", "service-upgrade-status": "status"}[mode]
-		result, err = edgeservice.Upgrade(ctx, verb, edgeservice.UpgradeInput{InstanceID: *instance, OperationID: *operation, ExpectedVersion: *version, JournalVersion: *journalVersion, BundleDirectory: *bundle, BuildID: *build, BinarySHA256: *sha, CatalogRevision: *catalogRevision, CatalogDigest: *catalogDigest, ApproveLocalACL: *approve})
+	case "service-stage-resume", "service-discard-previous", "service-adopt-layout", "service-stage", "service-switch", "service-rollback", "service-cancel-stage", "service-upgrade-recover", "service-upgrade-status":
+		verb := map[string]string{"service-stage-resume": "stage-resume", "service-discard-previous": "discard-previous", "service-adopt-layout": "adopt", "service-stage": "stage", "service-switch": "switch", "service-rollback": "rollback", "service-cancel-stage": "cancel-stage", "service-upgrade-recover": "recover", "service-upgrade-status": "status"}[mode]
+		result, err = edgeservice.Upgrade(ctx, verb, edgeservice.UpgradeInput{InstanceID: *instance, OperationID: *operation, ExpectedVersion: *version, JournalVersion: *journalVersion, BundleDirectory: *bundle, BuildID: *build, BinarySHA256: *sha, CatalogRevision: *catalogRevision, CatalogDigest: *catalogDigest, ApproveLocalACL: *approve, SlotID: *slot, ApproveDiscardPrevious: *discard})
 	case "service-install":
 		result, err = edgeservice.Install(ctx, edgeservice.InstallInput{InstanceID: *instance, ConfigFile: *config, CAFile: *ca, BinarySHA256: *sha, ExpectedVersion: *version, ApproveLocalACL: *approve})
 	case "service-status":
