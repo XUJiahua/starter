@@ -209,3 +209,41 @@ test('first stop never adopts an arbitrary valid current credential; original re
  await assert.rejects(noteTunnelAgentOperation(resources,ref,['touch','/tmp/start-agent'],Buffer.from('')),/original authenticated registration provenance/)
  await assert.rejects(sealTunnelStop(f.manager,f.d),/lacks original registration provenance/)
 })
+
+test('integration verification uses only the last actual online status versions and never retries a mutation',async t=>{
+ const {verifyRefreshedAgents}=await import('./runtime-env/tunnel-integration.mjs'),id=uuid(),sites={a:{agent:{id,version:999,approvalVersion:999}}}
+ for(const mode of ['online','zero-approval','missing','invalid','conflict','forbidden','request-error'])await t.test(mode,async()=>{
+  const calls=[],original=new Error('private original request failure');let reads=0
+  const h={page:{waitForTimeout:async ms=>assert.equal(ms,100),evaluate:async(_producer,request)=>{
+   calls.push(request)
+   if(request.method==='GET')return {status:200,body:{data:++reads===1?{online:false,agentVersion:3,approvalVersion:1}:{online:true,...(mode==='missing'?{}:{agentVersion:mode==='invalid'?0:17,approvalVersion:mode==='zero-approval'?0:4})}}}
+   if(mode==='request-error')throw original
+   assert.deepEqual(request.body,{agentVersion:17,approvalVersion:mode==='zero-approval'?0:4})
+   return {status:mode==='conflict'?409:mode==='forbidden'?403:200,body:{data:{state:'admitted'}}}
+  }}}
+  if(mode==='online'||mode==='zero-approval')await verifyRefreshedAgents(h,sites)
+  else await assert.rejects(verifyRefreshedAgents(h,sites),mode==='request-error'?error=>error===original:mode==='conflict'||mode==='forbidden'?error=>error.code==='ERR_ASSERTION'&&error.actual===(mode==='conflict'?409:403)&&error.expected===200:undefined)
+  const posts=calls.filter(c=>c.method==='POST')
+  assert.equal(posts.length,['missing','invalid'].includes(mode)?0:1)
+  assert.equal(reads,2);assert.equal(calls.at(-1).path.includes('?'),false)
+ })
+})
+
+test('rollback reload rejects self-consistent changed old artifact or inventory before any resource action',async t=>{
+ const {rollbackTunnelRefresh}=await import('./runtime-env/tunnel-lifecycle.mjs'),{loadArtifact}=await import('./runtime-env/artifact.mjs')
+ for(const kind of ['server-bytes','other-file','inventory'])await t.test(kind,async t=>{
+  const f=await lifecycleFixture(t);f.fault.candidate=true;f.fault.rollback=true
+  await assert.rejects(refreshTunnel(f.manager,f.d,f.B),error=>error===f.first)
+  f.fault.rollback=false
+  const operationId=f.d.tunnel.refreshJournal.operationId,path=join(f.A.releaseDirectory,'manifest.json'),manifest=JSON.parse(await fs.readFile(path)),inventory=f.d.tunnel.containers.map(r=>r.id)
+  const name=kind==='server-bytes'?'starterd':kind==='other-file'?'assets.json':'extra.txt',bytes=kind==='other-file'?'{}\n':'different owned fixture bytes'
+  await fs.writeFile(join(f.A.releaseDirectory,name),bytes,{mode:0o644});if(kind==='inventory')manifest.modes[name]=0o644
+  manifest.files[name]=hash(bytes);await write(path,manifest)
+  // The original loader DOES accept this new self-consistent manifest. The
+  // historical rollback pin, rather than relaxed loader validation, must refuse.
+  const reloaded=await loadArtifact(path);assert.equal(reloaded.buildId,f.A.buildId);assert.equal(reloaded.source.sourceHash,f.A.source.sourceHash)
+  const events=f.events.length,saves=f.snapshots.length
+  await assert.rejects(rollbackTunnelRefresh(f.manager,f.d,operationId),/rollback Build identity changed/)
+  assert.equal(f.events.length,events);assert.equal(f.snapshots.length,saves);assert.deepEqual(f.d.tunnel.containers.map(r=>r.id),inventory)
+ })
+})

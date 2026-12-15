@@ -13,6 +13,18 @@ import {assertTunnelCandidate,readTunnelContinuity} from './tunnel-lifecycle.mjs
 import {checkoutSource} from './source.mjs'
 import {write,uuid,run,withCleanup,fail} from './core.mjs'
 
+export async function verifyRefreshedAgents(h,sites){
+ for(const f of Object.values(sites)){
+  const request=()=>humanRequest(h.page,'/api/starter/tenants/alpha/tunnel/agents/'+f.agent.id+'/status')
+  let status
+  for(let n=0;;n++){const state=await request();assert.equal(state.status,200);if(state.body.data.online===true){status=state.body.data;break}if(n===29)fail('new actual Agent not online');await h.page.waitForTimeout(100)}
+  const {agentVersion,approvalVersion}=status
+  if(!Number.isSafeInteger(agentVersion)||agentVersion<1||!Number.isSafeInteger(approvalVersion)||approvalVersion<0)fail('actual online status versions required; no inferred verification input')
+  const verified=await humanRequest(h.page,'/api/starter/tenants/alpha/tunnel/agents/'+f.agent.id+'/verify','POST',{agentVersion,approvalVersion})
+  assert.equal(verified.status,200);assert.equal(verified.body.data.state,'admitted')
+ }
+}
+
 export async function verifyTunnelLifecycle(artifact,candidateArtifact){
  if(!artifact||!candidateArtifact)fail('tunnel integration requires two complete immutable artifacts')
  const build=await loadArtifact(artifact),candidate=await loadArtifact(candidateArtifact)
@@ -58,12 +70,7 @@ export async function verifyTunnelLifecycle(artifact,candidateArtifact){
    assert.equal((await humanRequest(h.page,'/api/starter/tenants/alpha/projects/'+projectId)).status,200)
    // Refresh does not admit devices. Only this explicit authenticated test
    // operation requests fresh production verification of the new connections.
-   for(const f of Object.values(sites)){
-    const request=()=>humanRequest(h.page,'/api/starter/tenants/alpha/tunnel/agents/'+f.agent.id+'/status')
-    for(let n=0;;n++){const state=await request();assert.equal(state.status,200);if(state.body.data.online)break;if(n===29)fail('new actual Agent not online');await h.page.waitForTimeout(100)}
-    const verified=await humanRequest(h.page,'/api/starter/tenants/alpha/tunnel/agents/'+f.agent.id+'/verify','POST',{})
-    assert.equal(verified.status,200);assert.equal(verified.body.data.state,'admitted')
-   }
+   await verifyRefreshedAgents(h,sites)
    const target=await h.launch('a',true);await target.waitForFunction(()=>{try{return JSON.parse(document.body.textContent).method==='GET'}catch{return false}},null,{timeout:10000})
    await h.close();h=null
    checks.push({id:'D04-05-refresh-'+next.buildId,status:'passed',buildId:next.buildId,sourceHash:next.source.sourceHash,classification:'five actual execution sources/static checked; independent explicit verify and target access; no automatic admission'})

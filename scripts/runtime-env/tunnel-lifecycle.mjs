@@ -235,7 +235,7 @@ async function createExecution(manager,d,resources,materials,build){
 export async function rollbackTunnelRefresh(manager,d,expectedOperation){
  const j=d.tunnel.refreshJournal
  if(!j||j.operationId!==expectedOperation||!['retiring','creating','rollback-retiring','rollback-creating'].includes(j.phase))fail('exact known refresh operation required; mixed state blocked')
- const old=await loadArtifact(releasePath(j.oldBuild,'manifest.json'));if(old.buildId!==j.oldBuild.buildId||old.source.sourceHash!==j.oldBuild.source.sourceHash)fail('rollback Build identity changed')
+ const old=await loadArtifact(releasePath(j.oldBuild,'manifest.json'));if(old.buildId!==j.oldBuild.buildId||old.source.sourceHash!==j.oldBuild.source.sourceHash||old.source.commit!==j.oldBuild.source.commit||old.artifactSHA256!==j.oldBuild.artifactSHA256||!exact(old.manifest,j.oldBuild.manifest))fail('rollback Build identity changed')
  const resources=new TunnelResources(manager,d),config=await originalConfig(d)
  await liveTunnelDatabases(resources,d,config,old)
  // No previous safety files, DB snapshot or credential values are restored.

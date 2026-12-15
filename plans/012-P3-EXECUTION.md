@@ -1496,3 +1496,32 @@ lint边界准确披露：现成ESLint8第一次未设置flat开关，配置被�
 逐一以`git show HEAD:<file>`同配置stdin作baseline比对：原24项/当前24项（旧unused解构/导入、
 empty及extra-semi），新增0；没有为此改全局规则/清理无关旧代码，不冒这5文件lint全绿。
 12个本批mjs语法检查通过。最终新增量归新source，不把前次native两Build/partial成功搬来验收。
+
+### P3-D 微修 — 实际 verify DTO 与 historical old Bundle pin
+
+原8ef两轴源码结果：Standards1P2、Spec1P2，去重仅一项（integration verify空DTO）；双方
+各Node24同13/13、0skip/cancel，仅owned/stub，不合并26项，不冒runtime通过。root另只读
+要求原rollback exact-old合同补全manifest/file inventory+artifactSHA pin；该项是root明确
+落实已有设计，不伪记两位共同finding或已发生root事故。原8ef blocked与previousSHA留receipt。
+
+本修复权限/API/DB schema/grants/预算0变更：原refresh integration status循环保最后一次
+实际online=true数据，VerifyInput只取其中agentVersion>=1/approvalVersion>=0安全整数，
+不从旧site对象/默认值推算，缺失/非法不发写。每Agent verify仍单次POST，有效旧版本交后端
+409、无权403原样拒绝，不补版本/重读/自动重放；原GET轮数/100ms与业务断言不变。仅把原
+调用段抽同模块小函数供真实producer安全回归，主integration使用同一个函数，不新wrapper。
+
+rollback重载仍原loadArtifact，额外逐项比较原j.oldBuild的artifactSHA256/完整manifest与
+原buildId/SourceHash/revision；在构造资源/读取DB/retire/create前拒自洽新manifest漂移。
+不放松loader、不新增trust source、不重写旧pin；正常rollback和原primary Error语义保留。
+
+新增2顶层/10子项，连受影响原partial-create/rollback-failure2顶层，定向共4顶层/10子项
+（TAP14，非完整文件全部项）：实际humanRequest→page.evaluate接缝取在线17/4和合法17/0，
+拒missing/0，保并发stale409/403单写与request原Error；owned文件实际Load接受自洽改server/
+其它文件/新增inventory后，原rollback函数在任何资源域方法/manager save前拒绝。原13
+检查内容未删改；其余未选不计执行，不再机械跑旧组合101。先原空DTO实红与合法真实journal
+old-pin反例红，后同接缝绿；第一轮只改出helper尚未替换成功的空DTO红也保留，不伪称额外
+runtime首错。所有fixture只是JSON/ownedIO/域方法stub，不执行待检binary，不构造ELF。
+
+本批仅受影响Node小集、3mjs syntax/flat ESLint与diff；0managedbuild/PG/Docker/browser/
+资源/budget/native/full/CI/push，原human/P1/父dirty不动。固定8ef..修复交findingowner+
+Standards微核后，才唯一new-owned真实生命周期，不再早审不变设计或扩新功能。
