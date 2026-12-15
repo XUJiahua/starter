@@ -37,6 +37,15 @@ func permissionSpec() access.ModuleSpec {
 		spec.Actions = append(spec.Actions, access.Action{Name: extra.resource + "." + extra.verb, Required: required})
 	}
 	spec.Actions = append(spec.Actions, access.Action{Name: "agents.unapprove", Required: []string{"tunnel.agents.read", "tunnel.sites.read", "tunnel.agents.verify"}})
+	for _, action := range []struct{ verb, mode string }{{"configure", "write"}, {"check", "read"}, {"history", "read"}, {"schedule", "write"}} {
+		key := "tunnel.applications.health." + action.verb
+		spec.Permissions = append(spec.Permissions, access.Permission{Key: key, Mode: action.mode, Ranges: []string{"own", "tenant"}})
+		required := []string{"tunnel.sites.read", "tunnel.applications.read", key}
+		if action.verb == "schedule" {
+			required = append(required, "tunnel.applications.health.check")
+		}
+		spec.Actions = append(spec.Actions, access.Action{Name: "applications.health." + action.verb, Required: required})
+	}
 	// Navigation summary only: this introduces no tunnel.read permission and
 	// grants no connect/manage action. The compiled frontend uses its existing
 	// dataReadable entry with the same sites.read dependency.

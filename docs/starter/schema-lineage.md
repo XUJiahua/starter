@@ -35,3 +35,13 @@ routing_revision，保留迁移前值映射。新增表使用独立tunnel-grants
 binary后保留有效机器凭据进入pending，再指定验证；旧capability不fallback。restore/
 profile reset撤持久批准并审计，普通同Build重启仅丢瞬态证明，新连接固定目标复验后恢复。
 实施与未验项见[012 P2](../../plans/012-P2-EXECUTION.md)。
+
+`0019_tunnel_health.sql`追加可选健康profile、显式监测委托、有限历史样本与容量单例。
+旧应用没有自动profile、委托或健康历史；单例只由离线迁移创建，启动/HTTP不seed。
+profile与target routing修订分别保存，改健康path/status不改变业务准入；历史带原修订，
+不当实时proof。委托仅真实授权人opt-in，后台专用查权不接受任意account/tenant/keys。
+站点停用、显式profile变更和离线profile/restore reset撤监测委托；再启用需显式重新授权。
+样本七天/每应用1440/全局100000为逻辑容量，有限TTL清理不承诺物理DB文件大小。
+独立tunnel-grants仅profile/委托SIU、sample SID与容量SELECT/UPDATE(id)，基础runtime默认仍不可访问。
+新health权限需显式分配，不借旧probe/verify自动授予。当前开发接缝和未接线部分见
+[012 P3](../../plans/012-P3-EXECUTION.md)，不能据迁移已存在声称后台采样/历史页面已交付。

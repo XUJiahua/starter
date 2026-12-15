@@ -138,6 +138,10 @@ func TestPostgresRequiredDMLGrants(t *testing.T) {
 		{name: "enrollment delete missing", table: "starter_tunnel_enrollments", missing: "DELETE"},
 		{name: "ticket delete missing", table: "starter_tunnel_tickets", missing: "DELETE"},
 		{name: "session delete missing", table: "starter_tunnel_sessions", missing: "DELETE"},
+		{name: "health profile update missing", table: "starter_tunnel_health_profiles", missing: "UPDATE"},
+		{name: "health delegation insert missing", table: "starter_tunnel_health_delegations", missing: "INSERT"},
+		{name: "health history delete missing", table: "starter_tunnel_health_samples", missing: "DELETE"},
+		{name: "health capacity lock missing", table: "starter_tunnel_health_capacity", missing: "UPDATE(id)"},
 		{name: "read only rejected", readOnly: true},
 		{name: "quota function execute missing", missingFunction: true},
 	}
@@ -149,10 +153,15 @@ func TestPostgresRequiredDMLGrants(t *testing.T) {
 			for table := range schemaColumns {
 				privileges := []string{"SELECT"}
 				if !c.readOnly && table != "starter_tunnel_entries" {
-					privileges = append(privileges, "INSERT", "UPDATE")
 					switch table {
+					case "starter_tunnel_health_capacity":
+						privileges = append(privileges, "UPDATE(id)")
+					case "starter_tunnel_health_samples":
+						privileges = append(privileges, "INSERT", "DELETE")
 					case "starter_tunnel_enrollments", "starter_tunnel_tickets", "starter_tunnel_sessions":
-						privileges = append(privileges, "DELETE")
+						privileges = append(privileges, "INSERT", "UPDATE", "DELETE")
+					default:
+						privileges = append(privileges, "INSERT", "UPDATE")
 					}
 				}
 				selected := []string{}
@@ -192,6 +201,14 @@ func TestPostgresRequiredDMLGrants(t *testing.T) {
 						t.Fatal("resource DELETE privilege expanded")
 					}
 				}
+				for table, denied := range map[string][]string{"starter_tunnel_health_capacity": {"INSERT", "DELETE"}, "starter_tunnel_health_samples": {"UPDATE"}} {
+					for _, privilege := range denied {
+						var allowed bool
+						if e := app.WithContext(ctx).Raw("SELECT has_table_privilege(current_user,CAST(? AS regclass),?)", table, privilege).Scan(&allowed).Error; e != nil || allowed {
+							t.Fatal("health runtime privilege expanded")
+						}
+					}
+				}
 			} else if err == nil {
 				t.Fatal("missing DML accepted by enabled schema preflight")
 			}
@@ -201,7 +218,11 @@ func TestPostgresRequiredDMLGrants(t *testing.T) {
 				if table == c.table && c.missing == "SELECT" {
 					reader = admin
 				}
-				if e := reader.WithContext(ctx).Table(table).Count(&count).Error; e != nil || count != 0 {
+				want := int64(0)
+				if table == "starter_tunnel_health_capacity" {
+					want = 1
+				}
+				if e := reader.WithContext(ctx).Table(table).Count(&count).Error; e != nil || count != want {
 					t.Fatal("read-only preflight wrote data")
 				}
 			}

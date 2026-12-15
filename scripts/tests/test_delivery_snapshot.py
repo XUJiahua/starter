@@ -79,6 +79,32 @@ class DeliverySnapshot(unittest.TestCase):
                  and all(isinstance(item, ast.Constant) for item in node.iter.elts)]
         self.assertTrue(any('starter_tunnel_agent_approvals' in names for names in lists))
 
+    def test_health_inventory_and_full_rows_remain_closed(self):
+        _, names = snapshot_contract()
+        for table in ['starter_tunnel_health_capacity', 'starter_tunnel_health_profiles',
+                      'starter_tunnel_health_delegations', 'starter_tunnel_health_samples']:
+            with self.subTest(table=table):
+                self.assertEqual(names.count(table), 1)
+                with self.assertRaisesRegex(AssertionError, 'snapshot inventory drift'):
+                    self.execute([name for name in names if name != table])
+                before, _ = self.execute(names)
+                rows = {name: '[]' for name in names}
+                rows[table] = '[{"entire":"changed-row","unknownColumn":1}]'
+                after, _ = self.execute(names, rows)
+                self.assertNotEqual(before[table], after[table])
+
+    def test_default_off_capacity_has_four_actual_column_denials(self):
+        tree = ast.parse(SOURCE.read_text())
+        queries = [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)
+                   and isinstance(node.value, str) and 'starter_tunnel_health_capacity' in node.value]
+        # Its schema has no tenant_id: each denied statement must be executable
+        # against the real table, rather than failing on a nonexistent column.
+        for expected in ['SELECT * FROM starter_tunnel_health_capacity LIMIT 0',
+                         'INSERT INTO starter_tunnel_health_capacity(id) VALUES(1)',
+                         'UPDATE starter_tunnel_health_capacity SET id=id WHERE FALSE',
+                         'DELETE FROM starter_tunnel_health_capacity WHERE FALSE']:
+            self.assertIn(expected, queries)
+
 
 if __name__ == '__main__':
     unittest.main()

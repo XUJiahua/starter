@@ -219,3 +219,74 @@ healthprofile新独立纯包的测试先因缺实现编译拒绝（不冒运行�
 概览→维护→撤准入确认→只读核对→再verify→实际应用访问→返回，亲看1440/390/320/长名/键盘。
 preview权限/unknown若仅状态单位或模拟则明确，不冒真人负例；不以早期preview代替P3验收。
 所有旧human与其credentials/资源仍完整保留，当前不push/full/CI；父只审integrationBase后新增量。
+
+b86开发checkpoint后仅一次同源release成功：Source `651b014a5a4fddc1035290633578c187d64cf98cf8280fee0655a0f2a23551a4`，
+Build `45770c66-5c0f-4812-8071-3463b080b757`。新human39275/allocation
+`0122a1bb-baa2-447c-865f-ff111f913630`（14容器7network）保留，owner/stop与普通证据在
+`/tmp/starter-tunnel-p3-w3nhoawq/human-preview-b86`；旧全部human不动。
+实施者真实维护取消0写、unapprove1→只GET核对→verify→目标200/1024、0轮换、三宽/键盘
+及亲view六图通过。原两轴源码0/0，双方actualSFC49/lint通过，healthprofile race Spec缓存结果；
+CSS2仅实施者运行。根/root实登走取消/unapprove1/verify1/rotate0/实际popup根GET与返回focus，
+计数仅页面resource timing，不冒服务端审计；root没可靠观察one-kib（工具限制，非产品红），
+移动端只view图，未冒亲自输入。准确边界见原私有receipt保previousSHA。
+
+R-P3-UX1：root实际取消确认后焦点落BODY；体验暂pending，不用源码review0替体验通过。
+本维护动作局部在确认VNode真正unmount后恢复invoker，确认成功回维护结果heading，
+session/view/selection/mounted/current panel变化均不拉焦点。不改全局MessageBox、不加sleep或等待预算。
+依据锁定Element Plus2.13.6 `messageBox.ts` 的after-leave vanish→render(null)真实关闭链，
+使用Vue公开onVnodeUnmounted钩子而非Promise settle（其早于关闭动画）；原safe cancel焦点保持。
+actualSFC新三focus场景原实现红→修后单文件52/52，尚未用新build/browser验证修复；不为本点单独重建39275。
+核对时间ISO可读性随健康历史UI统一既有locale格式，datetime仍ISO，不另加日期库/测试平台。
+
+## P3-B 第一数据库接缝（开发中，不是完整健康交付）
+
+范围为P3-R01/R02与P3-04/05/06的基础：0019离线追加profile、委托、有限样本与容量单例；
+专用委托一SQL查权、真实authenticated配置/opt-in与审计事务、网络前后DB版本/授权fence、
+bounded容量/TTL与按当前app/site owner读历史。同步精确schema/index、最小grants、默认关闭、
+依赖DROP、整库snapshot/full-rowhash与离线restore/profile reset消费者。历史没有自动owner回填，
+旧app无profile/委托/样本；容量行仅离线迁移创建。后台HTTP/worker尚未接线，不宣称已采样。
+
+权限事实：新增四个明确health key，原read/credential/probe/connect/verify不隐含health授权；
+仅配置和schedule是真实authenticated服务方法，委托不接受actor/tenant/任意keys。
+此批无HTTP路由/DTO adapter、scheduler、网络请求或新主机权限。已有用户不自动获得新keys，
+需授权人员按其自身范围显式分配可授自定义角色；不得改P2三key离线计划偷偷扩权。
+若旧租户无人持有这些新key，需后继明确的operator health授权计划，当前无自动补权路径；
+此基础checkpoint尚不提供健康HTTP页面，不能声称旧owner已可启用健康。
+schema新增四表，不改0018及历史checksum。profile/委托runtime仅SIU，sample仅SID，容量仅SELECT
+及PG行锁必要UPDATE(id)；default-off基础角色四种访问仍全部拒绝，容量不允许INSERT/DELETE。
+
+存储只接收有限code/stage+UUID，UTC、HTTP status/latency、profile/routing修订与nullable健康，
+无URL/DNS/原异常/凭据。健康失败503仍reachable=true；unknown/stale/deferred不得生成失败样本。
+容量采用锁后的bounded COUNT，无counter漂移；TTL单次<=256、七天外读取即时过滤。
+DB attempt接口仍私有且未连接Module：只有补齐实际nonce/generation/admission的最终fence后
+才可成为网络采样出口，当前DB测试不能冒连接安全通过。业务proof不因health配置改变而撤销。
+恢复显式撤active/suspended监测委托并与原reset审计回滚；保留历史样本。
+
+实际SQLite新增红：站点停用后再启用，原委托恢复可用（明确返回nil），违反显式reoptin。
+修复仅原site变更治理事务撤该site委托，不改名时撤销、不另授权限；新启用需重新opt-in。
+另保0019未实现时容量表缺失的迁移红，不把未实现接口的编译拒绝当运行红。
+
+此批验证：原52项actualSFC/lint；Go1.27.2 `go test -race -count=1` 仅health/迁移/schema、
+受影响access旧语义；Python原delivery snapshot 7项。必要PG只用本任务新owned空Dataset，
+原budget-only先核>=5GiB/<=8GiB，复用受信完整b86 manifest仅作empty=true分配metadata，
+不执行其旧starterctl/binary/seed/migrate；测试当前源自行离线Install到独立schema。
+私有DSN仅env，固定命令health小集+最小grants；finally原destroyDataset精确核owner/label/OID/mount。
+不新release/fullverify/browser/native/CI，不触39275或任何oldhuman；失败先保原私有首错。
+实际绿/红、源diff与清理归属后续写本节/既有私有receipt，不把开发checks当完整验收。
+
+另两个真实窄红已收口：同profile旧版本的停监测请求原能撤较新opt-in，现在schedule与
+profile共用乐观version、同事务推进，不改变routing/business proof；stale返回409而不撤新委托。
+同owner有两个app时原委托Decision范围过宽；现在不暴露通用Decision/Principal，只提供
+精确绑定app、父site、profile的查询接缝，仍使用原单SQL live版本投影与逐键范围。
+final DB提交再次治理查权、依site/app/profile/delegation/capacity顺序锁定与比较；显示改名保有效，
+role ABA/撤销/profile或target变化均不提交旧异步结果。网络nonce/generation/admission尚未接线。
+
+开发结果：actualSFC52/52、受影响ESLint通过；Python snapshot7/7；SQLite race health store/
+独立TTL/全局与每app容量、审计/存储故障、旧access union/intersection及AuthorityVersion、
+默认关闭缺表运行、迁移与index权限负例均按各定向命令通过，非全backend/full。
+PG第一批真实health+最小grants+迁移通过（最后名额用两个独立连接），之后只对新发现
+schedule CAS/精确委托范围/最终DB fence做第二窄批，两批各自新owned空Dataset，均exit0且
+原destroyDataset核容器absence、OID/mount/owner后清理success；未重复原全局容量专项。
+普通证据在本任务reports/health-pg与health-pg-version-scope；私有原日志不export。
+这均为开发checkpoint证据，不冒final SHA/fullgate/真实WSS健康或体验修复通过；
+39275仍b86/Build45770不refresh，root体验UX1待后继同批真实页核验，其他human不动。

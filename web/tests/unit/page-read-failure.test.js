@@ -91,12 +91,12 @@ async function onboardingController(t) {
   const fixture = { status: { online: true, state: 'admitted', agentVersion: 4, approvalVersion: 7 }, allowed: new Set(['agents.verify', 'applications.diagnostics']), calls: [], emitted: [] }
   const props = vue.reactive({ setup: { setup: { id: 'setup' }, agent: { id: 'agent' }, site: { id: 'site' }, application: { id: 'app', siteId: 'site', routingRevision: 2 } }, blocked: false })
   const scope = vue.effectScope(), controller = {}, epochs = vue.reactive({ sessionEpoch: 0, viewEpoch: 0 })
-  const context = { ...vue, epochs, defineProps: () => props, defineEmits: () => (key, value) => fixture.emitted.push({ key, value }), defineExpose: () => {}, useId: () => 'unit-onboarding', useModalPause: () => {}, onMounted: () => {}, onBeforeUnmount: () => {}, usePageLoader: () => {}, usePageContext: () => ({ tenant: vue.ref('alpha'), principal: vue.ref('user'), available: vue.ref(true) }),
+  const context = { ...vue, epochs, defineProps: () => props, defineEmits: () => (key, value) => fixture.emitted.push({ key, value }), defineExpose: () => {}, useId: () => 'unit-onboarding', useModalPause: () => {}, onMounted: () => {}, onBeforeUnmount: fn => { fixture.unmount = fn }, usePageLoader: () => {}, usePageContext: () => ({ tenant: vue.ref('alpha'), principal: vue.ref('user'), available: vue.ref(true) }),
     session: { capture: () => ({ sessionEpoch: epochs.sessionEpoch, viewEpoch: epochs.viewEpoch }), current: value => value.sessionEpoch === epochs.sessionEpoch && value.viewEpoch === epochs.viewEpoch }, canAct: (_module, key) => fixture.allowed.has(key), AbortController, clearTimeout, setTimeout, URL, Blob, document: { createElement: () => ({ click() {} }) },
     confirmAction: async (...args) => { fixture.confirmations ??= []; fixture.confirmations.push(args); if (fixture.confirmBarrier) await fixture.confirmBarrier; if (fixture.confirmRejected) throw 'cancel' }, discardOptions: value => value, unapproveAgent: async (_tenant, id, version, signal) => { fixture.calls.push('unapprove:' + id + ':' + version); fixture.unapproveSignal = signal; if (fixture.unapproveError) throw fixture.unapproveError; fixture.status = { ...fixture.status, state: 'pending', approvalVersion: version + 1 }; if (fixture.afterUnapprove) fixture.afterUnapprove() },
     agentStatus: async () => { fixture.calls.push('status'); if (fixture.readError) throw fixture.readError; if (fixture.readBarrier) { fixture.readEntered?.resolve(); await fixture.readBarrier } return { data: { ...fixture.status } } }, registrationStatus: async () => ({ data: { state: 'issued', agentVersion: 5, generation: 2 } }), agentPreparation: async () => { fixture.calls.push('preparation'); if (fixture.preparationError) throw fixture.preparationError; throw Error('unexpected artifact requirement') },
     verifyAgent: async (_tenant, _id, input) => { fixture.calls.push('verify'); if (fixture.verifyBarrier) { fixture.verifyEntered?.resolve(); await fixture.verifyBarrier } return { data: { agentVersion: input.agentVersion, approvalVersion: fixture.status.approvalVersion, state: 'admitted', ...fixture.verification } } }, diagnoseApplication: async (_tenant, id) => { fixture.calls.push('diagnose:' + id); return { data: { reachable: true } } }, getApplication: async (_tenant, id) => { fixture.calls.push('application:' + id); if (fixture.failureApplication?.id === id) return { data: fixture.failureApplication }; throw Error('not currently visible') }, errorText: () => 'finite failure', controller }
-  scope.run(() => vm.runInNewContext(setup + '\nObject.assign(controller,{ refresh, recover, verify, diagnose, action, cancelOperation, changeStep, showOverview, showMaintenance: typeof showMaintenance === "undefined" ? undefined : showMaintenance, unapprove: typeof unapprove === "undefined" ? undefined : unapprove, statusCheckedAt: typeof statusCheckedAt === "undefined" ? undefined : statusCheckedAt, confirmingMaintenance: typeof confirmingMaintenance === "undefined" ? undefined : confirmingMaintenance, status, statusReady, panel, step, admitted, summary, targetFact, targetObservation, cidr, localPrepared, unknown, busy, message, error, diagnosticTarget, verification, stateText, currentStatus: typeof currentStatus === "undefined" ? undefined : currentStatus });', context))
+  scope.run(() => vm.runInNewContext(setup + '\nObject.assign(controller,{ refresh, recover, verify, diagnose, action, cancelOperation, changeStep, showOverview, showMaintenance: typeof showMaintenance === "undefined" ? undefined : showMaintenance, unapprove: typeof unapprove === "undefined" ? undefined : unapprove, statusCheckedAt: typeof statusCheckedAt === "undefined" ? undefined : statusCheckedAt, confirmingMaintenance: typeof confirmingMaintenance === "undefined" ? undefined : confirmingMaintenance, maintenanceHeading, status, statusReady, panel, step, admitted, summary, targetFact, targetObservation, cidr, localPrepared, unknown, busy, message, error, diagnosticTarget, verification, stateText, currentStatus: typeof currentStatus === "undefined" ? undefined : currentStatus });', context))
   t.after(() => scope.stop())
   return { fixture, props, c: controller, vue, epochs }
 }
@@ -506,4 +506,42 @@ test('maintenance failed reconciliation keeps unknown and the original single mu
   fixture.readError = Error('private read error'); await c.recover()
   assert.equal(c.unknown.value, 'unapprove'); assert.equal(c.admitted.value, false)
   assert.equal(c.busy.value, false); assert.equal(fixture.calls.filter(x => x.startsWith('unapprove:')).length, 1)
+})
+
+
+test('maintenance cancellation returns focus only at the confirmation vnode unmount boundary', async t => {
+  const { c, fixture } = await onboardingController(t)
+  fixture.allowed.add('agents.unapprove'); fixture.confirmRejected = true
+  await c.refresh(); await c.showMaintenance()
+  let focused = 0; const invoker = { isConnected: true, disabled: false, focus: () => focused++ }
+  await c.unapprove({ currentTarget: invoker })
+  assert.equal(focused, 0, 'the closing focus trap still owns focus before unmount')
+  fixture.confirmations[0][2].onVnodeUnmounted()
+  assert.equal(focused, 1); assert.equal(fixture.calls.some(x => x.startsWith('unapprove:')), false)
+})
+test('maintenance late close never pulls focus across a session, selection, panel or unmount boundary', async t => {
+  for (const boundary of ['epoch', 'selection', 'panel', 'unmounted']) {
+    const { c, fixture, epochs, props } = await onboardingController(t)
+    fixture.allowed.add('agents.unapprove'); fixture.confirmRejected = true
+    await c.refresh(); await c.showMaintenance()
+    let focused = 0; const invoker = { isConnected: true, disabled: false, focus: () => focused++ }
+    await c.unapprove({ currentTarget: invoker })
+    if (boundary === 'epoch') epochs.viewEpoch++
+    else if (boundary === 'selection') props.setup.application.routingRevision++
+    else if (boundary === 'panel') await c.showOverview()
+    else fixture.unmount()
+    fixture.confirmations[0][2].onVnodeUnmounted()
+    assert.equal(focused, 0, boundary)
+  }
+})
+test('maintenance successful confirmation returns focus to the current maintenance result', async t => {
+  const { c, fixture } = await onboardingController(t)
+  fixture.allowed.add('agents.unapprove'); await c.refresh(); await c.showMaintenance()
+  let invokerFocus = 0, resultFocus = 0
+  const invoker = { isConnected: true, disabled: false, focus: () => invokerFocus++ }
+  c.maintenanceHeading.value = { focus: () => resultFocus++ }
+  await c.unapprove({ currentTarget: invoker })
+  fixture.confirmations[0][2].onVnodeUnmounted()
+  assert.equal(resultFocus, 1); assert.equal(invokerFocus, 0)
+  assert.equal(c.status.value.state, 'pending')
 })

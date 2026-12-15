@@ -60,6 +60,18 @@ func (g *Guard) AuthorizeAll(ctx context.Context, tenant string, required []stri
 	if tenant != "" && !ValidTenant(tenant) || len(required) == 0 {
 		return Decision{}, ErrInvalid
 	}
+	specs, err := g.permissionSpecs(required)
+	if err != nil {
+		return Decision{}, err
+	}
+	rows, err := identitystore.Snapshot(ctx, g.db, account, tenant, required)
+	if err != nil {
+		return Decision{}, ErrUnavailable
+	}
+	return decisionFromSnapshot(p.Subject, tenant, required, specs, rows)
+}
+
+func (g *Guard) permissionSpecs(required []string) (map[string]Permission, error) {
 	specs := map[string]Permission{}
 	for _, key := range required {
 		for _, permission := range g.spec.Permissions {
@@ -69,13 +81,15 @@ func (g *Guard) AuthorizeAll(ctx context.Context, tenant string, required []stri
 			}
 		}
 		if _, ok := specs[key]; !ok {
-			return Decision{}, ErrInvalid
+			return nil, ErrInvalid
 		}
 	}
-	rows, err := identitystore.Snapshot(ctx, g.db, account, tenant, required)
-	if err != nil {
-		return Decision{}, ErrUnavailable
-	}
+	return specs, nil
+}
+
+// Pure projection shared by authenticated requests and the narrowly qualified
+// persisted health-delegation query. No account/tenant lookup or impersonation.
+func decisionFromSnapshot(subject, tenant string, required []string, specs map[string]Permission, rows []identitystore.PermissionRow) (Decision, error) {
 	if len(rows) == 0 || rows[0].Live != 1 {
 		return Decision{}, identity.ErrUnauthenticated
 	}
@@ -117,5 +131,5 @@ func (g *Guard) AuthorizeAll(ctx context.Context, tenant string, required []stri
 		scope = "platform"
 	}
 	version, versionError := snapshotAuthority(rows, required)
-	return Decision{subject: p.Subject, tenant: tenant, dataRange: scope, keys: append([]string(nil), required...), authorityVersion: version, authorityError: versionError}, nil
+	return Decision{subject: subject, tenant: tenant, dataRange: scope, keys: append([]string(nil), required...), authorityVersion: version, authorityError: versionError}, nil
 }

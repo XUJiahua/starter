@@ -180,14 +180,22 @@ async function recover() {
   if (mounted && session.current(own.stamp) && !unknown.value) await refresh()
 }
 function cancelOperation() { if (!operation) return; if (operation.mutation) unknown.value = operation.confirmed ? `${operation.mutation}-status` : operation.mutation; operation.abort.abort(); message.value = operation.confirmed ? '操作结果已返回；已取消后续读取，请核对当前连接状态。不会再次提交原操作。' : operation.mutation ? '已取消等待；操作可能已经提交，请核对状态。' : '已取消下载或读取；不会提交写入。' }
-async function unapprove() {
+async function unapprove(event) {
   if (!usable.value || busy.value || reading.value || unknown.value || confirmingMaintenance.value || !currentStatus.value || !status.value.approvalVersion || !can('agents', 'unapprove', props.setup.agent)) return
   const stamp = session.capture(), version = status.value.approvalVersion, agent = props.setup.agent.id
   const selection = () => JSON.stringify([props.setup.setup.id, props.setup.site.id, props.setup.agent.id, props.setup.application.id, props.setup.application.routingRevision])
-  const selected = selection()
+  const selected = selection(), invoker = event?.currentTarget
+  let confirmed = false
   confirmingMaintenance.value = true
   try {
-    await confirmAction(`撤销 ${props.setup.site.title} 的设备 ${props.setup.agent.title} 准入，将中断此站点全部启用应用的访问与活动流。保留注册凭据；重新指定验证后才能恢复。`, '撤销此设备准入？', discardOptions({ confirmButtonText: '撤销此设备准入', cancelButtonText: '保留准入' }))
+    await confirmAction(`撤销 ${props.setup.site.title} 的设备 ${props.setup.agent.title} 准入，将中断此站点全部启用应用的访问与活动流。保留注册凭据；重新指定验证后才能恢复。`, '撤销此设备准入？', discardOptions({ confirmButtonText: '撤销此设备准入', cancelButtonText: '保留准入', onVnodeUnmounted: () => {
+      // The MessageBox promise settles before its leave transition releases
+      // the focus trap. Vue's vnode unmount is the actual closed boundary.
+      if (!mounted || !session.current(stamp) || !available.value || panel.value !== 'maintenance' || selection() !== selected) return
+      if (confirmed || !invoker?.isConnected || invoker.disabled) maintenanceHeading.value?.focus()
+      else invoker.focus()
+    } }))
+    confirmed = true
     if (!mounted || !session.current(stamp) || selection() !== selected || !currentStatus.value || status.value.approvalVersion !== version || !can('agents', 'unapprove', props.setup.agent)) return
     await action(signal => unapproveAgent(tenant.value, agent, version, signal), async (_, own) => {
       own.confirmed = true; statusReady.value = false; unknown.value = 'unapprove-status'
