@@ -429,3 +429,44 @@ build、fixture/Docker、人验preview、browser、native、fullverify、CI或pu
 release/新owned真实预览供体验owner/root走配置→检查→历史→改profile及UX1焦点。
 当前没有新Build/浏览器证明，不声明自动监测、原生升级、完整P3或最终gate已通过；
 catalog/journal双真实Build/native proof及既有manager生命周期仍后续独立范围。
+
+
+#### 89cdd384 健康页独立增量review反馈与修复范围
+
+原10fb..89两轴尚未通过：Standards2 P2/Spec2 P2、重叠1、共3项，后端当前无新finding。
+仅修HealthPanel+现有actualSFC Promise barrier回归：
+1. 明确4xx拒绝与无响应/5xx未知分开；400保输入可改正、403显示权限拒绝，409显式读取
+   当前版本并保留草稿比较；check-only确定409不借history/configure权恢复，真正unknown仍
+   保既有只读/交接合同。save/check/schedule并查，后继只读失败不反称已确认POST未提交。
+2. blocked不启动读；读状态仅当前read owner释放，adopt仍完整session/view/active/blocked
+   fence。blocked解除可重新读，不允许旧响应解新read锁或回填旧视图。
+3. 仅健康check捕获connectionStamp并拒迟到发布；配置save/schedule不因纯连接变化丢确认。
+   不加API/nonce暴露，不自动重放，不扩大授权/通用恢复接口。
+schema/权限/后端/资源预算变更均0，原core11/OIDC9/180s/2s/真实错误不减。
+本批只Node、eslint、SFC与diff/消费者检查；不重跑Go18/PG/容量/build/browser/CI/preview。
+原两轴实际Node62/62+lint；Standards Go18、Spec Go15（均Go1.27.2 race/count1/noPG/noncache），
+原CSS2仅实施者，不强合分母。root已精确移除自己的detached89审查树及其只读依赖symlink，
+不计实施者cleanup。保留本89 review blocked历史；修复仅89..后继供原两轴微复核。
+所有human/P1/39275仍原b86；focusUX1与新健康体验尚未browser，修复收敛前不构建新预览。
+
+
+本批修复收敛：三类入口共用本页有限错误分类，无响应/5xx才unknown；明确400/403保持
+可纠正输入，409保冲突直到显式GET。配置草稿与当前服务器值并列比较，用户明确“在当前版本上
+继续编辑”才更新baseline版本，字段原值保留且不写；check-only确定409无需history/configure。
+确认过的schedule POST后续GET失败单列schedule-read，不误说原写被拒；真正unknown检查无
+history仍交接/只读核对，不加万能恢复通道或自动重放。
+blocked/非活动不启动load；finally只当前read序号+AbortController释放reading，adopt仍完整
+active/session/scope/blocked fence。解除blocked只读恢复，旧read不解新锁；recover也钉住
+自己的读取序号。新health check捕获connectionStamp，发生过变化即标该操作失效，A→B→A也
+不能复活旧payload；只此check有连接依赖，独立save/schedule确认不丢。没有更改服务API/nonce暴露。
+
+实际原SFC+Promise barriers先红：33个Node计数中12失败（含子测试，8个顶层失败），分别
+触发确定4xx、blocked/非活动锁及旧连接绿色回挂等；随后最终组合89/89通过，口径为原52
+顶层+health23顶层+14子测试=89，非core/browser分母。原10个health测试保留并按明确比较/
+schedule-read语义增强；新增13顶层覆盖400纠正、三入口400/403、check/schedule仅本权409、
+失败/迟到读取、blocked前中后/旧owner、非活动视图、connection ABA、新检查、纯连接独立写、
+network/5xx unknown与已确认POST后读取403；并核重读期间新输入仍保留。
+一次新增测试括号语法错误为测试未执行的准备红，单列保留，不当产品复现。
+相关eslint exit0、HealthPanel真实compiler-sfc parse/compileScript/compileTemplate通过，diff检查0。
+未动后端/DDL/keys/budget/driver等待，没有Go/PG/CSS重跑/build/browser/CI/新资源；原所有human
+仍原Source。此为实施者受影响回归，不自行关闭独立review或体验pending；固定后仅89..新源复核。
