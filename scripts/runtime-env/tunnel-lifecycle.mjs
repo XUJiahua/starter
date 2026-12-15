@@ -42,17 +42,37 @@ export function assertTunnelCandidate(d,candidate){
  const recipes=[...tunnelFixtureFiles,'contracts/advanced/tunnel.json','scripts/runtime-env/tunnel-profile.mjs','scripts/runtime-env/tunnel-identity.mjs','scripts/runtime-env/tunnel-environment.mjs','scripts/runtime-env/tunnel-resources.mjs','scripts/runtime-env/tunnel-materials.mjs','scripts/runtime-env/tunnel-mounts.mjs','scripts/runtime-env/tunnel-lifecycle.mjs']
  for(const path of recipes){const from=anchor.source.files.find(f=>f.path===path),to=candidate.source.files.find(f=>f.path===path);if(!from||!to||from.sha256!==to.sha256||from.mode!==to.mode)fail('new-allocation-required: finite fixture/recipe source changed')}
 }
+// The release inventories both dialects and retained historical SQL. Only the
+// current PostgreSQL lineage selected by migrate.walkCurrent can be applied.
+function expectedPostgresLedger(inventory){
+ if(!inventory||typeof inventory!=='object'||Array.isArray(inventory))fail('invalid migration release inventory')
+ const expected=new Map()
+ for(const [name,checksum]of Object.entries(inventory)){
+  if(typeof checksum!=='string'||!/^[a-f0-9]{64}$/.test(checksum))fail('invalid migration release checksum')
+  if(name==='v2/0001_accounts_sqlite.sql'||name==='0004_platform_admin.sql')continue
+  if(name!=='v2/0001_accounts_postgres.sql'&&!/^[a-z0-9_]+\.sql$/.test(name))fail('noncanonical PostgreSQL migration inventory path')
+  expected.set('sql/'+name,checksum)
+ }
+ if(!expected.has('sql/v2/0001_accounts_postgres.sql'))fail('PostgreSQL migration baseline missing')
+ if(expected.size>256)fail('finite retained ledger exceeded')
+ return expected
+}
 export async function liveTunnelDatabases(resources,d,config,build){
- const results={}
+ const expected=expectedPostgresLedger(build.manifest.migrations),results={}
  for(const key of ['control','a','b']){
   const db=config.databases[key],ref=d.tunnel.containers.find(r=>r.key==='pg-'+key)
   if(!ref||ref.id!==db.containerId)fail('retained database resource mismatch')
   const sql=async(input,database='postgres')=>(await resources.exec(ref,['psql','-X','-U','operator','-d',database,'-At','-v','ON_ERROR_STOP=1'],{input})).toString()
   if((await sql('SELECT system_identifier FROM pg_control_system();')).trim()!==db.systemIdentifier||await sql("SELECT datname||':'||oid FROM pg_database WHERE datname='business' UNION ALL SELECT rolname||':'||oid FROM pg_roles WHERE rolname IN ('owner','app') ORDER BY 1;")!==db.objectIdentity)fail('retained database cluster/OID changed')
-  const rows=(await sql("SELECT version||':'||checksum FROM starter_v2_schema_migrations ORDER BY version LIMIT 257;",'business')).trim().split('\n'),migrations={}
+  const raw=await sql("SELECT version||':'||checksum FROM starter_v2_schema_migrations ORDER BY version LIMIT 257;",'business'),rows=raw===''?[]:(raw.endsWith('\n')?raw.slice(0,-1):raw).split('\n'),seen=new Set(),migrations={}
   if(rows.length>256)fail('finite retained ledger exceeded')
-  for(const row of rows){const [version,checksum,...extra]=row.split(':');if(extra.length||!/^sql\/[a-z0-9_]+\.sql$/.test(version)||!/^([a-f0-9]{64})$/.test(checksum)||migrations[version])fail('invalid retained ledger');migrations[version.slice(4)]=checksum}
-  if(!exact(migrations,build.manifest.migrations))fail('needs-offline-plan: actual retained ledger differs')
+  for(const row of rows){
+   const [version,checksum,...extra]=row.split(':')
+   if(extra.length||seen.has(version)||!expected.has(version)||!/^[a-f0-9]{64}$/.test(checksum))fail('invalid retained ledger')
+   if(checksum!==expected.get(version))fail('needs-offline-plan: actual retained ledger differs')
+   seen.add(version);migrations[version.slice(4)]=checksum
+  }
+  if(seen.size!==expected.size)fail('needs-offline-plan: actual retained ledger differs')
   let statements=["has_schema_privilege('app','public','USAGE')","has_database_privilege('app','business','CONNECT')"]
   for(const name of grantFiles(key)){
    const text=await fs.readFile(releasePath(build,name),'utf8')

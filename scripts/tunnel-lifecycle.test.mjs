@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
+import {fileURLToPath} from 'node:url'
 import {hash,write,uuid} from './runtime-env/core.mjs'
 import {fixtureOwner} from './runtime-env/tunnel-identity.mjs'
 import {TunnelMaterials,readTunnelPrivate} from './runtime-env/tunnel-materials.mjs'
@@ -55,14 +56,14 @@ test('candidate refuses ledger/grants/recipe changes before any stop or manager 
 })
 test('three actual PG identities, ledgers and minimum privileges are checked independently',async t=>{
  const root=await directory(t),files=['runtime-grants.sql','tunnel-grants.sql'];for(const name of files)await fs.copyFile(new URL('../deploy/starter/'+name,import.meta.url),join(root,name))
- const build={releaseDirectory:root,manifest:{migrations:{'0001_projects.sql':hash('migration')}}},config={databases:{}},d={tunnel:{containers:[]}},calls=[]
+ const build={releaseDirectory:root,manifest:{migrations:{'0001_projects.sql':hash('migration'),'v2/0001_accounts_postgres.sql':hash('pg-baseline')}}},config={databases:{}},d={tunnel:{containers:[]}},calls=[]
  for(const key of ['control','a','b']){const id=hash(key);config.databases[key]={containerId:id,systemIdentifier:'system-'+key,objectIdentity:'business:'+key+'\n'};d.tunnel.containers.push({key:'pg-'+key,id})}
  let bad=null
  const resources={exec:async(ref,args,{input})=>{
   const key=ref.key.slice(3);calls.push({key,input})
   if(input.includes('pg_control_system'))return Buffer.from(bad===key?'foreign':'system-'+key+'\n')
   if(input.includes('UNION ALL'))return Buffer.from(config.databases[key].objectIdentity)
-  if(input.startsWith("SELECT version||':'||checksum"))return Buffer.from('sql/0001_projects.sql:'+hash('migration')+'\n')
+  if(input.startsWith("SELECT version||':'||checksum"))return Buffer.from('sql/0001_projects.sql:'+hash('migration')+'\nsql/v2/0001_accounts_postgres.sql:'+hash('pg-baseline')+'\n')
   return Buffer.from('true\n')
  }}
  const proof=await liveTunnelDatabases(resources,d,config,build);assert.deepEqual(Object.keys(proof),['control','a','b'])
@@ -114,7 +115,7 @@ async function lifecycleFixture(t){
   for(const name of ['runtime-grants.sql','tunnel-grants.sql'])bytes[name]=await fs.readFile(new URL('../deploy/starter/'+name,import.meta.url),'utf8')
   await fs.mkdir(dir,{mode:0o700});const modes={},digests={}
   for(const [name,raw]of Object.entries(bytes)){modes[name]=['starterd','starterctl','starteredge','tunnel-fixture'].includes(name)?0o755:0o644;await fs.writeFile(join(dir,name),raw,{mode:modes[name]});await fs.chmod(join(dir,name),modes[name]);digests[name]=hash(raw)}
-  await write(join(dir,'manifest.json'),{format:'starter-release/v1',buildId,sourceHash:source.sourceHash,revision:source.commit,sourceDateEpoch:1,files:digests,modes,migrations:{'0001_projects.sql':hash('migration')},toolchain:{go:'go version go1.27.2 linux/amd64'}})
+  await write(join(dir,'manifest.json'),{format:'starter-release/v1',buildId,sourceHash:source.sourceHash,revision:source.commit,sourceDateEpoch:1,files:digests,modes,migrations:{'0001_projects.sql':hash('migration'),'v2/0001_accounts_postgres.sql':hash('pg-baseline')},toolchain:{go:'go version go1.27.2 linux/amd64'}})
   return loadArtifact(join(dir,'manifest.json'))
  }
  const A=await artifact(),B=await artifact(),C=await artifact(),profile=tunnelProfile('tunnel'),d={root,worktree:root,instanceId:uuid(),allocationId:uuid(),managerId:uuid(),task:'unit',targetKind:'tunnel-topology',mode:'test',fixture:profile.fixture,state:'ready',slot:40001,build:A,source:A.source,readiness:{local:'ready'},dataset:{datasetId:uuid()},tunnel:{authentication:'local',identityProof:{authentication:'local'},runtimeOwner:fixtureOwner(),origins:{control:'https://control.tunnel.test:8443'},images:{postgres:{reference:'fixed-unit-image'}},networks:['control','public','edge-a','edge-b','egress-a','egress-b'].map(key=>({key,id:hash(key)})),containers:[],preflights:[]}},states=new Map(),events=[],snapshots=[],fault={candidate:false,rollback:false,static:false}
@@ -147,7 +148,7 @@ async function lifecycleFixture(t){
    if(input.includes('pg_control_system'))return Buffer.from(config.databases[ref.key.slice(3)].systemIdentifier+'\n')
    if(input.startsWith("SELECT a.generation||':'||a.credential_hash")){for(const key of ['agent-a','agent-b']){try{const c=JSON.parse(await fs.readFile(join(root,'private/tunnel-data',key,'credential.json')));if(input.includes(c.agentId))return Buffer.from(c.generation+':'+hash('starter-tunnel/1\0device\0'+c.secret)+'\n')}catch{/* Unregistered peer has no credential in this domain stub. */}}return Buffer.from('')}
    if(input.includes('UNION ALL'))return Buffer.from(config.databases[ref.key.slice(3)].objectIdentity)
-   if(input.startsWith("SELECT version||':'||checksum"))return Buffer.from('sql/0001_projects.sql:'+hash('migration')+'\n')
+   if(input.startsWith("SELECT version||':'||checksum"))return Buffer.from('sql/0001_projects.sql:'+hash('migration')+'\nsql/v2/0001_accounts_postgres.sql:'+hash('pg-baseline')+'\n')
    return Buffer.from('true\n')
   }
   if(args[0]==='wget'){const b=d.tunnel.componentBuilds[ref.key];events.push('source:'+ref.key);return Buffer.from(JSON.stringify({instanceId:d.instanceId,buildId:b.buildId,sourceHash:b.source.sourceHash,revision:b.source.commit,assetManifestHash:b.manifest.files['assets.json']}))}
@@ -246,4 +247,79 @@ test('rollback reload rejects self-consistent changed old artifact or inventory 
   await assert.rejects(rollbackTunnelRefresh(f.manager,f.d,operationId),/rollback Build identity changed/)
   assert.equal(f.events.length,events);assert.equal(f.snapshots.length,saves);assert.deepEqual(f.d.tunnel.containers.map(r=>r.id),inventory)
  })
+})
+
+// Independent expected input: reproduce the release's recursive SQL inventory
+// and Go walkCurrent's filesystem selection, not the consumer's new projector.
+async function checkoutPGLedger(){
+ const root=new URL('../server/internal/starter/migrate/sql/',import.meta.url),migrations={}
+ const inventory=async(directory,prefix='')=>{for(const entry of await fs.readdir(directory,{withFileTypes:true})){const name=prefix+entry.name,url=new URL(entry.name+(entry.isDirectory()?'/':''),directory);if(entry.isDirectory())await inventory(url,name+'/');else if(entry.isFile()&&entry.name.endsWith('.sql'))migrations[name]=hash(await fs.readFile(url))}}
+ await inventory(root)
+ const flat=(await fs.readdir(root,{withFileTypes:true})).filter(e=>e.isFile()&&e.name.endsWith('.sql')&&e.name!=='0004_platform_admin.sql').map(e=>e.name)
+ const selected=['v2/0001_accounts_postgres.sql',...flat].sort(),rows=[]
+ for(const name of selected)rows.push('sql/'+name+':'+hash(await fs.readFile(new URL(name,root))))
+ const config={databases:{}},d={tunnel:{containers:[]}},calls=[],ledger={}
+ for(const key of ['control','a','b']){const id=hash('checkout-pg-'+key);config.databases[key]={containerId:id,systemIdentifier:'system-'+key,objectIdentity:'business:'+key+'\n'};d.tunnel.containers.push({key:'pg-'+key,id});ledger[key]=[...rows]}
+ const resources={exec:async(ref,args,{input})=>{
+  const key=ref.key.slice(3);calls.push({key,input})
+  if(input.includes('pg_control_system'))return Buffer.from(config.databases[key].systemIdentifier+'\n')
+  if(input.includes('UNION ALL'))return Buffer.from(config.databases[key].objectIdentity)
+  if(input.startsWith("SELECT version||':'||checksum"))return Buffer.from(ledger[key].join('\n')+'\n')
+  return Buffer.from('true\n')
+ }}
+ return {build:{releaseDirectory:fileURLToPath(new URL('../deploy/starter/',import.meta.url)),manifest:{migrations}},config,d,resources,ledger,calls,rows}
+}
+
+test('canonical checkout PostgreSQL lineage accepts its v2 baseline and all applied checksums on three databases',async()=>{
+ const f=await checkoutPGLedger(),proof=await liveTunnelDatabases(f.resources,f.d,f.config,f.build)
+ assert.deepEqual(Object.keys(proof),['control','a','b'])
+ assert.ok(f.rows.some(r=>r.startsWith('sql/v2/0001_accounts_postgres.sql:')))
+ assert.ok(Object.hasOwn(f.build.manifest.migrations,'v2/0001_accounts_sqlite.sql'))
+ assert.ok(Object.hasOwn(f.build.manifest.migrations,'0004_platform_admin.sql'))
+ for(const key of ['control','a','b']){assert.equal(proof[key].grantsChecked,true);assert.ok(f.calls.some(c=>c.key===key&&c.input.includes('has_schema_privilege')))}
+})
+
+test('canonical PostgreSQL ledger is closed against wrong lineage duplicate missing and damaged rows in any database',async t=>{
+ for(const key of ['control','a','b'])for(const kind of ['sqlite','legacy','unknown','nested','duplicate','missing','bad-checksum','mismatch'])await t.test(key+'/'+kind,async()=>{
+  const f=await checkoutPGLedger(),rows=f.ledger[key],first=rows[0]
+  if(kind==='sqlite')rows.push('sql/v2/0001_accounts_sqlite.sql:'+f.build.manifest.migrations['v2/0001_accounts_sqlite.sql'])
+  if(kind==='legacy')rows.push('sql/0004_platform_admin.sql:'+f.build.manifest.migrations['0004_platform_admin.sql'])
+  if(kind==='unknown')rows.push('sql/9999_unknown.sql:'+hash('unknown'))
+  if(kind==='nested')rows.push('sql/v2/9999_unknown.sql:'+hash('unknown'))
+  if(kind==='duplicate')rows.push(first)
+  if(kind==='missing')rows.pop()
+  if(kind==='bad-checksum')rows[0]=first.split(':')[0]+':not-a-sha'
+  if(kind==='mismatch')rows[0]=first.split(':')[0]+':'+hash('different migration bytes')
+  await assert.rejects(liveTunnelDatabases(f.resources,f.d,f.config,f.build),/retained ledger/)
+  assert.ok(f.calls.some(c=>c.key===key&&c.input.startsWith("SELECT version||':'||checksum")))
+  assert.ok(f.calls.every(c=>!/^\s*(CREATE|GRANT|ALTER|DROP|UPDATE|INSERT|DELETE)/i.test(c.input)))
+ })
+ for(const kind of ['dot-segment','leading-space','trailing-space'])await t.test(kind,async()=>{
+  const f=await checkoutPGLedger()
+  if(kind==='dot-segment')f.ledger.control.push('sql/v2/../0001_projects.sql:'+f.build.manifest.migrations['0001_projects.sql'])
+  if(kind==='leading-space')f.ledger.control[0]=' '+f.ledger.control[0]
+  if(kind==='trailing-space')f.ledger.control[f.ledger.control.length-1]+=' '
+  await assert.rejects(liveTunnelDatabases(f.resources,f.d,f.config,f.build),/invalid retained ledger/)
+ })
+})
+
+test('noncanonical release migration inventory or missing PG baseline refuses before any DB read',async t=>{
+ for(const kind of ['missing-pg','unknown-v2','traversal','double-prefix','bad-checksum','array-checksum'])await t.test(kind,async()=>{
+  const f=await checkoutPGLedger(),m=f.build.manifest.migrations
+  if(kind==='missing-pg')delete m['v2/0001_accounts_postgres.sql']
+  if(kind==='unknown-v2')m['v2/0001_accounts_mysql.sql']=hash('unknown dialect')
+  if(kind==='traversal')m['../0001_projects.sql']=m['0001_projects.sql']
+  if(kind==='double-prefix')m['sql/0001_projects.sql']=m['0001_projects.sql']
+  if(kind==='bad-checksum')m['0001_projects.sql']='invalid'
+  if(kind==='array-checksum')m['0001_projects.sql']=[m['0001_projects.sql']]
+  await assert.rejects(liveTunnelDatabases(f.resources,f.d,f.config,f.build),/migration (?:inventory|baseline|release checksum)/)
+  assert.equal(f.calls.length,0)
+ })
+})
+
+test('canonical appended migration is not rejected by a hardcoded original inventory count',async()=>{
+ const f=await checkoutPGLedger(),name='9998_additive_example.sql',checksum=hash('owned test append-only migration metadata')
+ f.build.manifest.migrations[name]=checksum
+ for(const key of ['control','a','b'])f.ledger[key].push('sql/'+name+':'+checksum)
+ assert.deepEqual(Object.keys(await liveTunnelDatabases(f.resources,f.d,f.config,f.build)),['control','a','b'])
 })

@@ -1525,3 +1525,51 @@ runtime首错。所有fixture只是JSON/ownedIO/域方法stub，不执行待检b
 本批仅受影响Node小集、3mjs syntax/flat ESLint与diff；0managedbuild/PG/Docker/browser/
 资源/budget/native/full/CI/push，原human/P1/父dirty不动。固定8ef..修复交findingowner+
 Standards微核后，才唯一new-owned真实生命周期，不再早审不变设计或扩新功能。
+
+### P3-D PG applied-lineage consumer 修复
+
+原唯一e12运行初次up在liveTunnelDatabases报invalid retained ledger；14实际容器启动/
+browser PID ready已取，browser driver/login/seed/维护动作0，原finally与窄标签复核无剩余
+容器/network，不能归环境原因或算业务browser失败。两真实同源e12制品A8634d3d7/Bf179e53e
+与Source40ca50de保持immutable，本轮终态SHA627e66a0...及原Error/cleanup各自归属保留。
+
+scope仅同一Node consumer的PG canonical expected lineage与解析closed checks、现有测试。
+权限/API/schema/grants/超时/预算0变更；不自动SQL/seed/migrate，原三actualDB systemID/OID/
+最小grants保留。PGLEDGER01 从完整已Load manifest确认唯一v2 postgres baseline+全部flat
+SQL（除0004）；sqlite/legacy仅发行库存，禁止applied；无21/23数目硬编码阻追加迁移。
+PGLEDGER02 checksum逐项、seenSet拒duplicate、最终seen==expected；未知/非canonical路径/
+错误dialect/legacy/缺失/坏checksum/不匹配拒。PGLEDGER03 三DB均消费新谱系、任一DB坏拒；
+保持256行有限预算。测试接缝已由本条用户明确确认：原liveTunnelDatabases完整读/解析路径。
+
+先保留A/B完整manifest/source与其真实迁移文件，按Go walkCurrent已核选择独立构造合法PG
+ledger，只是metadata+SQL应答stub，非恢复已丢原SQLrows/非PG实测。提交测试从checkout
+真实migrate文件及原发行rglob元数据算法构造，无/tmp专属路径、不以新parser造自身expected。
+仅新+受影响Node小集、syntax/lint/diff；0Go/ELF/预算/build/PG/Docker/browser/CI/新资源。
+原e12 actual红不重写、不启动第二fixture。固定小patch后仅此缺口源码微核。
+
+本轮便宜反馈：保留的两份真实e12 A/B分别经原loadArtifact加载，按各自保留Source迁移
+文件独立构造Go walkCurrent的PG合法谱系，原consumer均invalid retained ledger实红；修后
+同两个输入、同读取/解析函数control/a/b均绿。提交的checkout可移植正例也先红后绿，原
+发行递归SQL库存算法与Go filesystem筛选独立于新consumer，不伪称旧runtime rows已恢复。
+新consumer对完整manifest先确认合法checksum/finite路径、唯一postgres baseline，再逐库
+按原SQL读取有限257行；只去psql单个末尾换行而不trim任意空白，seenSet全version去重、
+逐项checksum和最终size/membership闭包。原256行上限保留；无总数21/23硬编码。
+
+新4顶层33子项+受影响原三库/重复生命周期2顶层，定向6顶层33子项TAP39绿，0skip/cancel；
+其它原项未选不计。负例覆盖三个库任意一个sqlite/legacy/unknown/nested/duplicate/missing/
+badSHA/mismatch、点段/空白，及发行库存坏路径/坏类型/缺baseline；canonical追加项正例
+确认不会因原库存总数拒绝。旧人工最小stub补postgres baseline，不删除任何原断言。
+这仍只是Node consumer/metadata/SQL应答stub，不冒PG/容器/真实维护链通过。
+
+**只读reuse评估：现有原入口支持，不改guard。** `verifyTunnelLifecycle` load A/B并比较两
+输入recipes；`checkoutSource(repository,...,build.source.commit,build.source)`从当前Git对象库
+取显式e12，精确bytes/mode检查；`prepareRun`核该新checkout clean/e12/fingerprint40ca，
+`startTunnel→verifyTunnelSource→verifyFrozen`继续原全闭包；browserSource也从这个e12
+checkout snapshot/install，不从新manager工作树伪造runtimeSource。`assertTunnelCandidate`
+对A/B原source inventory和原manifest比较，未要求caller manager脚本HEAD等于runtime
+commit；不存在需放宽的阻断。本修只改外部Node ledger consumer/测试/任务记录，Go/web/
+fixture安全输入未变；当前未改原integration/任何guard、未改两份manifest。
+后继若root安排reuse诊断：固定新manager HEAD/SourceHash/脚本SHA单独记intent/receipt，
+运行输入仍明确e12/40ca及原A/B真实Build，不标新HEAD release或最终验收。只允许原一次
+new-owned integration，原所有load/source/recipe/owner/TLS/预算/cleanup仍执行；本轮评估
+0真实资源/重建/重跑，当前先交仅e12..本修复增量源码核验。
