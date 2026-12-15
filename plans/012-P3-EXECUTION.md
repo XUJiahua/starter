@@ -1671,3 +1671,12 @@ verify版本/单mutation1顶层7子项=8/8，合计5顶层29子项34/34，非真
 每次刷新原Alice登录后6个GET；预期happy链seedEdges1、readonly额外登录2，刷新verify
 原动作不改。本轮0新资源/构建/下载/预算/PG/Docker/browser/native/CI，真实新consumer
 链仍待fixed源码review后另行安排；不把已知输入修复当stop/recover/refresh已通过。
+
+按root最新收敛方式，本批普通consumer不再逐commit重做两轴仪式；root直接核受影响diff，
+最终candidate独立review/localPG/fullCI不减。已把剩余stop/recover→两refresh→按ID业务
+GET→显式status版本verify→transport访问→badartifact→finally的API/DTO/权限/材料/state
+消费者沿源码连贯核查；没有新增权限、seed、写重放或材料恢复入口。
+同批确定一处状态投影遗漏：recover全部原identity/Source/static guards过后仅置state ready，
+local readiness仍残留stop的not-ready。原lifecycle producer新断言实红后，仅在原成功提交点
+同步local=ready（1行，无guard/信任/清理/取消行为改变）；原选中正常循环1项绿。
+此为有限剩余主旅程一致性修复，非扩功能或恢复矩阵；不为它新增环境/build/专项review。

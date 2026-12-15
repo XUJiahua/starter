@@ -165,7 +165,7 @@ test('real lifecycle producer supports two refreshes and two stop/recover cycles
   await refreshTunnel(manager,d,candidate);assert.equal(d.build.buildId,candidate.buildId);assert.equal(d.tunnel.fixtureBuild.buildId,A.buildId);assert.equal(d.tunnel.containers.length,14)
   assert.equal(d.tunnel.componentBuilds.front.buildId,A.buildId);assert.equal(d.tunnel.componentBuilds['starter-control'].buildId,candidate.buildId)
   assert.deepEqual(d.tunnel.containers.filter(r=>r.key.startsWith('pg-')).map(r=>r.id),pg)
-  for(let n=0;n<2;n++){await stopTunnel(manager,d);const count=events.filter(e=>e.startsWith('stop:')).length;await stopTunnel(manager,d);assert.equal(events.filter(e=>e.startsWith('stop:')).length,count);await recoverTunnel(manager,d);assert.equal(d.state,'ready');assert.equal(d.dataset.datasetId,datasetId)}
+  for(let n=0;n<2;n++){await stopTunnel(manager,d);const count=events.filter(e=>e.startsWith('stop:')).length;await stopTunnel(manager,d);assert.equal(events.filter(e=>e.startsWith('stop:')).length,count);await recoverTunnel(manager,d);assert.equal(d.state,'ready');assert.equal(d.readiness.local,'ready');assert.equal(d.dataset.datasetId,datasetId)}
  }
  assert.ok(snapshots.some(s=>s.state==='refreshing'&&s.tunnel.readiness.processes==='refreshing'&&s.readiness.local==='not-ready'))
  for(const s of snapshots.filter(s=>s.state==='ready'))for(const key of ['starter-control','starter-a','starter-b','agent-a','agent-b'])assert.equal(s.tunnel.componentBuilds[key].buildId,s.build.buildId)
