@@ -343,16 +343,22 @@ func readSlotV2(id, slot string, gid uint32) (slotV2, error) {
 		return s, err
 	}
 	defer r.Close()
-	if closedLayout(r, map[string]bool{"starteredge": false, "slot.json": false, "preparation.json": false}) != nil {
-		return s, ErrService
+	if err := closedLayout(r, map[string]bool{"starteredge": false, "slot.json": false, "preparation.json": false}); err != nil {
+		return s, err
 	}
 	raw, err := strictFile(r, "slot.json", 8192, 0600, 0, 0)
-	if err != nil || strictJSON(raw, &s) != nil || !s.valid() || s.InstanceID != id || s.SlotID != slot {
+	if err != nil {
+		return slotV2{}, err
+	}
+	if strictJSON(raw, &s) != nil || !s.valid() || s.InstanceID != id || s.SlotID != slot {
 		return slotV2{}, ErrService
 	}
 	raw, err = strictFile(r, "preparation.json", 2048, 0600, 0, 0)
 	var marker markerV2
-	if err != nil || strictJSON(raw, &marker) != nil || marker != (markerV2{"starter-edge-preparation/v2", id, slot, s.OperationID}) {
+	if err != nil {
+		return slotV2{}, err
+	}
+	if strictJSON(raw, &marker) != nil || marker != (markerV2{"starter-edge-preparation/v2", id, slot, s.OperationID}) {
 		return slotV2{}, ErrService
 	}
 	st, err := r.Lstat("starteredge")
@@ -397,31 +403,54 @@ func readDeploymentV2(id string) (deploymentV2, []byte, edge.Config, error) {
 		return d, nil, cfg, err
 	}
 	defer r.Close()
-	if verifyAccount(id, d.UID, d.GID) != nil || closedLayout(r, map[string]bool{"deployment.json": false, "edge.json": false, "control-ca.pem": false, "journal": true}) != nil {
+	if verifyAccount(id, d.UID, d.GID) != nil {
 		return d, nil, cfg, ErrService
 	}
-	checked, err := strictFile(r, "deployment.json", 8192, 0600, 0, 0)
-	if err != nil || !bytes.Equal(raw, checked) {
-		return d, nil, cfg, ErrService
+	if err := closedLayout(r, map[string]bool{"deployment.json": false, "edge.json": false, "control-ca.pem": false, "journal": true}); err != nil {
+		return d, nil, cfg, err
 	}
-	config, err := strictFile(r, "edge.json", 32768, 0640, 0, d.GID)
-	if err != nil || sum(config) != d.ConfigSHA {
-		return d, nil, cfg, ErrService
-	}
-	cfg, err = edge.ParseConfig(config)
-	if err != nil || cfg.CAFile != securityDir(id)+"/control-ca.pem" || cfg.CredentialFile != stateDir(id)+"/"+d.CredentialName {
-		return d, nil, cfg, ErrService
-	}
-	ca, err := strictFile(r, "control-ca.pem", 1<<20, 0640, 0, d.GID)
-	if err != nil || sum(ca) != d.CAHash {
-		return d, nil, cfg, ErrService
-	}
-	digest, err := edge.SecurityDigest(cfg, ca)
-	if err != nil || digest != d.SecurityDigest {
-		return d, nil, cfg, ErrService
+	cfg, err = readSafetyV2(r, d, raw)
+	if err != nil {
+		return d, nil, cfg, err
 	}
 	return d, raw, cfg, nil
 }
+
+func readSafetyV2(r *os.Root, d deploymentV2, raw []byte) (edge.Config, error) {
+	var cfg edge.Config
+	id := d.InstanceID
+	checked, err := strictFile(r, "deployment.json", 8192, 0600, 0, 0)
+	if err != nil {
+		return cfg, err
+	}
+	if !bytes.Equal(raw, checked) {
+		return cfg, ErrService
+	}
+	config, err := strictFile(r, "edge.json", 32768, 0640, 0, d.GID)
+	if err != nil {
+		return cfg, err
+	}
+	if sum(config) != d.ConfigSHA {
+		return cfg, ErrService
+	}
+	cfg, err = edge.ParseConfig(config)
+	if err != nil || cfg.CAFile != securityDir(id)+"/control-ca.pem" || cfg.CredentialFile != stateDir(id)+"/"+d.CredentialName {
+		return cfg, ErrService
+	}
+	ca, err := strictFile(r, "control-ca.pem", 1<<20, 0640, 0, d.GID)
+	if err != nil {
+		return cfg, err
+	}
+	if sum(ca) != d.CAHash {
+		return cfg, ErrService
+	}
+	digest, err := edge.SecurityDigest(cfg, ca)
+	if err != nil || digest != d.SecurityDigest {
+		return cfg, ErrService
+	}
+	return cfg, nil
+}
+
 func currentCredential(id string, d deploymentV2, cfg edge.Config) (edge.Credential, error) {
 	var c edge.Credential
 	r, err := fixedRoot(stateDir(id), 0700, d.UID, d.GID)
@@ -430,7 +459,10 @@ func currentCredential(id string, d deploymentV2, cfg edge.Config) (edge.Credent
 	}
 	defer r.Close()
 	raw, err := strictFile(r, d.CredentialName, 4096, 0600, d.UID, d.GID)
-	if err != nil || !credentialFor(raw, id) || httpinput.Decode(raw, &c) != nil || cfg.CredentialFile != stateDir(id)+"/"+d.CredentialName {
+	if err != nil {
+		return edge.Credential{}, err
+	}
+	if !credentialFor(raw, id) || httpinput.Decode(raw, &c) != nil || cfg.CredentialFile != stateDir(id)+"/"+d.CredentialName {
 		return edge.Credential{}, ErrService
 	}
 	return c, nil
@@ -485,4 +517,35 @@ func switchedDeployment(d deploymentV2, j upgradeJournal) (deploymentV2, error) 
 		return deploymentV2{}, ErrService
 	}
 	return next, nil
+}
+
+// Slot values have already passed the fixed-root reader. This shared boundary
+// runs before each switch effect; it grants no authority by itself.
+func checkSwitchSlotValues(d deploymentV2, j upgradeJournal, current, candidate slotV2) error {
+	if !d.valid() || !j.valid() || !safetyMatches(d, j) || j.Operation == "adopt" || !journalSlotMatches(j, current, false) || !journalSlotMatches(j, candidate, true) {
+		return ErrService
+	}
+	switch j.Phase {
+	case "staged", "old-stopped":
+		if d.Version == j.ExpectedDeploymentVersion && d.CurrentSlot == j.CurrentSlot && (j.Operation == "upgrade" && d.PreviousSlot == "" || j.Operation == "rollback" && d.PreviousSlot == j.CandidateSlot) {
+			return nil
+		}
+	case "published", "reloaded", "candidate-started":
+		if d.Version == j.TargetDeploymentVersion && d.CurrentSlot == j.CandidateSlot && d.PreviousSlot == j.CurrentSlot {
+			return nil
+		}
+	}
+	return ErrService
+}
+
+func journalSlotMatches(j upgradeJournal, s slotV2, candidate bool) bool {
+	if !s.valid() || s.InstanceID != j.InstanceID {
+		return false
+	}
+	if !candidate {
+		return s.SlotID == j.CurrentSlot && s.Descriptor.SHA256 == j.CurrentSHA
+	}
+	// A rollback uses a slot created by an earlier operation. Only a new slot
+	// must have been created by this journal's operation.
+	return s.SlotID == j.CandidateSlot && s.Descriptor.SHA256 == j.CandidateSHA && (j.CandidateOrigin != "new-slot" || s.OperationID == j.OperationID)
 }

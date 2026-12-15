@@ -73,9 +73,9 @@ func Upgrade(parent context.Context, verb string, in UpgradeInput) (out Result, 
 	if err != nil {
 		return out, err
 	}
-	j, found, err := h.Read()
-	if err != nil || !found {
-		return out, ErrService
+	j, err := h.requireRecord()
+	if err != nil {
+		return out, err
 	}
 	out.Version = d.Version
 	out.JournalVersion = j.Version
@@ -94,7 +94,7 @@ func Upgrade(parent context.Context, verb string, in UpgradeInput) (out Result, 
 		if j.OperationID != in.OperationID || j.Operation == "adopt" {
 			return out, ErrService
 		}
-		candidate, err := readSlotV2(d.InstanceID, j.CandidateSlot, d.GID)
+		_, candidate, err := readSwitchSlots(d, j)
 		if err != nil {
 			return out, err
 		}
@@ -127,10 +127,13 @@ func Upgrade(parent context.Context, verb string, in UpgradeInput) (out Result, 
 				return out, errJournalVersion
 			}
 			decision, _, err := observeJournal(ctx, d, j)
-			if err != nil || decision.NextAction != "explicit_confirm_candidate_started" {
+			if err != nil {
+				return out, err
+			}
+			if decision.NextAction != "explicit_confirm_candidate_started" {
 				return out, ErrService
 			}
-			candidate, err := readSlotV2(d.InstanceID, j.CandidateSlot, d.GID)
+			_, candidate, err := readSwitchSlots(d, j)
 			if err != nil {
 				return out, err
 			}
@@ -143,7 +146,10 @@ func Upgrade(parent context.Context, verb string, in UpgradeInput) (out Result, 
 			// The request is metadata confirmation after a new physical read, not
 			// another systemctl start. No saved receipt stands in for fresh trust.
 			decision, _, err = observeJournal(ctx, d, j)
-			if err != nil || decision.NextAction != "explicit_confirm_candidate_started" {
+			if err != nil {
+				return out, err
+			}
+			if decision.NextAction != "explicit_confirm_candidate_started" {
 				return out, ErrService
 			}
 			if err = advanceJournal(ctx, h, &j, "candidate-started"); err != nil {
@@ -255,7 +261,10 @@ func writeBinarySlot(ctx context.Context, s slotV2, gid uint32, bundle *agentart
 		return ErrService
 	}
 	slots, err := baseSlots(s.InstanceID)
-	if err != nil || len(slots) != 1 || slots[0] == s.SlotID {
+	if err != nil {
+		return err
+	}
+	if len(slots) != 1 || slots[0] == s.SlotID {
 		return ErrService
 	}
 	path := slotDir(s.InstanceID, s.SlotID)
@@ -305,7 +314,10 @@ func planBinaryChange(ctx context.Context, in UpgradeInput, verb string, d deplo
 			return out, err
 		}
 		state, err = readSystemd(ctx, d.InstanceID)
-		if err != nil || !state.inactive() || !processGone(old.OldPID, old.OldProcessSHA) {
+		if err != nil {
+			return out, err
+		}
+		if !state.inactive() || !processGone(old.OldPID, old.OldProcessSHA) {
 			return out, ErrService
 		}
 	}
@@ -316,7 +328,10 @@ func planBinaryChange(ctx context.Context, in UpgradeInput, verb string, d deplo
 	var catalog *edge.CatalogObservation
 	if verb == "stage" {
 		slots, err := baseSlots(d.InstanceID)
-		if err != nil || d.PreviousSlot != "" || len(slots) != 1 || slots[0] != d.CurrentSlot {
+		if err != nil {
+			return out, err
+		}
+		if d.PreviousSlot != "" || len(slots) != 1 || slots[0] != d.CurrentSlot {
 			out.Code = "retained_slot_requires_review"
 			return out, ErrService
 		}
@@ -404,6 +419,54 @@ func planBinaryChange(ctx context.Context, in UpgradeInput, verb string, d deplo
 func safetyMatches(d deploymentV2, j upgradeJournal) bool {
 	return d.InstanceID == j.InstanceID && d.UID == j.ServiceUID && d.GID == j.ServiceGID && d.SecurityVersion == j.SecurityVersion && d.ConfigSHA == j.ConfigSHA && d.CAHash == j.CAHash && d.SecurityDigest == j.SecurityDigest
 }
+
+// Both slots and the on-disk unit are revalidated before fresh trust and every
+// switch effect. The fixed-root readers retain their complete descriptor/hash
+// checks; catalogue acceptance alone does not establish this operation's pin.
+func readSwitchSlots(d deploymentV2, j upgradeJournal) (slotV2, slotV2, error) {
+	current, err := readSlotV2(d.InstanceID, j.CurrentSlot, d.GID)
+	if err != nil {
+		return slotV2{}, slotV2{}, err
+	}
+	candidate, err := readSlotV2(d.InstanceID, j.CandidateSlot, d.GID)
+	if err != nil {
+		return slotV2{}, slotV2{}, err
+	}
+	if err = checkSwitchSlotValues(d, j, current, candidate); err != nil {
+		return slotV2{}, slotV2{}, err
+	}
+	unit, err := readUnitBytes(d.InstanceID)
+	if err != nil {
+		return slotV2{}, slotV2{}, err
+	}
+	expectedSHA := j.CurrentUnitSHA
+	if d.CurrentSlot == j.CandidateSlot {
+		expectedSHA = j.CandidateUnitSHA
+	}
+	if sum(unit) != expectedSHA {
+		return slotV2{}, slotV2{}, ErrService
+	}
+	return current, candidate, nil
+}
+
+func loadedSwitchCurrent(ctx context.Context, d deploymentV2, j upgradeJournal) (systemdFacts, string, error) {
+	current, candidate, err := readSwitchSlots(d, j)
+	if err != nil {
+		return systemdFacts{}, "", err
+	}
+	actual, state, birth, err := loadedCurrent(ctx, d)
+	if err != nil {
+		return state, birth, err
+	}
+	expected := current
+	if d.CurrentSlot == j.CandidateSlot {
+		expected = candidate
+	}
+	if actual != expected {
+		return state, birth, ErrService
+	}
+	return state, birth, nil
+}
 func switchBinary(ctx context.Context, d deploymentV2, raw []byte, j upgradeJournal, h *upgradeJournalFiles, out Result) (Result, error) {
 	index := phaseIndex(j.Operation, j.Phase)
 	if index < 1 || index > 5 || !journalRoom(j, 5-index) {
@@ -414,8 +477,11 @@ func switchBinary(ctx context.Context, d deploymentV2, raw []byte, j upgradeJour
 	}
 	if j.Phase == "staged" {
 		out.Stage = "switch_stop"
-		_, s, birth, err := loadedCurrent(ctx, d)
-		if err != nil || d.CurrentSlot != j.CurrentSlot || d.Version != j.ExpectedDeploymentVersion {
+		s, birth, err := loadedSwitchCurrent(ctx, d, j)
+		if err != nil {
+			return out, err
+		}
+		if d.CurrentSlot != j.CurrentSlot || d.Version != j.ExpectedDeploymentVersion {
 			return out, ErrService
 		}
 		if !s.inactive() && (s.PID != j.OldPID || birth != j.OldProcessSHA) {
@@ -427,7 +493,10 @@ func switchBinary(ctx context.Context, d deploymentV2, raw []byte, j upgradeJour
 			}
 		}
 		s, err = readSystemd(ctx, d.InstanceID)
-		if err != nil || !s.inactive() || s.ReloadPending || !s.execMatches(d.InstanceID, j.CurrentSlot, true) || !processGone(j.OldPID, j.OldProcessSHA) {
+		if err != nil {
+			return out, err
+		}
+		if !s.inactive() || s.ReloadPending || !s.execMatches(d.InstanceID, j.CurrentSlot, true) || !processGone(j.OldPID, j.OldProcessSHA) {
 			return out, ErrService
 		}
 		if err = advanceJournal(ctx, h, &j, "old-stopped"); err != nil {
@@ -436,8 +505,11 @@ func switchBinary(ctx context.Context, d deploymentV2, raw []byte, j upgradeJour
 	}
 	if j.Phase == "old-stopped" {
 		out.Stage = "switch_publish"
-		_, s, _, err := loadedCurrent(ctx, d)
-		if err != nil || !s.inactive() || d.Version != j.ExpectedDeploymentVersion || d.CurrentSlot != j.CurrentSlot || !processGone(j.OldPID, j.OldProcessSHA) {
+		s, _, err := loadedSwitchCurrent(ctx, d, j)
+		if err != nil {
+			return out, err
+		}
+		if !s.inactive() || d.Version != j.ExpectedDeploymentVersion || d.CurrentSlot != j.CurrentSlot || !processGone(j.OldPID, j.OldProcessSHA) {
 			return out, ErrService
 		}
 		next, err := switchedDeployment(d, j)
@@ -458,11 +530,17 @@ func switchBinary(ctx context.Context, d deploymentV2, raw []byte, j upgradeJour
 	}
 	if j.Phase == "published" {
 		out.Stage = "switch_reload"
+		if _, _, err := readSwitchSlots(d, j); err != nil {
+			return out, err
+		}
 		if d.Version != j.TargetDeploymentVersion || d.CurrentSlot != j.CandidateSlot {
 			return out, ErrService
 		}
 		s, err := readSystemd(ctx, d.InstanceID)
-		if err != nil || !s.inactive() || !processGone(j.OldPID, j.OldProcessSHA) {
+		if err != nil {
+			return out, err
+		}
+		if !s.inactive() || !processGone(j.OldPID, j.OldProcessSHA) {
 			return out, ErrService
 		}
 		if !s.execMatches(d.InstanceID, j.CandidateSlot, true) || s.ReloadPending {
@@ -474,7 +552,10 @@ func switchBinary(ctx context.Context, d deploymentV2, raw []byte, j upgradeJour
 			}
 		}
 		s, err = readSystemd(ctx, d.InstanceID)
-		if err != nil || !s.inactive() || s.ReloadPending || !s.execMatches(d.InstanceID, j.CandidateSlot, true) {
+		if err != nil {
+			return out, err
+		}
+		if !s.inactive() || s.ReloadPending || !s.execMatches(d.InstanceID, j.CandidateSlot, true) {
 			return out, ErrService
 		}
 		if err = advanceJournal(ctx, h, &j, "reloaded"); err != nil {
@@ -483,15 +564,21 @@ func switchBinary(ctx context.Context, d deploymentV2, raw []byte, j upgradeJour
 	}
 	if j.Phase == "reloaded" {
 		out.Stage = "switch_start"
-		_, s, _, err := loadedCurrent(ctx, d)
-		if err != nil || !s.inactive() || !processGone(j.OldPID, j.OldProcessSHA) {
+		s, _, err := loadedSwitchCurrent(ctx, d, j)
+		if err != nil {
+			return out, err
+		}
+		if !s.inactive() || !processGone(j.OldPID, j.OldProcessSHA) {
 			return out, ErrService
 		}
 		if err = systemctl(ctx, "start", "--", unitName(d.InstanceID)); err != nil {
 			return out, journalFailed("candidate_start_unknown", err)
 		}
-		_, s, birth, err := loadedCurrent(ctx, d)
-		if err != nil || s.inactive() || birth == j.OldProcessSHA || !processGone(j.OldPID, j.OldProcessSHA) {
+		s, birth, err := loadedSwitchCurrent(ctx, d, j)
+		if err != nil {
+			return out, err
+		}
+		if s.inactive() || birth == j.OldProcessSHA || !processGone(j.OldPID, j.OldProcessSHA) {
 			return out, ErrService
 		}
 		if err = advanceJournal(ctx, h, &j, "candidate-started"); err != nil {

@@ -32,12 +32,18 @@ func adoptLayout(ctx context.Context, in UpgradeInput, out Result) (Result, erro
 		return out, ErrService
 	}
 	slots, err := baseSlots(in.InstanceID)
-	if err != nil || len(slots) != 1 || slots[0] != old.SlotID {
+	if err != nil {
+		return out, err
+	}
+	if len(slots) != 1 || slots[0] != old.SlotID {
 		out.Code = "retained_slot_requires_review"
 		return out, ErrService
 	}
 	state, err := readSystemd(ctx, in.InstanceID)
-	if err != nil || !state.inactive() || state.ReloadPending || !state.execMatches(in.InstanceID, old.SlotID, false) {
+	if err != nil {
+		return out, err
+	}
+	if !state.inactive() || state.ReloadPending || !state.execMatches(in.InstanceID, old.SlotID, false) {
 		out.Code = "stop_service_before_layout_adoption"
 		return out, ErrService
 	}
@@ -46,16 +52,22 @@ func adoptLayout(ctx context.Context, in UpgradeInput, out Result) (Result, erro
 		return out, err
 	}
 	defer legacy.Close()
-	if closedLayout(legacy, map[string]bool{"starteredge": false, "edge.json": false, "control-ca.pem": false, "service.json": false, "preparation.json": false}) != nil {
-		return out, ErrService
+	if err := closedLayout(legacy, map[string]bool{"starteredge": false, "edge.json": false, "control-ca.pem": false, "service.json": false, "preparation.json": false}); err != nil {
+		return out, err
 	}
 	marker, err := strictFile(legacy, "preparation.json", 2048, 0600, 0, 0)
 	var preparation preparationRecord
-	if err != nil || strictJSON(marker, &preparation) != nil || preparation != (preparationRecord{"starter-edge-preparation/v1", in.InstanceID, old.SlotID}) {
+	if err != nil {
+		return out, err
+	}
+	if strictJSON(marker, &preparation) != nil || preparation != (preparationRecord{"starter-edge-preparation/v1", in.InstanceID, old.SlotID}) {
 		return out, ErrService
 	}
 	config, err := strictFile(legacy, "edge.json", 32768, 0640, 0, gid)
-	if err != nil || sum(config) != old.ConfigSHA {
+	if err != nil {
+		return out, err
+	}
+	if sum(config) != old.ConfigSHA {
 		return out, ErrService
 	}
 	cfg, err := edge.ParseConfig(config)
@@ -63,7 +75,10 @@ func adoptLayout(ctx context.Context, in UpgradeInput, out Result) (Result, erro
 		return out, ErrService
 	}
 	ca, err := strictFile(legacy, "control-ca.pem", 1<<20, 0640, 0, gid)
-	if err != nil || sum(ca) != old.CAHash {
+	if err != nil {
+		return out, err
+	}
+	if sum(ca) != old.CAHash {
 		return out, ErrService
 	}
 	d, nextConfig, encodedConfig, err := adoptedDeployment(old, cfg, ca, uuid.NewString())
@@ -83,7 +98,10 @@ func adoptLayout(ctx context.Context, in UpgradeInput, out Result) (Result, erro
 		return out, err
 	}
 	oldUnit, err := readUnitBytes(in.InstanceID)
-	if err != nil || sum(oldUnit) != old.UnitSHA {
+	if err != nil {
+		return out, err
+	}
+	if sum(oldUnit) != old.UnitSHA {
 		return out, ErrService
 	}
 	nextUnit, _ := renderUpgradeUnit(in.InstanceID, d.CurrentSlot)
@@ -138,7 +156,10 @@ func adoptLayout(ctx context.Context, in UpgradeInput, out Result) (Result, erro
 		return out, err
 	}
 	state, err = readSystemd(ctx, d.InstanceID)
-	if err != nil || !state.inactive() || state.ReloadPending || !state.execMatches(d.InstanceID, old.SlotID, false) {
+	if err != nil {
+		return out, err
+	}
+	if !state.inactive() || state.ReloadPending || !state.execMatches(d.InstanceID, old.SlotID, false) {
 		return out, ErrService
 	}
 	raw, _ := json.Marshal(d)
@@ -154,7 +175,10 @@ func adoptLayout(ctx context.Context, in UpgradeInput, out Result) (Result, erro
 		return out, journalFailed("adopt_reload_unknown", err)
 	}
 	state, err = readSystemd(ctx, d.InstanceID)
-	if err != nil || !state.inactive() || state.ReloadPending || !state.execMatches(d.InstanceID, d.CurrentSlot, true) {
+	if err != nil {
+		return out, err
+	}
+	if !state.inactive() || state.ReloadPending || !state.execMatches(d.InstanceID, d.CurrentSlot, true) {
 		return out, ErrService
 	}
 	if err = advanceJournal(ctx, h, &j, "adopt-reloaded"); err != nil {
@@ -194,7 +218,10 @@ func finishAdoption(ctx context.Context, d deploymentV2, j upgradeJournal, h *up
 		return out, ErrService
 	}
 	_, facts, err := observeJournal(ctx, d, j)
-	if err != nil || !facts.CleanupComplete {
+	if err != nil {
+		return out, err
+	}
+	if !facts.CleanupComplete {
 		return out, ErrService
 	}
 	if err = advanceJournal(ctx, h, &j, "adopted"); err != nil {

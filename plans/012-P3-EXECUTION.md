@@ -1086,3 +1086,39 @@ root source review前不把本执行器当可交付native/P3。所有新owned测
 release/正式双build/PG/Docker/browser/preview/nativeCI/full/push，所有human/P1/父dirty不动。
 影响属runtime/文件身份/执行安全，完整P3候选最终仍按原矩阵full verify+显式ownedPG/适用
 specialist/完整CI+源码/体验review；本次窄检查不代替，只为尽早独立审后原生proof。
+
+
+### C3-E双finding修复（review base2a013c19）
+
+固定2a早审实际：Standards1P2 cause传播（亲跑4顶层0子项+diff）；Spec1P2副作用前slot/journal
+pin（亲跑2顶层0子项），双方offline/noDSN/race/count1非缓存、前后clean；均无native/ELF/host，
+root已读确认。原blocked/receiptSHA/previousSHA保留，不能记完整源码通过或值测试等同服务证明。
+
+仅修这两风险：journal require/read与strictFile等已有限包装IO错误原样返回；确认缺席/内容
+错误另语义拒绝。集中私有guard校验完整已读slot值与journal current/candidate UUID/SHA、
+new-slot创建op（previous-origin保历史op），按phase核当前deployment已指current或candidate；
+在fresh接受前和stop/publication/reload/start等每个副作用前重读/核pin，不靠最后inspect报错。
+不新workflow/可变root/systemctl hook，不改native预算、TLS fresh/完整descriptor/owner/safety
+规则；原正常rollback安全集保留。权限/schema/grants0，后继nativefixture研究保留独立不混入。
+
+红绿出口：真实owned journal closedFD/读取错误经生产require seam仍errors.Is/As命中原cause、
+有限Error不含secret，缺record/语义错仍拒；纯已验证slot值模拟catalog仍接受的A替换B、current
+SHA变化、new-slot错op等必须在guard拒，previous历史op及正常switch/rollback为正例。无Root
+路径开放，不伪称系统调用counter实测，实际顺序由本次源码+后继单次native proof佐证。
+仅必要Go窄race/count1/语法/diff；0ELF/root/native/managedbuild/PG/Docker/browser/preview/full/CI/push。
+
+本次实际：`c3-executor-finding-pair-red.log`两新增顶层均红（journal经executor丢closedFD
+cause；原未pin的已验证slot值接缝接受替换）。修复后同两项绿；补齐语义坏record拒绝与五个
+phase的替换/currentSHA/new-op负例后，最终只跑edgeservice窄集，Go1.27.2 offline/noDSN
+`-race -count=1 -v -run '^TestV2(ExecutorJournalAndSafetyReadRetainFiniteIOCause|SwitchSlotIdentityRejectsAcceptedReplacementAndKeepsPreviousHistory|OwnedPublicationCASNoReplaceContextAndOriginalCause|SwitchValuePreservesCurrentSecurityAndCredentialOnRollback|AdoptValuePreservesCAACLControlAndPrivateCredentialReference|UnacknowledgedStartCanBeExplicitlyConfirmedWithoutReplaying)$'`
+6顶层13子项非缓存全过，diffcheck通过。最终日志`c3-executor-finding-pair-final.log`。
+
+实现边界：requireRecord统一缺席拒绝与原有限IO错误传播；readSafetyV2是生产固定root
+reader调用的私有FD接缝，没有配置root/owner放宽；同一C3-E范围的strictFile、closedLayout、
+readDeployment/readUnit/readSystemd/observe已包装错误在调用方先原样返回，旧v1通用错误
+策略不改。readSwitchSlots按阶段校验双slot完整读取结果、journal SHA/UUID/创建op和当前
+unitSHA；loadedSwitchCurrent再比实际loadedCurrent返回的slot，而不是忽略它。fresh接受
+前及stop/publish/reload/start前各读此接缝，status/recover同用slot绑定；rollback保历史
+创建op与当前安全材料。纯值回归包括所有五阶段，不是系统服务副作用counter实测；owned
+journal与FD错误、CAS/no-replace为真实临时文件IO，未知/语义错仍拒。原finally清理临时
+目录及FD成功，无新增宿主/受管资源；native proof输入/namespace清理的既有只读准备保留。

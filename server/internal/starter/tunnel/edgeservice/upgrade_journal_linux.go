@@ -364,3 +364,15 @@ func (h *upgradeJournalFiles) removeOwnTemp(name string, expected journalFileIde
 	}
 	return h.sync()
 }
+
+// requireRecord is the common executor read boundary, not IO authority.
+func (h *upgradeJournalFiles) requireRecord() (upgradeJournal, error) {
+	j, found, err := h.Read()
+	if err != nil {
+		return upgradeJournal{}, err
+	}
+	if !found {
+		return upgradeJournal{}, ErrService
+	}
+	return j, nil
+}

@@ -16,7 +16,10 @@ import (
 func observeJournal(ctx context.Context, d deploymentV2, j upgradeJournal) (upgradeDecision, upgradeObservation, error) {
 	var o upgradeObservation
 	actual, _, _, err := readDeploymentV2(d.InstanceID)
-	if err != nil || actual != d {
+	if err != nil {
+		return upgradeDecision{}, o, err
+	}
+	if actual != d {
 		return upgradeDecision{}, o, ErrService
 	}
 	if !j.valid() || !safetyMatches(d, j) {
@@ -24,7 +27,10 @@ func observeJournal(ctx context.Context, d deploymentV2, j upgradeJournal) (upgr
 	}
 	unit, err := readUnitBytes(d.InstanceID)
 	want, _ := renderUpgradeUnit(d.InstanceID, d.CurrentSlot)
-	if err != nil || !bytes.Equal(unit, want) {
+	if err != nil {
+		return upgradeDecision{}, o, err
+	}
+	if !bytes.Equal(unit, want) {
 		return upgradeDecision{}, o, ErrService
 	}
 	slots, err := baseSlots(d.InstanceID)
@@ -57,6 +63,9 @@ func observeJournal(ctx context.Context, d deploymentV2, j upgradeJournal) (upgr
 		if err != nil {
 			return upgradeDecision{}, o, err
 		}
+		if !journalSlotMatches(j, current, false) {
+			return upgradeDecision{}, o, ErrService
+		}
 		o.CurrentSHA = current.Descriptor.SHA256
 	}
 	if j.Operation == "upgrade" && (j.Phase == "cancelling" || j.Phase == "cancelled") {
@@ -75,6 +84,9 @@ func observeJournal(ctx context.Context, d deploymentV2, j upgradeJournal) (upgr
 		candidate, err := readSlotV2(d.InstanceID, j.CandidateSlot, d.GID)
 		if err != nil {
 			return upgradeDecision{}, o, err
+		}
+		if !journalSlotMatches(j, candidate, true) {
+			return upgradeDecision{}, o, ErrService
 		}
 		o.CandidateSHA = candidate.Descriptor.SHA256
 		o.CandidateComplete = true
@@ -135,9 +147,9 @@ func inspectV2Locked(ctx context.Context, id string, h *upgradeJournalFiles) (Re
 	out.Stage = "upgrade"
 	out.Code = "upgrade_status_unconfirmed"
 	out.NextAction = "inspect_local_service"
-	j, found, err := h.Read()
-	if err != nil || !found {
-		return out, ErrService
+	j, err := h.requireRecord()
+	if err != nil {
+		return out, err
 	}
 	out.JournalVersion = j.Version
 	out.OperationID = j.OperationID
@@ -218,7 +230,10 @@ func cancelBinary(ctx context.Context, d deploymentV2, j upgradeJournal, h *upgr
 		return out, ErrService
 	}
 	_, o, err := observeJournal(ctx, d, j)
-	if err != nil || !o.CleanupComplete {
+	if err != nil {
+		return out, err
+	}
+	if !o.CleanupComplete {
 		return out, ErrService
 	}
 	if err = advanceJournal(ctx, h, &j, "cancelled"); err != nil {

@@ -51,7 +51,10 @@ func readUnitBytes(id string) ([]byte, error) {
 // start/restart, never the old slot's material or a retained catalogue receipt.
 func actionV2Locked(ctx context.Context, id, verb string, version int64, out Result) (Result, error) {
 	d, _, cfg, err := readDeploymentV2(id)
-	if err != nil || d.Version != version {
+	if err != nil {
+		return out, err
+	}
+	if d.Version != version {
 		return out, ErrService
 	}
 	h, err := openUpgradeJournalLocked(id)
@@ -59,8 +62,11 @@ func actionV2Locked(ctx context.Context, id, verb string, version int64, out Res
 		return out, err
 	}
 	defer h.Close()
-	j, found, err := h.Read()
-	if err != nil || !found || j.Phase != "adopted" && j.Phase != "candidate-started" && j.Phase != "cancelled" {
+	j, err := h.requireRecord()
+	if err != nil {
+		return out, err
+	}
+	if j.Phase != "adopted" && j.Phase != "candidate-started" && j.Phase != "cancelled" {
 		return out, ErrService
 	}
 	if _, _, err = observeJournal(ctx, d, j); err != nil {
@@ -86,7 +92,10 @@ func actionV2Locked(ctx context.Context, id, verb string, version int64, out Res
 			return out, journalFailed("stop_unknown", err)
 		}
 		s, err := readSystemd(ctx, id)
-		if err != nil || !s.inactive() || !processGone(old.PID, birth) {
+		if err != nil {
+			return out, err
+		}
+		if !s.inactive() || !processGone(old.PID, birth) {
 			return out, ErrService
 		}
 		if err = systemctl(ctx, "disable", "--", unitName(id)); err != nil {
@@ -94,7 +103,10 @@ func actionV2Locked(ctx context.Context, id, verb string, version int64, out Res
 		}
 		unit, err := readUnitBytes(id)
 		expected, _ := renderUpgradeUnit(id, d.CurrentSlot)
-		if err != nil || !bytes.Equal(unit, expected) {
+		if err != nil {
+			return out, err
+		}
+		if !bytes.Equal(unit, expected) {
 			return out, ErrService
 		}
 		if err = os.Remove(unitFile(id)); err != nil {
