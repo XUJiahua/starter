@@ -25,30 +25,31 @@ import (
 )
 
 type nativeUpgradeReport struct {
-	Format              string                 `json:"format"`
-	Status              string                 `json:"status"`
-	ManagerID           string                 `json:"managerId"`
-	AllocationID        string                 `json:"allocationId"`
-	SourceHash          string                 `json:"sourceHash"`
-	BuildID             string                 `json:"buildId"`
-	PreviousBuildID     string                 `json:"previousBuildId"`
-	PreviousBinarySHA   string                 `json:"previousBinarySHA256"`
-	CurrentBinarySHA    string                 `json:"currentBinarySHA256"`
-	AgentID             string                 `json:"agentId"`
-	Slots               []string               `json:"slots"`
-	MainPIDs            []int                  `json:"mainPids"`
-	NonceHashes         []string               `json:"nonceHashes"`
-	NativeUID           uint32                 `json:"nativeUid"`
-	SlotCounts          []int                  `json:"slotCounts"`
-	SecurityPreserved   bool                   `json:"securityPreserved"`
-	CredentialPreserved bool                   `json:"credentialPreserved"`
-	CatalogRevision     int64                  `json:"catalogRevision"`
-	CatalogDigest       string                 `json:"catalogDigest"`
-	Stages              []string               `json:"stages"`
-	NamespaceBefore     nativeUpgradeNamespace `json:"namespaceBefore"`
-	NamespacePrepared   nativeUpgradeNamespace `json:"namespacePrepared"`
-	NamespaceAfter      nativeUpgradeNamespace `json:"namespaceAfter"`
-	Cleanup             string                 `json:"cleanup"`
+	Format              string                   `json:"format"`
+	Status              string                   `json:"status"`
+	ManagerID           string                   `json:"managerId"`
+	AllocationID        string                   `json:"allocationId"`
+	SourceHash          string                   `json:"sourceHash"`
+	BuildID             string                   `json:"buildId"`
+	PreviousBuildID     string                   `json:"previousBuildId"`
+	PreviousBinarySHA   string                   `json:"previousBinarySHA256"`
+	CurrentBinarySHA    string                   `json:"currentBinarySHA256"`
+	AgentID             string                   `json:"agentId"`
+	Slots               []string                 `json:"slots"`
+	MainPIDs            []int                    `json:"mainPids"`
+	NonceHashes         []string                 `json:"nonceHashes"`
+	NativeUID           uint32                   `json:"nativeUid"`
+	SlotCounts          []int                    `json:"slotCounts"`
+	SecurityPreserved   bool                     `json:"securityPreserved"`
+	CredentialPreserved bool                     `json:"credentialPreserved"`
+	CatalogRevision     int64                    `json:"catalogRevision"`
+	CatalogDigest       string                   `json:"catalogDigest"`
+	Stages              []string                 `json:"stages"`
+	NamespaceBefore     nativeUpgradeNamespace   `json:"namespaceBefore"`
+	NamespacePrepared   nativeUpgradeNamespace   `json:"namespacePrepared"`
+	NamespaceAfter      nativeUpgradeNamespace   `json:"namespaceAfter"`
+	Cleanup             string                   `json:"cleanup"`
+	Maintenance         *nativeMaintenanceReport `json:"maintenance"`
 }
 
 func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
@@ -236,7 +237,13 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 			if err == nil && (r.NextAction == "explicit_switch_or_cancel_stage" || r.NextAction == "explicit_resume_or_abort_switch" || r.NextAction == "explicit_stage_resume_or_cancel") {
 				r, err = invoke(binaryB, "service-cancel-stage", "-version", strconv.FormatInt(r.Version, 10), "-journal-version", strconv.FormatInt(r.JournalVersion, 10), "-operation", r.OperationID)
 			}
-			if err == nil && (r.NextAction == "explicit_finish_candidate_cleanup" || r.NextAction == "explicit_finish_legacy_cleanup") {
+			if err == nil && (r.NextAction == "explicit_finish_candidate_cleanup" || r.NextAction == "explicit_finish_legacy_cleanup" || r.NextAction == "explicit_begin_previous_cleanup" || r.NextAction == "explicit_finish_previous_cleanup" || r.NextAction == "explicit_confirm_previous_detached" || r.NextAction == "explicit_detach_previous") {
+				r, err = invoke(binaryB, "service-upgrade-recover", "-version", strconv.FormatInt(r.Version, 10), "-journal-version", strconv.FormatInt(r.JournalVersion, 10), "-operation", r.OperationID)
+			}
+			// A completed record publication may need metadata confirmation first;
+			// only then may the separately durable cleanup phase be requested.
+			// Two fixed requests, not a retry loop or replay of service actions.
+			if err == nil && (r.NextAction == "explicit_begin_previous_cleanup" || r.NextAction == "explicit_finish_previous_cleanup") {
 				r, err = invoke(binaryB, "service-upgrade-recover", "-version", strconv.FormatInt(r.Version, 10), "-journal-version", strconv.FormatInt(r.JournalVersion, 10), "-operation", r.OperationID)
 			}
 			if err == nil {
@@ -412,6 +419,19 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 	}
 	evidence.NamespacePrepared = nativeUpgradeNamespace{"verified-owned", "verified-owned", "verified-owned", "verified-owned", "verified-owned", "verified-owned", "verified-owned"}
 	save()
+	readAccess := func() {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+a.app.PublicHost+"/", nil)
+		req.AddCookie(a.gatewayCookie(t))
+		response, err := a.client.Do(req)
+		if err != nil {
+			t.Fatal("native actual transport unavailable")
+		}
+		body, err := io.ReadAll(io.LimitReader(response.Body, 4096))
+		response.Body.Close()
+		if err != nil || response.StatusCode != 200 || string(body) != "native-upgrade-approved-target" {
+			t.Fatal("native actual access failed")
+		}
+	}
 	verifyAccess := func() {
 		agent, err := a.f.s.GetAgent(a.f.alice, "alpha", id)
 		if err != nil || agent.Generation != generation {
@@ -425,17 +445,7 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 		if err != nil || verified.State != "admitted" {
 			t.Fatal("native current build not admitted")
 		}
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+a.app.PublicHost+"/", nil)
-		req.AddCookie(a.gatewayCookie(t))
-		response, err := a.client.Do(req)
-		if err != nil {
-			t.Fatal("native actual transport unavailable")
-		}
-		body, err := io.ReadAll(io.LimitReader(response.Body, 4096))
-		response.Body.Close()
-		if err != nil || response.StatusCode != 200 || string(body) != "native-upgrade-approved-target" {
-			t.Fatal("native actual access failed")
-		}
+		readAccess()
 	}
 	r, e = invoke(binaryB, "service-start", "-version", "2")
 	if e != nil {
@@ -534,6 +544,112 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 		}
 	}
 	stage("a2_rollback_verified_access")
+	// The original seven-stage/four-connection oracle above is complete before
+	// maintenance begins. This section never rotates, re-admits or restarts A2.
+	maintenance := &nativeMaintenanceReport{Format: "starter-edge-native-maintenance/v1", CurrentBuildID: infoA.BuildID, CurrentSlot: a2, RetiredSlot: bSlot, NormalProcessGuard: "not-run", ExtraProcessRejection: "not-exercised"}
+	evidence.Maintenance = maintenance
+	baselineConnection, hasConnection := a.m.devices.snapshot(id)
+	if !hasConnection || baselineConnection.Binding.Hello.Info != infoA || nativeUpgradeFileDigest([]byte(baselineConnection.Binding.Nonce)) != evidence.NonceHashes[3] {
+		t.Fatal("maintenance baseline binding unavailable")
+	}
+	baseRaw, err := nativeUpgradeRead(ctx, id, "deployment", "")
+	pinned, baselineValid := nativeMaintenanceDeployment(baseRaw, d, 4, bSlot)
+	if err != nil || !baselineValid {
+		t.Fatal("maintenance baseline deployment unavailable")
+	}
+	observeMaintenance := func(label, previous, other string, wantVersion int64, retiredAbsent, candidateAbsent bool) {
+		current, err := invoke(binaryB, "service-upgrade-status")
+		if err != nil || !current.Running || current.SlotID != a2 || current.Version != wantVersion || current.MainPID != evidence.MainPIDs[3] || current.JournalVersion != journalVersion || current.OperationID != operation {
+			t.Fatal("maintenance interrupted local current identity")
+		}
+		raw, err := nativeUpgradeRead(ctx, id, "deployment", "")
+		d, valid := nativeMaintenanceDeployment(raw, pinned, wantVersion, previous)
+		if err != nil || !valid {
+			t.Fatal("maintenance changed deployment current or safety fields")
+		}
+		names, listed := nativeCleanupList(ctx, "/opt/starteredge/"+id)
+		count, closed := nativeMaintenanceSlotCount(names, a2, other)
+		if !listed || !closed {
+			t.Fatal("maintenance slot inventory changed or exceeded")
+		}
+		binding, present := a.m.devices.snapshot(id)
+		if !present || binding != baselineConnection || !a.m.broker.HasSession(binding.Binding.brokerKey()) {
+			t.Fatal("maintenance changed WSS binding or proof")
+		}
+		agent, err := a.f.s.GetAgent(a.f.alice, "alpha", id)
+		if err != nil || agent.Generation != generation {
+			t.Fatal("maintenance changed credential generation")
+		}
+		status, err := a.m.agentStatus(a.f.alice, agent)
+		if err != nil || !status.Online || status.State != "admitted" {
+			t.Fatal("maintenance lost current admission")
+		}
+		currentConfig, okc := nativeUpgradeHash(ctx, "/etc/starteredge/"+id+"/edge.json")
+		currentCA, oka := nativeUpgradeHash(ctx, "/etc/starteredge/"+id+"/control-ca.pem")
+		currentCredential, okk := nativeUpgradeHash(ctx, credentialPath)
+		if !okc || !oka || !okk || currentConfig != configHash || currentCA != caHash || currentCredential != credentialHash {
+			t.Fatal("maintenance changed security or credential")
+		}
+		if retiredAbsent && nativeCleanupLstat("/opt/starteredge/"+id+"/"+bSlot).Presence != "absent" {
+			t.Fatal("retired previous absence unconfirmed")
+		}
+		if candidateAbsent && (!agentmeta.CanonicalUUID(maintenance.CandidateSlot) || nativeCleanupLstat("/opt/starteredge/"+id+"/"+maintenance.CandidateSlot).Presence != "absent") {
+			t.Fatal("cancelled candidate absence unconfirmed")
+		}
+		readAccess()
+		observation := nativeMaintenanceObservation{Stage: label, Version: d.Version, JournalVersion: current.JournalVersion, CurrentSlot: d.CurrentSlot, PreviousSlot: d.PreviousSlot, MainPID: current.MainPID, NonceHash: nativeUpgradeFileDigest([]byte(binding.Binding.Nonce)), SlotCount: count, AgentVersion: status.AgentVersion, ApprovalVersion: status.ApprovalVersion, Generation: agent.Generation, AccessVerified: true, SecurityPreserved: true, CredentialPreserved: true, RetiredAbsenceVerified: retiredAbsent, CandidateAbsenceVerified: candidateAbsent}
+		baseline := observation
+		if len(maintenance.Observations) > 0 {
+			baseline = maintenance.Observations[0]
+		}
+		if !nativeMaintenanceRetainsCurrent(baseline, observation) {
+			t.Fatal("maintenance retained-current assertion failed")
+		}
+		maintenance.Observations = append(maintenance.Observations, observation)
+		save()
+	}
+	observeMaintenance("rollback-baseline", bSlot, bSlot, 4, false, false)
+	maintenance.DiscardOperation = uuid.NewString()
+	args, e = nativeDiscardPreviousArgs(version, journalVersion, maintenance.DiscardOperation, bSlot, bDesc.SHA256)
+	if e != nil {
+		t.Fatal("maintenance discard request invalid")
+	}
+	r, e = invoke(binaryB, "service-discard-previous", args...)
+	if r.Version > 0 {
+		version = r.Version
+	}
+	journalVersion, operation = r.JournalVersion, r.OperationID
+	if e != nil || version != 5 || r.Code != "previous_discarded" || r.SlotID != a2 || operation != maintenance.DiscardOperation {
+		t.Fatal("native previous discard failed")
+	}
+	// Only a successful real executor path proves its fixed pgrep normal guard.
+	// An extra low-UID process was not created; its rejection remains unexercised.
+	maintenance.NormalProcessGuard = "passed"
+	observeMaintenance("previous-discarded", "", "", 5, true, false)
+	maintenance.StageOperation = uuid.NewString()
+	args = append([]string{"-version", "5", "-journal-version", strconv.FormatInt(journalVersion, 10), "-operation", maintenance.StageOperation, "-bundle-dir", bundleDir, "-build-id", infoB.BuildID, "-binary-sha256", bDesc.SHA256}, trust...)
+	r, e = invoke(binaryB, "service-stage", args...)
+	for _, slot := range r.PreparedSlots {
+		if agentmeta.CanonicalUUID(slot) && slot != a2 && slot != bSlot {
+			known[slot] = nativeUpgradeExpectedSlot{Descriptor: bDesc, Operation: maintenance.StageOperation}
+		}
+	}
+	journalVersion, operation = r.JournalVersion, r.OperationID
+	if e != nil || r.Version != 5 || r.SlotID != a2 || operation != maintenance.StageOperation || len(r.PreparedSlots) != 1 || r.PreparedSlots[0] == a2 || r.PreparedSlots[0] == bSlot {
+		t.Fatal("native subsequent B candidate stage failed")
+	}
+	maintenance.CandidateSlot = r.PreparedSlots[0]
+	observeMaintenance("candidate-staged", "", maintenance.CandidateSlot, 5, true, false)
+	r, e = invoke(binaryB, "service-cancel-stage", "-version", "5", "-journal-version", strconv.FormatInt(journalVersion, 10), "-operation", maintenance.StageOperation)
+	if r.Version > 0 {
+		version = r.Version
+	}
+	journalVersion, operation = r.JournalVersion, r.OperationID
+	if e != nil || version != 5 || r.Code != "upgrade_cancelled" || r.SlotID != a2 || operation != maintenance.StageOperation {
+		t.Fatal("native subsequent candidate cancellation failed")
+	}
+	observeMaintenance("candidate-cancelled", "", "", 5, true, true)
+
 	evidence.Status = "passed"
 	save()
 }

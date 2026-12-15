@@ -1346,3 +1346,41 @@ native journal纯consumer；gofmt/diffcheck。实际分母与日志SHA放现rece
 可按原fresh目录授权显式restart同current，不将墓碑变永久旧PID锁。新增共享生产predicate
 纯值正负例，未执行进程查询或重启。native私有journal consumer对新可选字段严格schema，
 Stage完整元数据仍对CandidateSHA/运行Go版本，NextCleanup/非terminal不获得fixture清理权。
+
+### C3-RN — 现有原生upgrade proof追加维护闭环
+
+固定431源码review：Standards0/smell0（实际新4顶层0子项）；Spec0新增、原550输入P2
+源码关闭（实际新3顶层0子项），均Go1.27.2/offline/unset两DSN/race/count1/noncache，
+fixed431前后clean；仅ownedIO/值/命令对象，非pgrep/root/native。原blocked/proposal与
+previousSHA保留现receipt，root已无force移除专用review树。
+
+scope仅现有`--upgrade`case/有限report消费者与精确cleanup接线；不改production executor、
+新runner/manager/第三Build或协议。原A/B同完整reviewed Source/toolchain、独立真实Build，
+原7stage、旧case+新case分母、90s执行/20s清理/5s restore、Go150s/job15min及2slots不变。
+权限/API/DB schema/grants0；root只后继专用Ubuntu24 runner，本开发0系统动作。
+
+RN01 原A→B→A2 rollback/新PIDnonce/重新准入/真实访问原断言全部保留。
+RN02 同A2仍运行且原WSS/准入不变，显式discard-previous B；真实deployment V4→V5、
+previous清空、B明确absence、最多2槽；安全集/credential保持，不重装/轮换。
+RN03 同完整B bundle新operation/新slot C再次stage，仍currentA2/V5；原B墓碑不混作current。
+真实访问/同PIDnonce/原批准不变；显式cancel-stage只清C，明确absence且current继续访问。
+RN04 普通report新增有限maintenance observations：只在实际完成对应物理检查与访问后追加，
+无预写passed/stage/count。strict oracle在原7stage/4PIDnonce/原counts与全部cleanup/platform
+合同之外严格AND新增4观察；缺失/错版本/身份/重复slot/旧B当current/假absence均拒。
+RN05 固定pgrep正常成功通过实际discard命令路径取证；额外进程拒绝本次不造通过（只有431
+纯值回归/源码边界），明确not-exercised。不额外启动低UID进程/kill。stage-resume缺字节/
+.next中断、坏候选/crash矩阵与终态stop-start未纳本批，不加production fault hook或扩大root
+写，不拿正常proof替代这些未验项。最终CI若超时/准备失败/cleanup未知照实failed、不重试。
+RN06 原finally精确处理维护中断：known discard-detached/cleaning仅原显式recover；未知/
+partial/foreign仍保留拒删。stage/cancel已有精确proof不松，最终namespace/platformrestore
+仍严格AND，runner销毁不算cleanup。所有原人验/P1/父dirty/evidence保护。
+
+本开发仅Node24原native安全消费者定向、Go1.27.2 offline/noDSN/race/count1新有限projection/
+命令值/closed cleanup消费者（不调用live nativecase），gofmt/diffcheck。固定source后父仅审
+新proof增量，再另安排唯一native CI；本阶段不push/CI/build/下载/PG/Docker/browser/full。
+
+开发反馈：新maintenance消费者先在旧strict schema实红（1项），随后两原native Node文件
+12/12绿、0skip/cancel；Go现成1.27.2 offline/noDSN/race/count1亲跑新3顶层+原journal
+terminal/closed cleanup2顶层共5/5、0子项/noncache。只是JSON/值/固定命令对象与编译，
+没有实际Go-native执行或pgrep。未重跑431的33+53；原case/event计数器、producer、workflow、
+timeout与platform oracle零改。固定源码交独立review，真正维护链结果待后继专用runner。

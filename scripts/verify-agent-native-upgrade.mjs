@@ -74,13 +74,14 @@ export async function publishNativeUpgradeResult(directory,result,raw){
  await write(join(directory,'result.json'),result);await secureEvidence(directory)
 }
 export function requireNativeUpgradeEvidence(r,raw,binding){
- const keys=['format','status','managerId','allocationId','sourceHash','buildId','previousBuildId','previousBinarySHA256','currentBinarySHA256','agentId','slots','mainPids','nonceHashes','nativeUid','slotCounts','securityPreserved','credentialPreserved','catalogRevision','catalogDigest','stages','namespaceBefore','namespacePrepared','namespaceAfter','cleanup']
+ const keys=['format','status','managerId','allocationId','sourceHash','buildId','previousBuildId','previousBinarySHA256','currentBinarySHA256','agentId','slots','mainPids','nonceHashes','nativeUid','slotCounts','securityPreserved','credentialPreserved','catalogRevision','catalogDigest','stages','namespaceBefore','namespacePrepared','namespaceAfter','cleanup','maintenance']
  const fail=()=>{throw Error('incomplete native upgrade identity lifecycle or cleanup proof')}
  if(!exact(r,keys)||r.format!=='starter-edge-native-upgrade/v1'||r.status!=='passed'||r.cleanup!=='success'||!id(r.agentId)||!Number.isSafeInteger(r.nativeUid)||r.nativeUid<1||r.nativeUid>0xffffffff)fail()
  for(const key of ['managerId','allocationId','sourceHash','buildId','previousBuildId','previousBinarySHA256','currentBinarySHA256'])if(r[key]!==binding[key])fail()
  if(!id(r.previousBuildId)||r.previousBuildId===r.buildId||r.previousBinarySHA256===r.currentBinarySHA256||![r.sourceHash,r.previousBinarySHA256,r.currentBinarySHA256,r.catalogDigest].every(digest)||!Number.isSafeInteger(r.catalogRevision)||r.catalogRevision<1)fail()
  if(!Array.isArray(r.slots)||r.slots.length!==3||r.slots.some(s=>!id(s))||new Set(r.slots).size!==3||!Array.isArray(r.mainPids)||r.mainPids.length!==4||r.mainPids.some(p=>!Number.isSafeInteger(p)||p<1||p>0x7fffffff)||new Set(r.mainPids).size!==4||!Array.isArray(r.nonceHashes)||r.nonceHashes.length!==4||!r.nonceHashes.every(digest)||new Set(r.nonceHashes).size!==4)fail()
  if(JSON.stringify(r.slotCounts)!==JSON.stringify([1,1,2,2])||r.securityPreserved!==true||r.credentialPreserved!==true||JSON.stringify(r.stages)!==JSON.stringify(upgradeStages))fail()
+ requireNativeMaintenance(r.maintenance,r,fail)
  const ns=['parent','instance','deployment','config','ca','journalDirectory','journal']
  for(const k of ['namespaceBefore','namespacePrepared','namespaceAfter'])if(!exact(r[k],ns)||!ns.every(n=>r[k][n]===(k==='namespacePrepared'?'verified-owned':'absent')))fail()
  const pkg='github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel'
@@ -88,6 +89,19 @@ export function requireNativeUpgradeEvidence(r,raw,binding){
  const execution=nativeUpgradeExecution(raw)
  if(execution.caseCount!==1||execution.caseCountState!=='ran'||results.length!==1||results[0].Action!=='pass'||results[0].Package!==pkg||packages.length!==1||packages[0].Action!=='pass'||packages[0].Package!==pkg||events.some(e=>e.Action==='fail'||e.Action==='skip'||e.Test&&e.Test!==upgradeTestName))fail()
  return true
+}
+// An additional AND after the unchanged seven-stage/four-process oracle. This
+// describes real observations in the same case, not another synthetic case.
+function requireNativeMaintenance(m,r,fail){
+ const keys=['format','currentBuildId','currentSlot','retiredSlot','candidateSlot','discardOperation','stageOperation','normalProcessGuard','extraProcessRejection','observations']
+ const stages=['rollback-baseline','previous-discarded','candidate-staged','candidate-cancelled']
+ const rowKeys=['stage','version','journalVersion','currentSlot','previousSlot','mainPid','nonceHash','slotCount','agentVersion','approvalVersion','generation','accessVerified','securityPreserved','credentialPreserved','retiredAbsenceVerified','candidateAbsenceVerified']
+ if(!exact(m,keys)||m.format!=='starter-edge-native-maintenance/v1'||m.currentBuildId!==r.previousBuildId||m.currentSlot!==r.slots[1]||m.retiredSlot!==r.slots[2]||!id(m.candidateSlot)||r.slots.includes(m.candidateSlot)||!id(m.discardOperation)||!id(m.stageOperation)||m.discardOperation===m.stageOperation||m.normalProcessGuard!=='passed'||m.extraProcessRejection!=='not-exercised'||!Array.isArray(m.observations)||m.observations.length!==4)fail()
+ const first=m.observations[0]
+ for(const key of ['agentVersion','approvalVersion','generation','journalVersion'])if(!Number.isSafeInteger(first?.[key])||first[key]<1)fail()
+ for(const [index,o] of m.observations.entries()){
+  if(!exact(o,rowKeys)||o.stage!==stages[index]||o.version!==[4,5,5,5][index]||!Number.isSafeInteger(o.journalVersion)||o.journalVersion!==first.journalVersion+[0,4,7,9][index]||o.currentSlot!==m.currentSlot||o.previousSlot!==(index===0?m.retiredSlot:'')||o.mainPid!==r.mainPids[3]||o.nonceHash!==r.nonceHashes[3]||o.slotCount!==[2,1,2,1][index]||o.agentVersion!==first.agentVersion||o.approvalVersion!==first.approvalVersion||o.generation!==first.generation||o.accessVerified!==true||o.securityPreserved!==true||o.credentialPreserved!==true||o.retiredAbsenceVerified!==(index>0)||o.candidateAbsenceVerified!==(index===3))fail()
+ }
 }
 // The producer seam is only for a fixed-failure owned-file unit test. Production
 // always uses the original full managed build, and still full-loads its output.

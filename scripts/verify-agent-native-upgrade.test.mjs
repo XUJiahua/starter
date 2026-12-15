@@ -5,7 +5,9 @@ const ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-22222
 const artifact=(n)=>({source:{commit:'a'.repeat(40),sourceHash:'b'.repeat(64),dirty:false},buildId:ids[n],manifest:{files:{starteredge:String(n).repeat(64)},toolchain:{go:'go1.27.2',node:'v24',pnpm:'10.34.8'}},releaseDirectory:'/private/release-'+n})
 const a=artifact(0),b=artifact(1),binding={managerId:ids[2],allocationId:ids[3],...bindNativeUpgrade(a,b,a.source.commit)}
 const absent=()=>Object.fromEntries(['parent','instance','deployment','config','ca','journalDirectory','journal'].map(k=>[k,'absent']))
-const report=()=>({format:'starter-edge-native-upgrade/v1',status:'passed',...binding,agentId:ids[4],slots:ids.slice(5,8),mainPids:[101,202,303,404],nonceHashes:['a','b','c','d'].map(c=>c.repeat(64)),nativeUid:77,slotCounts:[1,1,2,2],securityPreserved:true,credentialPreserved:true,catalogRevision:1,catalogDigest:'c'.repeat(64),stages:[...upgradeStages],namespaceBefore:absent(),namespacePrepared:Object.fromEntries(Object.keys(absent()).map(k=>[k,'verified-owned'])),namespaceAfter:absent(),cleanup:'success'})
+const maintenanceStages=['rollback-baseline','previous-discarded','candidate-staged','candidate-cancelled']
+const maintenance=()=>({format:'starter-edge-native-maintenance/v1',currentBuildId:a.buildId,currentSlot:ids[6],retiredSlot:ids[7],candidateSlot:'99999999-9999-4999-8999-999999999999',discardOperation:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',stageOperation:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',normalProcessGuard:'passed',extraProcessRejection:'not-exercised',observations:maintenanceStages.map((stage,i)=>({stage,version:[4,5,5,5][i],journalVersion:[18,22,25,27][i],currentSlot:ids[6],previousSlot:i===0?ids[7]:'',mainPid:404,nonceHash:'d'.repeat(64),slotCount:[2,1,2,1][i],agentVersion:2,approvalVersion:3,generation:1,accessVerified:true,securityPreserved:true,credentialPreserved:true,retiredAbsenceVerified:i>0,candidateAbsenceVerified:i===3}))})
+const report=()=>({format:'starter-edge-native-upgrade/v1',status:'passed',...binding,agentId:ids[4],slots:ids.slice(5,8),mainPids:[101,202,303,404],nonceHashes:['a','b','c','d'].map(c=>c.repeat(64)),nativeUid:77,slotCounts:[1,1,2,2],securityPreserved:true,credentialPreserved:true,catalogRevision:1,catalogDigest:'c'.repeat(64),stages:[...upgradeStages],namespaceBefore:absent(),namespacePrepared:Object.fromEntries(Object.keys(absent()).map(k=>[k,'verified-owned'])),namespaceAfter:absent(),cleanup:'success',maintenance:maintenance()})
 const pkg='github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel'
 const raw=(action='pass')=>Buffer.from([{Action:'run',Package:pkg,Test:upgradeTestName},{Action:action,Package:pkg,Test:upgradeTestName},{Action:action==='pass'?'pass':'fail',Package:pkg}].map(v=>JSON.stringify(v)).join('\n'))
 test('native upgrade binding keeps full checked source/toolchain and two actual build identities distinct',()=>{
@@ -101,4 +103,16 @@ test('native command actual run failure and success count one; corrupt or foreig
   applyNativeUpgradeExecution(parent,ordinary);assert.equal(parent.originalCaseCount,1);assert.equal(parent.caseCount,item.count===null?null:1+item.count)
  }
  for(const child of [{status:'passed',caseCount:0,caseCountState:'not-run'},{status:'failed',caseCount:1},{status:'failed',caseCount:null,caseCountState:'ran'}]){const parent={caseCount:1};assert.throws(()=>applyNativeUpgradeExecution(parent,child));assert.equal(parent.caseCount,null);assert.equal(parent.originalCaseCount,1)}
+})
+
+test('maintenance proof strictly extends original native oracle and never counts simulated observations as execution',()=>{
+ assert.equal(requireNativeUpgradeEvidence(report(),raw(),binding),true)
+ const mutations=[r=>{delete r.maintenance},r=>{r.maintenance.observations=[]},r=>{r.maintenance.currentBuildId=r.buildId},r=>{r.maintenance.currentSlot=r.slots[2]},r=>{r.maintenance.candidateSlot=r.slots[2]},r=>{r.maintenance.stageOperation=r.maintenance.discardOperation},r=>{r.maintenance.normalProcessGuard='not-run'},r=>{r.maintenance.extraProcessRejection='passed'},r=>{r.maintenance.secret='private'},r=>{r.maintenance.observations[0].retiredAbsenceVerified=true}]
+ for(let index=0;index<4;index++)for(const mutate of [o=>{o.currentSlot=ids[7]},o=>{o.mainPid++},o=>{o.nonceHash='e'.repeat(64)},o=>{o.generation++},o=>{o.agentVersion++},o=>{o.approvalVersion++},o=>{o.accessVerified=false},o=>{o.securityPreserved=false},o=>{o.credentialPreserved=false},o=>{o.extra='private'},o=>{o.version++},o=>{o.slotCount=3},o=>{o.previousSlot=ids[5]},o=>{o.journalVersion=0}]){
+  const r=report();mutate(r.maintenance.observations[index]);assert.throws(()=>requireNativeUpgradeEvidence(r,raw(),binding))
+ }
+ for(const mutate of mutations){const r=report();mutate(r);assert.throws(()=>requireNativeUpgradeEvidence(r,raw(),binding))}
+ for(const index of [1,2,3]){const r=report();r.maintenance.observations[index].retiredAbsenceVerified=false;assert.throws(()=>requireNativeUpgradeEvidence(r,raw(),binding))}
+ const r=report();r.maintenance.observations[3].candidateAbsenceVerified=false;assert.throws(()=>requireNativeUpgradeEvidence(r,raw(),binding))
+ assert.throws(()=>requireNativeUpgradeEvidence(report(),Buffer.alloc(0),binding))
 })
