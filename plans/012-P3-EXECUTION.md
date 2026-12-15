@@ -1006,3 +1006,83 @@ POST都429；取消一个请求后槽位归还，新真实GET可进入；放开�
 所有inprocess Agent goroutine/Module/HTTPS/SQLite/TempDir原finally成功，只有本次私有
 log/receipt保留；0其它资源/managedrelease/PG/Docker/browser/native/CI/full/push。此仅容量
 修复源码候选，等原两轴限定5c..repair核验；旧5c共同设计P2归属保留，不称已通过native/P3。
+
+
+### C3-E最短原生执行链（review base a3fb2023，后继原生proof前checkpoint）
+
+按deeb已审设计落实：明确inactive v1 A→samebinary v2 A2/原record不改→fresh已Load候选B
+stage→switch B→显式rollback A2。所有version/operation/journal CAS在原instance flock内；
+前后读真实unit/loaded ExecStart/User/Group/NeedDaemonReload/MainPID/proc出生与exe身份。
+固定/etc安全集与当前private credential不随binary slot回滚；catalog每stage/switch/rollback
+单次当前TLS GET2s/精确revision+digest+descriptor，拒绝时不重试/沿用receipt。
+
+E01 v2 deployment/slot/固定安全路径有限closed-content，<=2slot，原v1单位字节不改；adopt
+旧P满槽先显式原cleanup，adopt不隐式stop/start。E02 journal durable phase与unit+record
+分别publish/fsync，混合/未知blocked，status不是授权。E03 stage现有bundle全原Load；
+switch/rollback只binary，stop确切旧PID后publication/reload/新PID核验，running非admitted。
+E04 staged/old-stopped cancel新slot先cancelling/proof markerlast；previous只终结，legacy
+cleaning显式recover仅固定known remaining proof；未知不自动写。E05 原v1写动作见本instance
+未终结/未知journal不能绕过；必要v2 status/start/stop/uninstall消费者有限接线。
+
+CLI仅现starteredge有限本机命令/显式instance+双version+operation，root门禁/固定命令参数/
+过滤env、总15s/status5s、16MiB/2slots不变；no可变installroot/执行回调/通用workflow。
+本批schema/DB权限/grants0，local v2 record/layout是显式opt-in非startup迁移。演进consumer
+是原serviceRecord/unit/CLI/cleanup以及后继native fixture新/etc namespace absence证据。
+先owned IO/纯规范值与命令构造/非法输入不触host小回归，不在本机执行systemctl/useradd/
+固定root写入，不自行release/native/PG/Docker/browser/preview/full/CI/push。原生两正式制品/
+同control/访问/nonce/exactcleanup/platformrestore须源码固定审后专用runner一次proof。
+后续更多crash断点矩阵/显式oldPrevious discard/manager在最短native反馈后扩，不伪称完成。
+
+
+#### C3-E实际checkpoint与边界
+
+C3-M a3fb两轴原设计P2关闭/新增0：双方仅实际1顶层0子项双WSS+fresh TLS（非缓存），短池4
+和取消只静态核；Standards另diff。已追加现有receipt repairReview/previousSHA，不冒全套亲跑。
+
+本次执行器落实固定root内的v2 deployment.json（版本/current/previous/安全修订/固定配置CA
+SHA/安全digest/credentialName/UIDGID）和binary-only slot.json+marker；新/etc命名空间只显式
+adopt创建，v1老record/配置/CA从不改写。adopt要求旧P先由原显式cleanup移除，仅A时复制同
+SHA A2，稳定安全配置仅CA路径迁移，effective digest与CAbytes/credential引用相同；0start。
+后继stage从本次fresh机器目录选精确Build+SHA+完整descriptor，再原Load完整bundle，<=2slot；
+switch每次fresh目录/版本钉住，旧PID出生身份结束后unit与record各自CAS/fsync、reload确认
+loaded ExecStart/User/Group/FragmentPath/无DropInPaths，启动后核/proc exe/inode/UIDGID/
+出生身份；显式rollback也同样，只改binary指针、保当前安全集与凭据，running非admitted。
+
+CLI已接service-adopt-layout/stage/switch/rollback/cancel-stage/upgrade-status/upgrade-recover，
+显式instance+operation+deployment/journal双version及相应catalog pins；原service-status与
+start/stop/restart/uninstall识别已opt-in v2，v2 start/restart另fresh核当前binary接受目录。
+原v1 Install/Enroll/CleanPreparation遇本instance任何迁移namespace（含未知/未终结）拒绝，
+不绕过journal；原v1无namespace时行为和unit字节保留。uninstall仍只退unit、保UID/配置/数据，
+不冒最终namespace cleanup完成。Result仅新增omitempty journalVersion/operationID，原v1
+结果不增加字段；现Stage/Code有限细分本机阶段/叶失败，原cause不输出但保留可unwrap。
+
+本地IO/纯值反馈而非native功效：
+- 真实owned目录FD原路径被替换时，初版publishLayout仍发布到旧FD，新增原红1顶层；修后
+  FD+路径稳定identity在前/发布前核对，独占新目标、expected-byte CAS、0600临时完整写/
+  fsync/rename/父sync，foreign/symlink/hardlink/原error/context都保留，未知不误清winner。
+- 实际模型反例：journal已reloaded、start结果丢失但record/unit/新PID已确知时，旧status
+  无合法confirm，新增原红1顶层；只补原reloaded→candidate-started合法transition的显式
+  metadata确认。CLI recover重新读取物理facts+fresh catalog（钉原修订）后才提交，不再start；
+  mixed/旧PID未结束仍拒。未更改Type=simple/超时、未靠猜测sleep修真实进程。
+- Go1.27.2 offline/noDSN/race/count1开发窄集最终20顶层20子项通过（9个新V2/1新CLI加
+  受影响原模板/元数据/journal/输入安全小集）；最终公共input validator搬到跨平台共享与
+  loaded DropInPaths细化后，只定向3顶层0子项再过，不机械重跑全部J/M/health。
+  原编译检查exit0/0tests；全部都是普通owned TempDir IO/内存规范值/固定命令构造/无效CLI
+  拒绝，除原metadata测试自有loopbackTLS外无网络执行器。系统show/proc解析输入是样本，
+  不是读取真实特权service；没有运行systemctl/useradd或任何固定root写入。
+
+拟专用runner的最短实际旅程（尚未执行，不冒通过）：v1 A stop→adopt samebinary A2→显式
+start A2（当前非零目录接受A）→stage受信B→switch B/读新PID→有权control verify/实际访问→
+显式rollback A2（当前目录仍接受A，安全集/credential不回滚）→按C2新nonce/实际访问核对。
+每步使用实际status返回的双版本/operation，示例计数不替代现场。坏B失效后不自动fallback，
+明确fresh核previous后rollback；whole native lifecycle+exactcleanup+/etc新namespace最终缺席/
+platformrestore要在后继原生fixture消费者同步后，以两份正式已审release同control证明。
+
+本checkpoint只最短主链+已持久legacy-cleaning/cancelling精确remaining-proof recover，以及
+新PID已知的明确confirm；adopt-copy中途未知/完整.next映射、多文件混合、stage未publish的
+partial、更多crash矩阵仍blocked保留（不会自动修复/清除），后继native最短反馈后再扩。
+v2 oldPrevious明确discard尚未接，此时满槽stage有限拒绝、绝不暗删或第3槽；后继范围单列。
+root source review前不把本执行器当可交付native/P3。所有新owned测试原finally成功，0受管
+release/正式双build/PG/Docker/browser/preview/nativeCI/full/push，所有human/P1/父dirty不动。
+影响属runtime/文件身份/执行安全，完整P3候选最终仍按原矩阵full verify+显式ownedPG/适用
+specialist/完整CI+源码/体验review；本次窄检查不代替，只为尽早独立审后原生proof。

@@ -69,32 +69,43 @@ func openUpgradeJournal(id string) (*upgradeJournalFiles, error) {
 	if !supported() {
 		return nil, ErrUnsupported
 	}
-	path := "/etc/starteredge/" + id + "/journal"
-	if directory(path, 0700, 0, 0, false) != nil {
-		return nil, ErrService
-	}
 	unlock, err := lockInstance(id)
 	if err != nil {
 		return nil, err
 	}
-	root, err := os.OpenRoot(path)
+	h, err := openUpgradeJournalLocked(id)
 	if err != nil {
 		unlock()
+		return nil, err
+	}
+	h.unlock = unlock
+	return h, nil
+}
+
+// Caller owns the original instance flock for the full local operation.
+func openUpgradeJournalLocked(id string) (*upgradeJournalFiles, error) {
+	if !agentmeta.CanonicalUUID(id) || !supported() {
+		return nil, ErrService
+	}
+	path := "/etc/starteredge/" + id + "/journal"
+	if directory(path, 0700, 0, 0, false) != nil {
+		return nil, ErrService
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
 		return nil, journalFailed("open_failed", err)
 	}
 	st, err := root.Stat(".")
 	if err != nil {
 		root.Close()
-		unlock()
 		return nil, journalFailed("stat_failed", err)
 	}
 	identity, ok := journalIdentity(st)
 	if !ok || identity.uid != 0 || identity.gid != 0 || st.Mode() != os.ModeDir|0700 {
 		root.Close()
-		unlock()
 		return nil, ErrService
 	}
-	return &upgradeJournalFiles{root: root, identity: identity, instance: id, unlock: unlock}, nil
+	return &upgradeJournalFiles{root: root, identity: identity, instance: id}, nil
 }
 func (h *upgradeJournalFiles) Close() error {
 	h.mu.Lock()

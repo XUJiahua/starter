@@ -425,6 +425,9 @@ func decideUpgrade(j upgradeJournal, o upgradeObservation) upgradeDecision {
 		if after && inactive && o.CandidateComplete && o.SecurityComplete {
 			return known("upgrade_reloaded", "explicit_start_or_rollback")
 		}
+		if after && candidate && o.CandidateComplete && o.SecurityComplete {
+			return upgradeDecision{Code: "upgrade_start_unconfirmed", NextAction: "explicit_confirm_candidate_started", Running: true}
+		}
 	case "candidate-started":
 		if after && candidate && o.CandidateComplete && o.SecurityComplete {
 			return upgradeDecision{Code: "upgrade_local_running", NextAction: "check_control_status_and_verify", Running: true}

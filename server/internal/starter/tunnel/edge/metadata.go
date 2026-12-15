@@ -37,6 +37,24 @@ func runtimeMetadata(cfg Config, info agentmeta.Info) (*url.URL, *Policy, *x509.
 	if !pool.AppendCertsFromPEM(ca) {
 		return nil, nil, nil, agentmeta.Hello{}, ErrAgentConfig
 	}
+	hello := agentmeta.Hello{Info: info, ConfigHash: configurationDigest(u, policy, ca)}
+	return u, policy, pool, hello, nil
+}
+
+// SecurityDigest compares the same effective security set across an explicit
+// local layout relocation. It grants no admission and never reads credentials.
+func SecurityDigest(cfg Config, ca []byte) (string, error) {
+	u, policy, err := cfg.validate()
+	if err != nil || len(ca) < 1 || len(ca) > 1<<20 || !filepath.IsAbs(cfg.CAFile) {
+		return "", ErrAgentConfig
+	}
+	if !x509.NewCertPool().AppendCertsFromPEM(ca) {
+		return "", ErrAgentConfig
+	}
+	return configurationDigest(u, policy, ca), nil
+}
+
+func configurationDigest(u *url.URL, policy *Policy, ca []byte) string {
 	// Encode normalized effective local rules, not their display order. Exact
 	// bytes of the trusted CA bundle are hashed before creating the actual pool.
 	rules := make([]string, 0, len(policy.rules))
@@ -65,8 +83,7 @@ func runtimeMetadata(cfg Config, info agentmeta.Info) (*url.URL, *Policy, *x509.
 		ControlURL, CAHash string
 		Rules              []string
 	}{u.String(), digestBytes(ca), unique})
-	hello := agentmeta.Hello{Info: info, ConfigHash: digestBytes(append([]byte("starter-edge-config/1\x00"), b...))}
-	return u, policy, pool, hello, nil
+	return digestBytes(append([]byte("starter-edge-config/1\x00"), b...))
 }
 
 func digestBytes(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
