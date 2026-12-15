@@ -1,6 +1,6 @@
 # 012 内网应用接入、交付与运维的完整产品实施计划
 
-状态：原计划文档提交18f031c2已交付；P0必要决策/P1首包4dd已完成最终验收且PR53待合并评估，见[首包记录](012-P1-EXECUTION.md)。当前在独立工作区开始[P2实施](012-P2-EXECUTION.md)，P2–P7未完成，旧证据不计为新实现通过。2026-12-13 从重新 fetch 的 `origin/main` **`3b15e314eba9d75af9fdebb5ff7dd490906cfe68`** 建立独立分支 `docs/tunnel-product-delivery-plan`。计划工作区 `/home/jiahua/.paseo/worktrees/11my3o3u/tunnel-product-delivery-plan`，Paseo workspace `wks_95179c701c29112c`。`012` 接续现有 011；索引见 [README](README.md)。
+状态：原计划文档提交18f031c2已交付；P1/PR53与P2/PR54、接入体验/PR57最终005已通过各自最终验收、均未合并。当前独立[P3实施](012-P3-EXECUTION.md)基于重新fetch的main `ca4d3efc`显式合入005，integrationBase `1bc28d0b`；P3–P7未完成，旧证据不计新包通过。见[首包记录](012-P1-EXECUTION.md)/[P2记录](012-P2-EXECUTION.md)。原计划2026-12-13从main `3b15e314eba9d75af9fdebb5ff7dd490906cfe68` 建立 `docs/tunnel-product-delivery-plan`，工作区 `/home/jiahua/.paseo/worktrees/11my3o3u/tunnel-product-delivery-plan`/`wks_95179c701c29112c`，保持原归属。`012` 接续011；索引见[README](README.md)。
 
 本计划纠正先前只围绕网关/OIDC推进的范围遗漏：**从“接入一个内网应用”开始，到安装、真实上线、故障定位、恢复、升级回退和稳定人工预览结束，才算首期交付。** 基础协议/模型先落定，向导、权限、诊断和恢复在每个阶段一起交付；不能把“后端已通”作为产品完成。#49/#50/#51 是关联需求，不能覆盖最初接入与运维目标。
 

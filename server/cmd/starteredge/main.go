@@ -37,7 +37,7 @@ func run(args []string) error {
 		}{Command: "starteredge", Info: info})
 	}
 	if len(args) == 0 || (args[0] != "run" && args[0] != "register") {
-		return errors.New("usage: starteredge run|register -config /absolute/edge.json [-enrollment-file /private/enrollment.json]; starteredge diagnose -config /absolute/edge.json [-target HTTP_OR_HTTPS_ORIGIN] [-target-ca-file /absolute/target-ca.crt] [-details]; starteredge version; starteredge service-install|service-status|service-register|service-start|service-stop|service-restart|service-uninstall|service-clean-preparation -instance UUID [explicit local options]")
+		return errors.New("usage: starteredge run|register -config /absolute/edge.json [-enrollment-file /private/enrollment.json]; starteredge diagnose -config /absolute/edge.json [-target HTTP_OR_HTTPS_ORIGIN] [-target-ca-file /absolute/target-ca.crt] [-details]; starteredge version; starteredge service-install|service-status|service-register|service-start|service-stop|service-restart|service-uninstall|service-clean-preparation|service-adopt-layout|service-stage|service-stage-resume|service-discard-previous|service-switch|service-rollback|service-cancel-stage|service-upgrade-recover|service-upgrade-status -instance UUID [explicit local options]")
 	}
 	mode := args[0]
 	fs := flag.NewFlagSet("starteredge", flag.ContinueOnError)

@@ -430,3 +430,55 @@ versioned动作，访问者仍各自canonical/liveLease。
 目标/代次/build变化需新验证，改名不强制重批。只读分层诊断仅diagnostics+关联read，
 不需credential/write/probe；普通状态只有限code/stage/关联ID/建议，本机diagnose再核
 DNS/ACL/TCP/TLS。原生服务和完整向导实际验收状态见[012 P2](../../plans/012-P2-EXECUTION.md)。
+
+## 健康检查开发切片（012 P3）
+
+单次健康检查与设备在线、准入、只读到达性诊断分别表达。已准入的当前连接只对已保存目标执行
+配置的HEAD/GET和literal相对path，不发送业务Cookie/身份头、不跟随redirect、不读取正文；
+默认200–399或显式单个200–599为预期状态。401/503可达但默认不健康，预期状态通过也不代表
+用户已登录目标应用。检查在原2秒与原容量内，profile/安全目标/设备代次/nonce/批准/实时授权
+变更使迟到结果失效；健康设置不代替或撤销业务准入。
+
+接口为应用下的health-profile(GET/PATCH)、health-check(POST)、health-history(GET，1h/24h/7d)
+及health-schedule(GET/POST授权引用)。四个health权限分别明确授予，旧probe/credential/verify/connect
+不补权。historyStored=false表示未确认持久保存，仍保留已核实的本次观测；无权/数据源未知不显示离线。
+历史保留原profile/routing修订，不能冒当前连接proof或实时健康；无样本不是成功、也不是失败。
+维护接入中的“业务健康与历史”独立配置、单次检查与读取1h/24h/7d有限历史。后台仅一个
+worker/一个在途检查，默认最小间隔5分钟；授权active、最近执行与最近实际样本分别显示。
+无权、繁忙或存储拒绝均推进有界游标，不补跑；独立TTL每次最多清256条。停止取消并join。
+当前开发切片的源码/网络测试、浏览器体验和最终验收分别记录，不能据此称完整P3已交付。
+
+已有租户若无人持有新key，由operator在明确停机窗口审阅独立健康权限计划；不会自动修改角色：
+
+```sh
+starterctl tunnel-health-owner-permission-plan -driver pgsql -tenant alpha
+# 私下核对计划、范围与roleVersion；只使用审阅后的SHA，不提供任意权限键。
+starterctl tunnel-health-owner-permission-apply -driver pgsql -tenant alpha -ack-stopped -plan-sha256 REVIEWED_SHA256
+```
+
+DSN只通过私有STARTER_DATABASE_DSN环境传入。该计划仅现有builtin tenant owner缺失的四个health键，
+保留已有较低范围，不修改自定义角色/成员分配，版本更新与审计同事务；旧P2三键计划不扩权。
+完整状态与未执行项见[012 P3台账](../../plans/012-P3-EXECUTION.md)。
+
+### Agent可信目录与静态运行装配（开发checkpoint）
+
+operator可提供固定格式 `starter-edge-catalog-input/v1` JSON，含 `current` 与可选 `previous`。
+每份都是 `{directory, info, sha256}`：绝对路径、非symlink且无group/other写位的目录、受信release的完整Info及
+manifest批准的starteredge精确SHA。原完整Bundle校验逐份执行，不运行待检文件；
+sidecar/SHA/stamp/实际Go平台/toolchain任一不符即拒。最多两份，每份16MiB、合计32MiB，
+快照只加载一次，不按下载请求复制完整二进制。元数据摘要不是签名或远程attestation。
+
+离线命令 `starterctl tunnel-agent-catalog-plan -driver pgsql -plan /private/catalog.json`
+只输出有限plan SHA/revision/目录digest/份数；apply另需 `-ack-stopped -plan-sha256 REVIEWED_SHA`。
+先停全部deployment进程再操作，不能对live preview执行。apply与全部旧批准失效/audit一个
+事务；过期计划或审计失败不改目录/旧批准，相同集合再apply也新revision。
+C1只交存储/CLI，非零catalog明确failclosed；C2追加可选静态 `agentCatalogFile`，与
+`agentBundleDirectory`互斥。它读取同一严格operator JSON，并与DB revision/digest/完整清单
+精确相符，current还必须等于本control真实发布Info。未配置仍只exact-current，已有非零目录
+但未配置、两份清单错配或旧Module跨revision均拒绝。没有livewatch；先停/drain旧进程，
+离线apply，再受控重启；撤回再加不能复活旧批准。没有放松全局Hello.Compatible，也没有新增
+HTTP修改目录或自动兼容/回退能力。
+实际hello/101ACK/批准/恢复/lease/诊断/health均使用同一私有受信版本选择，批准保
+catalog_revision；下载/安装说明只给当前Bundle，不提供请求选旧版本入口。两份snapshot共享、
+每份原16MiB合计32MiB，下载仍原并发2。C2窄真实WSS测试不替代两份正式release/原生升级、
+RSS与最终PG/fullgate验收，native升级/slot journal仍后续独立范围。

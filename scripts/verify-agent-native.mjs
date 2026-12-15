@@ -11,6 +11,7 @@ import {fingerprint} from './runtime-env/source.mjs'
 import {setup} from './preview-setup.mjs'
 import {run,write,json,uuid,hash,privateRoot,installCancellation} from './runtime-env/core.mjs'
 import {secureEvidence} from './runtime-env/evidence.mjs'
+import {runNativeUpgrade,applyNativeUpgradeExecution} from './verify-agent-native-upgrade.mjs'
 const testName='TestNativeUbuntuSystemdAgentLifecycle'
 export const nativeStages=Object.freeze(['intent','verified_binary_prepared_inactive','actual_low_uid_wss_pending','acl_denial_then_local_diagnosis','explicit_config_fix_preserved_registration','verified_actual_gateway_access','systemd_restart_fresh_nonce_same_credential_automatic_recovery'])
 const canonical=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value)&&!/^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(value)
@@ -48,7 +49,7 @@ export function requireNativePlatformEvidence(report,native,binding){
 }
 async function main(){
  installCancellation()
- const {values}=parseArgs({options:{artifact:{type:'string'}}})
+ const {values}=parseArgs({options:{artifact:{type:'string'},upgrade:{type:'boolean'}}})
  if(process.env.GITHUB_ACTIONS!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted'||!values.artifact)throw Error('dedicated GitHub-hosted native service job required')
  const expected=(await run('git',['rev-parse','HEAD'])).toString().trim()
  if((await run('git',['status','--porcelain'])).length)throw Error('native service requires exact clean source')
@@ -69,6 +70,23 @@ async function main(){
   try{raw=await run('go',['test','-mod=readonly','-race','-json','-count=1','-run','^'+testName+'$','-timeout=150s','./internal/starter/tunnel'],{cwd:resolve('server'),env,privateFiles:true})}catch(error){raw=error.stdout||raw;throw error}
   const report=await json(reportPath);requireNativeEvidence(report,raw,binding)
   requireNativePlatformEvidence(await json(platformPath),report,binding)
+  if(values.upgrade){
+   let primaryError
+   try{
+    const upgrade=await runNativeUpgrade({manager,owner,artifact,expected,attempt,env,checkPlatform:requireNativePlatformEvidence})
+    if(upgrade.status!=='passed'||upgrade.cleanup!=='success')throw Error('native upgrade proof failed')
+   }catch(error){primaryError=error;throw error}
+   finally{
+    try{
+     const file=join(attempt,'upgrade/result.json'),upgrade=await json(file)
+     applyNativeUpgradeExecution(result,upgrade)
+     result.upgradeResultSHA256=hash(await fs.readFile(file))
+    }catch(error){
+     result.originalCaseCount=1;result.caseCount=null;result.caseCountState='invalid'
+     if(!primaryError)throw error
+    }
+   }
+  }
   result.status='passed';result.cleanup='success'
  }finally{
   await fs.writeFile(rawPath,raw,{mode:0o600});result.rawSHA256=hash(raw)

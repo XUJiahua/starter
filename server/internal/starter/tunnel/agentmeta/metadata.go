@@ -107,7 +107,8 @@ type Hello struct {
 
 func (h Hello) Valid() bool { return h.Info.Valid() && Digest(h.ConfigHash, 32) }
 
-// Compatible is exact for this first supported release. ConfigHash is approved
+// Compatible compares one exact approved Info; trusted catalogue selection
+// belongs to Module and never broadens this predicate. ConfigHash is approved
 // separately by a human; it never grants identity, a target or a permission.
 func (h Hello) Compatible(want Info) bool { return h.Valid() && want.Valid() && h.Info == want }
 

@@ -7,7 +7,7 @@
 
 | 文档 | 状态 |
 | --- | --- |
-| [012 内网应用接入、交付与运维](012-tunnel-product-delivery.md) | P1/PR53最终验收通过、待合并评估；[P2](012-P2-EXECUTION.md)开发中，独立review base4dd（[P1记录](012-P1-EXECUTION.md)）；基于main `3b15e314`，统一接入/安装/诊断/维护/历史/预览与#49/#50/#51依赖；Go示例，不改夜莺；不代表全产品完成 |
+| [012 内网应用接入、交付与运维](012-tunnel-product-delivery.md) | P1/PR53、P2/PR54及接入体验/PR57最终005已验收待合并评估；[P3](012-P3-EXECUTION.md)在新独立工作区实施，integrationBase `1bc28d0b`（main `ca4d3efc`+005）；[P1](012-P1-EXECUTION.md)/[P2](012-P2-EXECUTION.md)历史证据保留。统一接入/安装/诊断/维护/历史/预览与#49/#50/#51依赖；Go示例，不改夜莺；不代表P0–P7全产品完成 |
 | [012 全局验收矩阵](012-ACCEPTANCE.md) / [源码与证据归属](012-SOURCES.md) | 首期AC01–AC72、明确后续AC73–AC78；旧spike/人工预览保留且不计为产品通过 |
 
 以下早期设计的历史基线 `b1fe4e6f28c833450c38dcab9b7f9512b0cf4eaa`；2026-12-06。

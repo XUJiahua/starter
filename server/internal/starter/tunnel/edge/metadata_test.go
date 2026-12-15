@@ -3,6 +3,8 @@ package edge
 import (
 	"context"
 	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
@@ -68,13 +70,23 @@ func TestActualTLSHandshakeRequiresCompatibleUniqueAckBeforeTransport(t *testing
 	hello := agentmeta.Hello{Info: metadataInfo(), ConfigHash: strings.Repeat("c", 64)}
 	a := agentmeta.Ack{Hello: hello, Nonce: "33333333-3333-4333-8333-333333333333"}
 	value, _ := a.HeaderValue()
+	makeWrongAck := func(change func(*agentmeta.Ack)) http.Header {
+		bad := a
+		change(&bad)
+		raw, _ := json.Marshal(bad)
+		return http.Header{agentmeta.AckHeader: []string{base64.RawURLEncoding.EncodeToString(raw)}}
+	}
 	for name, headers := range map[string]http.Header{
-		"valid":          {agentmeta.AckHeader: []string{value}},
-		"missing":        {},
-		"duplicate":      {agentmeta.AckHeader: []string{value, value}},
-		"oversized":      {agentmeta.AckHeader: []string{strings.Repeat("A", agentmeta.MaxHeader+1)}},
-		"unsupported":    {agentmeta.AckHeader: []string{"not-supported"}},
-		"wrong_protocol": {agentmeta.AckHeader: []string{value}, remotedialer.ProtocolHeader: []string{"starter-tunnel/old"}},
+		"valid":            {agentmeta.AckHeader: []string{value}},
+		"wrong_build":      makeWrongAck(func(a *agentmeta.Ack) { a.BuildID = "22222222-2222-4222-8222-222222222222" }),
+		"wrong_source":     makeWrongAck(func(a *agentmeta.Ack) { a.SourceHash = strings.Repeat("d", 64) }),
+		"wrong_capability": makeWrongAck(func(a *agentmeta.Ack) { a.Capability = "unsupported" }),
+		"invalid_nonce":    makeWrongAck(func(a *agentmeta.Ack) { a.Nonce = "not-a-server-nonce" }),
+		"missing":          {},
+		"duplicate":        {agentmeta.AckHeader: []string{value, value}},
+		"oversized":        {agentmeta.AckHeader: []string{strings.Repeat("A", agentmeta.MaxHeader+1)}},
+		"unsupported":      {agentmeta.AckHeader: []string{"not-supported"}},
+		"wrong_protocol":   {agentmeta.AckHeader: []string{value}, remotedialer.ProtocolHeader: []string{"starter-tunnel/old"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

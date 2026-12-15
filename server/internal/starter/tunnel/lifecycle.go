@@ -26,11 +26,12 @@ type deviceConnection struct {
 // across Module restarts, while sequence also fences late cleanup in one owner.
 // Never construct one from Agent headers or reuse its broker key on reconnect.
 type connectionBinding struct {
-	Identity     AgentIdentity
-	Sequence     uint64
-	Nonce        string
-	Hello        agentmeta.Hello
-	SiteRevision int64
+	Identity        AgentIdentity
+	Sequence        uint64
+	Nonce           string
+	Hello           agentmeta.Hello
+	SiteRevision    int64
+	CatalogRevision int64
 }
 
 func (b connectionBinding) brokerKey() string {
@@ -38,8 +39,8 @@ func (b connectionBinding) brokerKey() string {
 }
 
 type connectionProof struct {
-	ApprovalVersion, SiteRevision int64
-	ConfigHash, TargetsHash       string
+	ApprovalVersion, SiteRevision, CatalogRevision int64
+	ConfigHash, TargetsHash                        string
 }
 
 type connectionSnapshot struct {
@@ -73,13 +74,16 @@ func (c *Connections) attach(identity AgentIdentity, hello agentmeta.Hello, clos
 }
 
 func (c *Connections) attachAtRevision(identity AgentIdentity, hello agentmeta.Hello, siteRevision int64, closeSocket func()) (connectionBinding, func(), error) {
+	return c.attachAtCatalogRevision(identity, hello, siteRevision, 0, closeSocket)
+}
+func (c *Connections) attachAtCatalogRevision(identity AgentIdentity, hello agentmeta.Hello, siteRevision, catalogRevision int64, closeSocket func()) (connectionBinding, func(), error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.draining {
 		return connectionBinding{}, nil, ErrDraining
 	}
 	deviceID, generation := identity.AgentID, identity.Generation
-	if deviceID == "" || generation < 1 || closeSocket == nil {
+	if deviceID == "" || generation < 1 || catalogRevision < 0 || closeSocket == nil {
 		return connectionBinding{}, nil, errors.New("invalid device connection")
 	}
 	if _, exists := c.devices[deviceID]; exists || len(c.devices) >= 2 || c.next == ^uint64(0) {
@@ -87,7 +91,7 @@ func (c *Connections) attachAtRevision(identity AgentIdentity, hello agentmeta.H
 	}
 	c.next++
 	seq := c.next
-	binding := connectionBinding{Identity: identity, Sequence: seq, Nonce: uuid.NewString(), Hello: hello, SiteRevision: siteRevision}
+	binding := connectionBinding{Identity: identity, Sequence: seq, Nonce: uuid.NewString(), Hello: hello, SiteRevision: siteRevision, CatalogRevision: catalogRevision}
 	c.devices[deviceID] = deviceConnection{binding: binding, close: closeSocket}
 	return binding, func() {
 		c.mu.Lock()
@@ -114,7 +118,7 @@ func (c *Connections) publish(start connectionSnapshot, proof connectionProof) b
 	id := start.Binding.Identity.AgentID
 	current, ok := c.devices[id]
 	if !ok || c.draining || current.binding != start.Binding || current.fence != start.Fence ||
-		!start.Binding.Hello.Valid() || proof.ApprovalVersion <= current.approvalFloor || proof.ApprovalVersion < current.proof.ApprovalVersion || proof.ApprovalVersion < 1 || proof.SiteRevision < 1 || proof.SiteRevision < start.Binding.SiteRevision ||
+		!start.Binding.Hello.Valid() || proof.CatalogRevision != start.Binding.CatalogRevision || proof.ApprovalVersion <= current.approvalFloor || proof.ApprovalVersion < current.proof.ApprovalVersion || proof.ApprovalVersion < 1 || proof.SiteRevision < 1 || proof.SiteRevision < start.Binding.SiteRevision ||
 		proof.ConfigHash != start.Binding.Hello.ConfigHash || !agentmeta.Digest(proof.TargetsHash, 32) {
 		return false
 	}

@@ -93,6 +93,11 @@
 .tunnel-connection-facts dd { margin: 0; }
 .tunnel-connection-facts .starter-status { min-inline-size: 0; }
 .tunnel-health-note { font-size: .8rem; margin-block: 1rem; }
+.tunnel-maintenance > header p { margin-block-end: 0; }
+.tunnel-maintenance-task { display: grid; gap: .75rem; margin-block-start: 1.5rem; padding-block-start: 1.25rem; border-block-start: 1px solid var(--starter-border); }
+.tunnel-maintenance-task p { margin: 0; font-size: .875rem; }
+.tunnel-maintenance-task > .el-button { justify-self: start; white-space: normal; block-size: auto; }
+.tunnel-maintenance-danger h3 { color: var(--starter-danger); }
 .tunnel-overview-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
 .tunnel-onboarding-steps .tunnel-step-card { padding: 0; overflow-wrap: anywhere; }
 .tunnel-step-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); list-style: none; margin: 0; padding: 1rem; gap: .5rem; background: var(--starter-raised); border-block-end: 1px solid var(--starter-border); border-radius: var(--starter-radius) var(--starter-radius) 0 0; }
@@ -139,3 +144,16 @@
   .tunnel-onboarding-steps .el-button { white-space: normal; height: auto; }
   .tunnel-drawer-actions { flex-direction: column; align-items: stretch; }
 }
+
+/* Health remains one maintenance task; no new global workflow/chrome. */
+.tunnel-health { min-inline-size: 0; }
+.tunnel-health-header { display: flex; align-items: flex-start; justify-content: space-between; gap: calc(var(--starter-space) * 2); flex-wrap: wrap; }
+.tunnel-health > section, .tunnel-health > form { margin-block-start: calc(var(--starter-space) * 3); }
+.tunnel-health fieldset { min-inline-size: 0; border: 0; padding: 0; margin: 0 0 calc(var(--starter-space) * 2); }
+.tunnel-health legend { font-weight: 600; margin-block-end: calc(var(--starter-space) * 1.5); }
+.tunnel-health-choice { display: flex; align-items: center; gap: var(--starter-space); min-block-size: 48px; overflow-wrap: anywhere; }
+.tunnel-health .tunnel-health-choice input { min-block-size: 1.125rem; padding: 0; flex: 0 0 auto; inline-size: 1.125rem; block-size: 1.125rem; }
+.tunnel-health .el-button { min-block-size: 48px; }
+.tunnel-health-history { list-style: none; padding: 0; margin: 0; }
+.tunnel-health-history li { display: grid; gap: var(--starter-space); padding-block: calc(var(--starter-space) * 2); border-block-end: 1px solid var(--starter-border); overflow-wrap: anywhere; }
+.tunnel-health .tunnel-actions { flex-wrap: wrap; }

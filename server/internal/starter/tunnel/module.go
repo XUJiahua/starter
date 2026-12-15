@@ -49,6 +49,7 @@ type ModuleEvent struct {
 type ModuleOptions struct {
 	Build            agentmeta.Info
 	AgentBundle      *agentartifact.Bundle
+	AgentCatalog     *agentartifact.Catalog
 	Observe          func(ModuleEvent)
 	ConsoleURL       string
 	ApplicationHosts []string
@@ -85,7 +86,7 @@ type Module struct {
 	capacityChanged chan struct{}
 	streams         chan struct{}
 	pending         chan struct{}
-	enrollment      chan struct{}
+	enrollment      chan struct{} // Shared short machine requests: registration and catalog GET.
 	verification    chan struct{}
 	downloads       chan struct{}
 	wg              sync.WaitGroup
@@ -115,6 +116,9 @@ func ValidateModuleOptions(options ModuleOptions) error {
 	if options.Capture == nil || options.Verify == nil {
 		return ErrInvalid
 	}
+	if options.AgentCatalog != nil && (options.AgentBundle != nil || options.AgentCatalog.Current() == nil || options.AgentCatalog.Current().Descriptor().Info != options.Build) {
+		return ErrInvalid
+	}
 	if options.AgentBundle != nil && (!options.Build.Valid() || options.AgentBundle.Descriptor().Info != options.Build) {
 		return ErrInvalid
 	}
@@ -128,10 +132,18 @@ func NewModule(ctx context.Context, db *gorm.DB, options ModuleOptions) (*Module
 	if e := CheckSchema(ctx, db); e != nil {
 		return nil, e
 	}
+	catalog, e := loadRuntimeAgentCatalog(ctx, db, options)
+	if e != nil {
+		return nil, e
+	}
+	if options.AgentCatalog != nil {
+		options.AgentBundle = options.AgentCatalog.Current()
+	}
 	options.ApplicationHosts = append([]string(nil), options.ApplicationHosts...)
 	root, cancel := context.WithCancel(context.Background())
 	m := &Module{options: options, devices: NewConnections(), root: root, cancel: cancel, requests: map[uint64]activeRequest{}, deviceRequests: map[uint64]activeDevice{}, deviceGate: make(chan struct{}, 2), perSite: map[string]int{}, streams: make(chan struct{}, 16), pending: make(chan struct{}, pendingRequestLimit), enrollment: make(chan struct{}, 4), verification: make(chan struct{}, 1), downloads: make(chan struct{}, 2), closed: make(chan struct{})}
 	m.service = NewService(db, ServiceOptions{ConsoleURL: options.ConsoleURL, AllowedHosts: options.ApplicationHosts, OnChange: m.changed})
+	m.service.catalog = catalog
 	m.broker = remotedialer.New(func(r *http.Request) (string, bool, error) {
 		secret, e := machineSecret(r)
 		if e != nil {
@@ -141,26 +153,31 @@ func NewModule(ctx context.Context, db *gorm.DB, options ModuleOptions) (*Module
 		if e != nil {
 			return "", false, nil
 		}
+		if err := m.service.checkCatalog(r.Context(), m.service.db); err != nil {
+			return "", false, nil
+		}
 		binding, ok := r.Context().Value(brokerBindingKey{}).(connectionBinding)
 		current, present := m.devices.snapshot(agent.AgentID)
-		if !ok || !present || binding.Identity != agent || current.Binding != binding || !binding.Hello.Compatible(m.options.Build) {
+		if !ok || !present || binding.Identity != agent || current.Binding != binding || !m.acceptsBinding(binding) {
 			return "", false, nil
 		}
 		return binding.brokerKey(), true, nil
 	}, func(w http.ResponseWriter, r *http.Request, status int, e error) {
 		http.Error(w, "device channel rejected", status)
 	})
+	m.wg.Add(1)
+	go m.healthWorker()
 	return m, nil
 }
 func (m *Module) ManagementRoutes() []routecontract.Route {
-	return Routes(m.service, HTTPOptions{Capture: m.options.Capture, Probe: m.probe, Status: m.agentStatus, VerifyAgent: m.verifyAgent, UnapproveAgent: m.unapproveAgent, Artifact: m.serveAgentArtifact, PrepareAgent: m.prepareAgent, Diagnostics: m.diagnoseApplication})
+	return Routes(m.service, HTTPOptions{HealthCheck: m.checkApplicationHealth, Capture: m.options.Capture, Probe: m.probe, Status: m.agentStatus, VerifyAgent: m.verifyAgent, UnapproveAgent: m.unapproveAgent, Artifact: m.serveAgentArtifact, PrepareAgent: m.prepareAgent, Diagnostics: m.diagnoseApplication})
 }
 func (m *Module) Handler(console http.Handler) (http.Handler, error) {
 	u, e := originURL(m.options.ConsoleURL)
 	if e != nil {
 		return nil, e
 	}
-	return routecontract.TunnelHosts(u.Host, m.options.ApplicationHosts, console, http.HandlerFunc(m.enroll), http.HandlerFunc(m.connect), http.HandlerFunc(m.gateway))
+	return routecontract.TunnelHosts(u.Host, m.options.ApplicationHosts, console, http.HandlerFunc(m.enroll), http.HandlerFunc(m.connect), http.HandlerFunc(m.agentCatalog), http.HandlerFunc(m.gateway))
 }
 func (m *Module) Ready(ctx context.Context) error {
 	m.mu.Lock()
@@ -169,7 +186,10 @@ func (m *Module) Ready(ctx context.Context) error {
 	if draining {
 		return ErrDraining
 	}
-	return CheckSchema(ctx, m.service.db)
+	if err := CheckSchema(ctx, m.service.db); err != nil {
+		return err
+	}
+	return m.service.checkCatalog(ctx, m.service.db)
 }
 func (m *Module) Drain() {
 	m.mu.Lock()
@@ -387,7 +407,11 @@ func (m *Module) connect(w http.ResponseWriter, r *http.Request) {
 		gatewayFailure(w, ErrDraining)
 		return
 	}
-	hello, e := agentmeta.ReadHello(r.Header, m.options.Build)
+	if e = m.service.checkCatalog(ctx, m.service.db); e != nil {
+		http.Error(w, "agent catalogue changed", http.StatusUpgradeRequired)
+		return
+	}
+	hello, e := m.service.catalog.readHello(r.Header)
 	if e != nil {
 		http.Error(w, "agent build incompatible", http.StatusUpgradeRequired)
 		return
@@ -397,7 +421,7 @@ func (m *Module) connect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "device channel rejected", 401)
 		return
 	}
-	binding, detach, e := m.devices.attachAtRevision(agent, hello, connectedSite.SafetyRevision, func() { cancel(); owned.Close() })
+	binding, detach, e := m.devices.attachAtCatalogRevision(agent, hello, connectedSite.SafetyRevision, m.service.catalog.revision, func() { cancel(); owned.Close() })
 	if e != nil {
 		gatewayFailure(w, ErrCapacity)
 		return
@@ -414,8 +438,11 @@ func (m *Module) connect(w http.ResponseWriter, r *http.Request) {
 		if e != nil {
 			return e
 		}
-		if current != agent {
+		if current != agent || !m.acceptsBinding(binding) {
 			return ErrDeviceAuthentication
+		}
+		if e := m.service.checkCatalog(check, m.service.db); e != nil {
+			return e
 		}
 		m.scheduleRecovery(binding)
 		return nil
@@ -796,8 +823,11 @@ func (m *Module) probe(ctx context.Context, app Application) (ProbeResult, error
 	result := ProbeResult{RequestID: requestID, Code: "agent_offline"}
 	agent, e := m.currentAgent(ctx, app)
 	binding, present := m.devices.snapshot(agent.AgentID)
-	if e != nil || !present || binding.Binding.Identity != agent || !binding.Binding.Hello.Compatible(m.options.Build) || !m.broker.HasSession(binding.Binding.brokerKey()) {
+	if e != nil || !present || binding.Binding.Identity != agent || !m.acceptsBinding(binding.Binding) || !m.broker.HasSession(binding.Binding.brokerKey()) {
 		return result, nil
+	}
+	if err := m.service.checkCatalog(ctx, m.service.db); err != nil {
+		return result, err
 	}
 	result.Online = true
 	release, e := m.reserveVerification(app.SiteID)
@@ -808,6 +838,9 @@ func (m *Module) probe(ctx context.Context, app Application) (ProbeResult, error
 	check, cancel := context.WithTimeout(ctx, admissionWindow)
 	defer cancel()
 	code, _, _ := m.checkFixedTarget(check, binding.Binding, app)
+	if err := m.service.checkCatalog(check, m.service.db); err != nil {
+		return result, err
+	}
 	result.Code = code
 	result.Reachable = code == "target_reachable"
 	return result, nil
@@ -843,7 +876,7 @@ func (m *Module) agentStatus(ctx context.Context, agent Agent) (AgentStatus, err
 	}
 	id := AgentIdentity{TenantID: agent.TenantID, SiteID: agent.SiteID, AgentID: agent.ID, Generation: agent.Generation}
 	binding, present := m.devices.snapshot(agent.ID)
-	if !present || binding.Binding.Identity != id || !m.broker.HasSession(binding.Binding.brokerKey()) {
+	if !present || binding.Binding.Identity != id || !m.acceptsBinding(binding.Binding) || !m.broker.HasSession(binding.Binding.brokerKey()) {
 		return state("offline")
 	}
 	result.Online = true

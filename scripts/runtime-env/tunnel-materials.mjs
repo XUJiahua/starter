@@ -1,10 +1,25 @@
 // Build only the reviewed fixture compartments. Operator originals stay outside
 // every bind; staging copies retain their original resource identity and owner.
 import * as fs from 'node:fs/promises'
+import {constants} from 'node:fs'
 import {join} from 'node:path'
 import {run,write,hash,fail} from './core.mjs'
 import {tunnelFixtureProfile} from './tunnel-profile.mjs'
-import {TunnelMounts} from './tunnel-mounts.mjs'
+import {TunnelMounts,componentFilePolicy} from './tunnel-mounts.mjs'
+
+// Fixed private lifecycle inputs must retain their original inode while read.
+// The caller supplies only paths derived from its already-owned instance root.
+export async function readTunnelPrivate(path,limit=32*1024**2){
+ if(await fs.realpath(path)!==path)fail('private tunnel source symlink refused')
+ const handle=await fs.open(path,constants.O_RDONLY|constants.O_NOFOLLOW)
+ try{
+  const before=await handle.stat()
+  if(!before.isFile()||before.nlink!==1||before.uid!==process.getuid()||(before.mode&0o777)!==0o600||before.size>limit)fail('private tunnel source owner/type/mode/size mismatch')
+  const raw=await handle.readFile(),after=await handle.stat(),entry=await fs.lstat(path)
+  if(await fs.realpath(path)!==path||raw.length!==before.size||['dev','ino','size','mtimeMs','ctimeMs','uid','gid','mode','nlink'].some(key=>before[key]!==after[key]||after[key]!==entry[key]))fail('private tunnel source changed while reading')
+  return raw
+ }finally{await handle.close()}
+}
 
 export class TunnelMaterials {
  constructor(d){this.d=d;this.operator=join(d.root,'private/tunnel/operator');this.boundary=new TunnelMounts(d,this.operator,join(d.root,'private/tunnel-components'))}
@@ -58,7 +73,7 @@ export class TunnelMaterials {
   if(component==='browser')bindings.push({type:'bind',source:this.d.tunnel.publicAPT.directory,target:'/public-apt',rw:false})
   const binaries=component==='browser'||component==='idp'||component==='front'||component.startsWith('edge-tls-')||component.startsWith('echo-')?['tunnel-fixture']:component.startsWith('agent-')?['starteredge','tunnel-fixture']:component.startsWith('pg-')?['starterctl','tunnel-fixture']:['starterd','tunnel-fixture']
   if(component==='starter-control')binaries.push('starteredge','starteredge-artifact.json')
-  for(const name of binaries)bindings.push({type:'bind',source:join(this.d.build.releaseDirectory,name),target:'/release/'+name,rw:false})
+  for(const name of binaries)bindings.push({type:'bind',source:join((this.d.tunnel.componentBuilds?.[component]||this.d.tunnel.fixtureBuild||this.d.build).releaseDirectory,name),target:'/release/'+name,rw:false})
   if(component==='idp')bindings.push({type:'bind',source:join(this.directory(component),'realm.json'),target:'/opt/keycloak/data/import/realm.json',rw:false})
   if(component.startsWith('pg-')||component.startsWith('agent-')){
    const source=join(this.d.root,'private/tunnel-data',component);await fs.mkdir(source,{recursive:true,mode:0o700});bindings.push({type:'bind',source,target:component.startsWith('pg-')?'/var/lib/postgresql/data':'/agent-state',rw:true})
@@ -68,7 +83,30 @@ export class TunnelMaterials {
   if(plan){if(JSON.stringify(plan.bindings)!==JSON.stringify(bindings)||JSON.stringify(plan.environment)!==JSON.stringify(environment))fail('component material plan changed after preflight')}else plan=this.boundary.plan(component,bindings,environment)
   return {plan,args:bindings.flatMap(b=>['-v',b.source+':'+b.target+(b.rw?'':':ro')])}
  }
- async receipt(){await this.boundary.receipt(join(this.d.root,'private/tunnel/materials.json'))}
+ async receipt(){
+  await this.boundary.receipt(join(this.d.root,'private/tunnel/materials.json'))
+  // Original receiver values, written only by the trusted creation path. A
+  // recovery never reconstructs secret authority from Docker's observed Env.
+  await write(join(this.d.root,'private/tunnel/runtime-sources.json'),{format:'starter-tunnel-runtime-sources/v1',instanceId:this.d.instanceId,allocationId:this.d.allocationId,secrets:[...this.boundary.secrets.values()],environments:[...this.boundary.plans.values()].map(p=>({component:p.component,environment:p.environment}))})
+ }
+ async restore(){
+  const d=this.d,root=join(d.root,'private/tunnel'),receiptRaw=await readTunnelPrivate(join(root,'materials.json')),sourceRaw=await readTunnelPrivate(join(root,'runtime-sources.json')),r=JSON.parse(receiptRaw),sources=JSON.parse(sourceRaw)
+  if(!d.tunnel.materialsSHA256||hash(receiptRaw)!==d.tunnel.materialsSHA256||hash(sourceRaw)!==d.tunnel.runtimeSourcesSHA256||r.format!=='starter-tunnel-material-provenance/v1'||sources.format!=='starter-tunnel-runtime-sources/v1'||r.instanceId!==d.instanceId||sources.instanceId!==d.instanceId||r.allocationId!==d.allocationId||sources.allocationId!==d.allocationId)fail('retained material source identity mismatch')
+  for(const item of r.materials){const actual=await this.boundary.origin(item.id,item.owner,item.kind,item.path);if(JSON.stringify(actual)!==JSON.stringify(item))fail('retained original material changed')}
+  for(const secret of sources.secrets){const expected=r.secretResources.find(item=>item.id===secret.id);if(!expected||expected.owner!==secret.owner||expected.sha256!==hash(secret.value))fail('retained secret resource changed');this.secret(secret.id,secret.owner,secret.value)}
+  if(this.boundary.secrets.size!==r.secretResources.length)fail('retained secret inventory mismatch')
+  for(const plan of r.plans){
+   const source=sources.environments.find(item=>item.component===plan.component)
+   if(!source||JSON.stringify(Object.keys(source.environment.values))!==JSON.stringify(plan.environmentKeys)||JSON.stringify(source.environment.resourceIds)!==JSON.stringify(plan.resourceIds))fail('retained receiver source missing')
+   const environment=this.environment(plan.component,source.environment.values,plan.resourceIds)
+   this.boundary.plan(plan.component,plan.bindings,environment)
+   const proof=d.tunnel.preflights.find(p=>p.component===plan.component)
+   if(!proof)fail('retained component lacks original preflight')
+   for(const file of proof.files){if(componentFilePolicy(plan.component,file.name,d.tunnel.authentication)!==file.id||!this.boundary.materials.has(file.id))fail('retained material policy mismatch');this.boundary.staged.set(join(this.directory(plan.component),file.name),{component:plan.component,id:file.id})}
+  }
+  return this
+ }
+
  async recheckBeforeLogin(resources){
   const results=[]
   for(const ref of this.d.tunnel.containers){

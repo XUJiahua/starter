@@ -8,12 +8,13 @@ import (
 
 const TunnelEnrollmentPath = "/api/starter/tunnel/agent/enroll"
 const TunnelConnectionPath = "/api/starter/tunnel/agent/connect"
+const TunnelCatalogPath = "/api/starter/tunnel/agent/catalog"
 
-// TunnelHosts composes exactly two reviewed machine entries and one application
+// TunnelHosts composes exactly three reviewed machine entries and one application
 // virtual-host adapter. It does not relax Validate or grant anonymous routes to
 // CRUD modules. Every application request still needs the gateway's live auth.
-func TunnelHosts(consoleHost string, applicationHosts []string, console, enrollment, connection, gateway http.Handler) (http.Handler, error) {
-	if consoleHost == "" || console == nil || enrollment == nil || connection == nil || gateway == nil || len(applicationHosts) == 0 || len(applicationHosts) > 64 {
+func TunnelHosts(consoleHost string, applicationHosts []string, console, enrollment, connection, catalog, gateway http.Handler) (http.Handler, error) {
+	if consoleHost == "" || console == nil || enrollment == nil || connection == nil || catalog == nil || gateway == nil || len(applicationHosts) == 0 || len(applicationHosts) > 64 {
 		return nil, errors.New("invalid tunnel host assembly")
 	}
 	hosts := map[string]bool{}
@@ -41,6 +42,13 @@ func TunnelHosts(consoleHost string, applicationHosts []string, console, enrollm
 					return
 				}
 				connection.ServeHTTP(w, r)
+			case TunnelCatalogPath:
+				if r.Method != "GET" {
+					w.Header().Set("Allow", "GET")
+					w.WriteHeader(405)
+					return
+				}
+				catalog.ServeHTTP(w, r)
 			default:
 				console.ServeHTTP(w, r)
 			}

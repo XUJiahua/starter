@@ -247,6 +247,10 @@ func Install(parent context.Context, input InstallInput) (Result, error) {
 		return out, err
 	}
 	defer unlock()
+	if legacyUpgradeGuard(input.InstanceID) != nil {
+		out.Code = "layout_requires_upgrade_commands"
+		return out, ErrService
+	}
 	out.Stage = "preparation"
 	out.Code = "preparation_failed"
 	b, reason, err := readRegularDetailed(input.ConfigFile, 32768, -1, false)
@@ -497,6 +501,19 @@ func Inspect(parent context.Context, id string) (Result, error) {
 	}
 	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 	defer cancel()
+	if hasUpgradeNamespace(id) {
+		unlock, err := lockInstance(id)
+		if err != nil {
+			return out, err
+		}
+		defer unlock()
+		h, err := openUpgradeJournalLocked(id)
+		if err != nil {
+			return out, err
+		}
+		defer h.Close()
+		return inspectV2Locked(ctx, id, h)
+	}
 	r, err := currentRecord(id)
 	if err != nil {
 		out.Stage = "installation"
@@ -557,6 +574,9 @@ func Action(parent context.Context, id, verb string, version int64) (Result, err
 		return out, err
 	}
 	defer unlock()
+	if hasUpgradeNamespace(id) {
+		return actionV2Locked(ctx, id, verb, version, out)
+	}
 	r, err := currentRecord(id)
 	if err != nil || r.Version != version {
 		out.Code = "stale_installation"
@@ -628,6 +648,10 @@ func Enroll(parent context.Context, id, material string, version int64) (Result,
 		return out, err
 	}
 	defer unlock()
+	if legacyUpgradeGuard(id) != nil {
+		out.Code = "layout_requires_upgrade_commands"
+		return out, ErrService
+	}
 	r, err := currentRecord(id)
 	if err != nil || r.Version != version {
 		out.Code = "stale_installation"
@@ -738,6 +762,10 @@ func CleanPreparation(parent context.Context, id, slot string) (Result, error) {
 		return out, err
 	}
 	defer unlock()
+	if legacyUpgradeGuard(id) != nil {
+		out.Code = "layout_requires_upgrade_commands"
+		return out, ErrService
+	}
 	out.Stage = "preparation_cleanup"
 	out.Code = "preparation_cleanup_unconfirmed"
 	if !inactive(ctx, id) {

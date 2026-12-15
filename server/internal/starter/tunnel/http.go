@@ -32,6 +32,7 @@ type ProbeResult struct {
 	RequestID string `json:"requestId"`
 }
 type HTTPOptions struct {
+	HealthCheck    func(context.Context, string, string, HealthCheckInput) (HealthCheckResult, error)
 	Diagnostics    func(context.Context, string, string) (ApplicationDiagnosis, error)
 	PrepareAgent   func(context.Context, string, string) (AgentPreparation, error)
 	Artifact       func(http.ResponseWriter, *http.Request, string, string) error
@@ -99,6 +100,7 @@ func pagination(c *gin.Context) (int, int, error) {
 // host entries are composed by the lifecycle-aware runtime, never this contract.
 func Routes(s *Service, options HTTPOptions) []routecontract.Route {
 	group := routecontract.New().Group("/tenants/:tenantID/tunnel")
+	registerHealthRoutes(group, s, options)
 	group.GET("/entries", func(c *gin.Context) {
 		rows, e := s.ListEntries(c.Request.Context(), c.Param("tenantID"))
 		send(c, rows, e)

@@ -6,6 +6,7 @@ import * as fs from 'node:fs/promises'
 import {join} from 'node:path'
 import {hash,write} from './core.mjs'
 import {restart} from './tunnel-reconnect.mjs'
+import {healthSequence} from './tunnel-health.mjs'
 // Hold only the first matching *real* response in the fixture browser. Later
 // background reads still reach the server; no auth/body is supplied by the test.
 async function heldResponse(h,method,pathname,start,during,lose=false){
@@ -210,6 +211,7 @@ export async function onboarding(h,expect){
  await continueAgentSetup(h,expect,committed.setup.id)
  for(const width of [1440,390,320]){
   await page.setViewportSize({width,height:1000})
+  await page.bringToFront()
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
   await page.screenshot({path:h.evidence+'/onboarding-'+width+'.png',fullPage:true})
  }
@@ -351,6 +353,7 @@ async function continueAgentSetup(h,expect,oldSetup){
  await section.getByRole('button',{name:'1. 下载与本机准备',exact:true}).click()
  await section.getByText('Ubuntu 24.04 / systemd 本机安装步骤',{exact:true}).click()
  h.steps.push({step:'P2 real wizard: approved immutable download SHA/local explicit ACL preparation, one-time UI material/private CLI registration, current connection admission, read-only diagnosis and actual gateway target access',passed:true,nativeSystemd:'not-exercised',handoff:'complementary actual preparer and registrar; no automatic permissions or confirmation',failedTarget:'other enabled app reference and explicit authorized disable before complete verification',generation:material.generation,binarySHA256:h.d.build.manifest.files.starteredge})
+ await healthSequence(h,expect,saved.data)
 }
 
 // Delayed explicit private fixture governance for two finite local personas.

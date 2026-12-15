@@ -11,11 +11,12 @@ import (
 )
 
 type MachineResetReport struct {
-	Agents      int64  `json:"invalidatedAgents"`
-	Credentials int64  `json:"revokedDeviceCredentials"`
-	Enrollments int64  `json:"revokedEnrollments"`
-	AuditID     string `json:"auditId"`
-	Approvals   int64  `json:"invalidatedApprovals"`
+	Agents            int64  `json:"invalidatedAgents"`
+	Credentials       int64  `json:"revokedDeviceCredentials"`
+	Enrollments       int64  `json:"revokedEnrollments"`
+	AuditID           string `json:"auditId"`
+	Approvals         int64  `json:"invalidatedApprovals"`
+	HealthDelegations int64  `json:"revokedHealthDelegations"`
 }
 
 // ResetMachineCredentials is an offline restore quarantine, never an HTTP or
@@ -29,7 +30,7 @@ func ResetMachineCredentials(ctx context.Context, db *gorm.DB, ackStopped bool) 
 	var report MachineResetReport
 	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if tx.Dialector.Name() == "postgres" {
-			if e := tx.Exec("LOCK TABLE starter_tunnel_agents, starter_tunnel_enrollments, starter_tunnel_agent_approvals IN ACCESS EXCLUSIVE MODE").Error; e != nil {
+			if e := tx.Exec("LOCK TABLE starter_tunnel_agents, starter_tunnel_enrollments, starter_tunnel_agent_approvals, starter_tunnel_health_delegations IN ACCESS EXCLUSIVE MODE").Error; e != nil {
 				return e
 			}
 		}
@@ -56,7 +57,11 @@ func ResetMachineCredentials(ctx context.Context, db *gorm.DB, ackStopped bool) 
 		if e != nil {
 			return e
 		}
-		report = MachineResetReport{Agents: changed.RowsAffected, Credentials: credentials, Enrollments: enrollment.RowsAffected, AuditID: uuid.NewString(), Approvals: approvals}
+		health, err := resetHealthDelegations(tx)
+		if err != nil {
+			return err
+		}
+		report = MachineResetReport{Agents: changed.RowsAffected, Credentials: credentials, Enrollments: enrollment.RowsAffected, AuditID: uuid.NewString(), Approvals: approvals, HealthDelegations: health}
 		return tx.Create(&audit.Event{ID: report.AuditID, Actor: "operator:starterctl", Action: "tunnel.credentials.reset", ResourceID: "restored-device-trust", CreatedAt: time.Now().UTC()}).Error
 	})
 	if err != nil {

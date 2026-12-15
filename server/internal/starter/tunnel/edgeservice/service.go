@@ -5,6 +5,7 @@ package edgeservice
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
@@ -23,17 +24,32 @@ type InstallInput struct {
 }
 
 type Result struct {
-	Format        string   `json:"format"`
-	InstanceID    string   `json:"instanceId"`
-	Version       int64    `json:"version"`
-	SlotID        string   `json:"slotId,omitempty"`
-	PreparedSlots []string `json:"preparedSlots,omitempty"`
-	Stage         string   `json:"stage"`
-	Code          string   `json:"code"`
-	RequestID     string   `json:"requestId"`
-	Running       bool     `json:"running"`
-	MainPID       int      `json:"mainPid,omitempty"`
-	NextAction    string   `json:"nextAction"`
+	Format         string   `json:"format"`
+	InstanceID     string   `json:"instanceId"`
+	Version        int64    `json:"version"`
+	SlotID         string   `json:"slotId,omitempty"`
+	PreparedSlots  []string `json:"preparedSlots,omitempty"`
+	Stage          string   `json:"stage"`
+	Code           string   `json:"code"`
+	RequestID      string   `json:"requestId"`
+	Running        bool     `json:"running"`
+	MainPID        int      `json:"mainPid,omitempty"`
+	NextAction     string   `json:"nextAction"`
+	JournalVersion int64    `json:"journalVersion,omitempty"`
+	OperationID    string   `json:"operationId,omitempty"`
+}
+
+// UpgradeInput is an explicit local operator request, never HTTP input. Versions
+// select a known local state; catalogue pins are expectations, not authority.
+type UpgradeInput struct {
+	InstanceID, OperationID                string
+	ExpectedVersion, JournalVersion        int64
+	BundleDirectory, BuildID, BinarySHA256 string
+	CatalogRevision                        int64
+	CatalogDigest                          string
+	ApproveLocalACL                        bool
+	SlotID                                 string
+	ApproveDiscardPrevious                 bool
 }
 
 func unitName(id string) string { return "starteredge-" + id + ".service" }
@@ -41,12 +57,19 @@ func userName(id string) string { return "se-" + strings.ReplaceAll(id, "-", "")
 
 // Slot paths and unit arguments are generated from canonical UUIDs only. No
 // caller-selected shell, URL, path fragment, environment file or root is used.
-func renderUnit(id, slot string) ([]byte, error) {
+func renderUnit(id, slot string) ([]byte, error) { return renderServiceUnit(id, slot, false) }
+
+func renderServiceUnit(id, slot string, stableSecurity bool) ([]byte, error) {
 	if !agentmeta.CanonicalUUID(id) || !agentmeta.CanonicalUUID(slot) {
 		return nil, ErrService
 	}
 	root := "/opt/starteredge/" + id + "/" + slot
-	unit := fmt.Sprintf(`# starteredge-service/v1 %s %s
+	format, config := "starteredge-service/v1", root+"/edge.json"
+	if stableSecurity {
+		format = "starteredge-service/v2"
+		config = "/etc/starteredge/" + id + "/edge.json"
+	}
+	unit := fmt.Sprintf(`# %s %s %s
 [Unit]
 Description=Starter Edge %s
 After=network-online.target
@@ -56,7 +79,7 @@ Wants=network-online.target
 Type=simple
 User=%s
 Group=%s
-ExecStart=%s/starteredge run -config %s/edge.json
+ExecStart=%s/starteredge run -config %s
 Restart=on-failure
 RestartSec=2
 NoNewPrivileges=true
@@ -72,6 +95,36 @@ StandardError=journal
 
 [Install]
 WantedBy=multi-user.target
-`, id, slot, id, userName(id), userName(id), root, root, id)
+`, format, id, slot, id, userName(id), userName(id), root, config, id)
 	return []byte(unit), nil
+}
+
+// The v2 template is private until explicit inactive layout adoption is wired.
+func renderUpgradeUnit(id, slot string) ([]byte, error) { return renderServiceUnit(id, slot, true) }
+
+func validUpgradeInput(verb string, in UpgradeInput) bool {
+	if !agentmeta.CanonicalUUID(in.InstanceID) {
+		return false
+	}
+	if verb == "status" {
+		return true
+	}
+	if !agentmeta.CanonicalUUID(in.OperationID) || in.ExpectedVersion < 1 || in.JournalVersion < 0 {
+		return false
+	}
+	switch verb {
+	case "adopt":
+		return in.ApproveLocalACL && in.JournalVersion == 0 && agentmeta.Digest(in.BinarySHA256, 32)
+	case "stage-resume":
+		return filepath.IsAbs(in.BundleDirectory) && filepath.Clean(in.BundleDirectory) == in.BundleDirectory && (in.BinarySHA256 == "" || agentmeta.Digest(in.BinarySHA256, 32))
+	case "discard-previous":
+		return in.ApproveDiscardPrevious && agentmeta.CanonicalUUID(in.SlotID) && agentmeta.Digest(in.BinarySHA256, 32)
+	case "stage":
+		return filepath.IsAbs(in.BundleDirectory) && agentmeta.CanonicalUUID(in.BuildID) && agentmeta.Digest(in.BinarySHA256, 32) && in.CatalogRevision > 0 && agentmeta.Digest(in.CatalogDigest, 32)
+	case "switch", "rollback":
+		return in.CatalogRevision > 0 && agentmeta.Digest(in.CatalogDigest, 32)
+	case "cancel-stage", "recover":
+		return true
+	}
+	return false
 }

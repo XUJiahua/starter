@@ -98,9 +98,9 @@ func readOpened(f *os.File, size int64) ([]byte, error) {
 	return b, nil
 }
 
-// FromExecutable is for the explicit local service installer, which opens its
-// own running executable and supplies the operator-approved SHA. HTTP download
-// construction uses Load exclusively; no request can select this fd or digest.
+// FromExecutable is for explicit local installation or inactive layout adoption.
+// The helper verifies the owned executable and supplies its approved identity/SHA;
+// it never executes a candidate to inspect it. HTTP downloads use Load exclusively.
 func FromExecutable(file *os.File, want agentmeta.Info, expectedSHA string) (*Bundle, error) {
 	if file == nil || !want.Valid() || !agentmeta.Digest(expectedSHA, 32) {
 		return nil, ErrArtifact

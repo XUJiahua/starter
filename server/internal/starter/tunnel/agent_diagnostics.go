@@ -42,8 +42,11 @@ func (m *Module) diagnoseApplication(parent context.Context, tenant, id string) 
 		return result, nil
 	}
 	binding, present := m.devices.snapshot(agent.AgentID)
-	if !present || binding.Binding.Identity != agent || !binding.Binding.Hello.Compatible(m.options.Build) || !m.broker.HasSession(binding.Binding.brokerKey()) {
+	if !present || binding.Binding.Identity != agent || !m.acceptsBinding(binding.Binding) || !m.broker.HasSession(binding.Binding.brokerKey()) {
 		return result, nil
+	}
+	if err := m.service.checkCatalog(ctx, m.service.db); err != nil {
+		return result, err
 	}
 	result.Online = true
 	release, err := m.reserveVerification(app.SiteID)
@@ -54,6 +57,9 @@ func (m *Module) diagnoseApplication(parent context.Context, tenant, id string) 
 	check, cancel := context.WithTimeout(ctx, admissionWindow)
 	defer cancel()
 	result.Code, result.Stage, result.HTTPStatus = m.checkFixedTarget(check, binding.Binding, app)
+	if err := m.service.checkCatalog(check, m.service.db); err != nil {
+		return result, err
+	}
 	result.Reachable = result.Code == "target_reachable"
 	result.NextAction = "run_local_target_diagnose"
 	if result.Reachable {

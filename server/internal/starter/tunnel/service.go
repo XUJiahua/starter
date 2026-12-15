@@ -40,6 +40,7 @@ type ServiceOptions struct {
 }
 type Service struct {
 	db      *gorm.DB
+	catalog *runtimeAgentCatalog
 	options ServiceOptions
 }
 
@@ -394,6 +395,12 @@ func (s *Service) UpdateSite(ctx context.Context, tenant, id string, input SiteI
 		}
 		if row.Enabled != input.Enabled {
 			if e = advanceSiteSafety(tx, id); e != nil {
+				return Change{}, e
+			}
+			// A later re-enable does not resurrect an earlier monitoring opt-in.
+			// Governance and this site row are already locked; touch only the
+			// delegation subsequence, with the original site audit transaction.
+			if _, e = revokeHealthAuthority(tx.Model(&healthDelegation{}).Where("site_id=? AND state IN ?", id, []string{"active", "suspended"})); e != nil {
 				return Change{}, e
 			}
 		}

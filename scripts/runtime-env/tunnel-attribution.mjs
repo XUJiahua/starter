@@ -27,7 +27,7 @@ export function finiteBrowserError(error){
  for(const rawLine of errorStack(error).slice(0,16384).split(/\r?\n/)){
   const line=rawLine.replaceAll('\\','/')
   if(!/^\s*at\s/.test(line)||/https?:\/\/|[?#]/i.test(line))continue
-  const match=/(?:^|[\s(/\\])(?:scripts\/runtime-env\/(tunnel-browser\.mjs|tunnel-onboarding\.mjs|tunnel-attribution\.mjs|tunnel-personas\.mjs)|web\/tests\/(tunnel-attribution\.spec\.js|application\.spec\.js|tunnel\.spec\.js|tunnel-oidc\.spec\.js)):(\d{1,7}):(\d{1,7})(?=\)?\s*$)/.exec(line)
+  const match=/(?:^|[\s(/\\])(?:scripts\/runtime-env\/(tunnel-browser\.mjs|tunnel-onboarding\.mjs|tunnel-health\.mjs|tunnel-attribution\.mjs|tunnel-personas\.mjs)|web\/tests\/(tunnel-attribution\.spec\.js|application\.spec\.js|tunnel\.spec\.js|tunnel-oidc\.spec\.js)):(\d{1,7}):(\d{1,7})(?=\)?\s*$)/.exec(line)
   if(match&&Number(match[3])>0&&Number(match[3])<=1000000&&Number(match[4])>0&&Number(match[4])<=1000000)locations.push({file:match[1]||match[2],line:Number(match[3]),column:Number(match[4])})
   if(locations.length===8)break
  }
