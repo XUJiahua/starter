@@ -64,6 +64,40 @@ type HealthSchedule struct {
 	ProfileVersion int64  `json:"profileVersion"`
 }
 
+func (s *Service) HealthSchedule(ctx context.Context, tenant, id string) (HealthSchedule, error) {
+	d, err := permission(ctx, s.db, tenant, "applications", "health.schedule")
+	if err != nil {
+		return HealthSchedule{}, err
+	}
+	var app Application
+	if err = scopedResource(s.db.WithContext(ctx), d, "applications").Where("id=?", id).Take(&app).Error; err != nil {
+		return HealthSchedule{}, notFound(err)
+	}
+	var profile HealthProfile
+	if err = s.db.WithContext(ctx).Where("application_id=? AND tenant_id=? AND owner_id=?", app.ID, tenant, app.OwnerID).Take(&profile).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+		return HealthSchedule{State: "not-configured"}, nil
+	} else if err != nil {
+		return HealthSchedule{}, err
+	}
+	var grant healthDelegation
+	err = s.db.WithContext(ctx).Where("application_id=? AND profile_version=?", app.ID, profile.Version).Order("created_at DESC,id DESC").Take(&grant).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return HealthSchedule{State: "not-configured", ProfileVersion: profile.Version}, nil
+	}
+	if err != nil {
+		return HealthSchedule{}, err
+	}
+	state := grant.State
+	if state == "active" {
+		if _, err = access.NewGuard(s.db, Spec).AuthorizeHealthDelegation(ctx, grant.ID); errors.Is(err, access.ErrForbidden) {
+			state = "suspended"
+		} else if err != nil {
+			return HealthSchedule{}, err
+		}
+	}
+	return HealthSchedule{Reference: grant.ID, State: state, Version: grant.Version, ProfileVersion: profile.Version}, nil
+}
+
 // Every caller already holds governance. Lock only the existing subsequence
 // site -> app -> profile; no connection lock or network work occurs here.
 func (s *Service) lockHealthApplication(ctx context.Context, tx *gorm.DB, tenant, id, action string) (Application, access.Decision, error) {

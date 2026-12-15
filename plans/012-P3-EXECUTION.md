@@ -315,3 +315,54 @@ Spec Node52/lint/Python7、Go Health12/access5/migrate1/schema3/defaultoff1，�
 新scope/oneSQL/revoke-regrant/attempt/CAS与access AuthorityVersion/union小集共10个顶层测试
 （tunnel5、access5及其原子场景）Go1.27.2 race/count1/noPG通过，gofmt与diff通过。
 未重跑原Node52/Python7/容量100k/PG/full，未build/browser/CI/资源变更；本微修源码仍待独立增量复核。
+
+### P3-B 实际健康链下一切片
+
+父确认ea08..36a两轴各0、scope/oneSQL/regrant/attempt/CAS5与access5分别独立race/count1/noPG
+无cache通过，root亦核私有绑定与最终比较；原ea08 blocked历史保留，非WSS/browser验收。
+本切片按P3-04..07实现严格健康DTO/四键独立权限、Module固定目标HEAD/GET、当前profile单次结果/
+历史与维护UI。先复用原agentRuntimeFixture真实HTTPS注册、WSS、Agent ACL、TLS及准入，
+不拿DB-only或mock dial当网络通过；原verify仍只验证到达性，健康不接受Cookie/Authorization/
+redirect/任意URL/query，2s/global16/edge8/pending与RSS不变。
+网络零DB/Module锁；开始捕获profile/routing/Authority及实际generation/nonce/批准proof，
+最终治理→site→agent→app→approval→profile（scheduled再delegation）→capacity查权/比较，
+插入前后短内存fence，提交后再比当前连接才返回“本次检查时”事实，不把历史样本变成当前proof。
+提交后连接已变化不得发布当前健康；与所有瞬时观测一样，提交线性化之后的新断线不追溯改写历史。
+存储故障必须保已核实的本次真实结果并historyStored=false；权限/配置/准入fence失败不返回旧健康。
+下一窄出口：204 healthy、503/401 reachable但默认unhealthy、TLS/ACL拒绝、无redirect/身份头、
+旧profile/nonce/批准/角色ABA迟到拒写、storage fault、容量/停止。只跑原Go in-process真实
+loopback fixture与SQLite，必要PG沿原owned入口；无新release/browser/full/CI/共享host操作。
+HTTP接线同步route contract/严格DTO与消费者；旧owner另有限离线plan/apply+版本审计，不自动补四keys。
+之后单scheduler/1inflight/稳定cursor/独立<=256 TTL timer/取消join与可操作维护UI，再固定checkpoint。
+若确需新增schema列或case/inventory，先在此精确记录消费者，不删原core11/OIDC9或改180s/retry0。
+原39275与所有human/P1继续保留，不把它们冒新健康源；UX1随后续同批新真实页面核验。
+
+#### 手工HTTP/WSS技术checkpoint（先审实际网络接缝，后继继续worker/UI）
+
+已实现原Module内单次检查、严格六条健康route、独立四key授权及旧owner明确CLI计划。
+实际HTTP adapter链：配置profile→原真实WSS/ACL目标GET→历史读取→修改profile→旧版本409且
+不再请求目标。原verify/诊断语义不改；移除credential/verify/probe/connect/diagnostics后，
+独立health.check仍可用；无身份、foreign tenant/owner、forged/duplicate DTO及缺key均拒。
+本checkpoint没有scheduler/维护健康面板，health-schedule active只表示已保存的授权引用，
+不声称已经采样；需后继接完worker与UI后才新构建/新预览。先固定此较小网络接缝供源码审查，
+不等待所有P3代码才验证WSS，也不混catalog/native/manager。
+
+真实功能红：204经新固定WSS请求已到达目标，但未分类Healthy/finite sample code，提交ErrInvalid；
+补独立健康分类后204 healthy、503/401 reachable但默认unhealthy，实际每次单一请求/无身份头。
+五个held-response实际场景：profile变化、同凭据重启新nonce、generation变化、DB撤批准但
+故意延迟原OnChange内存失效、角色撤后重授ABA；均拒旧结果且0历史写入。
+存储Create故障保真实204结果并historyStored=false；设备表读取故障返回unknown/unavailable，
+不伪造offline。真实目标TLS+CA验证和302不跟随、换不可信证书后拒绝、ACL本机配置改后重启
+只能pending，公共健康不得绕准入；私有fixed transport也确实被Agent ACL拒绝且目标0次HTTP。
+
+两次测试准备红独立保留，不当产品原因：nonce测试把自动重连backoff误当1s就绪承诺，改用
+原Agent stop/join/start确定替换同凭据连接，不延长健康2s；TLS试图GetCertificate切换IP目标证书，
+实际Go文档规定无SNI且已有Certificates时不调用，改为真实GetConfigForClient握手边界并断言
+替代证书确被发出。不放宽生产CA/SNI/timeout/ACL；原失败日志均私有保留。
+
+收敛后仅原Go1.27.2 `go test -race -count=1 -v` 定向ModuleHealth/HealthHTTP/health owner/P2 owner/
+CLI及原HTTP hints安全集通过：14个顶层（tunnel13、CLI1，另有原子场景），不是core11/OIDC9。
+无PG/managed fixture/build/browser/full/CI；in-process新HTTP/TLS/Agent fixture均原finally关闭/join，
+SQLite临时目录由测试精确清理。未冒原生systemd、隔离容器网络/RSS或浏览器体验证据。
+下一步按冻结设计继续单scheduler/1inflight/独立TTL/cursor，再维护健康UI与同源新真实预览；
+所有旧human/P1及b86/39275不refresh，focusUX1真实浏览器仍pending，历史失败原因不追溯关闭。

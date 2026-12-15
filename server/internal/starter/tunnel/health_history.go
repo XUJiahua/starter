@@ -52,7 +52,7 @@ func validHealthSample(row HealthSample, now time.Time) bool {
 	switch row.Code + "/" + row.Stage {
 	case "agent_offline/agent_connection":
 		return !row.Online && !row.Reachable && row.Healthy == nil && row.HTTPStatus == 0
-	case "target_unreachable/target_http", "target_http_unavailable/target_http":
+	case "target_unreachable/target_http", "target_http_unavailable/target_http", "target_tls_rejected/target_tls", "target_configuration_invalid/configuration":
 		return row.Online && !row.Reachable && row.Healthy == nil && row.HTTPStatus == 0
 	case "health_passed/target_http":
 		return row.Online && row.Reachable && row.Healthy != nil && *row.Healthy && row.HTTPStatus >= 200 && row.HTTPStatus <= 599

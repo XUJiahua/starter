@@ -430,3 +430,30 @@ versioned动作，访问者仍各自canonical/liveLease。
 目标/代次/build变化需新验证，改名不强制重批。只读分层诊断仅diagnostics+关联read，
 不需credential/write/probe；普通状态只有限code/stage/关联ID/建议，本机diagnose再核
 DNS/ACL/TCP/TLS。原生服务和完整向导实际验收状态见[012 P2](../../plans/012-P2-EXECUTION.md)。
+
+## 健康检查开发切片（012 P3）
+
+单次健康检查与设备在线、准入、只读到达性诊断分别表达。已准入的当前连接只对已保存目标执行
+配置的HEAD/GET和literal相对path，不发送业务Cookie/身份头、不跟随redirect、不读取正文；
+默认200–399或显式单个200–599为预期状态。401/503可达但默认不健康，预期状态通过也不代表
+用户已登录目标应用。检查在原2秒与原容量内，profile/安全目标/设备代次/nonce/批准/实时授权
+变更使迟到结果失效；健康设置不代替或撤销业务准入。
+
+接口为应用下的health-profile(GET/PATCH)、health-check(POST)、health-history(GET，1h/24h/7d)
+及health-schedule(GET/POST授权引用)。四个health权限分别明确授予，旧probe/credential/verify/connect
+不补权。historyStored=false表示未确认持久保存，仍保留已核实的本次观测；无权/数据源未知不显示离线。
+历史保留原profile/routing修订，不能冒当前连接proof或实时健康；无样本不是成功、也不是失败。
+当前切片先验证手工HTTP→真实WSS→历史闭环，scheduler和维护页尚在实施，授权引用active不等于
+已经采样，不能将本开发状态称自动监测或完整P3验收。
+
+已有租户若无人持有新key，由operator在明确停机窗口审阅独立健康权限计划；不会自动修改角色：
+
+```sh
+starterctl tunnel-health-owner-permission-plan -driver pgsql -tenant alpha
+# 私下核对计划、范围与roleVersion；只使用审阅后的SHA，不提供任意权限键。
+starterctl tunnel-health-owner-permission-apply -driver pgsql -tenant alpha -ack-stopped -plan-sha256 REVIEWED_SHA256
+```
+
+DSN只通过私有STARTER_DATABASE_DSN环境传入。该计划仅现有builtin tenant owner缺失的四个health键，
+保留已有较低范围，不修改自定义角色/成员分配，版本更新与审计同事务；旧P2三键计划不扩权。
+完整状态与未执行项见[012 P3台账](../../plans/012-P3-EXECUTION.md)。

@@ -153,7 +153,7 @@ func NewModule(ctx context.Context, db *gorm.DB, options ModuleOptions) (*Module
 	return m, nil
 }
 func (m *Module) ManagementRoutes() []routecontract.Route {
-	return Routes(m.service, HTTPOptions{Capture: m.options.Capture, Probe: m.probe, Status: m.agentStatus, VerifyAgent: m.verifyAgent, UnapproveAgent: m.unapproveAgent, Artifact: m.serveAgentArtifact, PrepareAgent: m.prepareAgent, Diagnostics: m.diagnoseApplication})
+	return Routes(m.service, HTTPOptions{HealthCheck: m.checkApplicationHealth, Capture: m.options.Capture, Probe: m.probe, Status: m.agentStatus, VerifyAgent: m.verifyAgent, UnapproveAgent: m.unapproveAgent, Artifact: m.serveAgentArtifact, PrepareAgent: m.prepareAgent, Diagnostics: m.diagnoseApplication})
 }
 func (m *Module) Handler(console http.Handler) (http.Handler, error) {
 	u, e := originURL(m.options.ConsoleURL)
