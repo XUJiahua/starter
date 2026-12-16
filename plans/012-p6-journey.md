@@ -6,7 +6,7 @@
 [#63](https://github.com/XUJiahua/starter/pull/63)
 `c3192114061ac4164409b61b9b55d6939539ba46`（含 #62 的 KC 26.8.3 和标准登录夹具）。
 本地 integrationBase 为 `8a95b29248cdf1e6d7cd996a5aaf5851387cb250`，不含 #61。
-本轮是 012 §4.1、§6.1–6.2 的设计审查和登录前负测。体验负责人为任务 lead。
+012 交付依赖为 P3、P4 → P5 → P6。本轮只按 §4.1、§6.1–6.2 审查单 RP 及登录前负测。体验负责人为任务 lead。
 无 schema、授权、生产入口、profile、设备规则或运行时代码变更。
 
 ## 真实调用与判定
@@ -42,7 +42,13 @@
 - AC55/57。配置发现走 #64 的只读约束，运行时走 #65 的固定 JWKS、code exchange 和
   introspection。#66 只有测试用 WSS 单次 introspection。需要在 `providers/service.go`
   的 Discover 与 Runtime 分别装配受约束的客户端，缓存必须随授权代次失效并关闭。
-  不把 #64 的 Check 当作已接入 Discover。SDK 在 RP 执行，保留原 issuer、签名、expiry、
+  `oidcclient.Discover` 在请求前调用 `oidchttp.Policy.CheckURL`，当前由应用本机做
+  DNS 和全部地址检查。只换 HTTP transport 仍不能解决隔离启动。需在受审的固定部署中
+  保留每个发现端点校验及实际拨号 IP 校验，不能跳过检查。#64 的 Check 尚未接入 Discover。
+  `tunnel-environment.mjs` 当前先配置 provider 再准备 Agent，`tunnel-idp-operator.mjs`
+  只认自有 public 网卡。全程隔离需要先有已批准的 Agent 通道和独立的私有初始化、销毁路径，
+  不能依赖待登录用户先完成注册。配置与管理凭据不得通过业务连接器。
+  SDK 在 RP 执行，保留原 issuer、签名、expiry、
   aud/azp、nonce、sub、state 与一次性 code 校验。Agent 终止内层 TLS 时可能短暂接触
   client 认证材料和 token，须明确纳入信任范围，只保留预置摘要，不能声称端到端对 Agent 保密。
   固定地址、CA、SNI 与 hostname，错证书、错目标、错 client 必须拒绝。无代理环境变量、
@@ -50,7 +56,9 @@
 - AC53/56/58。当前 302 直接导航到 KC。未来同入口必须单独审查固定主题、授权、静态资源、
   允许的动作、取消和回调的有限清单，未验证项拒绝。精确 Origin、CSRF、方法与类型，
   拒绝 null 来源、未知跳转和跨域资源。仅限组织自有合成测试，新增接触凭据的节点须先审。
-  不接入真实用户。各 client 各 flow 的认证状态和 jar 互斥，与 RP 会话、业务 jar 分离，
+  资源仅限固定版本清单内的只读内容。动作须按当前 flow 状态逐项核对，未经验证的动作
+  返回明确的管理员处理提示。取消或到期回到原应用登录页，可显式重新开始。
+  不接入真实用户。各 client 各 flow 的认证状态和 jar 隔离，与 RP 会话、业务 jar 分离，
   无持久 SSO 容器。初始单在途、flow 最长 300 秒、每操作最多 5 秒、表单 16 KiB、
   响应头 32 KiB、响应 1 MiB、jar 最多 64 项且总计 64 KiB，沿用更严的已有传输预算。
   取消、超时、退出、撤销、关闭或进程终止均终止在途工作并作废临时状态，拒绝迟到回调。
@@ -73,3 +81,26 @@
 文档用 `git diff --check` 与引用一致性检查。后续若实现认证或隔离接线，冻结候选后才跑
 独占 PostgreSQL 的 `bash scripts/verify.sh`、OIDC、隔离、真实浏览器专项、mutant、
 完整 CI 与独立审阅。前序通过记录不移用于新 SHA。
+
+## 首次真实反馈
+
+登录前负测源码 `ffaf8d4981d06f2e22bad990999c451db1e1ae38`，构建
+`83e1bd8a-5712-4341-be2f-65fa5decb0ea`。仅此源码实跑。使用原标准夹具和一次性本地
+测试脚本，未新增 CI 用例。预检通过，复核已签名的离线 NSS 输入。标准配置阶段已核验
+KC 26.8.3、keycloak.v2、临时业务 Realm 和三个独立 client。导航只选 control。
+
+- 隔离窗口内，检查确认 KC 唯一网卡所在内部网络只有 KC 和 agent-a，无 KC 端口发布。
+  browser、front、starter-control、starter-a、starter-b、agent-b 对同一数字地址端口
+  的原 fixture TCP 测试均未连通。该测试只报告布尔值。agent-a 直连成功，容器内
+  OpenSSL 用临时 CA、指定 SNI 和主机名校验通过。没有启动或注册业务 Agent，
+  此处证明网络命名空间可达性，未经过 WSS、SDK 后通道或交互连接器。
+- Chromium 149.0.7827.55 点击真实按钮，登录返回 302，唯一授权导航在 KC 域名解析处
+  报 `net::ERR_NAME_NOT_RESOLVED`。client、回调、scope、response_type=code、
+  state 和 nonce 存在且不同、S256 形式均符合预期。浏览器有安全的临时 flow Cookie，
+  无 control OIDC 会话 Cookie。KC 响应、KC 表单 POST 和 RP 回调均为零。
+  未渲染 KC 主题，未验证密码、授权码交换、签名或登录后权限。
+- 浏览器关闭、网络还原和精确销毁分别成功。核验 Realm、三个数据库身份，原 15 容器和
+  7 网络已清理，按 manager 查容器、网络、卷均为零。`node scripts/preview-cleanup.mjs`
+  返回 success、errors=[]。原管理器按既有合同保留私有夹具材料，禁止上传。
+  有限本地收据 negative-result.json 的 SHA-256 为
+  `fb7ffdcd93fb897251e017a74c0998cc84c7299f4f7ef415769a53d6ff2b10ab`。
