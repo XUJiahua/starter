@@ -1,5 +1,10 @@
+import * as fs from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {hash,uuid} from './runtime-env/core.mjs'
+import {gatewayProxyEvidence} from './runtime-env/tunnel-proxy-evidence.mjs'
 import {finiteBrowserError,routeClass,observedResult} from './runtime-env/tunnel-attribution.mjs'
 import {EventEmitter} from 'node:events'
 import {TunnelBrowser} from './runtime-env/tunnel-browser.mjs'
@@ -230,4 +235,107 @@ test('reviewed HTTP2 browser code retains its digit while future codes remain un
  assert.equal(known.operation,'page.waitForURL');assert.equal(known.browserErrorCode,'ERR_HTTP2_PROTOCOL_ERROR')
  assert.equal(finiteBrowserError(Error('page.waitForURL: net::ERR_HTTP3_PRIVATE_CODE')).browserErrorCode,'unknown')
  assert.doesNotMatch(JSON.stringify(known),/private|https:/)
+})
+
+async function proxyFixture(t){
+ const home=await fs.mkdtemp(join(tmpdir(),'starter-proxy-evidence-'))
+ t.after(()=>fs.rm(home,{recursive:true,force:true}))
+ const instanceId=uuid(),root=join(home,'instances',instanceId),runId=uuid(),datasetId=uuid(),buildId=uuid()
+ const source={commit:'a'.repeat(40),sourceHash:hash('source'),dirty:false},artifactSHA256=hash('artifact')
+ const controlBuildProof={instanceId,buildId,sourceHash:source.sourceHash,revision:source.commit}
+ const started={instanceId,root,runId,allocationId:uuid(),managerId:uuid(),task:'test',mode:'test',state:'ready',
+  targetKind:'tunnel-topology',source,build:{buildId,artifactSHA256,source},dataset:{datasetId},activeBuildId:buildId}
+ const closed={...structuredClone(started),state:'destroyed',tunnel:{controlBuildProof,logEvidence:[]}}
+ const result={instanceId,runId,datasetId,sourceCommit:source.commit,source,buildId,artifactSHA256,status:'failed',cleanup:'success',error:'original failure'}
+ const dir=join(root,'runtime'),path=join(dir,'tunnel-starter-control-'+uuid()+'.log')
+ await fs.mkdir(dir,{recursive:true,mode:0o700})
+ const event={level:'info',caller:'runtime/runtime.go:125',msg:'tunnel_event',kind:'gateway_proxy_failed',reason:'transport_failure',
+  request_id:uuid(),proxy_error_class:'cancelled',request_context:'active',root_context:'active',lease_state:'active',lease_reason:'unknown',
+  transport_operation:'stream_read',session_context:'active',stream_context:'cancelled',connection_error_class:'eof'}
+ async function write(rows){
+  const bytes=Buffer.from(rows.map(row=>'2026-12-16T13:34:08.604123456Z '+JSON.stringify(row)+'\n').join(''))
+  await fs.writeFile(path,bytes,{mode:0o600})
+  const ref={key:'starter-control',path,bytes:bytes.length,sha256:hash(bytes)}
+  closed.tunnel.logEvidence=[ref]
+  return ref
+ }
+ const ref=await write([event])
+ return {project:()=>gatewayProxyEvidence(home,started,closed,result),closed,result,event,write,ref}
+}
+
+test('gateway projection keeps only the controller ID and finite ModuleEvent fields after execution failure',async t=>{
+ const {project,event,write,result}=await proxyFixture(t)
+ const prior=structuredClone(result)
+ const secret='private-canary'
+ await write([{...event,kind:'other',request_id:uuid()},{...event,message:secret,stack:secret,url:'https://private.invalid/?q='+secret,
+  token:secret,cookie:secret,password:secret,dsn:secret,extension:{nested:secret},stream_context:[secret],lease_reason:secret}])
+ assert.deepEqual(await project(),{status:'available',events:[{requestID:event.request_id,proxyErrorClass:'cancelled',
+  requestContext:'active',rootContext:'active',leaseState:'active',leaseReason:'unknown',transportOperation:'stream_read',
+  sessionContext:'active',streamContext:'unknown',connectionErrorClass:'eof'}]})
+ assert.deepEqual(result,prior)
+})
+
+test('gateway projection rejects another allocation, source, build, dataset or controller proof',async t=>{
+ const {project,closed}=await proxyFixture(t)
+ for(const [obj,key] of [[closed,'instanceId'],[closed,'allocationId'],[closed,'managerId'],[closed,'runId'],[closed.dataset,'datasetId'],
+  [closed.source,'sourceHash'],[closed.source,'commit'],[closed,'activeBuildId'],[closed.build,'buildId'],[closed.build,'artifactSHA256'],
+  [closed.tunnel.controlBuildProof,'instanceId'],[closed.tunnel.controlBuildProof,'sourceHash'],[closed.tunnel.controlBuildProof,'buildId']]){
+  const saved=obj[key];obj[key]=uuid()
+  assert.deepEqual(await project(),{status:'unavailable',reason:'identity'},key)
+  obj[key]=saved
+ }
+})
+
+test('gateway projection requires one private ordinary managed file with the original size and digest',async t=>{
+ const {project,ref,closed}=await proxyFixture(t)
+ const original=ref.path,other=join(closed.root,'other.log')
+ await fs.rename(original,other)
+ assert.equal((await project()).reason,'missing')
+ ref.path=other
+ assert.equal((await project()).reason,'unsafe-log')
+ ref.path=original
+ await fs.symlink(other,original)
+ assert.equal((await project()).reason,'unsafe-log')
+ await fs.unlink(original)
+ await fs.rename(other,original)
+ await fs.link(original,other)
+ assert.equal((await project()).reason,'unsafe-log')
+ await fs.unlink(other)
+ await fs.chmod(original,0o644)
+ assert.equal((await project()).reason,'unsafe-log')
+ await fs.chmod(original,0o600)
+ ref.bytes++
+ assert.equal((await project()).reason,'integrity')
+ ref.bytes--
+ ref.sha256=hash('different')
+ assert.equal((await project()).reason,'integrity')
+})
+
+test('gateway projection never infers a match from a header, unrelated row, absent log or duplicate UUID',async t=>{
+ const {project,write,event,closed}=await proxyFixture(t)
+ closed.tunnel.logEvidence.push({...closed.tunnel.logEvidence[0]})
+ assert.equal((await project()).reason,'ambiguous')
+ closed.tunnel.logEvidence=[]
+ assert.equal((await project()).reason,'missing')
+ await write([{...event,msg:'request',header:event.request_id},{...event,caller:'other/file.go:12'},
+  {...event,kind:'gateway_rejected',request_id:uuid()}])
+ assert.deepEqual(await project(),{status:'unavailable',reason:'no-event'})
+ await write([{...event,request_id:'not-an-id',header:event.request_id}])
+ assert.equal((await project()).reason,'invalid-event')
+ await write([event,{...event,lease_state:'ended'}])
+ assert.deepEqual(await project(),{status:'unavailable',reason:'ambiguous'})
+ await write([event,{...event,kind:'gateway_rejected'}])
+ assert.equal((await project()).reason,'ambiguous')
+})
+
+test('gateway projection refuses excess input and output without reporting a partial match',async t=>{
+ const {project,event,write,ref}=await proxyFixture(t)
+ ref.bytes=4*1024*1024+1
+ assert.equal((await project()).reason,'limit')
+ await write([{...event,message:'x'.repeat(65536)}])
+ assert.equal((await project()).reason,'limit')
+ await write(Array.from({length:32},()=>({...event,request_id:uuid()})))
+ assert.equal((await project()).events.length,32)
+ await write(Array.from({length:33},()=>({...event,request_id:uuid()})))
+ assert.deepEqual(await project(),{status:'unavailable',reason:'limit'})
 })
