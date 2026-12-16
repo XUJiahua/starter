@@ -136,3 +136,12 @@ v1.5.4-0.20250319132907-e064f32e3674 和 x/net v0.60.0，均与发布许可清�
 核准从未启动的精确 ID、标签、镜像、命令、挂载与环境摘要，使用原 removeOwned 和
 closeRun 定点清理全部资源并核 absence。改为显式 serve 且二进制拒其他命令，原校验
 不放宽。下轮区分进程 preflight 与真实浏览器组装，保留失败原记录。
+
+038db60a 原 release/verify-artifact 与 manager 16 容器夹具准备、发现一项均通过。
+在真实 Vue 选择两个已批准位置并保存配置、独立 CLI 注册和验证、进入两页、收两次
+relay 303 后，错误 state 导航返回 Chromium ERR_HTTP_RESPONSE_CODE_FAILURE，未获状态；
+该轮不认 403。假设无正文错误导航被 Chromium 当作加载故障，改为在真实业务页以
+同源 fetch 禁止跟随重定向，逐项断言状态；正向仍是浏览器导航。fixture-close、
+browser-source-release 与 checkout 回收成功。新容量验证沿用原 PID1、进程身份和
+采样逻辑。真实 32 MiB 附件被慢读时替换，再检查旧文件释放。直接基准为同 edge
+echo 的相同字节，同步要求真实私有下载绝对 p95 也 ≤100ms，避免不同端点掩盖回退。

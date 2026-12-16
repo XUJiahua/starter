@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -75,7 +76,19 @@ func measure(c configuration) error {
 }
 
 func slowClient(c configuration) error {
-	if !validCapacityID(c.ProbeID) || len(c.Targets) != 1 || !(c.Hosts != nil && len(c.Hosts) == 1 && (c.Hosts[0] == "stream-a.tunnel.test" || c.Hosts[0] == "stream-b.tunnel.test")) || !strings.HasPrefix(c.Cookie, "__Host-starter_gateway=") || len(c.Cookie) != len("__Host-starter_gateway=")+43 {
+	shared := len(c.Hosts) == 1 && c.Hosts[0] == "issues.tunnel.test"
+	path := "/large?capacityRun=" + c.ProbeID
+	if shared {
+		raw, err := base64.RawURLEncoding.DecodeString(c.PageContext)
+		if err != nil || len(raw) != 32 || base64.RawURLEncoding.EncodeToString(raw) != c.PageContext || !validCapacityID(c.Deployment) {
+			return errors.New("invalid shared slow-client binding")
+		}
+		path = "/download?ctx=" + c.PageContext + "&deployment=" + c.Deployment
+	} else if c.PageContext != "" || c.Deployment != "" {
+		return errors.New("unexpected shared binding")
+	}
+
+	if !validCapacityID(c.ProbeID) || len(c.Targets) != 1 || !(c.Hosts != nil && len(c.Hosts) == 1 && (c.Hosts[0] == "stream-a.tunnel.test" || c.Hosts[0] == "stream-b.tunnel.test" || shared)) || !strings.HasPrefix(c.Cookie, "__Host-starter_gateway=") || len(c.Cookie) != len("__Host-starter_gateway=")+43 {
 		return errors.New("invalid finite slow-client fixture")
 	}
 	for _, v := range strings.TrimPrefix(c.Cookie, "__Host-starter_gateway=") {
@@ -127,10 +140,10 @@ func slowClient(c configuration) error {
 	defer transport.CloseIdleConnections()
 	ctx, cancel := context.WithTimeout(context.Background(), 65*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+c.Hosts[0]+":8443/large?capacityRun="+c.ProbeID, nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+c.Hosts[0]+":8443"+path, nil)
 	req.Header.Set("Cookie", c.Cookie)
 	start := time.Now()
-	res, err := (&http.Client{Transport: transport}).Do(req)
+	res, err := (&http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
 	if err != nil {
 		return slowFailure("request", "network_or_tls", 0, 0)
 	}

@@ -1582,6 +1582,10 @@ jobs:
         run: python3 scripts/verify-tunnel-grants.py --out "$STARTER_PREVIEW_HOME/tunnel-minimum"
       - name: Independent whole PostgreSQL restore and offline trust quarantine
         run: node scripts/verify-tunnel-restore.mjs --artifact "$RUNNER_TEMP/shared-release/manifest.json"
+      - name: Shared deployment journey and capacity on the release topology
+        run: |
+          node scripts/test-e2e.mjs --suite tunnel-shared --artifact "$RUNNER_TEMP/shared-release/manifest.json"
+          node scripts/ci-suite-evidence.mjs --fixture "$RUNNER_TEMP/tunnel-artifact.json" --source "$(git rev-parse HEAD)" --suite tunnel-shared --match-build --out "$RUNNER_TEMP/tunnel-shared-suite-evidence.json"
       - name: Core tunnel with canonical local sessions and no Keycloak
         run: node scripts/test-e2e.mjs --suite tunnel --artifact "$RUNNER_TEMP/shared-release/manifest.json"
       - name: Independently require complete declared suite receipts
@@ -1595,6 +1599,7 @@ jobs:
           retention-days: 7
           path: |
             ${{ runner.temp }}/tunnel-suite-evidence.json
+            ${{ runner.temp }}/tunnel-shared-suite-evidence.json
             ${{ runner.temp }}/starter-preview-state/runs/**/public-service-*.log
             ${{ runner.temp }}/starter-preview-state/runs/**/index.json
             ${{ runner.temp }}/starter-preview-state/runs/**/result.json

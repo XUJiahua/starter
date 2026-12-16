@@ -70,15 +70,19 @@ try {
   }))
   const wrong=new URL(callbacks[0])
   wrong.searchParams.set('state',callbacks[1].searchParams.get('state'))
-  const replay=await context.newPage()
-  assert.equal((await replay.goto(wrong.href)).status(),403)
+  const callbackStatus=url=>a.evaluate(async url=>{
+    const response=await fetch(url,{redirect:'error',cache:'no-store'})
+    await response.body?.cancel()
+    return response.status
+  },url.href)
+  stage='wrong-state'
+  assert.equal(await callbackStatus(wrong),403)
   for(const i of [1,0]){
     stage='callback-'+i
     await pages[i].goto(callbacks[i].href)
     await pages[i].getByText(input.names[i]+' · 核对接入').waitFor()
-    assert.equal((await replay.goto(callbacks[i].href)).status(),403)
+    assert.equal(await callbackStatus(callbacks[i]),403)
   }
-  await replay.close()
   const add = async (p,title) => {
     await p.getByLabel('事项名称').fill(title)
     await p.getByRole('button',{name:'新增事项'}).click()
@@ -173,7 +177,9 @@ try {
       const events=new EventSource(links.events)
       window.proof={socket,events,received:0}
       socket.onopen=()=>socket.send('确认')
-      socket.onmessage=event=>{window.proof.answer=event.data}
+      socket.onmessage=event=>{window.proof.answer=event.data;window.proof.echoes=(window.proof.echoes||0)+1}
+      const timer=setInterval(()=>{if(socket.readyState===1)socket.send('确认')},1000)
+      socket.onclose=()=>clearInterval(timer)
       events.onmessage=event=>{window.proof.caption=event.data;window.proof.received++}
       events.onerror=()=>events.close()
     })
@@ -278,6 +284,30 @@ try {
     assert.equal(proof.match,true)
   }
   await Promise.all([transfer(a,0),transfer(b,1)])
+  if(harness){
+    stage='managed-capacity'
+    const {sharedCapacity}=await import('../../../scripts/runtime-env/tunnel-capacity.mjs')
+    await sharedCapacity(harness,a,b,[copy,second])
+    stage='agent-reconnect'
+    const {restart}=await import('../../../scripts/runtime-env/tunnel-reconnect.mjs')
+    const began=Date.now()
+    await restart(harness,'agent-a')
+    await copy.waitForFunction(()=>window.proof.socket.readyState===3&&window.proof.events.readyState===2,null,{timeout:10000})
+    assert.ok(Date.now()-began<=10000)
+    await add(b,'甲站断线后乙仍可写')
+    const statusPath='/api/starter/tenants/alpha/tunnel/agents/'+input.deployments[0].agent+'/status'
+    const deadline=Date.now()+10000
+    for(;;){
+      const result=await humanRequest(control,statusPath)
+      assert.equal(result.status,200)
+      if(result.body.data.state==='admitted')break
+      if(Date.now()>deadline)throw new Error('reconnection deadline')
+      await control.waitForTimeout(200)
+    }
+    await copy.reload()
+    await copy.getByText('甲的交付',{exact:true}).waitFor()
+    await attachStreams(copy,0)
+  }
   stage='logout'
   const began=Date.now()
   await a.getByRole('button',{name:'退出应用'}).click()
@@ -321,6 +351,17 @@ try {
   for(const active of [another,anotherB])assert.equal((await denied.goto(active.url())).status(),401)
   const last=await second.evaluate(()=>window.proof.received)
   await second.waitForFunction(n=>window.proof.received>n&&window.proof.socket.readyState===1,last)
+  if(harness){
+    stage='disabled-account'
+    const {administrator,disableAccount}=await import('../../../scripts/runtime-env/tunnel-revocation.mjs')
+    const admin=await administrator(harness,'operator')
+    try{
+      const start=Date.now()
+      await disableAccount(harness,admin)
+      await second.waitForFunction(()=>window.proof.socket.readyState===3&&window.proof.events.readyState===2,null,{timeout:10000})
+      assert.ok(Date.now()-start<=10000)
+    }finally{await admin.context.close()}
+  }
   assert.equal(foreign,false)
 } catch (error) {
   const category=error instanceof assert.AssertionError?'assertion':error.name==='TimeoutError'?'timeout':'browser'
