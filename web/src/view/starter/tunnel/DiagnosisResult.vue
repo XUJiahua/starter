@@ -1,6 +1,6 @@
 <template>
   <div>
-    <p role="status"><strong>{{ result.title }}</strong> · {{ conclusion }}</p>
+    <p role="status"><strong>{{ result.title }}</strong><br>{{ conclusion }}</p>
     <details>
       <summary>诊断详情与标识</summary>
       <p>诊断：{{ result.code }} / {{ result.stage }}</p>

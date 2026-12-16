@@ -24,7 +24,7 @@
         <p v-if="!writable" role="status">当前权限只允许查看。创建新位置、设备或修改应用需要分别获得对应权限。</p>
         <div class="tunnel-actions"><el-button native-type="submit" type="primary" :disabled="!writable || !available || busy || unknown || conflict" :loading="busy">保存接入配置</el-button></div>
       </form>
-      <details v-if="requestId && !saved" class="tunnel-request" :open="unknown || conflict || resumed">
+      <details v-if="requestId && !saved" class="tunnel-request" :open="unknown || conflict">
         <summary>保存结果不明确？核对接入请求</summary>
         <div class="tunnel-actions"><EntityId :value="requestId" /><el-button :disabled="busy || !available" @click="recover">{{ conflict ? '核对原请求与接入位置' : '核对原请求' }}</el-button></div>
       </details>
@@ -36,7 +36,7 @@
           <el-button v-if="!editing && !unknown" native-type="button" text :disabled="busy || !available" @click="reloadSaved">重新读取已保存配置</el-button>
         </aside></template>
       </OnboardingSteps>
-      <section v-if="!saved && recent.length" class="tunnel-section" :aria-labelledby="`${id}-recent`"><h2 :id="`${id}-recent`">最近保存的接入</h2><ul class="tunnel-list"><li v-for="row in recent" :key="row.id"><RouterLink :to="{ name: 'StarterTunnelOnboarding', query: { tenant, setup: row.id } }">{{ row.applicationTitle }} · {{ row.siteTitle }}</RouterLink><EntityId :value="row.applicationId" /></li></ul></section>
+      <section v-if="!saved && recent.length" class="tunnel-section" :aria-labelledby="`${id}-recent`"><h2 :id="`${id}-recent`">最近保存的接入</h2><ul class="tunnel-list"><li v-for="row in recent" :key="row.id"><RouterLink :to="{ name: 'StarterTunnelOnboarding', query: { tenant, setup: row.id } }"><strong>{{ row.applicationTitle }}</strong><br>{{ row.siteTitle }}</RouterLink><EntityId :value="row.applicationId" /></li></ul></section>
     </template>
     <el-drawer v-model="editing" append-to-body destroy-on-close class="starter-application starter-record-editor tunnel-page tunnel-setup-drawer" size="min(36rem, 100vw)" title="修改接入配置" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" :before-close="beforeEditorClose" @opened="focusEditor" @closed="returnEditorFocus">
       <div v-if="!available" class="tunnel-notice" role="status"><p>{{ contextError || '权限暂不可核对，输入仍保留。刷新权限后再核对操作结果。' }}</p><el-button native-type="button" :disabled="busy" @click="recoverContext">刷新权限</el-button></div>
@@ -70,7 +70,6 @@ import './tunnel.css'
 import OnboardingSteps from './OnboardingSteps.vue'
 const { tenant, principal, available, contextError } = usePageContext(), route = useRoute(), router = useRouter(), id = useId()
 const loading = ref(true), initialized = ref(false), busy = ref(false), unknown = ref(false), error = ref(''), notice = ref(''), errorSummary = ref(null), form = ref(null)
-const resumed = !!route.query.request
 const entries = ref([]), sites = ref([]), recent = ref([]), saved = ref(null), selectedAgent = ref(null), requestId = ref(''), confirmedRequest = ref('')
 const usedEntries = computed(() => new Set(recent.value.map(row => row.entryId)))
 const fields = reactive({ title: '', targetURL: '', entryId: '', siteId: '' })

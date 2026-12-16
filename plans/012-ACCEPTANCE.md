@@ -193,3 +193,9 @@ suite名为规划标识，不提供假装已存在的CLI。实现提交必须在
    test:state/lint:starter、node --test scripts/tunnel-*.test.mjs 和真实 preview-tunnel；
    固定 HEAD 后跑显式专用 STARTER_TEST_POSTGRES_DSN 的 bash scripts/verify.sh、
    适用隧道专项及完整 CI/starter-gate，未覆盖项单列。
+
+开发自检（非最终验收）：独立预览 A/B 均由新设备注册后复用在线连接，新建→指定验证→
+打开示例页→检查与历史走通，原 JSON 与 1024 字节响应保留。窄屏实看发现新请求路由
+重挂也会带 request，故仅冲突或未知结果自动展开，手动恢复由键盘展开。
+Node 制品负例在 umask 077 下新增文件为 0600，与声明 0644 不符；正常 umask 下
+最小复现和 215 项回归通过。最终源码、技术结果与独立复核在依赖 PR 更新。

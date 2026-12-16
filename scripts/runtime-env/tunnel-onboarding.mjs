@@ -197,6 +197,8 @@ export async function onboarding(h,expect){
  const recoveryPage=await h.context.newPage(),recovery={...h,page:recoveryPage}
  try{
   await recoveryPage.goto(root+'/#/starter/tunnel/onboarding?tenant=alpha&request='+crypto.randomUUID())
+  const recovery=recoveryPage.locator('.tunnel-request > summary')
+  await recovery.focus();await recoveryPage.keyboard.press('Enter')
   await recoveryPage.getByRole('button',{name:'核对原请求',exact:true}).waitFor()
   await check('onboarding explicit request confirmation survives background refresh and remains retryable without writes',async()=>{
    const request=new URLSearchParams(new URL(recoveryPage.url()).hash.split('?')[1]).get('request'),button=recoveryPage.getByRole('button',{name:'核对原请求',exact:true});let writes=0
