@@ -153,19 +153,30 @@ try {
   const selection=await context.newPage()
   await selection.goto(origin)
   if(input.evidence)await selection.screenshot({path:input.evidence+'/chooser.png'})
+  selection.setDefaultTimeout(8000)
   await selection.getByRole('link',{name:'甲站 · alpha'}).focus()
   await selection.keyboard.press('Enter')
   await selection.getByText('甲的交付',{exact:true}).waitFor()
-  await selection.goBack()
-  await selection.getByRole('link',{name:'乙站 · beta'}).waitFor()
-  await selection.goForward()
-  await selection.getByText('甲的交付',{exact:true}).waitFor()
+  // CDP can restore a document from history without a new load event.
+  // Require the actual history entry and its visible UI in both directions.
+  stage='history-back'
+  const opened=selection.url()
+  assert.equal(opened,a.url())
+  await selection.evaluate(()=>history.back())
+  await selection.getByRole('link',{name:'乙站 · beta'}).waitFor({timeout:5000})
+  assert.equal(selection.url(),origin+'/')
+  stage='history-forward'
+  await selection.evaluate(()=>history.forward())
+  await selection.getByText('甲的交付',{exact:true}).waitFor({timeout:5000})
+  assert.equal(selection.url(),opened)
+  stage='attachment-control'
   await selection.getByText('共享附件').click()
   await selection.locator('input[type=file]').setInputFiles({name:'a.bin',mimeType:'application/octet-stream',buffer:Buffer.from('alpha')})
   await selection.getByRole('button',{name:'上传并替换'}).click()
   await selection.getByText('上传完成，共 5 字节。').waitFor()
   await selection.close()
   stage='streams'
+  await harness?.checkpoint('shared live WS and SSE')
   const second=await context.newPage()
   await second.goto(b.url())
   const attachStreams=async (p,index)=>{
@@ -183,7 +194,7 @@ try {
       events.onmessage=event=>{window.proof.caption=event.data;window.proof.received++}
       events.onerror=()=>events.close()
     })
-    await p.waitForFunction(name=>window.proof.caption===name&&window.proof.answer===name+' · 确认',input.names[index])
+    await p.waitForFunction(name=>window.proof.caption===name&&window.proof.answer===name+' · 确认',input.names[index],{timeout:8000})
   }
   await attachStreams(copy,0)
   await attachStreams(second,1)
