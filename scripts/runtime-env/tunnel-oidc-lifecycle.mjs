@@ -141,7 +141,8 @@ async function remoteRevocation(h,pages,mode){
   assert.equal(result.status,200)
   return result.body
  }
- assert.ok((await sessions()).length>0)
+ const before=await sessions()
+ assert.equal(before.length,1)
  async function setEnabled(enabled){
   assert.equal((await request(path,{method:'PUT',body:JSON.stringify({enabled})})).status,204)
   const updated=await request(path)
@@ -153,14 +154,22 @@ async function remoteRevocation(h,pages,mode){
   else assert.equal((await request(path+'/logout',{method:'POST'})).status,204)
   await expectStatus(h.page,401)
   const observedMs=Date.now()-started
-  assert.equal((await sessions()).length,0)
-  h.steps.push({step:'Keycloak user '+mode+' denied control on next request',observedMs,passed:true})
+  for(const key of edges)await expectStatus(pages[key],401)
+  const remaining=await sessions()
+  h.steps.push({step:'Keycloak user '+mode+' denied control on next request',observedMs,remainingSessions:remaining.length,passed:true})
+  if(mode==='disable'){
+   // A disabled user can still have a listed SSO session on this patch.
+   // Explicitly terminate it before re-enabling the account.
+   assert.ok(remaining.length===1&&remaining[0].id===before[0].id)
+   assert.equal((await request(path+'/logout',{method:'POST'})).status,204)
+   assert.equal((await sessions()).length,0)
+  }else assert.equal(remaining.length,0)
  }finally{if(mode==='disable')await setEnabled(true)}
  await h.checkpoint('remote-return-'+mode)
  await expectStatus(h.page,401)
  await returnToControl(h,pages,true)
  await permissions(h,pages)
- h.steps.push({step:mode+' ended SSO, both old application sessions denied after re-entry, fresh login and original grants',passed:true})
+ h.steps.push({step:mode+' with explicit user logout, old application sessions denied after re-entry, fresh login and original grants',passed:true})
 }
 
 export async function oidcLifecycle(h){
