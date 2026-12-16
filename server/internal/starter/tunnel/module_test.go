@@ -3,16 +3,11 @@ package tunnel
 import (
 	"bufio"
 	"context"
-
 	"crypto/tls"
 	"crypto/x509"
-
 	"encoding/json"
-
 	"fmt"
 	"io"
-
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testutil"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +20,7 @@ import (
 	"time"
 
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testutil"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/edge"
 	"github.com/gorilla/websocket"
 )

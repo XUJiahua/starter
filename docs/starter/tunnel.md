@@ -513,3 +513,11 @@ RSS与最终PG/fullgate验收，native升级/slot journal仍后续独立范围�
 事项应用只接受经过 URL helper 生成的根页面、事项 API、原生表单、登录 relay 和一次性
 callback、WS、SSE、上传与下载。公开脚本仅有一个精确内容摘要路径。上传最大 32 MiB，
 替换当前部署附件。示例的本地交互仅用于可丢弃验收，不提供 OIDC 或跨应用单点登录。
+
+可在事项列表下方选择“检查实时连接”。应用核对该页的列表、WebSocket 回声和
+SSE 站点名，获得一次结果或超时即关闭连接。未登录时使用本部署的演示口令。
+旧表单冲突后按“返回事项应用”查看最新列表，再决定是否修改。
+
+发布回归使用原独立测试入口 `node scripts/test-e2e.mjs --suite tunnel-shared --artifact /absolute/release/manifest.json`。
+它需要与 core 同样的签名浏览器依赖和两个独立站点，增加两个可丢弃的事项进程。
+共享兼容范围仅为当前 release 的受审示例。未提供公共路由时仅作私网 HTTPS 验收。

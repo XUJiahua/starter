@@ -266,3 +266,63 @@ func TestSharedCatalogCannotReviveOldGrant(t *testing.T) {
 		})
 	}
 }
+
+// Exercise the HTTP admission path with an owned socket. The browser test
+// supplies the positive WSS dial and checks its own negative request group.
+func TestSharedRejectedBeforeBusinessDial(t *testing.T) {
+	for _, name := range []string{"foreign-user", "other-entry", "old-routing", "expired-session", "different-source-reference"} {
+		t.Run(name, func(t *testing.T) {
+			f, m, app := sharedFixture(t)
+			m.root = t.Context()
+			m.streams = make(chan struct{}, 16)
+			m.pending = make(chan struct{}, pendingRequestLimit)
+			ref := fixtureReference()
+			launch, err := f.s.Launch(f.alice, app.TenantID, app.ID, app.Version, ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			m.entry(t.Context(), w, httptest.NewRequest("GET", launch.EntryURL, nil))
+			if w.Code != http.StatusSeeOther {
+				t.Fatal(w.Code)
+			}
+			host := app.PublicHost
+			switch name {
+			case "foreign-user":
+				other, _ := identity.FromContext(f.bob)
+				m.options.Verify = func(context.Context, SessionReference) (identity.Principal, error) { return other, nil }
+			case "other-entry":
+				host = "other.example"
+				m.options.SharedEntryDigests = map[string]string{host: strings.Repeat("b", 64)}
+			case "old-routing":
+				err = f.db.Model(&Application{}).Where("id = ?", app.ID).Update("routing_revision", app.RoutingRevision+1).Error
+			case "expired-session":
+				err = f.db.Model(&gatewaySession{}).Where("application_id = ?", app.ID).Update("expires_at", time.Now().Add(-time.Second)).Error
+			case "different-source-reference":
+				err = f.db.Model(&gatewaySession{}).Where("application_id = ?", app.ID).Update("session_reference", strings.Repeat("b", 64)).Error
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := httptest.NewUnstartedServer(http.HandlerFunc(m.gateway))
+			srv.Config.ConnContext = ConnectionContext
+			srv.StartTLS()
+			defer srv.Close()
+			r, err := http.NewRequestWithContext(t.Context(), "GET", srv.URL+w.Header().Get("Location"), nil)
+			if err != nil {
+				t.Fatal("create request")
+			}
+			r.Host = host
+			r.AddCookie(w.Result().Cookies()[0])
+			before := m.SharedDialCount()
+			res, err := srv.Client().Do(r)
+			if err != nil {
+				t.Fatal("request failed")
+			}
+			defer res.Body.Close()
+			if res.StatusCode != http.StatusUnauthorized || m.SharedDialCount() != before {
+				t.Fatalf("rejection status %d, business dials %d", res.StatusCode, m.SharedDialCount()-before)
+			}
+		})
+	}
+}

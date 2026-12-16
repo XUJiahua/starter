@@ -1,12 +1,13 @@
 package tunnel
 
 import (
-	"github.com/google/uuid"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 func TestSharedCookieBoundaryAndClosedPage(t *testing.T) {

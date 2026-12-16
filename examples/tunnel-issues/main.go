@@ -54,8 +54,17 @@ type view struct {
 	Tenant string
 	links
 	Caption, CSRF, Script string
+	Problem               string
 	SignedIn, Writer      bool
 	Issues                []issue
+}
+
+// Render a fresh GET link for rejected native submissions. Never include
+// submitted values or resend the failed write when returning to the list.
+func (a *app) rejectForm(w http.ResponseWriter, l links, status int, message string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_ = page.Execute(w, view{Tenant: a.tenant, Caption: a.caption, links: l, Problem: message})
 }
 
 func token() string {
@@ -166,8 +175,8 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = page.Execute(w, v)
 		return
 	}
-	defer a.mu.Unlock()
 	if r.Method != "POST" {
+		a.mu.Unlock()
 		w.WriteHeader(404)
 		return
 	}
@@ -175,32 +184,38 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/relay" {
 		writer := equal(a.writer, f.Get("password"))
 		if ok || !equal(value(r, "issues_pre"), f.Get("csrf")) || (!writer && !equal(a.reader, f.Get("password"))) {
-			w.WriteHeader(403)
+			a.mu.Unlock()
+			a.rejectForm(w, l, http.StatusForbidden, "登录未完成，请重新打开登录页，核对该站点的演示口令。")
 			return
 		}
+		defer a.mu.Unlock()
 		a.relay(w, r, l, writer)
 		return
 	} else {
 		if !ok || !equal(s.csrf, f.Get("csrf")) {
-			w.WriteHeader(403)
+			a.mu.Unlock()
+			a.rejectForm(w, l, http.StatusForbidden, "页面已失效，请返回应用核对当前状态。")
 			return
 		}
 		if r.URL.Path == "/logout" {
 			delete(a.sessions, id)
+			a.mu.Unlock()
 			cookie(w, "issues_session", "")
 			cookie(w, "issues_csrf", "")
 			fmt.Fprint(w, "已退出 "+a.caption+"，请从控制台重新打开。")
 			return
 		}
 		if !s.writer {
-			w.WriteHeader(403)
+			a.mu.Unlock()
+			a.rejectForm(w, l, http.StatusForbidden, "当前为只读访问，未保存更改。")
 			return
 		}
 		switch r.URL.Path {
 		case "/issues":
 			title := strings.TrimSpace(f.Get("title"))
 			if title == "" || len(title) > 200 || len(a.issues) >= 100 {
-				w.WriteHeader(400)
+				a.mu.Unlock()
+				a.rejectForm(w, l, http.StatusBadRequest, "未新增事项。请检查标题是否有效，列表最多容纳 100 项。")
 				return
 			}
 			a.next++
@@ -223,14 +238,17 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			if !found {
-				w.WriteHeader(409)
+				a.mu.Unlock()
+				a.rejectForm(w, l, http.StatusConflict, "事项已更新或删除，未保存本次更改。请先查看最新列表。")
 				return
 			}
 		default:
+			a.mu.Unlock()
 			w.WriteHeader(404)
 			return
 		}
 	}
+	a.mu.Unlock()
 	http.Redirect(w, r, l.URL("/"), http.StatusSeeOther)
 }
 func main() {
@@ -282,9 +300,10 @@ var page = template.Must(template.New("page").Parse(`<!doctype html>
 *{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#253247;font:16px/1.6 system-ui,sans-serif}main{max-width:760px;margin:6vh auto;padding:16px}header,article,form{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,article{justify-content:space-between}section{background:white;border:1px solid #e1e6ed;border-radius:12px;padding:20px;margin:20px 0}h1{font-size:24px;margin:0}h2{font-size:18px}button,input{border:1px solid #c5cfdb;border-radius:6px;padding:10px 14px;font:inherit;max-width:100%}button{cursor:pointer;background:white;color:#22589e}input{min-width:0;flex:1 1 160px}.primary{background:#185dc1;color:white;border-color:#185dc1}article{border-top:1px solid #e6eaf0;padding:16px 0;overflow-wrap:anywhere}small{color:#536375}button:focus-visible,input:focus-visible{outline:3px solid #2879d3;outline-offset:3px}
 </style><main><header><div><small>空间 · {{.Tenant}}</small><h1>{{.Caption}} · 事项</h1></div>
 {{if .SignedIn}}<form method="post" action="{{.URL "/logout"}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>退出应用</button></form>{{end}}</header>
-{{if .SignedIn}}
+{{if .Problem}}<section><h2>操作未完成</h2><p>{{.Problem}}</p><a href="{{.URL "/"}}">返回事项应用</a></section>
+{{else if .SignedIn}}
 {{if .Writer}}<section><form method="post" action="{{.URL "/issues"}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input aria-label="事项名称" name="title" placeholder="要跟进什么？" required maxlength="60"><button class="primary">新增事项</button></form></section>{{else}}<p>只读访问</p>{{end}}
 <section><h2>全部事项</h2>{{range .Issues}}<article><div><small>#{{.ID}} · {{if .Done}}已完成{{else}}待处理{{end}}</small><br><span>{{.Title}}</span></div>
 {{if $.Writer}}<form method="post" action="{{$.URL "/status"}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="version" value="{{.Version}}"><button>{{if .Done}}重新打开{{else}}完成{{end}}</button><button formaction="{{$.URL "/delete"}}">删除</button></form>{{end}}</article>{{else}}<p>暂无事项</p>{{end}}</section>
-<details data-events="{{.URL "/events"}}" data-ws="{{.URL "/ws"}}" data-upload="{{.URL "/upload"}}" data-api="{{.URL "/api/issues"}}"><summary>共享附件</summary>{{if .Writer}}<p><label>选择替换文件（最多 32 MiB）<input type="file"></label></p><button type="button">上传并替换</button><output aria-live="polite"></output>{{end}}<p><a href="{{.URL "/download"}}">下载当前附件</a></p></details><script defer src="{{.Script}}"></script>
+<details data-events="{{.URL "/events"}}" data-ws="{{.URL "/ws"}}" data-upload="{{.URL "/upload"}}" data-api="{{.URL "/api/issues"}}"><summary>共享附件</summary>{{if .Writer}}<p><label>选择替换文件（最多 32 MiB）<input type="file"></label></p><button type="button">上传并替换</button><output aria-live="polite"></output>{{end}}<p><a href="{{.URL "/download"}}">下载当前附件</a></p></details><p><button type="button" data-check="{{.Caption}}">检查实时连接</button> <output id="connection" aria-live="polite"></output></p><script defer src="{{.Script}}"></script>
 {{else}}<section><h2>登录事项应用</h2><p>使用本部署的演示口令。请勿输入控制台密码。</p><form method="post" action="{{.URL "/relay"}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="password" name="password" aria-label="演示口令" autocomplete="current-password" required><button class="primary">登录</button></form></section>{{end}}</main></html>`))

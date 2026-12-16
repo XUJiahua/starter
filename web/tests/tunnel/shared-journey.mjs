@@ -108,6 +108,10 @@ try {
   assert.equal(await submit(a,'/issues',{title:'不应新增'},bCSRF),403)
   assert.equal(await submit(a,'/delete',{id:'1',version:'1'}),409)
   const reader=await launch(0,false)
+  await reader.getByLabel('演示口令').fill('incorrect-fixture')
+  await reader.getByRole('button',{name:'登录'}).click()
+  await reader.getByRole('heading',{name:'操作未完成'}).waitFor()
+  await reader.getByRole('link',{name:'返回事项应用'}).click()
   await reader.getByLabel('演示口令').fill(input.readers[0])
   await reader.getByRole('button',{name:'登录'}).click()
   await reader.getByText('只读访问').waitFor()
@@ -141,9 +145,16 @@ try {
     assert.ok(await copy.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     if(input.evidence)await copy.screenshot({path:input.evidence+'/issues-'+width+'.png'})
   }
+  stage='check-connection'
+  await copy.getByRole('button',{name:'检查实时连接'}).click()
+  await copy.getByText(input.names[0]+'连接正常，共 2 项。',{exact:true}).waitFor()
   stage='delete'
   await a.getByRole('button',{name:'删除'}).last().click()
   await a.getByText('甲的交付',{exact:true}).waitFor({state:'detached'})
+  await copy.getByRole('button',{name:'删除'}).last().click()
+  await copy.getByText(/事项已更新或删除/).waitFor()
+  await copy.getByRole('link',{name:'返回事项应用'}).click()
+  assert.equal(await copy.getByText('甲的交付',{exact:true}).count(),0)
   await a.reload()
   assert.equal(await a.getByText('甲的交付',{exact:true}).count(),0)
   await b.reload()
@@ -161,14 +172,14 @@ try {
   // Require the actual history entry and its visible UI in both directions.
   stage='history-back'
   const opened=selection.url()
-  assert.equal(opened,a.url())
+  assert.ok(opened===a.url())
   await selection.evaluate(()=>history.back())
   await selection.getByRole('link',{name:'乙站 · beta'}).waitFor({timeout:5000})
   assert.equal(selection.url(),origin+'/')
   stage='history-forward'
   await selection.evaluate(()=>history.forward())
   await selection.getByText('甲的交付',{exact:true}).waitFor({timeout:5000})
-  assert.equal(selection.url(),opened)
+  assert.ok(selection.url()===opened)
   stage='attachment-control'
   await selection.getByText('共享附件').click()
   await selection.locator('input[type=file]').setInputFiles({name:'a.bin',mimeType:'application/octet-stream',buffer:Buffer.from('alpha')})
