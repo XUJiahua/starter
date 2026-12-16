@@ -4,6 +4,7 @@ import {finiteBrowserError,routeClass,observedResult} from './runtime-env/tunnel
 import {EventEmitter} from 'node:events'
 import {TunnelBrowser} from './runtime-env/tunnel-browser.mjs'
 import {prepareEdgePersonas} from './runtime-env/tunnel-personas.mjs'
+import {submitFixtureOTP} from './runtime-env/tunnel-keycloak-actions.mjs'
 import {withLifecycleCleanup} from './runtime-env/tunnel-oidc-lifecycle.mjs'
 import {createTunnelHandlerJobs} from '../web/tests/fixtures/tunnel-handler-jobs.js'
 
@@ -24,6 +25,45 @@ test('page and click rejection are immediately handled and preserve both exact e
  assert.equal(p.error,pageError);assert.equal(c.error,clickError)
  assert.equal(row.page.status,'rejected');assert.equal(row.click.status,'rejected')
  assert.equal(Object.hasOwn(row.page.error,'message'),false)
+})
+
+// RFC 4226 public test vector, 30-second counters as in the disposable Realm.
+// A 600ms form submission at 59.7s crosses the zero-tolerance boundary.
+for(const [name,now,previous,expected] of [
+ ['registration at rollover',59700,undefined,2],
+ ['registration within a step',44000,undefined,1],
+ ['challenge immediately after registration',44000,1,2],
+ ['challenge at a later rollover',59700,0,2]
+]){
+ test('fixture TOTP '+name+' submits once in its issuing step',async t=>{
+  t.mock.timers.enable({apis:['Date'],now})
+  const submitted=[],waits=[]
+  let code
+  const page={
+   waitForTimeout:async ms=>{waits.push(ms);t.mock.timers.tick(ms)},
+   locator:selector=>({
+    fill:async value=>{if(selector==='#totp'||selector==='#otp')code=value},
+    click:async()=>{
+     t.mock.timers.tick(600)
+     const step=Math.floor(Date.now()/30000)
+     submitted.push({selector,step,valid:code===['755224','287082','359152'][step]})
+    }
+   })
+  }
+  const issued=await submitFixtureOTP(page,'12345678901234567890',previous)
+  assert.deepEqual(submitted,[{selector:previous===undefined?'#saveTOTPBtn':'#kc-login',step:expected,valid:true}])
+  assert.equal(issued,expected)
+  assert.equal(waits.length,expected===1?0:1)
+ })
+}
+
+test('fixture TOTP misses its window without submitting or trying a later step',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:59700})
+ const page={
+  waitForTimeout:async ms=>t.mock.timers.tick(ms+30000),
+  locator:()=>assert.fail('must not touch the form')
+ }
+ await assert.rejects(submitFixtureOTP(page,'12345678901234567890'),/fixture TOTP submission window missed/)
 })
 
 for(const phase of ['signing-key-retirement','remote-user-restore']){
