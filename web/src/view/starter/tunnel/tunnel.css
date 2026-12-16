@@ -72,6 +72,7 @@
 .tunnel-create fieldset, .tunnel-setup-edit-form fieldset { display: grid; gap: 1.25rem; border: 0; padding: 0; margin: 0; }
 .tunnel-create legend, .tunnel-setup-edit-form legend { margin-block-end: .75rem; font-weight: 600; }
 .tunnel-create > h2 { margin-block-end: .5rem; }
+.tunnel-request > summary { cursor: pointer; padding-block: .75rem; }
 .tunnel-request { margin-block: 1rem; color: var(--starter-muted); font-size: .875rem; }
 .tunnel-task-grid { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; gap: 1.5rem; align-items: start; }
 .tunnel-main-task { display: grid; gap: 1rem; min-inline-size: 0; }
