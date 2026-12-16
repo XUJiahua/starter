@@ -50,6 +50,16 @@ acceptance criteria and a concise status record; do not create extra process doc
 - Prove one minimal end-to-end path in the actual target environment early for platform,
   privilege, network or packaging changes. Mocks and containers do not prove native service
   behavior. Use an owned isolated target; never alter a shared host to obtain that evidence.
+- Before reusing a semaphore, lock, connection or slot, trace its actual acquisition and
+  release through every caller. Check the primary operation with the supported steady-state
+  consumers active; an unchanged capacity limit does not establish availability.
+- Check complete operational journeys, not only individual endpoints. Every displayed
+  recovery or cancellation action must have a legal state transition and permission path,
+  including after stopping the old process and before publishing its replacement.
+- For repeatable operations, include the next use in the first working slice: after upgrade
+  and rollback, prove that retained resources can be retired and another candidate prepared
+  or cancelled. Define supported recovery states early; keep unknown states fail-closed
+  rather than expanding the task into a general recovery system.
 - Start delivery verification when implementation and feedback have converged on a clean,
   pinned candidate SHA, or when an explicit task requirement calls for it earlier. State
   the SHA and trigger before a full run; do not launch full gates for every intermediate edit.
@@ -59,6 +69,10 @@ acceptance criteria and a concise status record; do not create extra process doc
 - After a failure, diagnose it and pass the smallest relevant reproduction before
   repeating full verification. Do not use repeated full runs as a substitute for diagnosis.
   Diagnostic `ci-lanes:` partial CI is never merge evidence; see `docs/starter/testing.md`.
+- For an environment preparation failure on an unchanged candidate, a justified, explicitly
+  bounded failed-job recovery may retain successful jobs and local acceptance. Record the
+  same SHA, attempts and actual executions; preserve the original failure and require the
+  complete final gate. Do not automatically retry product cases or replay business writes.
 - Before a diagnostic run, state the hypothesis, distinguishing signal and next decision
   in the existing task/PR. Inspect permitted existing private evidence before adding observers;
   each added field or experiment must resolve a specific evidence gap. A controlled repeat
@@ -66,6 +80,8 @@ acceptance criteria and a concise status record; do not create extra process doc
 - When changing a contract, check its consumers: migrations and restore inventories,
   minimum grants, generated downstreams, artifact validators and failure-injection fixtures.
   A passing new feature test does not prove those consumers still agree.
+  Trace the real fixture permissions, DTOs, migration lineage, Host headers and installed
+  tools before the first expensive integration run; do not infer them from names or examples.
 - Prefer existing verification entry points and parameterized commands. Avoid per-SHA
   copies of controllers, polling loops, duplicate reports or new orchestration layers
   unless an acceptance criterion requires them. Use completion notifications when available.
@@ -74,6 +90,13 @@ acceptance criteria and a concise status record; do not create extra process doc
   final-HEAD verification; all applicable safety checks and pre-merge review remain required.
 - Consolidate review feedback and fixes. Consult reviewers early for consequential design
   decisions, then review the final candidate; do not repeat cumulative reviews per small edit.
+  Close findings against the affected fix; reopen design review only for changed assumptions
+  or a new consequential seam. A passed review is not another user-permission checkpoint.
+- The task lead owns handoff latency. Review a complete risk slice with its verification
+  path and consolidate findings before assigning repairs. Directly review ordinary test
+  consumers and presentation fixes that preserve security contracts; reserve specialist
+  review for changed trust, authorization or privileged operations. Continue independent
+  authorized work during review; keep final independent review and required checks.
 - Separate temporary builds, active previews and retained evidence. Use existing exact-owner
   cleanup and retention commands at task close; do not add archival infrastructure to an
   unrelated task or delete shared caches, live previews or required failure evidence.
@@ -81,8 +104,12 @@ acceptance criteria and a concise status record; do not create extra process doc
   and distinguish preparation failures with zero tests from actual test failures. Cleanup
   must cover absent, partially created and complete resources; confirmed absence is not a
   lookup failure. Keep execution, cleanup and environment restoration results separate.
+  Existing failure output must retain a bounded stage and exit category across cleanup;
+  keep raw errors private. Report the completed user task, blocker and next decision, with
+  version and evidence details in the existing task/PR rather than another reporting system.
 
 Practical diagnosis and verification guidance: [testing.md](docs/starter/testing.md#诊断与反馈效率).
+Operational path checks: [testing.md](docs/starter/testing.md#运行流程与资源寿命).
 User-facing delivery checks: [testing.md](docs/starter/testing.md#用户体验交付检查).
 
 Final local acceptance is selected conservatively by impact, not by file extension:
