@@ -21,8 +21,6 @@ import {verifyMountNegatives} from './tunnel-mount-negatives.mjs'
 
 const random=()=>randomBytes(32).toString('hex')
 const allOrigins=Object.freeze({onboarding:'https://onboarding.tunnel.test:8443',control:'https://control.tunnel.test:8443',a:'https://edge-a.tunnel.test:8443',b:'https://edge-b.tunnel.test:8443',streamA:'https://stream-a.tunnel.test:8443',streamB:'https://stream-b.tunnel.test:8443',idp:'https://idp.tunnel.test:8443'})
-const hosts=Object.values(allOrigins).filter(value=>value!==allOrigins.idp).map(value=>new URL(value).host)
-const hostNames=hosts.map(value=>value.split(':')[0])
 const owner=fixtureOwner()
 const common=key=>['--user',fixtureContainerUser(key,owner),'--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=128','--cpus=1','--tmpfs',`/tmp:rw,size=64m,uid=${owner.uid},gid=${owner.gid},mode=0700`]
 const noAnonymousPGVolume=['--tmpfs',`/var/lib/postgresql/data:rw,size=1m,uid=${owner.uid},gid=${owner.gid},mode=0700`]
@@ -44,6 +42,11 @@ async function seedDatabase(resources,ref,key,ownerDSN,credentials){
 export async function startTunnel(manager,d,request){
  if(d.tunnel||!['preview','test'].includes(d.mode)||!isTunnelSuite(request.suite)||request.fixture!==tunnelProfile(request.suite).fixture)fail('fresh finite tunnel allocation required')
  const profile=tunnelProfile(request.suite),oidc=profile.authentication==='oidc',origins=oidc?allOrigins:Object.fromEntries(Object.entries(allOrigins).filter(([key])=>key!=='idp'))
+ // One spare website for local human previews only. Derive the certificate,
+ // network aliases, front and control allowlists from the same finite set.
+ if(!oidc&&d.mode==='preview')origins.demo='https://demo.tunnel.test:8443'
+ const hosts=Object.values(origins).filter(value=>value!==origins.idp).map(value=>new URL(value).host)
+ const hostNames=hosts.map(value=>value.split(':')[0])
  d.targetKind='tunnel-topology';d.tunnel={format:'starter-tunnel-topology/v1',runtimeOwner:owner,authentication:profile.authentication,phase:'source',networks:[],containers:[],origins,cleanup:[]};await manager.save(d)
  const resources=new TunnelResources(manager,d),privateRoot=join(d.root,'private/tunnel')
  await fs.mkdir(privateRoot,{recursive:true,mode:0o700})
@@ -73,7 +76,9 @@ export async function startTunnel(manager,d,request){
  }
  if(!oidc)for(const [name,person]of Object.entries(people))materials.secret('local-persona:'+name,'operator',person.password)
  config.onboardingEntry={id:uuid(),publicHost:new URL(origins.onboarding).host}
- await materials.seed('pg-control','entry-catalog.json',{consoleURL:origins.control,entries:[config.onboardingEntry],mappings:[]})
+ const entries=[config.onboardingEntry]
+ if(origins.demo)entries.push({id:uuid(),publicHost:new URL(origins.demo).host})
+ await materials.seed('pg-control','entry-catalog.json',{consoleURL:origins.control,entries,mappings:[]})
  const databaseInputs={},postgresEnvironments={}
  for(const key of ['control','a','b']){
   const passwords={operator:random(),owner:random(),app:random()},ownerDSN=dsn('owner',passwords.owner,'127.0.0.1'),appDSN=dsn('app',passwords.app,'pg-'+key)

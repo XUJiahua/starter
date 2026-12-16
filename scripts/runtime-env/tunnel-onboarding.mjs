@@ -197,6 +197,8 @@ export async function onboarding(h,expect){
  const recoveryPage=await h.context.newPage(),recovery={...h,page:recoveryPage}
  try{
   await recoveryPage.goto(root+'/#/starter/tunnel/onboarding?tenant=alpha&request='+crypto.randomUUID())
+  const requestDisclosure=recoveryPage.locator('.tunnel-request > summary')
+  await requestDisclosure.focus();await recoveryPage.keyboard.press('Enter')
   await recoveryPage.getByRole('button',{name:'核对原请求',exact:true}).waitFor()
   await check('onboarding explicit request confirmation survives background refresh and remains retryable without writes',async()=>{
    const request=new URLSearchParams(new URL(recoveryPage.url()).hash.split('?')[1]).get('request'),button=recoveryPage.getByRole('button',{name:'核对原请求',exact:true});let writes=0
@@ -313,7 +315,10 @@ async function continueAgentSetup(h,expect,oldSetup){
  await section.getByRole('button',{name:'指定验证并准入',exact:true}).click()
  const result=await verify;assert.equal(result.status(),200);assert.equal((await result.json()).data.state,'admitted')
  await section.getByText(/当前连接已验证/).waitFor()
- await section.getByRole('button',{name:'查看分层诊断',exact:true}).click();await section.getByText(/诊断：target_reachable/).waitFor()
+ const wizard=section.getByRole('region',{name:'应用接入向导',exact:true})
+ await wizard.getByRole('button',{name:'查看分层诊断',exact:true}).click()
+ await wizard.getByText('诊断详情与标识',{exact:true}).click()
+ await wizard.getByText(/诊断：target_reachable/).waitFor()
  // A is healthy, but a different enabled app B is now outside the Agent's
  // locally approved port. The complete-set result must point at B, never A.
  const broken=h.sites.a.applications.find(app=>!app.transport)
@@ -337,7 +342,8 @@ async function continueAgentSetup(h,expect,oldSetup){
  // Write or Read; show that exact finite result, not a guessed TCP stage.
  assert.equal(diagnosed.stage,'target_http')
  assert.ok(['target_unreachable','target_http_unavailable'].includes(diagnosed.code))
- await section.getByText(new RegExp('诊断：'+diagnosed.code+' / '+diagnosed.stage)).waitFor()
+ await wizard.getByText('诊断详情与标识',{exact:true}).click()
+ await wizard.getByText(new RegExp('诊断：'+diagnosed.code+' / '+diagnosed.stage)).waitFor()
  // An explicitly authorized disable removes B from the complete enabled set.
  assert.equal((await humanRequest(page,path+'/applications/'+broken.id,'PATCH',{...input,enabled:false,version:changed.body.data.version})).status,200)
  await section.getByRole('button',{name:'刷新接入状态',exact:true}).click()
@@ -348,6 +354,7 @@ async function continueAgentSetup(h,expect,oldSetup){
 
  pending=h.context.waitForEvent('page');await section.getByRole('button',{name:'打开应用',exact:true}).click()
  const target=await pending;h.owned.push(target);await target.waitForURL(h.c.origins.onboarding+'/**')
+ await target.getByRole('heading',{name:'已访问内网示例应用',exact:true}).waitFor()
  const access=await target.evaluate(async()=>{const r=await fetch('/one-kib');return {status:r.status,edge:r.headers.get('x-tunnel-fixture-edge'),size:(await r.arrayBuffer()).byteLength}})
  assert.deepEqual(access,{status:200,edge:'a',size:1024})
  await section.getByRole('button',{name:'1. 下载与本机准备',exact:true}).click()

@@ -136,7 +136,15 @@ func (s *Service) GetSetup(ctx context.Context, tenant, id string, byRequest boo
 	}
 	return s.setupView(ctx, s.db.WithContext(ctx), d, row)
 }
-func (s *Service) ListSetups(ctx context.Context, tenant string, limit, offset int) ([]Setup, error) {
+
+type SetupSummary struct {
+	Setup
+	ApplicationTitle string  `json:"applicationTitle"`
+	SiteTitle        string  `json:"siteTitle"`
+	EntryID          *string `json:"entryId"`
+}
+
+func (s *Service) ListSetups(ctx context.Context, tenant string, limit, offset int) ([]SetupSummary, error) {
 	d, e := setupDecision(ctx, s.db, tenant, setupReadKeys)
 	if e != nil {
 		return nil, e
@@ -144,13 +152,15 @@ func (s *Service) ListSetups(ctx context.Context, tenant string, limit, offset i
 	if limit < 1 || limit > 100 || offset < 0 || offset > 100000 {
 		return nil, ErrInvalid
 	}
-	rows := []Setup{}
-	q := setupQuery(s.db.WithContext(ctx), d)
-	for _, resource := range []string{"sites", "agents", "applications"} {
-		column := map[string]string{"sites": "site_id", "agents": "agent_id", "applications": "application_id"}[resource]
-		q = q.Where(column+" IN (?)", scopedResource(s.db.WithContext(ctx), d, resource).Select("id"))
-	}
-	e = q.Order("created_at DESC,id").Limit(limit).Offset(offset).Find(&rows).Error
+	// Scope every source before pagination, including names and entry bindings.
+	db := s.db.WithContext(ctx)
+	rows := []SetupSummary{}
+	e = db.Table("(?) AS setups", setupQuery(db, d)).
+		Select("setups.*, sites.title AS site_title, apps.title AS application_title, apps.entry_id").
+		Joins("JOIN (?) AS sites ON sites.id = setups.site_id", scopedResource(db, d, "sites").Select("id,title")).
+		Joins("JOIN (?) AS apps ON apps.id = setups.application_id AND apps.site_id = setups.site_id", scopedResource(db, d, "applications").Select("id,site_id,title,entry_id")).
+		Joins("JOIN (?) AS agents ON agents.id = setups.agent_id AND agents.site_id = setups.site_id", scopedResource(db, d, "agents").Select("id,site_id")).
+		Order("setups.created_at DESC,setups.id").Limit(limit).Offset(offset).Find(&rows).Error
 	return rows, e
 }
 func (s *Service) CreateSetup(ctx context.Context, tenant string, input SetupInput) (SetupView, error) {

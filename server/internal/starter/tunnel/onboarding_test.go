@@ -82,6 +82,10 @@ func TestOnboardingConfirmationScopeAndEdit(t *testing.T) {
 	if e != nil || next.Application.Version != 2 || next.Setup.Version != 2 {
 		t.Fatal("edit", e)
 	}
+	rows, e = f.s.ListSetups(f.alice, "alpha", 1, 0)
+	if e != nil || len(rows) != 1 || rows[0].ApplicationTitle != edit.Title || rows[0].SiteTitle != view.Site.Title || rows[0].EntryID == nil || *rows[0].EntryID != input.EntryID {
+		t.Fatal("recent setup must use current scoped titles and entry", e)
+	}
 	_, e = f.s.UpdateSetup(f.alice, "alpha", view.Setup.ID, edit)
 	requireError(t, e, ErrConflict)
 	again, e = f.s.CreateSetup(f.alice, "alpha", input)

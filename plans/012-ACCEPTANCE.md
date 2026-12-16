@@ -175,3 +175,27 @@ P0固定case清单，P2/P4/P6实现后才登记到现有suite/catalog/receipt/CI
 suite名为规划标识，不提供假装已存在的CLI。实现提交必须在I.3补实际可复制的注册名/命令、全分母/selector uncovered清单、CI job依赖；不能先把未知suite写进verify.sh声称执行过。
 
 每个结果至少含：fullSourceSHA+worktree状态/sourceHash、BuildID/artifact+镜像/浏览器身份、fixture/profile/网络阻断与TLS证据、安装平台实际执行身份、case/阶段/预期与实际结果、业务行/文件有限摘要、拨号前后计数、日志/结果hash、testExit和独立cleanup/保留状态。普通证据不含凭据/原始认证URL正文/cookie/token/DSN/私钥；原始trace/log按现有私有策略。最终完整CI/starter-gate与独立review均必须新发生，不能由此文档推断。
+
+### P3 后续独立修复 · 预览接入体验
+
+体验负责人及独立复核人为父/root，实施与自检为本任务 agent。integrationBase
+`e4b5252766c2f5ea744bd0c68f2a2097678bf12b`（main c2f1f02 + Draft #58 4d192be）。
+仅修复以下旅程，不覆盖旧证据、不执行人工主机安装、生产部署或 P4–P7。
+权限矩阵无变化，最近名称沿站点、设备、应用读取交集及 tenant/owner 范围；
+创建、诊断、验证、连接与健康操作各用原独立权限。生产 schema 变更为零。
+
+1. UX-F1 私有演示有空闲批准入口，从新建到复用设备验证可操作，明确首次安装前置。
+2. UX-F2 真实网关打开可读的接入示例，保留传输 oracle。
+3. UX-F3 新建、冲突及未知恢复分层，最近记录可辨识，中文诊断和下一步保留可复制引用。
+4. UX-F4 亲看 1440/390/320，核对换行、底部动作、键盘、Esc、焦点、草稿与后台刷新。
+5. UX-F5 保持授权、会话、操作归属、迟到响应、未知结果、请求幂等与版本保护。
+6. UX-F6 体验复核与技术验收分别记录。涉及运行时和 fixture，先跑 Go tunnel、前端
+   test:state/lint:starter、node --test scripts/tunnel-*.test.mjs 和真实 preview-tunnel；
+   固定 HEAD 后跑显式专用 STARTER_TEST_POSTGRES_DSN 的 bash scripts/verify.sh、
+   适用隧道专项及完整 CI/starter-gate，未覆盖项单列。
+
+开发自检（非最终验收）：独立预览 A/B 均由新设备注册后复用在线连接，新建→指定验证→
+打开示例页→检查与历史走通，原 JSON 与 1024 字节响应保留。窄屏实看发现新请求路由
+重挂也会带 request，故仅冲突或未知结果自动展开，手动恢复由键盘展开。
+Node 制品负例在 umask 077 下新增文件为 0600，与声明 0644 不符；正常 umask 下
+最小复现和 215 项回归通过。最终源码、技术结果与独立复核在依赖 PR 更新。
