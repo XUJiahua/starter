@@ -234,6 +234,9 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, l.URL("/"), http.StatusSeeOther)
 }
 func main() {
+	if len(os.Args) != 2 || os.Args[1] != "serve" {
+		os.Exit(2)
+	}
 	a := &app{tenant: os.Getenv("ISSUES_TENANT"), pending: map[string]interaction{}, caption: os.Getenv("ISSUES_CAPTION"), origin: os.Getenv("ISSUES_ORIGIN"), writer: os.Getenv("ISSUES_WRITER"), reader: os.Getenv("ISSUES_READER"), sessions: map[string]session{}, next: 1}
 	if a.tenant == "" || len(a.tenant) > 100 || strings.ContainsAny(a.tenant+a.caption, "\r\n") || a.caption == "" || a.origin == "" || len(a.writer) < 20 || len(a.reader) < 20 || a.writer == a.reader {
 		os.Exit(2)

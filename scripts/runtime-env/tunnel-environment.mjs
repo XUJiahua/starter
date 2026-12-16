@@ -253,7 +253,7 @@ exec setpriv --reuid=${owner.uid} --regid=${owner.gid} --clear-groups --bounding
    const component='issues-'+key,network=networks['edge-'+key],target=config.issues[key]
    const environment={ISSUES_PRIVATE_IP:resources.ip(network,8),ISSUES_TENANT:key==='a'?'alpha':'beta',ISSUES_CAPTION:target.caption,ISSUES_ORIGIN:origins.shared,ISSUES_WRITER:target.writer,ISSUES_READER:target.reader}
    const environmentResources={ISSUES_WRITER:component+':writer',ISSUES_READER:component+':reader'}
-   await resources.container(component,{image:images.postgres.reference,network,offset:8,aliases:[component+'.internal'],environment,environmentResources,args:[...common(component),...noAnonymousPGVolume,'--memory=128m','--entrypoint','/release/tunnel-issues']})
+   await resources.container(component,{image:images.postgres.reference,network,offset:8,aliases:[component+'.internal'],environment,environmentResources,args:[...common(component),...noAnonymousPGVolume,'--memory=128m','--entrypoint','/release/tunnel-issues'],command:['serve']})
    rules.push({cidr:network.subnet,host:component+'.internal',ports:[8082]})
   }
   await materials.config('agent-'+key,'edge.json','config:agent-'+key,{controlURL:origins.control,caFile:'/fixture/tls/ca.crt',credentialFile:'/agent-state/credential.json',rules})

@@ -489,11 +489,11 @@ RSS与最终PG/fullgate验收，native升级/slot journal仍后续独立范围�
 没有恶意脚本隔离保证。普通网站继续单独分配 hostname。共享入口需要两个明确的
 批准步骤，默认关闭。
 
-1. 在独立测试环境中按原权限建立租户和站点。使用同次 release 的 `tunnel-issues`
+1. 在独立测试环境中按原权限建立租户和站点。使用同次 release 的 `tunnel-issues serve`
    在各自 Agent 所在的隔离环境分别运行。通过私有环境注入 `ISSUES_TENANT`、
    `ISSUES_CAPTION`、精确的 `ISSUES_ORIGIN`（业务 HTTPS origin），以及每部署独立、
-   至少 20 字符且不同的 `ISSUES_WRITER`、`ISSUES_READER` 合成口令。该本地示例只
-   监听当前网络命名空间的 loopback，标准输出给出实际监听地址。每个进程的事项、
+   至少 20 字符且不同的 `ISSUES_WRITER`、`ISSUES_READER` 合成口令。默认只监听当前网络命名空间的 loopback。原隔离测试套件使用
+   `ISSUES_PRIVATE_IP` 指定当前部署独占的私网 IPv4 地址和固定端口 8082。标准输出给出实际监听地址。每个进程的事项、
    匿名附件及登录态随进程结束丢弃。不要使用真实账户密码。
 2. 在原 `tunnel-entry-plan` 文件中为共享 hostname 新建一个 entry，指定唯一 UUID
    和 `publicHost`，额外提供 `shared`。其中 `adapter` 固定为 `example-shared-v1`，

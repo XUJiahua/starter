@@ -149,7 +149,7 @@ func TestSharedBrowser(t *testing.T) {
 		require(err)
 		passwords = append(passwords, writer)
 		readers = append(readers, reader)
-		app := exec.CommandContext(ctx, bin)
+		app := exec.CommandContext(ctx, bin, "serve")
 		app.Env = []string{"ISSUES_TENANT=" + tenant, "ISSUES_CAPTION=" + names[i], "ISSUES_ORIGIN=https://" + host, "ISSUES_WRITER=" + writer, "ISSUES_READER=" + reader}
 		out, err := app.StdoutPipe()
 		require(err)

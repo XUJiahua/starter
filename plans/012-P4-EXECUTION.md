@@ -128,3 +128,11 @@ deadline，父先到期时返回 context.DeadlineExceeded，gateway 只在 globa
 release、原最小权限 PG、独立进程与网络、实际 CDP 浏览器完全同一业务 origin。示例
 部署按各自隔离网络绑定固定私有地址，只有受审进程收到该部署口令。若组合失败按原
 阶段和首个失败边界定位，不靠重复启动或业务重发。
+
+e268511a 通过 preview build/verify-artifact，examples 的实际依赖仅 gorilla/websocket
+v1.5.4-0.20250319132907-e064f32e3674 和 x/net v0.60.0，均与发布许可清单相符。
+原 suite --list 命中一项，相关 Node 183 通过。首次 manager 在第一个 issues 容器启动前
+拒绝 recipe，0 用例。Docker 实际 Cmd 为 null，构造默认 []，同一检查也阻止首次 cleanup。
+核准从未启动的精确 ID、标签、镜像、命令、挂载与环境摘要，使用原 removeOwned 和
+closeRun 定点清理全部资源并核 absence。改为显式 serve 且二进制拒其他命令，原校验
+不放宽。下轮区分进程 preflight 与真实浏览器组装，保留失败原记录。
