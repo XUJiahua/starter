@@ -41,3 +41,12 @@ test('standard HTTPS OIDC separate clients and local permissions',async({playwri
  try{await standardOIDC(harness);status='passed'}
  finally{try{await harness.report(status)}finally{await harness.close()}}
 })
+
+test('standard HTTPS OIDC client and signing key rotation and logout boundaries',async({playwright})=>{
+ const {oidcLifecycle}=await import('../../scripts/runtime-env/tunnel-oidc-lifecycle.mjs')
+ const harness=await TunnelBrowser.connect(target,playwright.chromium,dirname(process.env.STARTER_E2E_TARGET))
+ harness.caseKey='standard-lifecycle'
+ let status='failed'
+ try{await oidcLifecycle(harness);status='passed'}
+ finally{try{await harness.report(status)}finally{await harness.close()}}
+})

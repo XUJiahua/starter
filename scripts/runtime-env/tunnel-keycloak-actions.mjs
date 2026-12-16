@@ -7,15 +7,33 @@ import {humanRequest} from './tunnel-local.mjs'
 
 // RFC 6238 for the fixed test realm's six-digit, 30-second HmacSHA1 policy.
 // Keycloak's registration form carries the raw secret, not its base32 rendering.
-function testOTP(secret){
+function testOTP(secret,step){
  const counter=Buffer.alloc(8)
- counter.writeBigUInt64BE(BigInt(Math.floor(Date.now()/30000)))
+ counter.writeBigUInt64BE(BigInt(step))
  const digest=createHmac('sha1',secret).update(counter).digest()
  const value=digest.readUInt32BE(digest[19]&15)&0x7fffffff
  return String(value%1000000).padStart(6,'0')
 }
 
-async function realmOperator(h){
+// The fixture accepts only the current counter. Leave five seconds for the
+// form round trip and never retry a submitted action, even after a rollover.
+export async function submitFixtureOTP(page,secret,enrolledStep){
+ const registration=enrolledStep===undefined
+ const period=30000,margin=5000,now=Date.now()
+ const step=Math.max(Math.floor((now+margin)/period),registration?0:enrolledStep+1)
+ const earliest=step*period+500
+ if(now<earliest){
+  await page.waitForTimeout(earliest-now)
+  const issuedAt=Date.now()
+  assert.ok(issuedAt>=step*period&&issuedAt+margin<(step+1)*period,'fixture TOTP submission window missed')
+ }
+ await page.locator(registration?'#totp':'#otp').fill(testOTP(secret,step))
+ if(registration)await page.locator('#userLabel').fill('Disposable acceptance worker')
+ await page.locator(registration?'#saveTOTPBtn':'#kc-login').click()
+ return step
+}
+
+export async function realmOperator(h){
  const {issuer,idpAdmin,realm,realmId}=h.c
  const post={method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({
   grant_type:'password',client_id:'admin-cli',username:idpAdmin.username,password:idpAdmin.password
@@ -82,22 +100,25 @@ export async function keycloakActions(h){
  await login()
  const person=people.unbound,password=randomBytes(32).toString('hex')
  await credentials(person,person.password)
- let seed,enrolledAt
- for(let i=0;i<2;i++){
+ let seed,enrolledStep
+ const pending=new Set(['kc-passwd-update-form','kc-totp-settings-form'])
+ while(pending.size){
   const action=page.locator('#kc-passwd-update-form, #kc-totp-settings-form')
   await action.waitFor()
-  if(await action.getAttribute('id')==='kc-passwd-update-form'){
+  const id=await action.getAttribute('id')
+  assert.ok(pending.delete(id),'unexpected or repeated Keycloak required action')
+  if(id==='kc-passwd-update-form'){
+   await h.checkpoint('standard-update-password')
    await page.locator('#password-new').fill(password)
    await page.locator('#password-confirm').fill(password)
    await page.locator('#kc-submit').click()
   }else{
+   await h.checkpoint('standard-configure-totp')
    seed=await page.locator('#totpSecret').inputValue()
-   enrolledAt=Date.now()
-   await page.locator('#totp').fill(testOTP(seed))
-   await page.locator('#userLabel').fill('Disposable acceptance worker')
-   await page.locator('#saveTOTPBtn').click()
+   enrolledStep=await submitFixtureOTP(page,seed)
   }
  }
+ await h.checkpoint('standard-required-actions-callback')
  await waitForTunnelControlCallback(page,origins.control)
  const first=await humanRequest(page,'/api/starter/me')
  assert.equal(first.status,200)
@@ -109,11 +130,7 @@ export async function keycloakActions(h){
  await page.locator('#otp').fill('invalid')
  await page.locator('#kc-login').click()
  await page.locator('#otp[aria-invalid="true"]').waitFor()
- // Registration and login must use distinct TOTP time steps.
- const nextStep=(Math.floor(enrolledAt/30000)+1)*30000+500
- if(Date.now()<nextStep)await page.waitForTimeout(nextStep-Date.now())
- await page.locator('#otp').fill(testOTP(seed))
- await page.locator('#kc-login').click()
+ await submitFixtureOTP(page,seed,enrolledStep)
  await waitForTunnelControlCallback(page,origins.control)
  assert.equal((await humanRequest(page,'/api/starter/me')).body.data.account.id,first.body.data.account.id)
  h.steps.push({step:'UPDATE_PASSWORD, CONFIGURE_TOTP, invalid and valid OTP, external realm role grants no membership',passed:true})

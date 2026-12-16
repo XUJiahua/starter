@@ -82,10 +82,10 @@ test('current full11 producer preserves all76 dev cases and explicit null Builds
 test('legitimate OIDC5 dev fixture explicitly null Build passes',()=>withFixture(async f=>assert.equal((await f.check()).suites[0].caseCount,5),{oidc:5}))
 test('complete core tunnel11 artifact receipts bind Source Build binary and discovery',()=>withFixture(async f=>{
  const report=await f.check({buildId,sourceHash,artifactSHA256})
- assert.deepEqual(Object.fromEntries(report.suites.map(s=>[s.suite,s.caseCount])),{tunnel:11,'tunnel-oidc':10})
+ assert.deepEqual(Object.fromEntries(report.suites.map(s=>[s.suite,s.caseCount])),{tunnel:11,'tunnel-oidc':11})
  for(const wrong of [{buildId:randomUUID(),sourceHash,artifactSHA256},{buildId,sourceHash:'e'.repeat(64),artifactSHA256},{buildId,sourceHash,artifactSHA256:'e'.repeat(64)}])await assert.rejects(f.check(wrong),/mismatch/)
  await f.write(join(f.dir,'selection.json'),{...f.selection,selected:f.selection.selected.slice(0,-1)});await assert.rejects(f.check(),/selection/)
-},{tunnel:11,'tunnel-oidc':10}))
+},{tunnel:11,'tunnel-oidc':11}))
 test('dev Source fingerprint can differ from embedded snapshot but remains required and bound',()=>withFixture(async f=>{
  for(const a of f.attempts){const p=join(a.path,'result.json'),r=await f.read(p);r.source.sourceHash='e'.repeat(64);await f.write(p,r)}
  f.index.results=f.index.results.map(r=>({...r,source:{...r.source,sourceHash:'e'.repeat(64)}}));await f.write(join(f.root,'index.json'),f.index)

@@ -52,7 +52,7 @@ function observe(context,{issuer,clients}){
  }
 }
 
-async function signIn(h,key,page){
+export async function signIn(h,key,page){
  await page.getByRole('button',{name:'使用 本任务 Keycloak 登录',exact:true}).click()
  await waitForTunnelControlCallback(page,h.c.origins[key])
  page.markAuthenticated()
