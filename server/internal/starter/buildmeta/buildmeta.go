@@ -11,6 +11,11 @@ import (
 )
 
 var BuildID, SourceHash, Revision, AssetManifestHash string
+
+// SharedExampleHash binds the reviewed example built alongside this controller.
+// A controller built without the release linker flags cannot enable sharing.
+var SharedExampleHash string
+
 var uuid = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 func digest(v string, size int) bool {

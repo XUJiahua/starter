@@ -260,6 +260,11 @@ func TestHealthWorkerActualWSSStopsAndJoinsOneInflightWithoutFakeSession(t *test
 	case <-time.After(5 * time.Second):
 		t.Fatal("real autonomous worker did not run the owned due delegation")
 	}
+	// A hung endpoint must not extend the lifetime of other pages.
+	checkSharedExpiry(t, a.m)
+	if active.Load() != 1 {
+		t.Fatal("health request was no longer held at expiry")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if e = a.m.Close(ctx); e != nil {

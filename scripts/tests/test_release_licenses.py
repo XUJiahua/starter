@@ -15,6 +15,18 @@ spec=importlib.util.spec_from_file_location('licenses',ROOT/'scripts/go-release-
 licenses=importlib.util.module_from_spec(spec);spec.loader.exec_module(licenses)
 
 class ReplacementBoundary(unittest.TestCase):
+    def test_standalone_example_requires_exact_linked_versions_and_texts(self):
+        dep = {'Path': 'example.org/library', 'Version': 'v1.0.0'}
+        info = {'Path': 'example.org/tunnel-issues', 'Deps': [dep]}
+        row = {'module': dep['Path'], 'version': dep['Version'], 'texts': {'LICENSE': 'digest'}}
+        licenses.require_example_inventory(info, [row])
+        for change in [{'version': 'v2.0.0'}, {'texts': {}}, {'reviewedLocalPatch': {}}]:
+            with self.assertRaises(RuntimeError):
+                licenses.require_example_inventory(info, [{**row, **change}])
+        dep['Replace'] = {'Path': '../other'}
+        with self.assertRaises(RuntimeError):
+            licenses.require_example_inventory(info, [row])
+
     def reviewed(self):
         return {'Path':'github.com/rancher/remotedialer','Version':'v0.6.2-0.20261014155149-1e594259f9fc','Dir':str(ROOT/'server/third_party/remotedialer'),'Replace':{'Path':'./third_party/remotedialer','Dir':str(ROOT/'server/third_party/remotedialer')}}
     def test_exact_local_patch_reuses_real_whole_tree_verification(self):

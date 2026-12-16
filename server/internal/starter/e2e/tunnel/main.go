@@ -37,16 +37,18 @@ import (
 )
 
 type configuration struct {
-	Identity  *identityConfiguration `json:"identity"`
-	Mode      string                 `json:"mode"`
-	Listen    string                 `json:"listen"`
-	Directory string                 `json:"directory"`
-	Names     []string               `json:"names"`
-	Hosts     []string               `json:"hosts"`
-	Backend   string                 `json:"backend"`
-	Targets   []string               `json:"targets"`
-	Cookie    string                 `json:"cookie"`
-	ProbeID   string                 `json:"probeId"`
+	Identity    *identityConfiguration `json:"identity"`
+	Mode        string                 `json:"mode"`
+	Listen      string                 `json:"listen"`
+	Directory   string                 `json:"directory"`
+	Names       []string               `json:"names"`
+	Hosts       []string               `json:"hosts"`
+	Backend     string                 `json:"backend"`
+	Targets     []string               `json:"targets"`
+	Cookie      string                 `json:"cookie"`
+	ProbeID     string                 `json:"probeId"`
+	PageContext string                 `json:"pageContext"`
+	Deployment  string                 `json:"deployment"`
 }
 
 func certificates(c configuration) error {

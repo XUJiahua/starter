@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"fmt"
 	"github.com/flipped-aurora/gin-vue-admin/server/config"
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/buildmeta"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identityadmin"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identityhttp"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/migrate"
@@ -143,9 +144,12 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 			if log != nil {
 				log.Info("tunnel_event", zap.Time("at", event.At), zap.String("kind", event.Kind), zap.String("reason", event.Reason), zap.String("agent_id", event.AgentID), zap.Int64("generation", event.Generation), zap.Uint64("connection", event.Connection), zap.String("request_id", event.RequestID), zap.String("proxy_error_class", event.ProxyErrorClass), zap.String("request_context", event.RequestContextState), zap.String("root_context", event.RootContextState), zap.String("lease_state", event.LeaseState), zap.String("lease_reason", event.LeaseReason), zap.String("transport_operation", event.TransportOperation), zap.String("session_context", event.SessionContextState), zap.String("stream_context", event.StreamContextState), zap.String("connection_error_class", event.ConnectionErrorClass), zap.String("authorization_context", event.ContextState), zap.Float64("reference_ms", event.Authorization.ReferenceMS), zap.Float64("verification_ms", event.Authorization.VerificationMS), zap.Float64("decision_ms", event.Authorization.DecisionMS), zap.Int("provider_status", event.ProviderStatus), zap.Uint32("provider_protocol_code", event.ProviderProtocolCode), zap.String("provider_protocol", event.ProviderProtocol), zap.Bool("provider_reused", event.ProviderReused), zap.Bool("provider_idle", event.ProviderIdle), zap.Int32("provider_connections", event.ProviderConnections))
 			}
-		}, ConsoleURL: cfg.Starter.Tunnel.ConsoleURL, ApplicationHosts: cfg.Starter.Tunnel.ApplicationHosts, UpstreamRoots: roots, Capture: boundary.Capture, Verify: boundary.Verify})
+		}, ConsoleURL: cfg.Starter.Tunnel.ConsoleURL, ApplicationHosts: cfg.Starter.Tunnel.ApplicationHosts, SharedExampleHash: buildmeta.SharedExampleHash, SharedEntryDigests: cfg.Starter.Tunnel.SharedEntryDigests, UpstreamRoots: roots, Capture: boundary.Capture, Verify: boundary.Verify})
 		if e != nil {
 			return nil, e
+		}
+		if len(cfg.Starter.Tunnel.SharedEntryDigests) != 0 {
+			auth.OnLogout = r.Tunnel.RevokeSource
 		}
 	}
 	success := false

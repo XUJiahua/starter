@@ -18,6 +18,9 @@ import (
 )
 
 type Entry struct {
+	ApprovedSiteID string `json:"approvedSiteId,omitempty" gorm:"-"`
+	BaseProfile    string `json:"-"`
+	Routes         string `json:"-"`
 	ID             string `json:"id"`
 	PublicHost     string `json:"publicHost"`
 	PublicHostname string `json:"-"`
@@ -88,20 +91,59 @@ func (s *Service) entry(ctx context.Context, tx *gorm.DB, id string) (Entry, err
 	if err := tx.WithContext(ctx).Where("id = ? AND enabled = ?", id, true).Take(&e).Error; err != nil {
 		return e, notFound(err)
 	}
-	if _, err := ValidateTarget("https://"+e.PublicHost, "http://127.0.0.1:1", s.options.ConsoleURL, s.options.AllowedHosts); err != nil || e.Profile != "website-independent" {
+	if _, err := ValidateTarget("https://"+e.PublicHost, "http://127.0.0.1:1", s.options.ConsoleURL, s.options.AllowedHosts); err != nil || !s.trustedEntry(e) {
 		return Entry{}, ErrConflict
 	}
 	return e, nil
 }
 func (s *Service) ListEntries(ctx context.Context, tenant string) ([]Entry, error) {
-	if _, e := setupDecision(ctx, s.db, tenant, setupReadKeys); e != nil {
+	d, e := setupDecision(ctx, s.db, tenant, setupReadKeys)
+	if e != nil {
 		return nil, e
 	}
 	rows := []Entry{}
 	if e := s.db.WithContext(ctx).Where("enabled = ? AND public_host IN ?", true, s.options.AllowedHosts).Order("public_host").Limit(256).Find(&rows).Error; e != nil {
 		return nil, e
 	}
-	return rows, nil
+	// Return only the approved site reference in the caller's own scope.
+	// Never return the operator's target inventory or another tenant's route.
+	var ids []string
+	for i := range rows {
+		row := &rows[i]
+		if !s.trustedEntry(*row) || row.Profile != sharedProfile {
+			continue
+		}
+		var profile SharedProfile
+		if err := json.Unmarshal([]byte(row.Routes), &profile); err != nil {
+			return nil, ErrConflict
+		}
+		for _, route := range profile.Routes {
+			if route.Tenant == tenant {
+				row.ApprovedSiteID = route.SiteID
+				ids = append(ids, route.SiteID)
+			}
+		}
+	}
+	sites := map[string]bool{}
+	if len(ids) > 0 {
+		var allowed []string
+		if err := scopedResource(s.db.WithContext(ctx), d, "sites").Where("enabled = ? AND id IN ?", true, ids).Pluck("id", &allowed).Error; err != nil {
+			return nil, err
+		}
+		for _, id := range allowed {
+			sites[id] = true
+		}
+	}
+	visible := rows[:0]
+	for _, row := range rows {
+		if row.Profile == sharedProfile && !sites[row.ApprovedSiteID] {
+			continue
+		}
+		if s.trustedEntry(row) {
+			visible = append(visible, row)
+		}
+	}
+	return visible, nil
 }
 func (s *Service) setupView(ctx context.Context, tx *gorm.DB, d access.Decision, row Setup) (SetupView, error) {
 	out := SetupView{Setup: row, NextStep: "agent_installation"}
@@ -217,7 +259,14 @@ func (s *Service) CreateSetup(ctx context.Context, tenant string, input SetupInp
 			return e
 		}
 		var occupied int64
-		if e = tx.Model(&Application{}).Where("public_hostname = ? AND deleted = ?", target.public.Hostname(), false).Count(&occupied).Error; e != nil {
+		q := tx.Model(&Application{}).Where("public_hostname = ? AND deleted = ?", target.public.Hostname(), false)
+		if entry.Profile == sharedProfile {
+			if !entry.allows(tenant, input.SiteID, input.TargetURL) {
+				return ErrForbidden
+			}
+			q = q.Where("shared = ? OR tenant_id = ?", false, tenant)
+		}
+		if e = q.Count(&occupied).Error; e != nil {
 			return e
 		}
 		if occupied != 0 {
@@ -271,7 +320,7 @@ func (s *Service) CreateSetup(ctx context.Context, tenant string, input SetupInp
 		if count >= 32 {
 			return ErrCapacity
 		}
-		app := Application{Record: newRecord(d, input.Title, true), SiteID: site.ID, PublicHost: entry.PublicHost, PublicHostname: target.public.Hostname(), TargetURL: input.TargetURL, EntryID: &entry.ID}
+		app := Application{Shared: entry.Profile == sharedProfile, Record: newRecord(d, input.Title, true), SiteID: site.ID, PublicHost: entry.PublicHost, PublicHostname: target.public.Hostname(), TargetURL: input.TargetURL, EntryID: &entry.ID}
 		app.TenantID = tenant
 		if e = tx.Create(&app).Error; e != nil {
 			return e
@@ -346,6 +395,9 @@ func (s *Service) UpdateSetup(ctx context.Context, tenant, id string, input Setu
 			return e
 		}
 		if app.EntryID == nil {
+			return ErrConflict
+		}
+		if app.Shared && input.TargetURL != app.TargetURL {
 			return ErrConflict
 		}
 		if _, e = s.entry(ctx, tx, *app.EntryID); e != nil {

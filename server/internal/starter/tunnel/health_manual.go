@@ -38,7 +38,7 @@ func (s *Service) captureManualHealth(ctx context.Context, tenant, id string, in
 		if !app.Enabled || app.RoutingRevision != input.RoutingRevision {
 			return ErrConflict
 		}
-		if err = entryAdmitted(tx, app); err != nil {
+		if err = s.entryAdmitted(tx, app); err != nil {
 			return err
 		}
 		var site Site
@@ -135,7 +135,7 @@ func (s *Service) commitManualHealth(ctx context.Context, start manualHealthAtte
 		if app.RoutingRevision != start.app.RoutingRevision || app.OwnerID != start.app.OwnerID || app.SiteID != pinned.Binding.Identity.SiteID {
 			return ErrConflict
 		}
-		if e = entryAdmitted(tx, app); e != nil {
+		if e = s.entryAdmitted(tx, app); e != nil {
 			return e
 		}
 		if e = s.lockHealthApproval(tx, pinned, site); e != nil {

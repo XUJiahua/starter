@@ -15,6 +15,13 @@ export async function loadArtifact(path,{sourceCommit,allowDirty=false,ignoreMod
  // this reviewed advanced module must deliver its independent executable too.
  const tunnel=source.files.some(file=>file.path==='contracts/advanced/tunnel.json')
  const admission=source.files.some(file=>file.path==='server/internal/starter/tunnel/agentartifact/bundle.go')
+ const shared=source.files.some(file=>file.path==='server/internal/starter/tunnel/shared_assets.go')
+ if(shared){
+  required.push('tunnel-issues')
+  const script=source.files.filter(file=>file.path==='server/internal/starter/tunnel/issues.js')
+  const example=manifest.sharedExample
+  if(!manifest.modes||!example||example.adapter!=='example-shared-v1'||example.sha256!==manifest.files['tunnel-issues']||script.length!==1||example.scriptSHA256!==script[0].sha256||!source.files.some(file=>file.path==='examples/tunnel-issues/main.go'))fail('shared example build mismatch')
+ }
  if(tunnel)required.push('starteredge','starteredge-version.json','tunnel.json','tunnel-grants.sql','tunnel-control.example.json','tunnel-edge.example.json')
  if(admission)required.push('starteredge-artifact.json')
  for(const name of required)if(!manifest.files[name])fail('artifact inventory missing '+name)
@@ -22,7 +29,7 @@ export async function loadArtifact(path,{sourceCommit,allowDirty=false,ignoreMod
   if(name!==basename(name)||!/^[a-f0-9]{64}$/.test(digest))fail('unsafe artifact inventory')
   const stat=await fs.lstat(join(release,name));if(!stat.isFile()||stat.isSymbolicLink())fail('artifact must contain ordinary files')
   if(hash(await fs.readFile(join(release,name)))!==digest)fail('artifact hash mismatch')
-  if(manifest.modes){const expected=['starterd','starterctl','starteredge','tunnel-fixture'].includes(name)?0o755:0o644;if(manifest.modes[name]!==expected||!ignoreModes&&(stat.mode&0o777)!==expected)fail('artifact file mode mismatch')}
+  if(manifest.modes){const expected=['starterd','starterctl','starteredge','tunnel-fixture','tunnel-issues'].includes(name)?0o755:0o644;if(manifest.modes[name]!==expected||!ignoreModes&&(stat.mode&0o777)!==expected)fail('artifact file mode mismatch')}
  }
  if(tunnel){const edge=await json(join(release,'starteredge-version.json'));if(edge.command!=='starteredge'||edge.revision!==source.commit||edge.protocol!=='starter-tunnel/1')fail('edge binary metadata does not match release source/protocol')}
  if(admission){

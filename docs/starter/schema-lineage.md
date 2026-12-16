@@ -57,3 +57,10 @@ profile与target routing修订分别保存，改健康path/status不改变业务
 C1只交存储/CLI并拒非零启动；C2静态装配必须与完整opaque目录/DB修订/当前control精确匹配，
 所有实际版本校验共用私有pin。未配置或错配仍拒非零启动；原生双Build升级验收仍独立。
 恢复/切profile仍必须原显式trust reset清旧批准/nonce，不能从备份复制当前连接证明。
+
+`0022_tunnel_shared.sql` 保留旧入口的 independent 约束列，追加受审 profile、固定站点
+路由与构建清单、应用 shared 标识、一次性 ticket 的 page_revision。历史应用均为独立
+站点，不能靠 legacy 映射切换 profile。独立站点仍按 hostname 唯一，共享部署按入口和
+租户唯一，两者共用原 hostname 唯一的 operator 登记。目录仍仅离线写，runtime 仅
+SELECT。没有新表或新增 grants。原 reset 清 ticket、gateway session 和机器批准，内存
+页与私有 jar 不做迁移或恢复。见 [P4 实施记录](../../plans/012-P4-EXECUTION.md)。

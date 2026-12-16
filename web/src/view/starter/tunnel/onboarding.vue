@@ -15,14 +15,15 @@
         <fieldset :disabled="busy || !available || unknown"><legend>应用与接入位置</legend>
           <div class="tunnel-field"><label :for="`${id}-title`">应用名称（必填）</label><el-input :id="`${id}-title`" v-model="fields.title" name="title" required maxlength="200" /></div>
           <div class="tunnel-field"><label :for="`${id}-target`">内网应用地址（必填）</label><el-input :id="`${id}-target`" v-model="fields.targetURL" name="targetURL" type="url" required maxlength="2048" autocorrect="off" autocapitalize="none" :spellcheck="false" :aria-describedby="`${id}-target-help`" /><small :id="`${id}-target-help`">仅填写 HTTP/HTTPS origin，不含路径或尾斜杠。HTTPS 校验证书；HTTP 的内网一段为明文。保存不会扩大 Agent 本机 ACL。</small></div>
-          <div class="tunnel-field"><label :for="`${id}-entry`">已批准业务入口（必填）</label><select :id="`${id}-entry`" v-model="fields.entryId" name="entryId" required><option value="" disabled>选择业务入口</option><option v-for="entry in entries" :key="entry.id" :value="entry.id" :disabled="usedEntries.has(entry.id)">{{ entry.publicHost }} · {{ usedEntries.has(entry.id) ? '已接入' : '独立网站' }}</option></select><small>入口由部署人员批准。已标出最近接入使用的入口，保存时会再次检查占用情况。</small></div>
+          <div class="tunnel-field"><label :for="`${id}-entry`">已批准业务入口（必填）</label><select :id="`${id}-entry`" v-model="fields.entryId" name="entryId" required><option value="" disabled>选择业务入口</option><option v-for="entry in entries" :key="entry.id" :value="entry.id" :disabled="usedEntries.has(entry.id)">{{ entry.publicHost }} · {{ usedEntries.has(entry.id) ? '已接入' : entry.profile === 'example-shared-v1' ? '共享事项应用' : '独立网站' }}</option></select><small>入口由部署人员批准。已标出最近接入使用的入口，保存时会再次检查占用情况。</small></div>
           <div class="tunnel-field"><label :for="`${id}-site`">接入位置</label><select :id="`${id}-site`" v-model="fields.siteId" name="siteId" @change="selectSite"><option value="">新位置（需在主机安装）</option><option v-for="site in sites" :key="site.id" :value="site.id">已有：{{ site.title }}</option></select></div>
-          <p v-if="!fields.siteId" class="tunnel-help">首次接入将创建站点和设备，需主机管理员安装并注册 Agent。已有在线设备？选择它所在的位置即可复用，保存后仍需验证。</p>
+          <p v-if="sharedEntry" class="tunnel-help">共享入口仅支持已审核的事项应用。请选择{{ approvedPlace ? '“' + approvedPlace.title + '”' : '部署人员批准的已有位置' }}，并填写该位置批准的完整内网地址。</p>
+          <p v-else-if="!fields.siteId" class="tunnel-help">首次接入将创建站点和设备，需主机管理员安装并注册 Agent。已有在线设备？选择它所在的位置即可复用，保存后仍需验证。</p>
           <p v-else class="tunnel-help">{{ selectedAgent ? `复用已有设备：${selectedAgent.title}` : '此站点没有设备，将按独立创建设备权限创建。' }}</p>
           <p v-if="fields.siteId && sites.length >= 20" class="tunnel-help">此处显示首批站点与当前已选草稿；也可在站点详情从“在此站点接入应用”进入。</p>
         </fieldset>
         <p v-if="!writable" role="status">当前权限只允许查看。创建新位置、设备或修改应用需要分别获得对应权限。</p>
-        <div class="tunnel-actions"><el-button native-type="submit" type="primary" :disabled="!writable || !available || busy || unknown || conflict" :loading="busy">保存接入配置</el-button></div>
+        <div class="tunnel-actions"><el-button native-type="submit" type="primary" :disabled="!writable || !available || busy || unknown || conflict || Boolean(sharedEntry && fields.siteId !== sharedEntry.approvedSiteId)" :loading="busy">保存接入配置</el-button></div>
       </form>
       <details v-if="requestId && !saved" class="tunnel-request" :open="unknown || conflict">
         <summary>保存结果不明确？核对接入请求</summary>
@@ -45,7 +46,7 @@
       <form v-if="saved" ref="form" class="tunnel-setup-edit-form" method="post" :action="formAction" @submit.prevent="submit">
         <fieldset :disabled="busy || !available || unknown"><legend>应用配置</legend>
           <div class="tunnel-field"><label :for="`${id}-edit-title`">应用名称（必填）</label><el-input :id="`${id}-edit-title`" v-model="fields.title" name="title" required maxlength="200" /></div>
-          <div class="tunnel-field"><label :for="`${id}-edit-target`">内网应用地址（必填）</label><el-input :id="`${id}-edit-target`" v-model="fields.targetURL" name="targetURL" type="url" required maxlength="2048" autocorrect="off" autocapitalize="none" :spellcheck="false" /><small>修改目标需要重新验证；改名不撤销已批准的安全配置。</small></div>
+          <div class="tunnel-field"><label :for="`${id}-edit-target`">内网应用地址（必填）</label><el-input :id="`${id}-edit-target`" v-model="fields.targetURL" name="targetURL" type="url" :readonly="saved.application.shared" required maxlength="2048" autocorrect="off" autocapitalize="none" :spellcheck="false" /><small v-if="saved.application.shared">共享目标由部署人员离线批准，此处仅可改名。</small><small v-else>修改目标需要重新验证；改名不撤销已批准的安全配置。</small></div>
         </fieldset><p v-if="!writable">当前权限只允许查看；修改需要应用更新权限。</p>
         <el-button native-type="button" text :disabled="busy || !available" @click="reloadSaved">重新读取已保存配置</el-button>
         <button type="submit" hidden tabindex="-1" aria-hidden="true" :disabled="!writable || !available || busy || unknown || conflict" />
@@ -73,6 +74,8 @@ const loading = ref(true), initialized = ref(false), busy = ref(false), unknown 
 const entries = ref([]), sites = ref([]), recent = ref([]), saved = ref(null), selectedAgent = ref(null), requestId = ref(''), confirmedRequest = ref('')
 const usedEntries = computed(() => new Set(recent.value.map(row => row.entryId)))
 const fields = reactive({ title: '', targetURL: '', entryId: '', siteId: '' })
+const sharedEntry = computed(() => entries.value.find(entry => entry.id === fields.entryId && entry.profile === 'example-shared-v1'))
+const approvedPlace = computed(() => sites.value.find(site => site.id === sharedEntry.value?.approvedSiteId))
 let mounted = true, sequence = 0, revision = 0, operation = null
 const baseline = ref(JSON.stringify(fields)), dirty = computed(() => JSON.stringify(fields) !== baseline.value)
 const installationDirty = ref(false)
