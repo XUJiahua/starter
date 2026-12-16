@@ -636,3 +636,32 @@ func TestExternalEmailVerificationControlsDirectoryMatching(t *testing.T) {
 	}
 }
 func ptrBool(v bool) *bool { return &v }
+
+func TestRealOPIndependentCallbacks(t *testing.T) {
+	f := setup(t, false, false)
+	ctx := context.Background()
+	a, err := f.auth.Start(ctx, f.rows[0].ID, "login", "")
+	must(t, err)
+	b, err := f.auth.Start(ctx, f.rows[1].ID, "login", "")
+	must(t, err)
+	codeA, codeB := f.code(a, 0), f.code(b, 1)
+	reject := func(provider, state, cookie, code string) {
+		t.Helper()
+		if _, err := f.auth.Callback(ctx, provider, state, cookie, code); !errors.Is(err, ErrUnauthenticated) {
+			t.Fatalf("unexpected callback result: %v", err)
+		}
+	}
+	reject(f.rows[0].ID, a.State, b.State, codeA)
+	reject(f.rows[1].ID, a.State, a.State, codeA)
+	// Complete in reverse order. Neither the rejected mismatch nor the other
+	// provider's completed callback should consume A's valid pending flow.
+	second, err := f.auth.Callback(ctx, f.rows[1].ID, b.State, b.State, codeB)
+	must(t, err)
+	first, err := f.auth.Callback(ctx, f.rows[0].ID, a.State, a.State, codeA)
+	must(t, err)
+	if f.row(first.Token).AccountID == f.row(second.Token).AccountID {
+		t.Fatal("issuer bindings merged")
+	}
+	reject(f.rows[0].ID, a.State, a.State, codeA)
+	reject(f.rows[1].ID, b.State, b.State, codeB)
+}

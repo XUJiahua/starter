@@ -32,6 +32,7 @@ type identityConfiguration struct {
 	Issuer          string          `json:"issuer"`
 	ExternalSubject string          `json:"externalSubject"`
 	Operator        string          `json:"operator"`
+	ProviderID      string          `json:"providerId"`
 	ClientID        string          `json:"clientId"`
 	Policy          oidchttp.Policy `json:"policy"`
 }
@@ -85,7 +86,7 @@ func identityFixture(c configuration) error {
 			}
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"subject": "gva:" + a.ID})
-	case "provider":
+	case "provider", "rotate-provider":
 		if in.Issuer == "" || in.ClientID == "" {
 			return errors.New("explicit owned provider required")
 		}
@@ -110,13 +111,35 @@ func identityFixture(c configuration) error {
 		if e != nil {
 			return e
 		}
-		checked, e := ps.Test(actor, providers.TestInput{Connection: oidcclient.Connection{Issuer: in.Issuer, ClientID: in.ClientID, ClientSecret: os.Getenv("FIXTURE_CLIENT_SECRET"), Scopes: []string{"openid", "profile", "email"}}})
+		test := providers.TestInput{Connection: oidcclient.Connection{Issuer: in.Issuer, ClientID: in.ClientID, ClientSecret: os.Getenv("FIXTURE_CLIENT_SECRET"), Scopes: []string{"openid", "profile", "email"}}}
+		save := providers.SaveInput{Name: "本任务 Keycloak", AllowJIT: true, DisplayNameClaim: "name", EmailClaim: "email", EmailVerifiedClaim: "email_verified", Reason: "explicit owned online provider setup"}
+		rotate := in.Action == "rotate-provider"
+		var old identitystore.Provider
+		if rotate {
+			old, e = ps.Get(actor, in.ProviderID)
+			if e != nil {
+				return e
+			}
+			if !old.Enabled || old.ClientID != in.ClientID || old.Issuer != in.Issuer || test.ClientSecret == "" {
+				return errors.New("expected enabled fixture client")
+			}
+			if e = ps.Disable(actor, old.ID, providers.StateInput{Version: old.Version, Reason: "owned client secret maintenance"}); e != nil {
+				return e
+			}
+			test.ID, test.ExpectedVersion = old.ID, old.Version+1
+			save = providers.SaveInput{ExpectedVersion: test.ExpectedVersion, Name: old.Name, AllowJIT: old.AllowJIT, DisplayNameClaim: old.DisplayNameClaim, EmailClaim: old.EmailClaim, EmailVerifiedClaim: old.EmailVerifiedClaim, Reason: "restore owned fixture client after rotation"}
+		}
+		checked, e := ps.Test(actor, test)
 		if e != nil {
 			return e
 		}
-		provider, e := ps.Save(actor, checked.ProviderID, providers.SaveInput{CheckID: checked.CheckID, Name: "本任务 Keycloak", AllowJIT: true, DisplayNameClaim: "name", EmailClaim: "email", EmailVerifiedClaim: "email_verified", Reason: "explicit owned online provider setup"}, false)
+		save.CheckID = checked.CheckID
+		provider, e := ps.Save(actor, checked.ProviderID, save, rotate)
 		if e != nil {
 			return e
+		}
+		if rotate && (!provider.Enabled || provider.ID != old.ID || provider.Version != old.Version+2 || provider.AuthRevision != old.AuthRevision+1) {
+			return errors.New("fixture provider rotation incomplete")
 		}
 		if e = local.Logout(ctx, login.Token); e != nil {
 			return e
