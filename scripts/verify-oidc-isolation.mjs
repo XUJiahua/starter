@@ -9,7 +9,11 @@ import {fixtureContainerUser,fixtureOwner} from './runtime-env/tunnel-identity.m
 import {TunnelResources} from './runtime-env/tunnel-resources.mjs'
 import {verifyFixtureImage,fixtureImageSource} from './runtime-env/tunnel-images.mjs'
 
+import {isolatedKeycloak} from './runtime-env/isolated-keycloak.mjs'
+
 installCancellation()
+const kc=process.argv.length===3&&process.argv[2]==='--keycloak'
+if(!kc&&process.argv.length!==2)fail('unsupported isolation mode')
 if(!process.env.STARTER_PREVIEW_HOME||!process.env.STARTER_PREVIEW_TASK)fail('owned manager required')
 const manager=new Environment(),owner=fixtureOwner()
 await manager.init()
@@ -23,7 +27,7 @@ if(!/^[0-9a-f]{40}$/.test(sourceCommit)||!clean&&process.env.CI)fail('clean CI c
 const root=await fs.mkdtemp(join(home(),'oidc-isolation-')),scratch=await fs.mkdtemp(join(buildHome(),'oidc-isolation-'))
 const d={root,task:reg.task,managerId:reg.managerId,allocationId:uuid(),instanceId:uuid(),tunnel:{runtimeOwner:owner,networks:[],containers:[],cleanup:[]}}
 const resources=new TunnelResources({save:()=>write(join(root,'state.json'),d)},d)
-const result={format:'starter-oidc-isolation/v1',allocationId:d.allocationId,sourceCommit,clean,status:'failed',stage:'build',denied:[],cleanup:[]}
+const result={format:kc?'starter-oidc-realm/v1':'starter-oidc-isolation/v1',allocationId:d.allocationId,sourceCommit,clean,status:'failed',stage:'build',denied:[],cleanup:[]}
 const exe=join(scratch,'fixture'),operator=join(scratch,'operator')
 const active=[]
 async function joinWorker({ref,promise}){
@@ -65,19 +69,24 @@ try{
  const start=(key,network,offset)=>resources.container(key,{network,offset,image:image.reference,
   args:['--user',fixtureContainerUser(key,owner),'--cap-drop=ALL','--security-opt=no-new-privileges','--pids-limit=128','--cpus=1','--memory=128m','--read-only','--tmpfs','/var/lib/postgresql/data:rw,size=1m','--tmpfs','/tmp:rw,size=16m,mode=0700,uid='+owner.uid,'--entrypoint','sh'],
   command:['-c','trap "exit 0" TERM INT; while :; do sleep 1; done']})
- const op=await start('idp',privateNet,2),agent=await start('agent-a',control,3)
- await resources.connect(agent,privateNet,3)
- const gateway=await start('starter-control',control,2),app=await start('starter-a',control,4),browser=await start('front',control,5)
  const loc={OP:resources.ip(privateNet,2),Control:resources.ip(control,2),Agent:resources.ip(privateNet,3)}
- for(const [network,refs]of [[control,[gateway,agent,app,browser]],[privateNet,[op,agent]]]){
-  const members=Object.keys((await resources.inspectNetwork(network)).Containers)
-  if(members.length!==refs.length||refs.some(ref=>!members.includes(ref.id)))fail('network membership')
- }
- for(const ref of [op,agent,gateway,app,browser])await resources.endpoints(ref)
- result.networks=[control.id,privateNet.id]
  result.stage='issue'
  const args=name=>['-test.run=^TestIsolation'+name+'$','-test.v','-test.timeout=45s']
  await run(exe,args('Issue'),{cwd:operator,input:JSON.stringify(loc)})
+ result.stage='OP'
+ const realm=kc?await isolatedKeycloak(resources,privateNet,operator):null
+ const op=realm?.ref??await start('idp',privateNet,2),agent=await start('agent-a',control,3)
+ await resources.connect(agent,privateNet,3)
+ const gateway=await start('starter-control',control,2),app=await start('starter-a',control,4),browser=await start('front',control,5)
+ const denied=[['app',app],['gateway',gateway],['browser-network',browser]]
+ if(kc)for(const [i,key] of ['starter-b','agent-b','echo-a'].entries())denied.push([key,await start(key,control,6+i)])
+ const peers=[gateway,agent,app,browser,...denied.slice(3).map(([,ref])=>ref)]
+ for(const [network,refs]of [[control,peers],[privateNet,[op,agent]]]){
+  const members=Object.keys((await resources.inspectNetwork(network)).Containers)
+  if(members.length!==refs.length||refs.some(ref=>!members.includes(ref.id)))fail('network membership')
+ }
+ for(const ref of [op,...peers])await resources.endpoints(ref)
+ result.networks=[control.id,privateNet.id]
  const invoke=async(ref,name,input)=>{
   const out=await resources.exec(ref,['/fixture',...args(name)],{input})
   if(!out.toString().includes('--- PASS: TestIsolation'+name+' ('))fail('fixture operation did not run')
@@ -88,7 +97,8 @@ try{
   }
  }
  const launch=async(ref,name,file)=>{
-  const promise=invoke(ref,name,await fs.readFile(join(operator,file))).then(()=>true,async error=>{
+  const role=await fs.readFile(join(operator,file))
+  const promise=invoke(ref,name,realm?JSON.stringify({...JSON.parse(role),RealmRoot:realm.root}):role).then(()=>true,async error=>{
    await fs.writeFile(join(root,name+'-private.log'),error.stdout||Buffer.from('worker failed'),{mode:0o600,flag:'wx'}).catch(()=>{result.workerLogFailed=true})
    return false
   })
@@ -96,11 +106,11 @@ try{
   await resources.exec(ref,['sh','-c','for i in $(seq 1 100); do if test -f /tmp/ready; then exit 0; fi; sleep .05; done; exit 1'])
  }
  result.stage='OP'
- await launch(op,'OP','idp')
+ if(!kc)await launch(op,'OP','idp')
  result.stage='positive-tls'
  const {Root}=JSON.parse(await fs.readFile(join(operator,'agent')))
- await invoke(agent,'Reachable',JSON.stringify({...loc,Root}));result.agentTLS=true
- for(const [role,ref]of [['app',app],['gateway',gateway],['browser-network',browser]]){
+ await invoke(agent,'Reachable',JSON.stringify({...loc,Root:realm?.root??Root}));result.agentTLS=true
+ for(const [role,ref]of denied){
   result.stage=role
   const reason=await invoke(ref,'Denied',JSON.stringify(loc))
   result.denied.push({role,reason})
@@ -117,6 +127,7 @@ try{
   active.pop()
   if(!ok)fail('worker check failed')
  }
+ if(kc)result.realm={version:'26.8.3',discovery:1,jwks:1,enabled:true,authorizationStarted:true,inactive:true,retired:true,interactiveLogin:false}
  result.status='passed';result.stage='complete';result.introspections=1
 }catch(error){
  await fs.writeFile(join(root,'private-failure.log'),String(error.cause||error.stack),{mode:0o600,flag:'wx'}).catch(()=>{result.workerLogFailed=true})
@@ -134,5 +145,5 @@ try{
  try{await fs.rm(scratch,{recursive:true});result.cleanup.push('scratch-removed')}catch{result.cleanup.push('scratch-failed')}
  console.log(JSON.stringify(result))
  if(result.status!=='passed'||result.cleanup.some(s=>s.endsWith('failed')))process.exitCode=1
- await write(join(root,'oidc-isolation-result.json'),result)
+ await write(join(root,kc?'oidc-realm-result.json':'oidc-isolation-result.json'),result)
 }

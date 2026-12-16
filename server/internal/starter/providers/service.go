@@ -24,7 +24,19 @@ import (
 	"gorm.io/gorm"
 )
 
+// Only a trusted startup assembly in this package can provide the single
+// deployment. The default service never delegates URL checks to the caller.
+type fixedDeployment interface {
+	providerID() string
+	receiptPolicy() string
+	saved(identitystore.Provider)
+	discover(context.Context, string, oidcclient.Connection) (oidcclient.Metadata, string, error)
+	runtime(context.Context, identitystore.Provider, oidcclient.Connection, string) (*oidcclient.Client, error)
+	close()
+}
+
 type Service struct {
+	fixed  fixedDeployment
 	admin  *identityadmin.Service
 	db     *gorm.DB
 	vault  *identitystore.Vault
@@ -42,7 +54,13 @@ func New(admin *identityadmin.Service, vault *identitystore.Vault, policy oidcht
 	return &Service{admin: admin, db: identitystore.Quiet(admin.DB()), vault: vault, policy: policy, client: client, cache: map[string]*oidcclient.Client{}}, nil
 }
 func (s *Service) HTTPClient() *http.Client { return s.client }
-func (s *Service) Policy() oidchttp.Policy  { return s.policy }
+func (s *Service) receiptPolicy() string {
+	if s.fixed != nil {
+		return s.fixed.receiptPolicy()
+	}
+	return s.policy.Hash()
+}
+func (s *Service) Policy() oidchttp.Policy { return s.policy }
 func (s *Service) require(ctx context.Context, db *gorm.DB, write bool) error {
 	keys := []string{"platform.providers.read"}
 	if write {
@@ -194,9 +212,20 @@ func (s *Service) Test(ctx context.Context, in TestInput) (CheckResult, error) {
 		if in.ExpectedVersion != 0 {
 			return out, access.ErrInvalid
 		}
-		in.ID = uuid.NewString()
+		if s.fixed != nil {
+			in.ID = s.fixed.providerID()
+		} else {
+			in.ID = uuid.NewString()
+		}
 	}
-	metadata, jwks, checkErr := oidcclient.Discover(ctx, c, s.client, s.policy.CheckURL)
+	var metadata oidcclient.Metadata
+	var jwks string
+	var checkErr error
+	if s.fixed != nil {
+		metadata, jwks, checkErr = s.fixed.discover(ctx, in.ID, c)
+	} else {
+		metadata, jwks, checkErr = oidcclient.Discover(ctx, c, s.client, s.policy.CheckURL)
+	}
 	if checkErr != nil {
 		// Test failures are scrubbed governance events. Neither remote bodies nor
 		// SDK errors (which can carry token responses) are persisted or returned.
@@ -231,7 +260,11 @@ func (s *Service) Test(ctx context.Context, in TestInput) (CheckResult, error) {
 		return out, access.ErrUnavailable
 	}
 	now := identitystore.Now()
-	receipt := identitystore.ProviderCheck{ID: id, ActorAccountID: actor, CandidateProviderID: in.ID, ExpectedVersion: in.ExpectedVersion, CandidateHMAC: mac, CandidateCipher: sealed, SecretKeyID: s.vault.KeyID(), SSRFPolicyHash: s.policy.Hash(), CheckedAt: now, ExpiresAt: now.Add(5 * time.Minute)}
+	policyHash := s.receiptPolicy()
+	if policyHash == "" {
+		return out, access.ErrUnavailable
+	}
+	receipt := identitystore.ProviderCheck{ID: id, ActorAccountID: actor, CandidateProviderID: in.ID, ExpectedVersion: in.ExpectedVersion, CandidateHMAC: mac, CandidateCipher: sealed, SecretKeyID: s.vault.KeyID(), SSRFPolicyHash: policyHash, CheckedAt: now, ExpiresAt: now.Add(5 * time.Minute)}
 	err = identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
 		if err := s.require(ctx, tx, true); err != nil {
 			return err
@@ -333,7 +366,7 @@ func (s *Service) Save(ctx context.Context, id string, in SaveInput, enabling bo
 			if err := tx.Where("id=? AND actor_account_id=? AND candidate_provider_id=? AND expected_version=? AND expires_at>?", in.CheckID, actor, id, in.ExpectedVersion, identitystore.Now()).Take(&receipt).Error; err != nil {
 				return access.ErrConflict
 			}
-			if receipt.SSRFPolicyHash != s.policy.Hash() {
+			if receipt.SSRFPolicyHash == "" || receipt.SSRFPolicyHash != s.receiptPolicy() {
 				return access.ErrConflict
 			}
 			raw, err := s.vault.Open("provider-check", receiptOwner(receipt.ID, actor, id), receipt.CandidateCipher)
@@ -483,6 +516,9 @@ func (s *Service) Save(ctx context.Context, id string, in SaveInput, enabling bo
 	if err != nil {
 		return identitystore.Provider{}, err
 	}
+	if s.fixed != nil {
+		s.fixed.saved(out)
+	}
 	return out, nil
 }
 func connectionSummary(s *Service, p identitystore.Provider) string {
@@ -505,7 +541,7 @@ func (s *Service) Disable(ctx context.Context, id string, in StateInput) error {
 	if !validID(id) || in.Version < 1 || !text(in.Reason, 1, 500) {
 		return access.ErrInvalid
 	}
-	return identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
+	err := identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
 		if err := s.require(ctx, tx, true); err != nil {
 			return err
 		}
@@ -530,6 +566,10 @@ func (s *Service) Disable(ctx context.Context, id string, in StateInput) error {
 		}
 		return identityadmin.Audit(ctx, tx, "", "provider.disable", id, "platform", in.Reason, map[string]any{"enabled": p.Enabled}, map[string]any{"enabled": false})
 	})
+	if err == nil && s.fixed != nil && id == s.fixed.providerID() {
+		s.fixed.close()
+	}
+	return err
 }
 
 // Runtime reads the current row on EVERY authentication boundary. It never
@@ -540,7 +580,18 @@ func (s *Service) Runtime(ctx context.Context, id, callback string) (identitysto
 		return p, nil, err
 	}
 	if !p.Enabled {
+		if s.fixed != nil && p.ID == s.fixed.providerID() {
+			s.fixed.close()
+		}
 		return p, nil, identity.ErrUnauthenticated
+	}
+	if s.fixed != nil {
+		c, err := s.connection(p)
+		if err != nil {
+			return p, nil, err
+		}
+		client, err := s.fixed.runtime(ctx, p, c, callback)
+		return p, client, err
 	}
 	key := p.ID + "/" + jsonString(p.AuthRevision)
 	s.mu.Lock()

@@ -104,3 +104,49 @@ KC 26.8.3、keycloak.v2、临时业务 Realm 和三个独立 client。导航只�
   返回 success、errors=[]。原管理器按既有合同保留私有夹具材料，禁止上传。
   有限本地收据 negative-result.json 的 SHA-256 为
   `fb7ffdcd93fb897251e017a74c0998cc84c7299f4f7ef415769a53d6ff2b10ab`。
+
+## 早审后的装配增量
+
+本次实现 AC51、54、55、57、58、59 的启动与后通道子集，使用
+`node scripts/verify-oidc-isolation.mjs --keycloak`。原无参数模式仍测合成 OP。
+不新增 schema、生产开关、用户登录端点或授权。标准部署继续走直接 DNS 与安全拨号。
+
+1. 任务 owner 在私有目录生成一次性测试设备、SDK 证书、独立 client 秘密、KC 服务证书。
+   KC 26.8.3 从启动起仅挂内部网络，从本地只读导入临时 business Realm 与单个
+   isolation-control client。固定 HTTPS callback 的 UUID 由受信装配预留，未开管理网络。
+   本轮不导入人类凭据。无待登录人类参与 WSS 准入。网络只允许 KC 与 agent-a 两个成员。
+   六个独立容器用同一数字 IP 做负测，代表角色命名空间，不冒充真实浏览器进程。
+2. 复用 #66 实际 connectTunnel、单设备 WSS 和 mTLS 叶证书准入。
+   新装配限 oidcisolation 构建。providers.Test → oidcclient.Discover →
+   Agent 的 RealmTransport 仅 GET 原 issuer 下的 /.well-known/openid-configuration 与
+   /protocol/openid-connect/certs。固定 issuer、auth、token、certs、token/introspect 逐项核对，
+   包括元数据角色互换的拒绝。固定地址用原 Policy.RealmTransport 验证，Agent 在真实 socket
+   重做 IP、CA 与 SNI 检查。禁止 DTO、Host、query 选择通道，header 不作身份来源。
+3. 合成平台管理员只做本地 provider 治理。Test/Save 回执绑定本轮批准与部署，Runtime
+   必须匹配同一 provider、版本、authRevision、client、secret 摘要、callback 和发现元数据。
+   单次授权在版本变化、停用或关闭时永久退休。原 SDK 经批准的 POST token/introspect
+   验证随机无效 token 返回 inactive，拒绝建立人类身份。仅表单编码，16 KiB 请求、32 KiB
+   响应头、1 MiB 响应、5 秒单操作、单在途。不得接受任意上游或管理动作。
+4. 浏览器清单在本增量为空。浏览器禁止访问此通道。无资源、Location、表单字段、
+   Cookie 或认证正文转发，包括密码、OTP、required action。没有中间站代收密码或托管
+   KC 浏览器会话。正向 Chromium 工作台、裸 JIT 与最小授权、浏览器绑定和取消仍未验收。
+   仅使用 issuer 原生交互才能让用户凭据留在 IdP，现有隔离拓扑不允许浏览器直连。
+5. 定向验证原/新增隔离模式、providers/oidchttp/edge 的 race、vet、diff 和清理。
+   先看隔离后在线测试是否失败于发现、JWKS、保存或 SDK，只有逐段证据齐全才记通过。
+   私有材料按精确归属销毁，公开结果只留阶段、计数、摘要和清理结果。
+
+### 实际接线与开发反馈
+
+`providers.NewIsolatedRealm` 仅在 oidcisolation 构建可见。标准 New 沿用原直接策略。
+单次批准只允许本轮新建的 provider 版本 1、authRevision 1，凭据和发现文档需匹配。
+固定模式不复用标准客户端缓存。改版或停用后关闭，下一代不能继承原回执和运行时。
+这项测试不支持原地重新启用，下一次使用新的独占数据库和新批准。
+
+首次开发实跑已从独立 KC 网络完成在线 Test、Save、Runtime、Start 和一次 inactive
+拒绝。加入跨代次 Runtime 负例后再次通过。两次均为开发树，不计固定候选验收。
+六个独立 socket 来自控制、应用 A、模拟浏览器网络，以及 starter-b、agent-b、echo-a
+命名空间。它们运行测试二进制，未运行实际浏览器或成员应用。错误设备、未获准证书、
+错密钥未触发有效业务操作。停用后再用旧 SDK 失败，pending flow 和 session 表计数均为零。
+CI 的 tunnel-oidc 作业保存 oidc-realm-result.json，原无参数隔离测试仍在独立 tunnel 作业。
+实际全量验收按本次触及认证和资源生命周期选取独占 PG 的 bash scripts/verify.sh、
+python3 scripts/verify-snapshot-mutant.py、标准 oidc、两种隔离模式与完整 CI。
