@@ -121,7 +121,11 @@ func (s *Service) Launch(ctx context.Context, tenant, id string, version int64, 
 		}
 		now := time.Now().UTC()
 		expiry := minTime(now.Add(30*time.Second), ref.ExpiresAt)
-		row := ticket{TokenHash: tokenHash("entry", token), TenantID: tenant, OwnerID: d.Principal().Subject, ApplicationID: id, ApplicationVersion: app.RoutingRevision, PublicHost: app.PublicHost, SessionKind: ref.Kind, SessionReference: ref.Reference, SessionCipher: ref.Cipher, SessionExpiresAt: ref.ExpiresAt, ExpiresAt: expiry, CreatedAt: now}
+		revision, err := s.pageRevision(tx, app, d)
+		if err != nil {
+			return err
+		}
+		row := ticket{PageRevision: revision, TokenHash: tokenHash("entry", token), TenantID: tenant, OwnerID: d.Principal().Subject, ApplicationID: id, ApplicationVersion: app.RoutingRevision, PublicHost: app.PublicHost, SessionKind: ref.Kind, SessionReference: ref.Reference, SessionCipher: ref.Cipher, SessionExpiresAt: ref.ExpiresAt, ExpiresAt: expiry, CreatedAt: now}
 		if e = tx.Create(&row).Error; e != nil {
 			return e
 		}
@@ -210,9 +214,12 @@ func (s *Service) consumeEntry(ctx context.Context, token, host string, binding 
 			return ErrGatewayAuthentication
 		}
 		if app.Shared {
-			authority, err := decision.AuthorityVersion()
+			authority, err := s.pageRevision(tx, app, decision)
 			if err != nil {
 				return err
+			}
+			if authority != row.PageRevision {
+				return ErrGatewayAuthentication
 			}
 			session.ExpiresAt = minTime(now.Add(pageTTL).Truncate(time.Microsecond), row.SessionExpiresAt).UTC()
 			*binding = pageBinding{*app.EntryID, app.ID, app.TenantID, authority, s.options.SharedEntryDigests[host], app.RoutingRevision, session.ExpiresAt}
@@ -269,7 +276,7 @@ func (s *Service) AuthorizeGateway(ctx context.Context, token, host string) (Gat
 	}
 	var authority string
 	if app.Shared {
-		authority, e = decision.AuthorityVersion()
+		authority, e = s.pageRevision(s.db.WithContext(ctx), app, decision)
 		if e != nil {
 			return GatewayGrant{}, e
 		}

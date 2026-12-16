@@ -295,6 +295,12 @@ jobs:
         run: python3 scripts/verify-readme.py --out "$RUNNER_TEMP/starter-readme"
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: web
+      - name: Check local target interaction binding
+        working-directory: examples/tunnel-issues
+        run: go test -race -count=1 ./...
+      - name: Shared HTTPS example with two real WSS Agents and the built console
+        working-directory: server
+        run: STARTER_SHARED_BROWSER=1 go test -count=1 -race ./internal/starter/runtime -run '^TestSharedBrowser$'
       - run: pnpm run test:e2e
         working-directory: web
       - run: pnpm run test:e2e

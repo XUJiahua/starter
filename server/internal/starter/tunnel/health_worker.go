@@ -231,7 +231,6 @@ func (m *Module) healthWorker() {
 		case <-m.root.Done():
 			return
 		case <-ticker.C:
-			m.pages.expire(time.Now(), false)
 			m.healthStep(m.root, &cursor, time.Now().UTC())
 		}
 	}

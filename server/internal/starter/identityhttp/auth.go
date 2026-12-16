@@ -75,6 +75,8 @@ func (l *Limiter) Middleware() gin.HandlerFunc {
 }
 
 type AuthOptions struct {
+	// OnLogout receives only the hashed canonical reference after commit.
+	OnLogout           func(kind, reference string) error
 	Admin              *identityadmin.Service
 	Local              *passwordauth.Service
 	External           *oidcauth.Service
@@ -310,6 +312,7 @@ func (a *Auth) Register(root *gin.RouterGroup) {
 		c.Redirect(http.StatusFound, a.origin+"/#/starter")
 	})
 	root.POST("/starter/auth/logout", func(c *gin.Context) {
+		kind, reference := "local", ""
 		if a.foreignProfileCookie(c.Request) {
 			a.clearForeignProfile(c)
 			respond(c, nil, identity.ErrUnauthenticated)
@@ -320,15 +323,22 @@ func (a *Auth) Register(root *gin.RouterGroup) {
 				respond(c, nil, access.ErrForbidden)
 				return
 			}
+			kind, reference = "oidc", passwordauth.Hash(raw)
 			if e := a.External.Logout(c.Request.Context(), raw); e != nil {
 				respond(c, nil, e)
 				return
 			}
 		} else {
+			reference = passwordauth.Hash(c.GetHeader("x-token"))
 			if e := a.Local.Logout(c.Request.Context(), c.GetHeader("x-token")); e != nil {
 				respond(c, nil, e)
 				return
 			}
+		}
+		if a.OnLogout != nil && a.OnLogout(kind, reference) != nil {
+			// Canonical logout is committed. Page secrets have already been
+			// removed. A failed quota cleanup cannot undo the logout.
+			a.Log.Warn("starter_logout_cleanup_failed")
 		}
 		a.clear(c, a.cookie)
 		a.clear(c, a.flowCookie)

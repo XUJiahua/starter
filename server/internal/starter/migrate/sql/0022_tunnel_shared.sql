@@ -9,3 +9,4 @@ DROP INDEX starter_tunnel_public_hostname;
 CREATE UNIQUE INDEX starter_tunnel_entry_application ON starter_tunnel_applications(entry_id) WHERE entry_id IS NOT NULL AND deleted=FALSE AND shared=FALSE;
 CREATE UNIQUE INDEX starter_tunnel_public_hostname ON starter_tunnel_applications(public_hostname) WHERE deleted=FALSE AND shared=FALSE;
 CREATE UNIQUE INDEX starter_tunnel_shared_tenant ON starter_tunnel_applications(entry_id,tenant_id) WHERE deleted=FALSE AND shared=TRUE;
+ALTER TABLE starter_tunnel_tickets ADD COLUMN page_revision VARCHAR(64) NOT NULL DEFAULT '' CHECK(length(page_revision) IN (0,64));

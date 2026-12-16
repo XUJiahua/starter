@@ -70,3 +70,53 @@ ctx/deployment 与同人另一来源旧页拒绝组 broker 拨号增量零，正
 原 TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation 与目录
 停用回归同时通过（36.941s）。后续仍需完整流、预算、撤销、目录及迁移消费者、
 根选择、helper 与管理 UI、真实发布拓扑以及所有最终门禁。未冻结候选。
+
+浏览器改接 runtime.NewApplication、实际 Vue dist 与原 control login helper，首次进入
+control-login 超时。原 runner 在登录前固定中文显示偏好，当前漏此步骤。按原调用链
+补回并只记录 HTTP 状态/是否提交登录与页内中文输入就绪，分离本地化、认证与工作台。
+
+## 生产接线与本地纵向反馈
+
+体验：补齐原 presentation 后在 Vue 登录、选择空间、验证站点并点击“打开应用”，走
+runtime.NewApplication 的 Capture/Verify。两进程各持独立数据和口令，两个真实 Agent
+HTTPS 注册并建立 WSS。浏览器只信任本次临时证书的公钥。根入口用键盘选择、返回和
+前进，刷新/复制页同号事项、状态、删除、再次新建及只读页已走查。亲看 320、390、
+1440 与选择页，窄屏按钮自然换行，无水平溢出。环境随测试销毁，不是持久人工入口。
+
+技术：第 13 轮 SQLite TestSharedBrowser 9.835s 通过。两页本地 relay 并发后乙先甲后
+callback，错 state 与重放拒绝。该交互只验证目标自身的合成口令和一次性绑定，不计
+KC 结果。只读写、跨页 CSRF、过期 version 拒绝。甲/乙各有原生 WS、SSE，交错上传
+和下载分别验部署、字节与 SHA256。甲退出或撤销后旧流 ≤10s，重新批准旧页仍拒，
+乙继续写。第二次同人登录无法借用前次页，退出该来源不影响原乙流。缺失、错配、
+重复引用、未知路径与撤权页实测共享 broker dial 增量为零，认证本身可以访问后端。
+承载域只出现来源 Cookie。页面超时使用有界 timer，Drain/Close 停止并 join；held DB
+与实际 WSS 健康请求未返回时的超时测试均通过。发布时构建固定示例二进制，摘要链入
+starterd，静态脚本摘要进入 plan、DB 与 operator pin。错误示例摘要阻止启动，Agent
+探测与代理响应再核兼容声明，不当作远端主机证明。上轮独占 PostgreSQL 定向 race
+覆盖 tunnel/runtime/migrate，三包通过，starterctl 筛选未命中；已核库容器销毁。
+新增并发压力假设是浏览器单 origin 的 HTTP/1.1 连接池会掩盖真实队列。用实际浏览器
+WS/SSE 占双 edge，并在同一业务 origin 以临时 CA 和同来源独立 TLS 连接量测原
+edge/global 拒绝阶段、等待数和耗时。若未命中预期阶段，先区分客户端连接排队和
+真实 admission，不能提高预算。保留原容量专项独立验收。
+
+第 14 轮 shared-capacity 首个 429 断言得到 503。代码中 watch 与父准入共用绝对
+deadline，父先到期时返回 context.DeadlineExceeded，gateway 只在 global 阶段映射为
+容量。统一在 edge 等待也仅将「准入已超时、存活 lease 未取消」归容量，并保留原 cause。
+用 edge_admission + 约 2 秒、并发乙 200 区分该路径和目标故障；全局等待单独核实。
+
+第 15 轮通过（13.509s）。甲 8 条占满，甲等约两秒返回 429 edge_admission，乙
+200；双 edge 各 8 条时，17 个全局竞争中 16 等待约两秒，1 个立即拒，均 429。
+释放后重新成功，声明超限而不发 body 得 413，部分上传中止后同页新传输及摘要验证通过。
+尚未据此判定冷启动、原 manager 资源采样或整套门禁完成。
+
+独占 PG 第四轮 runtime 18.772s 通过，tunnel 在旧慢 body 关闭测试 panic，库已清。
+堆栈 Module.Close 在没有共享页时也提前读取 m.service.db，原测试专门构造无 Service
+的 admission 模块。把取 DB 移到确有已发布 quota 需退还的分支，先回归原 timeout/drain
+两子例，随后按原 PG 边界验证实际 session 和预留归零。
+
+慢 body 的 timeout/drain 原测试 race 单跑 4.568s 通过。PG 第五轮同边界 race 通过
+（tunnel 20.526s、runtime 18.093s），包含真实提交后取消与 Drain、audit rollback、
+双页及容量。已核该独占 PG 容器不存在。示例 `go test -race ./...`、定向 lint、
+`bash scripts/verify-backend.sh --format-only` 通过。vet 检出跨包 SharedRoute 未使用
+字段名，已改为显式构造。接下来在干净开发提交用原 preview build + verify-artifact
+核发布输入与文件模式，同步检查原 PG grants，未触发最终 verify/CI。

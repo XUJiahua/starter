@@ -18,6 +18,7 @@ import (
 )
 
 type Entry struct {
+	ApprovedSiteID string `json:"approvedSiteId,omitempty" gorm:"-"`
 	BaseProfile    string `json:"-"`
 	Routes         string `json:"-"`
 	ID             string `json:"id"`
@@ -96,15 +97,48 @@ func (s *Service) entry(ctx context.Context, tx *gorm.DB, id string) (Entry, err
 	return e, nil
 }
 func (s *Service) ListEntries(ctx context.Context, tenant string) ([]Entry, error) {
-	if _, e := setupDecision(ctx, s.db, tenant, setupReadKeys); e != nil {
+	d, e := setupDecision(ctx, s.db, tenant, setupReadKeys)
+	if e != nil {
 		return nil, e
 	}
 	rows := []Entry{}
 	if e := s.db.WithContext(ctx).Where("enabled = ? AND public_host IN ?", true, s.options.AllowedHosts).Order("public_host").Limit(256).Find(&rows).Error; e != nil {
 		return nil, e
 	}
+	// Return only the approved site reference in the caller's own scope.
+	// Never return the operator's target inventory or another tenant's route.
+	var ids []string
+	for i := range rows {
+		row := &rows[i]
+		if !s.trustedEntry(*row) || row.Profile != sharedProfile {
+			continue
+		}
+		var profile SharedProfile
+		if err := json.Unmarshal([]byte(row.Routes), &profile); err != nil {
+			return nil, ErrConflict
+		}
+		for _, route := range profile.Routes {
+			if route.Tenant == tenant {
+				row.ApprovedSiteID = route.SiteID
+				ids = append(ids, route.SiteID)
+			}
+		}
+	}
+	sites := map[string]bool{}
+	if len(ids) > 0 {
+		var allowed []string
+		if err := scopedResource(s.db.WithContext(ctx), d, "sites").Where("enabled = ? AND id IN ?", true, ids).Pluck("id", &allowed).Error; err != nil {
+			return nil, err
+		}
+		for _, id := range allowed {
+			sites[id] = true
+		}
+	}
 	visible := rows[:0]
 	for _, row := range rows {
+		if row.Profile == sharedProfile && !sites[row.ApprovedSiteID] {
+			continue
+		}
 		if s.trustedEntry(row) {
 			visible = append(visible, row)
 		}

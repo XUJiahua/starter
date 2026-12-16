@@ -49,7 +49,15 @@ func normalizeCatalog(c EntryCatalog) (EntryCatalog, error) {
 	if e != nil || u.Scheme != "https" {
 		return EntryCatalog{}, ErrInvalid
 	}
-	for _, v := range c.Entries {
+	for i, v := range c.Entries {
+		// Bind the reviewed static inventory to the plan, stored routes and
+		// operator pin. Replacing the asset invalidates old approvals and pages.
+		if v.Shared != nil && v.Shared.ScriptSHA256 == "" {
+			profile := *v.Shared
+			profile.ScriptSHA256 = issuesScriptHash
+			v.Shared = &profile
+			c.Entries[i] = v
+		}
 		target, e := ValidateTarget("https://"+v.PublicHost, "http://127.0.0.1:1", c.ConsoleURL, []string{v.PublicHost})
 		if e != nil || !v.validProfile(c.ConsoleURL) || !validID(v.ID) || entries[v.ID] || hosts[target.public.Hostname()] {
 			return EntryCatalog{}, ErrInvalid
@@ -95,7 +103,7 @@ func cataloguePlan(ctx context.Context, db *gorm.DB, input EntryCatalog) (EntryP
 		mappings[m.ApplicationID] = m
 	}
 	for _, v := range c.Entries {
-		if previous, ok := old[v.ID]; ok && (previous.PublicHost != v.PublicHost || previous.Profile != v.profile() || previous.Routes != v.routes()) {
+		if previous, ok := old[v.ID]; ok && (previous.PublicHost != v.PublicHost || previous.Profile != v.profile()) {
 			return EntryPlan{}, state, c, ErrConflict
 		}
 		for _, previous := range state.Entries {
@@ -106,6 +114,11 @@ func cataloguePlan(ctx context.Context, db *gorm.DB, input EntryCatalog) (EntryP
 	}
 	matched := 0
 	for _, app := range state.Applications {
+		if !app.Deleted && app.Shared && app.EntryID != nil {
+			if v, exists := byID[*app.EntryID]; exists && !(Entry{Routes: v.routes()}).allows(app.TenantID, app.SiteID, app.TargetURL) {
+				return EntryPlan{}, state, c, ErrConflict
+			}
+		}
 		m, has := mappings[app.ID]
 		if !app.Deleted && app.EntryID == nil && !has {
 			return EntryPlan{}, state, c, ErrConflict
@@ -219,8 +232,8 @@ func ApplyEntries(ctx context.Context, db *gorm.DB, input EntryCatalog, expected
 				if e = tx.Create(&Entry{ID: v.ID, PublicHost: v.PublicHost, PublicHostname: hostname(v.PublicHost), BaseProfile: "website-independent", Profile: v.profile(), Routes: v.routes(), Enabled: true, Version: 1}).Error; e != nil {
 					return e
 				}
-			} else if !prior.Enabled {
-				if e = tx.Model(&Entry{}).Where("id = ? AND version = ?", v.ID, prior.Version).Updates(map[string]any{"enabled": true, "version": prior.Version + 1}).Error; e != nil {
+			} else if !prior.Enabled || prior.Routes != v.routes() {
+				if e = tx.Model(&Entry{}).Where("id = ? AND version = ?", v.ID, prior.Version).Updates(map[string]any{"enabled": true, "routes": v.routes(), "version": prior.Version + 1}).Error; e != nil {
 					return e
 				}
 				changed[v.ID] = true

@@ -4,10 +4,13 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"html/template"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -15,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -29,6 +33,11 @@ type issue struct {
 	Done        bool
 }
 type app struct {
+	tenant                          string
+	pending                         map[string]interaction
+	build                           string
+	file                            *attachment
+	uploading                       atomic.Bool
 	mu                              sync.Mutex
 	caption, origin, writer, reader string
 	sessions                        map[string]session
@@ -42,10 +51,11 @@ func (l links) URL(path string) string {
 }
 
 type view struct {
+	Tenant string
 	links
-	Caption, CSRF    string
-	SignedIn, Writer bool
-	Issues           []issue
+	Caption, CSRF, Script string
+	SignedIn, Writer      bool
+	Issues                []issue
 }
 
 func token() string {
@@ -70,8 +80,10 @@ func value(r *http.Request, name string) string {
 func equal(a, b string) bool { return a != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
-	if "https://"+r.Host != a.origin {
+	w.Header().Set("X-Issues-Build", a.build)
+	w.Header().Set("X-Issues-Tenant", a.tenant)
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; worker-src 'none'; connect-src 'self' "+"wss://"+r.Host+"; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	if "https://"+r.Host != a.origin || len(r.Cookies()) != len(r.CookiesNamed("issues_flow"))+len(r.CookiesNamed("issues_pre"))+len(r.CookiesNamed("issues_session"))+len(r.CookiesNamed("issues_csrf")) {
 		w.WriteHeader(421)
 		return
 	}
@@ -85,7 +97,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
-	if r.Method == "POST" {
+	if r.Method == "POST" && r.URL.Path != "/upload" {
 		r.Body = http.MaxBytesReader(w, r.Body, 8192)
 		if r.Header.Get("Origin") != a.origin || r.ParseForm() != nil {
 			w.WriteHeader(403)
@@ -102,13 +114,50 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	id := value(r, "issues_session")
 	s, ok := a.sessions[id]
 	ok = ok && equal(s.csrf, value(r, "issues_csrf"))
+	if r.Method == "GET" && r.URL.Path == "/callback" {
+		if ok {
+			a.mu.Unlock()
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		defer a.mu.Unlock()
+		a.callback(w, r, l, now)
+		return
+	}
+	if ok && r.Method == "GET" && r.URL.Path != "/" {
+		switch r.URL.Path {
+		case "/ws", "/events":
+			a.mu.Unlock()
+			a.stream(w, r, id, s)
+			return
+		case "/download":
+			a.mu.Unlock()
+			a.download(w)
+			return
+		case "/api/issues":
+			rows := append([]issue{}, a.issues...)
+			a.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(rows)
+			return
+		}
+	}
+	if ok && r.Method == "POST" && r.URL.Path == "/upload" {
+		a.mu.Unlock()
+		a.upload(w, r, id, s)
+		return
+	}
 	if r.Method == "GET" && r.URL.Path == "/" {
-		v := view{links: l, Caption: a.caption, SignedIn: ok}
+		v := view{Tenant: a.tenant, Script: r.Header.Get("X-Starter-Issues-Script"), links: l, Caption: a.caption, SignedIn: ok}
 		if ok {
 			v.CSRF = s.csrf
 			v.Writer = s.writer
 			v.Issues = append([]issue(nil), a.issues...)
 		} else {
+			if flow := value(r, "issues_flow"); flow != "" {
+				a.cancelInteraction(flow)
+				cookie(w, "issues_flow", "")
+			}
 			v.CSRF = token()
 			cookie(w, "issues_pre", v.CSRF)
 		}
@@ -123,22 +172,14 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := r.PostForm
-	if r.URL.Path == "/login" {
+	if r.URL.Path == "/relay" {
 		writer := equal(a.writer, f.Get("password"))
 		if ok || !equal(value(r, "issues_pre"), f.Get("csrf")) || (!writer && !equal(a.reader, f.Get("password"))) {
 			w.WriteHeader(403)
 			return
 		}
-		if len(a.sessions) >= 64 {
-			w.WriteHeader(503)
-			return
-		}
-		id = token()
-		s = session{token(), writer, now.Add(5 * time.Minute)}
-		a.sessions[id] = s
-		cookie(w, "issues_pre", "")
-		cookie(w, "issues_session", id)
-		cookie(w, "issues_csrf", s.csrf)
+		a.relay(w, r, l, writer)
+		return
 	} else {
 		if !ok || !equal(s.csrf, f.Get("csrf")) {
 			w.WriteHeader(403)
@@ -193,10 +234,24 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, l.URL("/"), http.StatusSeeOther)
 }
 func main() {
-	a := &app{caption: os.Getenv("ISSUES_CAPTION"), origin: os.Getenv("ISSUES_ORIGIN"), writer: os.Getenv("ISSUES_WRITER"), reader: os.Getenv("ISSUES_READER"), sessions: map[string]session{}, next: 1}
-	if a.caption == "" || a.origin == "" || len(a.writer) < 20 || len(a.reader) < 20 || a.writer == a.reader {
+	a := &app{tenant: os.Getenv("ISSUES_TENANT"), pending: map[string]interaction{}, caption: os.Getenv("ISSUES_CAPTION"), origin: os.Getenv("ISSUES_ORIGIN"), writer: os.Getenv("ISSUES_WRITER"), reader: os.Getenv("ISSUES_READER"), sessions: map[string]session{}, next: 1}
+	if a.tenant == "" || len(a.tenant) > 100 || strings.ContainsAny(a.tenant+a.caption, "\r\n") || a.caption == "" || a.origin == "" || len(a.writer) < 20 || len(a.reader) < 20 || a.writer == a.reader {
 		os.Exit(2)
 	}
+	path, err := os.Executable()
+	if err != nil {
+		os.Exit(2)
+	}
+	binary, err := os.Open(path)
+	if err != nil {
+		os.Exit(2)
+	}
+	hash := sha256.New()
+	if _, err = io.Copy(hash, binary); err != nil {
+		os.Exit(2)
+	}
+	binary.Close()
+	a.build = fmt.Sprintf("%x", hash.Sum(nil))
 	a.issues = []issue{{1, 1, a.caption + " · 核对接入", false}}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -211,13 +266,14 @@ func main() {
 
 var page = template.Must(template.New("page").Parse(`<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{.Caption}} · 事项</title>
+<title>{{.Caption}} · {{.Tenant}} · 事项</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#253247;font:16px/1.6 system-ui,sans-serif}main{max-width:760px;margin:6vh auto;padding:16px}header,article,form{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,article{justify-content:space-between}section{background:white;border:1px solid #e1e6ed;border-radius:12px;padding:20px;margin:20px 0}h1{font-size:24px;margin:0}h2{font-size:18px}button,input{border:1px solid #c5cfdb;border-radius:6px;padding:10px 14px;font:inherit;max-width:100%}button{cursor:pointer;background:white;color:#22589e}input{min-width:0;flex:1 1 160px}.primary{background:#185dc1;color:white;border-color:#185dc1}article{border-top:1px solid #e6eaf0;padding:16px 0;overflow-wrap:anywhere}small{color:#536375}button:focus-visible,input:focus-visible{outline:3px solid #2879d3;outline-offset:3px}
-</style><main><header><h1>{{.Caption}} · 事项</h1>
+</style><main><header><div><small>空间 · {{.Tenant}}</small><h1>{{.Caption}} · 事项</h1></div>
 {{if .SignedIn}}<form method="post" action="{{.URL "/logout"}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>退出应用</button></form>{{end}}</header>
 {{if .SignedIn}}
 {{if .Writer}}<section><form method="post" action="{{.URL "/issues"}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input aria-label="事项名称" name="title" placeholder="要跟进什么？" required maxlength="60"><button class="primary">新增事项</button></form></section>{{else}}<p>只读访问</p>{{end}}
 <section><h2>全部事项</h2>{{range .Issues}}<article><div><small>#{{.ID}} · {{if .Done}}已完成{{else}}待处理{{end}}</small><br><span>{{.Title}}</span></div>
 {{if $.Writer}}<form method="post" action="{{$.URL "/status"}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="version" value="{{.Version}}"><button>{{if .Done}}重新打开{{else}}完成{{end}}</button><button formaction="{{$.URL "/delete"}}">删除</button></form>{{end}}</article>{{else}}<p>暂无事项</p>{{end}}</section>
-{{else}}<section><h2>登录事项应用</h2><p>使用本部署的演示口令。请勿输入控制台密码。</p><form method="post" action="{{.URL "/login"}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="password" name="password" aria-label="演示口令" autocomplete="current-password" required><button class="primary">登录</button></form></section>{{end}}</main></html>`))
+<details data-events="{{.URL "/events"}}" data-ws="{{.URL "/ws"}}" data-upload="{{.URL "/upload"}}" data-api="{{.URL "/api/issues"}}"><summary>共享附件</summary>{{if .Writer}}<p><label>选择替换文件（最多 32 MiB）<input type="file"></label></p><button type="button">上传并替换</button><output aria-live="polite"></output>{{end}}<p><a href="{{.URL "/download"}}">下载当前附件</a></p></details><script defer src="{{.Script}}"></script>
+{{else}}<section><h2>登录事项应用</h2><p>使用本部署的演示口令。请勿输入控制台密码。</p><form method="post" action="{{.URL "/relay"}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="password" name="password" aria-label="演示口令" autocomplete="current-password" required><button class="primary">登录</button></form></section>{{end}}</main></html>`))

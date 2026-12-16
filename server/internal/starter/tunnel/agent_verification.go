@@ -200,6 +200,9 @@ func (m *Module) checkFixedTarget(ctx context.Context, binding connectionBinding
 		return "target_http_unavailable", "target_http", 0
 	}
 	response.Body.Close()
+	if app.Shared && (response.StatusCode != 200 || len(response.Header.Values("X-Issues-Tenant")) != 1 || response.Header.Get("X-Issues-Tenant") != app.TenantID || len(response.Header.Values("X-Issues-Build")) != 1 || m.sharedBuilds[app.PublicHost] == "" || response.Header.Get("X-Issues-Build") != m.sharedBuilds[app.PublicHost]) {
+		return "target_http_unavailable", "target_http", 0
+	}
 	if response.StatusCode < 100 || response.StatusCode > 599 {
 		return "target_http_unavailable", "target_http", 0
 	}

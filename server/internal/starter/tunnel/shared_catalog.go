@@ -2,18 +2,22 @@ package tunnel
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access"
 	"gorm.io/gorm"
 )
 
 const sharedProfile = "example-shared-v1"
 
 type SharedProfile struct {
-	Adapter string        `json:"adapter"`
-	Build   string        `json:"build"`
-	Routes  []SharedRoute `json:"routes"`
+	ScriptSHA256 string        `json:"scriptSHA256"`
+	Adapter      string        `json:"adapter"`
+	Build        string        `json:"build"`
+	Routes       []SharedRoute `json:"routes"`
 }
 type SharedRoute struct {
 	Tenant    string `json:"tenant"`
@@ -39,12 +43,13 @@ func (v EntryDefinition) validProfile(console string) bool {
 	if p == nil {
 		return true
 	}
-	if p.Adapter != sharedProfile || p.Build != "issues-v1" || len(p.Routes) == 0 || len(p.Routes) > 32 || len(v.routes()) > 16384 {
+	_, digestErr := hex.DecodeString(p.Build)
+	if p.ScriptSHA256 != issuesScriptHash || p.Adapter != sharedProfile || len(p.Build) != 64 || digestErr != nil || p.Build != strings.ToLower(p.Build) || len(p.Routes) == 0 || len(p.Routes) > 32 || len(v.routes()) > 16384 {
 		return false
 	}
 	seen := map[string]bool{}
 	for _, r := range p.Routes {
-		if r.Tenant == "" || seen[r.Tenant] || !validID(r.SiteID) {
+		if !access.ValidTenant(r.Tenant) || seen[r.Tenant] || !validID(r.SiteID) {
 			return false
 		}
 		if _, err := ValidateTarget("https://"+v.PublicHost, r.TargetURL, console, []string{v.PublicHost}); err != nil {
@@ -100,7 +105,7 @@ func (s *Service) entryAdmitted(tx *gorm.DB, app Application) error {
 
 // Pins are operator input. Refuse a missing or mismatched registration and
 // any legacy row occupying an approved shared cookie hostname.
-func (s *Service) checkSharedEntries(ctx context.Context) error {
+func (s *Service) checkSharedEntries(ctx context.Context, builds map[string]string) error {
 	db := s.db.WithContext(ctx)
 	var rows []Entry
 	if err := db.Where("enabled = ? AND profile = ?", true, sharedProfile).Limit(257).Find(&rows).Error; err != nil {
@@ -112,6 +117,13 @@ func (s *Service) checkSharedEntries(ctx context.Context) error {
 	for _, row := range rows {
 		if !s.trustedEntry(row) || row.PublicHostname != hostname(row.PublicHost) {
 			return ErrConflict
+		}
+		if builds != nil {
+			var profile SharedProfile
+			if err := json.Unmarshal([]byte(row.Routes), &profile); err != nil {
+				return ErrConflict
+			}
+			builds[row.PublicHost] = profile.Build
 		}
 		var conflicts int64
 		if err := db.Model(&Application{}).Where("public_hostname = ? AND deleted = ? AND (shared = ? OR entry_id <> ? OR public_host <> ?)", row.PublicHostname, false, false, row.ID, row.PublicHost).Count(&conflicts).Error; err != nil {

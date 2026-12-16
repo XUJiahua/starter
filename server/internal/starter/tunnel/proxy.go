@@ -110,6 +110,9 @@ func newApplicationProxy(target Target, dial func(context.Context, string, strin
 				http.Error(w, "application unavailable", 503)
 			},
 		}
+		if _, ok := r.Context().Value(sharedProxyKey{}).(sharedProxy); ok {
+			proxy.Transport = issuesTransport{transport}
+		}
 		proxy.ServeHTTP(w, r)
 	}), nil
 }

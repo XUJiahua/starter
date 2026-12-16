@@ -23,7 +23,7 @@ var schemaColumns = map[string][]string{
 	"starter_tunnel_agents":             {"id", "tenant_id", "owner_id", "site_id", "title", "enabled", "deleted", "generation", "credential_hash", "version", "created_at", "updated_at"},
 	"starter_tunnel_applications":       {"id", "tenant_id", "owner_id", "site_id", "title", "public_host", "public_hostname", "target_url", "shared", "entry_id", "enabled", "deleted", "version", "routing_revision", "created_at", "updated_at"},
 	"starter_tunnel_enrollments":        {"token_hash", "tenant_id", "owner_id", "site_id", "agent_id", "generation", "consumed", "expires_at", "created_at"},
-	"starter_tunnel_tickets":            {"token_hash", "tenant_id", "owner_id", "application_id", "application_version", "public_host", "session_kind", "session_reference", "session_cipher", "session_expires_at", "consumed", "expires_at", "created_at"},
+	"starter_tunnel_tickets":            {"page_revision", "token_hash", "tenant_id", "owner_id", "application_id", "application_version", "public_host", "session_kind", "session_reference", "session_cipher", "session_expires_at", "consumed", "expires_at", "created_at"},
 	"starter_tunnel_sessions":           {"token_hash", "tenant_id", "owner_id", "application_id", "application_version", "public_host", "session_kind", "session_reference", "session_cipher", "session_expires_at", "expires_at", "created_at"},
 }
 

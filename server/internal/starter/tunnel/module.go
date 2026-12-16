@@ -50,6 +50,7 @@ type ModuleEvent struct {
 
 type ModuleOptions struct {
 	SharedEntryDigests map[string]string
+	SharedExampleHash  string
 	Build              agentmeta.Info
 	AgentBundle        *agentartifact.Bundle
 	AgentCatalog       *agentartifact.Catalog
@@ -73,6 +74,7 @@ type activeDevice struct {
 }
 
 type Module struct {
+	sharedBuilds    map[string]string
 	pages           pageStore
 	service         *Service
 	broker          *remotedialer.Server
@@ -94,6 +96,7 @@ type Module struct {
 	verification    chan struct{}
 	downloads       chan struct{}
 	wg              sync.WaitGroup
+	closeErr        error
 	closeOnce       sync.Once
 	closed          chan struct{}
 }
@@ -154,9 +157,16 @@ func NewModule(ctx context.Context, db *gorm.DB, options ModuleOptions) (*Module
 	m := &Module{options: options, devices: NewConnections(), root: root, cancel: cancel, requests: map[uint64]activeRequest{}, deviceRequests: map[uint64]activeDevice{}, deviceGate: make(chan struct{}, 2), perSite: map[string]int{}, streams: make(chan struct{}, 16), pending: make(chan struct{}, pendingRequestLimit), enrollment: make(chan struct{}, 4), verification: make(chan struct{}, 1), downloads: make(chan struct{}, 2), closed: make(chan struct{})}
 	m.service = NewService(db, ServiceOptions{SharedEntryDigests: options.SharedEntryDigests, ConsoleURL: options.ConsoleURL, AllowedHosts: options.ApplicationHosts, OnChange: m.changed})
 	m.service.catalog = catalog
-	if err := m.service.checkSharedEntries(ctx); err != nil {
+	m.sharedBuilds = map[string]string{}
+	if err := m.service.checkSharedEntries(ctx, m.sharedBuilds); err != nil {
 		cancel()
 		return nil, err
+	}
+	for _, build := range m.sharedBuilds {
+		if build != options.SharedExampleHash {
+			cancel()
+			return nil, ErrConflict
+		}
 	}
 	m.broker = remotedialer.New(func(r *http.Request) (string, bool, error) {
 		secret, e := machineSecret(r)
@@ -203,7 +213,7 @@ func (m *Module) Ready(ctx context.Context) error {
 	if err := CheckSchema(ctx, m.service.db); err != nil {
 		return err
 	}
-	if err := m.service.checkSharedEntries(ctx); err != nil {
+	if err := m.service.checkSharedEntries(ctx, nil); err != nil {
 		return err
 	}
 	return m.service.checkCatalog(ctx, m.service.db)
@@ -213,14 +223,21 @@ func (m *Module) Drain() {
 	m.draining = true
 	m.mu.Unlock()
 	m.cancel()
-	m.pages.expire(time.Now(), true)
+	m.pages.drain()
 	m.devices.Drain()
 }
 func (m *Module) Close(ctx context.Context) error {
-	m.closeOnce.Do(func() { m.Drain(); go func() { m.wg.Wait(); close(m.closed) }() })
+	m.closeOnce.Do(func() {
+		m.Drain()
+		go func() {
+			m.wg.Wait()
+			m.closeErr = m.pages.join(m.service)
+			close(m.closed)
+		}()
+	})
 	select {
 	case <-m.closed:
-		return nil
+		return m.closeErr
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -571,6 +588,13 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 		m.entry(admission, w, r)
 		return
 	}
+	if _, shared := m.sharedBuilds[r.Host]; shared && publicIssuesScript(w, r) {
+		return
+	}
+	if _, shared := m.options.SharedEntryDigests[r.Host]; shared && r.Method == "GET" && r.URL.RequestURI() == "/" {
+		m.choosePage(admission, w, r)
+		return
+	}
 	token, e := gatewayCookie(r)
 	if e != nil {
 		m.gatewayReject(w, e, "gateway_cookie")
@@ -586,11 +610,7 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	authenticate := func(check context.Context) (GatewayGrant, error) {
-		_, g, err := m.authenticateGateway(check, token, r.Host)
-		if err == nil && !m.pages.matches(page, g, digest) {
-			err = ErrGatewayAuthentication
-		}
-		return g, err
+		return m.authenticatePage(check, page, token, r.Host, digest)
 	}
 	var grant GatewayGrant
 	var pinned connectionSnapshot
@@ -634,6 +654,9 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 	defer cancelWait()
 	unwatch, e := m.watch(waitContext, app, agent, func() { m.cancelRequest(lease) }, pinned)
 	if e != nil {
+		if errors.Is(e, context.DeadlineExceeded) && lease.Context().Err() == nil {
+			e = errors.Join(ErrCapacity, e)
+		}
 		m.gatewayReject(w, e, "edge_admission")
 		return
 	}
@@ -670,6 +693,9 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 	if shared {
 		brokerDial := dial
 		dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+			if lease.Context().Err() != nil || !m.pages.matches(page, grant, digest) {
+				return nil, ErrGatewayAuthentication
+			}
 			m.pages.dials.Add(1)
 			return brokerDial(ctx, network, address)
 		}
@@ -691,7 +717,7 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 	}
 	forward := lease.Context()
 	if page != nil {
-		forward = context.WithValue(forward, sharedProxyKey{}, sharedProxy{&m.pages, page})
+		forward = context.WithValue(forward, sharedProxyKey{}, sharedProxy{&m.pages, page, m.service.db, m.sharedBuilds[r.Host]})
 	}
 	proxy.ServeHTTP(w, r.WithContext(forward))
 }
@@ -740,6 +766,9 @@ func (m *Module) entry(ctx context.Context, w http.ResponseWriter, r *http.Reque
 		}
 		if e != nil {
 			m.pages.discard(page)
+			if secret != "" {
+				e = errors.Join(e, retireSessions(m.service.db, []string{tokenHash("gateway", secret)}))
+			}
 			gatewayFailure(w, e)
 			return
 		}

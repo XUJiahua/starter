@@ -89,6 +89,7 @@ type SessionReference struct {
 	ExpiresAt time.Time `json:"-"`
 }
 type ticket struct {
+	PageRevision                                 string
 	TokenHash                                    string `gorm:"primaryKey"`
 	TenantID, OwnerID, ApplicationID             string
 	ApplicationVersion                           int64
