@@ -34,9 +34,10 @@ type Change struct {
 	ApprovalRevision     int64
 }
 type ServiceOptions struct {
-	ConsoleURL   string
-	AllowedHosts []string
-	OnChange     func(Change)
+	SharedEntryDigests map[string]string
+	ConsoleURL         string
+	AllowedHosts       []string
+	OnChange           func(Change)
 }
 type Service struct {
 	db      *gorm.DB
@@ -456,20 +457,27 @@ func (s *Service) UpdateApplication(ctx context.Context, tenant, id string, inpu
 		if e != nil {
 			return Change{}, e
 		}
-		var count int64
-		if e = tx.Model(&Application{}).Where("public_hostname = ? AND deleted = ? AND id <> ?", target.public.Hostname(), false, id).Count(&count).Error; e != nil {
-			return Change{}, e
-		}
-		if count != 0 {
-			return Change{}, ErrConflict
-		}
 		var original Application
-		if e = tx.Where("id = ?", id).Take(&original).Error; e != nil {
+		if e = scopedResource(tx, d, "applications").Where("id = ?", id).Take(&original).Error; e != nil {
 			return Change{}, e
 		}
-		entryID, e := resolveEntry(tx, input.PublicHost, original.EntryID)
-		if e != nil {
-			return Change{}, e
+		entryID := original.EntryID
+		if original.Shared {
+			if original.PublicHost != input.PublicHost || original.TargetURL != input.TargetURL {
+				return Change{}, ErrConflict
+			}
+		} else {
+			var count int64
+			if e = tx.Model(&Application{}).Where("public_hostname = ? AND deleted = ? AND id <> ?", target.public.Hostname(), false, id).Count(&count).Error; e != nil {
+				return Change{}, e
+			}
+			if count != 0 {
+				return Change{}, ErrConflict
+			}
+			entryID, e = resolveEntry(tx, input.PublicHost, original.EntryID)
+			if e != nil {
+				return Change{}, e
+			}
 		}
 		displayOnly := original.Enabled == input.Enabled && original.PublicHost == input.PublicHost && original.TargetURL == input.TargetURL && sameEntry(original.EntryID, entryID)
 		values := map[string]any{"entry_id": entryID, "title": clean, "enabled": input.Enabled, "public_host": input.PublicHost, "public_hostname": target.public.Hostname(), "target_url": input.TargetURL}

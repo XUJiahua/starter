@@ -9,8 +9,9 @@ import (
 )
 
 type EntryDefinition struct {
-	ID         string `json:"id"`
-	PublicHost string `json:"publicHost"`
+	Shared     *SharedProfile `json:"shared,omitempty"`
+	ID         string         `json:"id"`
+	PublicHost string         `json:"publicHost"`
 }
 type EntryMapping struct {
 	ApplicationID      string `json:"applicationId"`
@@ -23,11 +24,12 @@ type EntryCatalog struct {
 	Mappings   []EntryMapping    `json:"mappings"`
 }
 type EntryPlan struct {
-	Format       string `json:"format"`
-	SHA256       string `json:"sha256"`
-	Entries      int    `json:"entries"`
-	Mappings     int    `json:"mappings"`
-	Applications int    `json:"applications"`
+	SharedEntryDigests map[string]string `json:"sharedEntryDigests,omitempty"`
+	Format             string            `json:"format"`
+	SHA256             string            `json:"sha256"`
+	Entries            int               `json:"entries"`
+	Mappings           int               `json:"mappings"`
+	Applications       int               `json:"applications"`
 }
 type entrySnapshot struct {
 	Entries      []Entry
@@ -49,7 +51,7 @@ func normalizeCatalog(c EntryCatalog) (EntryCatalog, error) {
 	}
 	for _, v := range c.Entries {
 		target, e := ValidateTarget("https://"+v.PublicHost, "http://127.0.0.1:1", c.ConsoleURL, []string{v.PublicHost})
-		if e != nil || !validID(v.ID) || entries[v.ID] || hosts[target.public.Hostname()] {
+		if e != nil || !v.validProfile(c.ConsoleURL) || !validID(v.ID) || entries[v.ID] || hosts[target.public.Hostname()] {
 			return EntryCatalog{}, ErrInvalid
 		}
 		entries[v.ID] = true
@@ -93,7 +95,7 @@ func cataloguePlan(ctx context.Context, db *gorm.DB, input EntryCatalog) (EntryP
 		mappings[m.ApplicationID] = m
 	}
 	for _, v := range c.Entries {
-		if previous, ok := old[v.ID]; ok && (previous.PublicHost != v.PublicHost || previous.Profile != "website-independent") {
+		if previous, ok := old[v.ID]; ok && (previous.PublicHost != v.PublicHost || previous.Profile != v.profile() || previous.Routes != v.routes()) {
 			return EntryPlan{}, state, c, ErrConflict
 		}
 		for _, previous := range state.Entries {
@@ -113,7 +115,7 @@ func cataloguePlan(ctx context.Context, db *gorm.DB, input EntryCatalog) (EntryP
 		}
 		matched++
 		entry := byID[m.EntryID]
-		if app.Deleted || app.Version != m.ApplicationVersion || app.PublicHost != entry.PublicHost || (app.EntryID != nil && *app.EntryID != entry.ID) {
+		if entry.Shared != nil || app.Deleted || app.Version != m.ApplicationVersion || app.PublicHost != entry.PublicHost || (app.EntryID != nil && *app.EntryID != entry.ID) {
 			return EntryPlan{}, state, c, ErrConflict
 		}
 	}
@@ -128,6 +130,7 @@ func cataloguePlan(ctx context.Context, db *gorm.DB, input EntryCatalog) (EntryP
 		Hostname string
 	}
 	type entryState struct {
+		Routes   string
 		Value    Entry
 		Hostname string
 	}
@@ -137,14 +140,20 @@ func cataloguePlan(ctx context.Context, db *gorm.DB, input EntryCatalog) (EntryP
 		appsState = append(appsState, appState{v, v.Deleted, v.PublicHostname})
 	}
 	for _, v := range state.Entries {
-		entriesState = append(entriesState, entryState{v, v.PublicHostname})
+		entriesState = append(entriesState, entryState{v.Routes, v, v.PublicHostname})
 	}
 	hash := digestJSON(struct {
 		Catalog      EntryCatalog
 		Entries      []entryState
 		Applications []appState
 	}{c, entriesState, appsState})
-	return EntryPlan{"starter-tunnel-entry-plan/v1", hash, len(c.Entries), len(c.Mappings), len(state.Applications)}, state, c, nil
+	pins := map[string]string{}
+	for _, v := range c.Entries {
+		if v.Shared != nil {
+			pins[v.PublicHost] = digestJSON(v)
+		}
+	}
+	return EntryPlan{pins, "starter-tunnel-entry-plan/v1", hash, len(c.Entries), len(c.Mappings), len(state.Applications)}, state, c, nil
 }
 func hostname(authority string) string {
 	u, _ := originURL("https://" + authority)
@@ -207,7 +216,7 @@ func ApplyEntries(ctx context.Context, db *gorm.DB, input EntryCatalog, expected
 		for _, v := range c.Entries {
 			prior, exists := old[v.ID]
 			if !exists {
-				if e = tx.Create(&Entry{ID: v.ID, PublicHost: v.PublicHost, PublicHostname: hostname(v.PublicHost), Profile: "website-independent", Enabled: true, Version: 1}).Error; e != nil {
+				if e = tx.Create(&Entry{ID: v.ID, PublicHost: v.PublicHost, PublicHostname: hostname(v.PublicHost), BaseProfile: "website-independent", Profile: v.profile(), Routes: v.routes(), Enabled: true, Version: 1}).Error; e != nil {
 					return e
 				}
 			} else if !prior.Enabled {
@@ -296,18 +305,4 @@ func resolveEntry(tx *gorm.DB, host string, previous *string) (*string, error) {
 		return nil, ErrConflict
 	}
 	return &v.ID, nil
-}
-func entryAdmitted(tx *gorm.DB, app Application) error {
-	if app.EntryID == nil {
-		return nil
-	}
-	var count int64
-	e := tx.Model(&Entry{}).Where("id = ? AND public_host = ? AND enabled = ? AND profile = ?", *app.EntryID, app.PublicHost, true, "website-independent").Count(&count).Error
-	if e != nil {
-		return e
-	}
-	if count != 1 {
-		return ErrForbidden
-	}
-	return nil
 }

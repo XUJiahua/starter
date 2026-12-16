@@ -1,0 +1,125 @@
+package tunnel
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"gorm.io/gorm"
+)
+
+const sharedProfile = "example-shared-v1"
+
+type SharedProfile struct {
+	Adapter string        `json:"adapter"`
+	Build   string        `json:"build"`
+	Routes  []SharedRoute `json:"routes"`
+}
+type SharedRoute struct {
+	Tenant    string `json:"tenant"`
+	SiteID    string `json:"siteId"`
+	TargetURL string `json:"targetURL"`
+}
+
+func (v EntryDefinition) profile() string {
+	if v.Shared == nil {
+		return "website-independent"
+	}
+	return sharedProfile
+}
+func (v EntryDefinition) routes() string {
+	if v.Shared == nil {
+		return ""
+	}
+	data, _ := json.Marshal(v.Shared)
+	return string(data)
+}
+func (v EntryDefinition) validProfile(console string) bool {
+	p := v.Shared
+	if p == nil {
+		return true
+	}
+	if p.Adapter != sharedProfile || p.Build != "issues-v1" || len(p.Routes) == 0 || len(p.Routes) > 32 || len(v.routes()) > 16384 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, r := range p.Routes {
+		if r.Tenant == "" || seen[r.Tenant] || !validID(r.SiteID) {
+			return false
+		}
+		if _, err := ValidateTarget("https://"+v.PublicHost, r.TargetURL, console, []string{v.PublicHost}); err != nil {
+			return false
+		}
+		seen[r.Tenant] = true
+	}
+	return true
+}
+func (s *Service) trustedEntry(e Entry) bool {
+	pin, configured := s.options.SharedEntryDigests[e.PublicHost]
+	if !configured {
+		return e.Profile == "website-independent" && e.Routes == ""
+	}
+	v := EntryDefinition{ID: e.ID, PublicHost: e.PublicHost}
+	return e.Profile == sharedProfile && json.Unmarshal([]byte(e.Routes), &v.Shared) == nil && v.Shared != nil && v.routes() == e.Routes && v.validProfile(s.options.ConsoleURL) && pin == digestJSON(v)
+}
+func (e Entry) allows(tenant, site, target string) bool {
+	var p SharedProfile
+	if json.Unmarshal([]byte(e.Routes), &p) != nil {
+		return false
+	}
+	for _, r := range p.Routes {
+		if r.Tenant == tenant && r.SiteID == site && r.TargetURL == target {
+			return true
+		}
+	}
+	return false
+}
+func (s *Service) entryAdmitted(tx *gorm.DB, app Application) error {
+	_, shared := s.options.SharedEntryDigests[app.PublicHost]
+	if app.Shared != shared {
+		return ErrForbidden
+	}
+	if app.EntryID == nil {
+		if shared {
+			return ErrForbidden
+		}
+		return nil
+	}
+	var entry Entry
+	if err := tx.Where("id = ? AND public_host = ? AND enabled = ?", *app.EntryID, app.PublicHost, true).Take(&entry).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrForbidden
+		}
+		return err
+	}
+	if !s.trustedEntry(entry) || shared && !entry.allows(app.TenantID, app.SiteID, app.TargetURL) {
+		return ErrForbidden
+	}
+	return nil
+}
+
+// Pins are operator input. Refuse a missing or mismatched registration and
+// any legacy row occupying an approved shared cookie hostname.
+func (s *Service) checkSharedEntries(ctx context.Context) error {
+	db := s.db.WithContext(ctx)
+	var rows []Entry
+	if err := db.Where("enabled = ? AND profile = ?", true, sharedProfile).Limit(257).Find(&rows).Error; err != nil {
+		return err
+	}
+	if len(rows) != len(s.options.SharedEntryDigests) || len(rows) > 256 {
+		return ErrConflict
+	}
+	for _, row := range rows {
+		if !s.trustedEntry(row) || row.PublicHostname != hostname(row.PublicHost) {
+			return ErrConflict
+		}
+		var conflicts int64
+		if err := db.Model(&Application{}).Where("public_hostname = ? AND deleted = ? AND (shared = ? OR entry_id <> ? OR public_host <> ?)", row.PublicHostname, false, false, row.ID, row.PublicHost).Count(&conflicts).Error; err != nil {
+			return err
+		}
+		if conflicts != 0 {
+			return ErrConflict
+		}
+	}
+	return nil
+}

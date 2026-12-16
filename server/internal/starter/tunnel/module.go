@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -47,15 +49,16 @@ type ModuleEvent struct {
 }
 
 type ModuleOptions struct {
-	Build            agentmeta.Info
-	AgentBundle      *agentartifact.Bundle
-	AgentCatalog     *agentartifact.Catalog
-	Observe          func(ModuleEvent)
-	ConsoleURL       string
-	ApplicationHosts []string
-	UpstreamRoots    *x509.CertPool
-	Capture          func(context.Context, *http.Request) (SessionReference, error)
-	Verify           func(context.Context, SessionReference) (identity.Principal, error)
+	SharedEntryDigests map[string]string
+	Build              agentmeta.Info
+	AgentBundle        *agentartifact.Bundle
+	AgentCatalog       *agentartifact.Catalog
+	Observe            func(ModuleEvent)
+	ConsoleURL         string
+	ApplicationHosts   []string
+	UpstreamRoots      *x509.CertPool
+	Capture            func(context.Context, *http.Request) (SessionReference, error)
+	Verify             func(context.Context, SessionReference) (identity.Principal, error)
 }
 type activeRequest struct {
 	application, site, agent string
@@ -70,6 +73,7 @@ type activeDevice struct {
 }
 
 type Module struct {
+	pages           pageStore
 	service         *Service
 	broker          *remotedialer.Server
 	devices         *Connections
@@ -122,6 +126,11 @@ func ValidateModuleOptions(options ModuleOptions) error {
 	if options.AgentBundle != nil && (!options.Build.Valid() || options.AgentBundle.Descriptor().Info != options.Build) {
 		return ErrInvalid
 	}
+	for host, pin := range options.SharedEntryDigests {
+		if !slices.Contains(options.ApplicationHosts, host) || len(pin) != 64 {
+			return ErrInvalid
+		}
+	}
 	return ValidateTopology(options.ConsoleURL, options.ApplicationHosts)
 }
 
@@ -139,11 +148,16 @@ func NewModule(ctx context.Context, db *gorm.DB, options ModuleOptions) (*Module
 	if options.AgentCatalog != nil {
 		options.AgentBundle = options.AgentCatalog.Current()
 	}
+	options.SharedEntryDigests = maps.Clone(options.SharedEntryDigests)
 	options.ApplicationHosts = append([]string(nil), options.ApplicationHosts...)
 	root, cancel := context.WithCancel(context.Background())
 	m := &Module{options: options, devices: NewConnections(), root: root, cancel: cancel, requests: map[uint64]activeRequest{}, deviceRequests: map[uint64]activeDevice{}, deviceGate: make(chan struct{}, 2), perSite: map[string]int{}, streams: make(chan struct{}, 16), pending: make(chan struct{}, pendingRequestLimit), enrollment: make(chan struct{}, 4), verification: make(chan struct{}, 1), downloads: make(chan struct{}, 2), closed: make(chan struct{})}
-	m.service = NewService(db, ServiceOptions{ConsoleURL: options.ConsoleURL, AllowedHosts: options.ApplicationHosts, OnChange: m.changed})
+	m.service = NewService(db, ServiceOptions{SharedEntryDigests: options.SharedEntryDigests, ConsoleURL: options.ConsoleURL, AllowedHosts: options.ApplicationHosts, OnChange: m.changed})
 	m.service.catalog = catalog
+	if err := m.service.checkSharedEntries(ctx); err != nil {
+		cancel()
+		return nil, err
+	}
 	m.broker = remotedialer.New(func(r *http.Request) (string, bool, error) {
 		secret, e := machineSecret(r)
 		if e != nil {
@@ -189,6 +203,9 @@ func (m *Module) Ready(ctx context.Context) error {
 	if err := CheckSchema(ctx, m.service.db); err != nil {
 		return err
 	}
+	if err := m.service.checkSharedEntries(ctx); err != nil {
+		return err
+	}
 	return m.service.checkCatalog(ctx, m.service.db)
 }
 func (m *Module) Drain() {
@@ -196,6 +213,7 @@ func (m *Module) Drain() {
 	m.draining = true
 	m.mu.Unlock()
 	m.cancel()
+	m.pages.expire(time.Now(), true)
 	m.devices.Drain()
 }
 func (m *Module) Close(ctx context.Context) error {
@@ -558,6 +576,22 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 		m.gatewayReject(w, e, "gateway_cookie")
 		return
 	}
+	var page *pageContext
+	digest, shared := m.options.SharedEntryDigests[r.Host]
+	if shared {
+		page, token, e = m.pages.resolve(r, token)
+		if e != nil {
+			m.gatewayReject(w, e, "gateway_cookie")
+			return
+		}
+	}
+	authenticate := func(check context.Context) (GatewayGrant, error) {
+		_, g, err := m.authenticateGateway(check, token, r.Host)
+		if err == nil && !m.pages.matches(page, g, digest) {
+			err = ErrGatewayAuthentication
+		}
+		return g, err
+	}
 	var grant GatewayGrant
 	var pinned connectionSnapshot
 	var initial sync.Once
@@ -569,7 +603,7 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 			check, cancel = context.WithDeadline(check, admissionDeadline)
 			defer cancel()
 		}
-		_, current, e := m.authenticateGateway(check, token, r.Host)
+		current, e := authenticate(check)
 		if e == nil {
 			currentBinding, bindingError := m.approvedConnection(check, current.Application)
 			if bindingError != nil {
@@ -613,7 +647,7 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 	// watcher registration. The registered old-version watcher covers later commits.
 	fenceContext, cancelFence := context.WithDeadline(lease.Context(), admissionDeadline)
 	defer cancelFence()
-	_, fenced, e := m.authenticateGateway(fenceContext, token, r.Host)
+	fenced, e := authenticate(fenceContext)
 	if e != nil {
 		m.gatewayReject(w, e, "fence_authorization")
 		return
@@ -632,7 +666,15 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 		m.gatewayReject(w, e, "target_configuration")
 		return
 	}
-	proxy, e := newApplicationProxy(target, m.broker.Dialer(pinned.Binding.brokerKey()), m.options.UpstreamRoots, m.proxyFailureObserver(requestID, r.Context(), lease))
+	dial := m.broker.Dialer(pinned.Binding.brokerKey())
+	if shared {
+		brokerDial := dial
+		dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+			m.pages.dials.Add(1)
+			return brokerDial(ctx, network, address)
+		}
+	}
+	proxy, e := newApplicationProxy(target, dial, m.options.UpstreamRoots, m.proxyFailureObserver(requestID, r.Context(), lease))
 	if e != nil {
 		m.gatewayReject(w, e, "proxy_configuration")
 		return
@@ -647,7 +689,11 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 		m.gatewayReject(w, ErrCapacity, "final_admission")
 		return
 	}
-	proxy.ServeHTTP(w, r.WithContext(lease.Context()))
+	forward := lease.Context()
+	if page != nil {
+		forward = context.WithValue(forward, sharedProxyKey{}, sharedProxy{&m.pages, page})
+	}
+	proxy.ServeHTTP(w, r.WithContext(forward))
 }
 func (m *Module) cancelRequest(lease *Lease) {
 	lease.mu.Lock()
@@ -677,7 +723,30 @@ func (m *Module) entry(ctx context.Context, w http.ResponseWriter, r *http.Reque
 		gatewayFailure(w, e)
 		return
 	}
-	secret, e := m.service.ConsumeEntry(identity.WithPrincipal(check, principal), token, r.Host)
+	var page *pageContext
+	var binding *pageBinding
+	if _, shared := m.options.SharedEntryDigests[r.Host]; shared {
+		page, e = m.pages.reserve(pageSource{r.Host, principal.Subject, ref.Kind, ref.Reference, ref.ExpiresAt.UnixMicro()})
+		if e != nil {
+			gatewayFailure(w, e)
+			return
+		}
+		binding = &pageBinding{}
+	}
+	secret, e := m.service.consumeEntry(identity.WithPrincipal(check, principal), token, r.Host, binding)
+	if page != nil {
+		if e == nil {
+			e = m.pages.publish(check, page, secret, *binding)
+		}
+		if e != nil {
+			m.pages.discard(page)
+			gatewayFailure(w, e)
+			return
+		}
+		http.SetCookie(w, &http.Cookie{Name: "__Host-starter_gateway", Value: page.sourceCookie, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: 300})
+		http.Redirect(w, r, "/?ctx="+page.id+"&deployment="+binding.deployment, http.StatusSeeOther)
+		return
+	}
 	if e != nil {
 		gatewayFailure(w, e)
 		return
