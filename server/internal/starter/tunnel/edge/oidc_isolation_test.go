@@ -50,7 +50,7 @@ type locations struct {
 }
 type compartment struct {
 	locations
-	Root                               []byte
+	Root, RealmRoot                    []byte
 	Server, SDK, Unapproved            leaf
 	Device, Secret, Token              string
 	SecretHash, CallerHash, DeviceHash [32]byte
@@ -210,7 +210,16 @@ func TestIsolationAgent(t *testing.T) {
 	// possession of this deployment's exact SDK certificate over the WSS stream.
 	var key [32]byte
 	rand.Read(key[:])
-	channel, err := policy.OpenBackchannel(oidchttp.SDKApproval{Enabled: true, Binding: binding, Issuer: issuer, Callback: callback, Address: c.OP, CA: c.Root, Mode: "introspection", KeyHash: sha256.Sum256(key[:]), SecretHash: c.SecretHash}, binding, key)
+	var metadata http.RoundTripper
+	var metadataHits atomic.Int32
+	ca := c.Root
+	if c.RealmRoot != nil {
+		ca = c.RealmRoot
+		var err error
+		metadata, err = policy.RealmTransport(issuer, c.OP, ca)
+		check(t, "metadata policy", err == nil)
+	}
+	channel, err := policy.OpenBackchannel(oidchttp.SDKApproval{Enabled: true, Binding: binding, Issuer: issuer, Callback: callback, Address: c.OP, CA: ca, Mode: "introspection", KeyHash: sha256.Sum256(key[:]), SecretHash: c.SecretHash}, binding, key)
 	check(t, "approval", err == nil)
 	defer channel.Close()
 	var mismatched atomic.Int32
@@ -227,7 +236,9 @@ func TestIsolationAgent(t *testing.T) {
 	var accepted, denied atomic.Int32
 	var busy atomic.Bool
 	listen(t, connectorAddr, cfg, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Host != opName+":8443" || r.Method != "POST" || r.RequestURI != action || r.ContentLength < 1 || r.ContentLength > 16<<10 || len(r.TransferEncoding) != 0 || len(r.Trailer) != 0 {
+		read := metadata != nil && r.Method == "GET" && (r.RequestURI == "/realms/business/.well-known/openid-configuration" || r.RequestURI == "/realms/business/protocol/openid-connect/certs") && r.ContentLength == 0
+		post := r.Method == "POST" && r.RequestURI == action && r.ContentLength > 0 && r.ContentLength <= 16<<10
+		if r.Host != opName+":8443" || (!read && !post) || len(r.TransferEncoding) != 0 || len(r.Trailer) != 0 {
 			w.WriteHeader(400)
 			return
 		}
@@ -237,6 +248,13 @@ func TestIsolationAgent(t *testing.T) {
 			return
 		}
 		defer busy.Store(false)
+		if read {
+			if !serveMetadata(w, r, metadata) {
+				t.Error("metadata request rejected")
+			}
+			metadataHits.Add(1)
+			return
+		}
 		// Remove only the fixed net/http framing. OpenBackchannel checks the rest.
 		req, err := http.NewRequestWithContext(r.Context(), "POST", "https://"+opName+":8443"+action, r.Body)
 		if err != nil {
@@ -285,7 +303,11 @@ func TestIsolationAgent(t *testing.T) {
 	waitFor(t, stopped)
 	cancel()
 	check(t, "WSS shutdown", <-done == nil)
-	check(t, "agent counts", accepted.Load() == 1 && denied.Load() == 2 && mismatched.Load() == 1)
+	if metadata != nil {
+		check(t, "KC request counts", metadataHits.Load() == 2 && accepted.Load() == 1 && denied.Load() == 1 && mismatched.Load() == 1)
+	} else {
+		check(t, "agent counts", accepted.Load() == 1 && denied.Load() == 2 && mismatched.Load() == 1)
+	}
 }
 
 func TestIsolationControl(t *testing.T) {
@@ -323,8 +345,12 @@ func TestIsolationControl(t *testing.T) {
 	check(t, "device alone", invoke(leaf{}, c.Secret) != nil)
 	check(t, "unapproved SDK", invoke(c.Unapproved, c.Secret) != nil)
 	check(t, "wrong secret", invoke(c.SDK, rand.Text()) != nil)
-	check(t, "approved SDK", invoke(c.SDK, c.Secret) == nil)
-	check(t, "after close", invoke(c.SDK, c.Secret) != nil)
+	if c.RealmRoot != nil {
+		proveRealm(t, c, func(ctx context.Context) (net.Conn, error) { return dial(ctx, "tcp", connectorAddr) })
+	} else {
+		check(t, "approved SDK", invoke(c.SDK, c.Secret) == nil)
+		check(t, "after close", invoke(c.SDK, c.Secret) != nil)
+	}
 	check(t, "completed", os.WriteFile("/tmp/complete", nil, 0600) == nil)
 	waitFor(t, func() bool { return !broker.HasSession(deviceID) })
 }

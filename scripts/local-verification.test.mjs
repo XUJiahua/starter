@@ -188,9 +188,9 @@ test('dev source reuse refuses foreign manager/run, changed registration, source
 test('preflight requires only images for selected suites; missing images never pull implicitly and daemon errors never look absent',async()=>{
  const {requiredImages,checkImages}=await import('./preview-setup.mjs')
  assert.deepEqual(requiredImages('app,frontend-integration,presentation,roles,workorders,admin-boundary,members,attachments,provisioning,customers'),[])
- assert.deepEqual(requiredImages('oidc'),['quay.io/keycloak/keycloak@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43'])
+ assert.deepEqual(requiredImages('oidc'),['quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222'])
  assert.deepEqual(requiredImages('embedded,module:stocktasks'),['postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a'])
- assert.deepEqual(requiredImages('oidc-embedded').slice(0,2),['postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a','quay.io/keycloak/keycloak@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43'])
+ assert.deepEqual(requiredImages('oidc-embedded').slice(0,2),['postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a','quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222'])
  const {fixtureImageReference}=await import('./runtime-env/tunnel-images.mjs')
  assert.deepEqual(requiredImages('tunnel'),['postgres','browser'].map(fixtureImageReference))
  assert.deepEqual(requiredImages('tunnel-oidc'),['postgres','keycloak','browser'].map(fixtureImageReference))
@@ -199,7 +199,7 @@ test('preflight requires only images for selected suites; missing images never p
  const execute=async(name,args)=>{calls.push(args);throw missing(args.at(-1))}
  await assert.rejects(checkImages('tunnel',{execute:async()=>{throw missing(fixtureImageReference('postgres').replace('docker.io/library/',''))}}),/required image missing/)
  await assert.rejects(checkImages('oidc',{execute}),/required image missing/);assert.equal(calls.length,1)
- await assert.rejects(checkImages('oidc',{prepare:true,execute:async()=>{throw Object.assign(missing('quay.io/keycloak/keycloak@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43'),{cause:'permission denied'})}}),/inspection failed/)
+ await assert.rejects(checkImages('oidc',{prepare:true,execute:async()=>{throw Object.assign(missing('quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222'),{cause:'permission denied'})}}),/inspection failed/)
  let present=false,pulls=0
  const prepared=await checkImages('oidc',{prepare:true,execute:async(name,args,options)=>{
   assert.ok(options.signal instanceof AbortSignal)
@@ -208,7 +208,7 @@ test('preflight requires only images for selected suites; missing images never p
   return Buffer.from(JSON.stringify([{Id:'sha256:exact-local-image'}]))
  }})
  assert.equal(pulls,1);assert.equal(prepared[0].imageId,'sha256:exact-local-image')
- const pinned=['postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a','quay.io/keycloak/keycloak@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43',process.env.STARTER_PREVIEW_BROWSER_IMAGE||'mcr.microsoft.com/playwright@sha256:cf0daee9b994042e011bc29f20cdff1a9f682a039b43fcd738f7d8a9d3bcd9d6']
+ const pinned=['postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a','quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222',process.env.STARTER_PREVIEW_BROWSER_IMAGE||'mcr.microsoft.com/playwright@sha256:cf0daee9b994042e011bc29f20cdff1a9f682a039b43fcd738f7d8a9d3bcd9d6']
  const inspected=[]
  await checkImages('oidc-embedded',{execute:async(name,args)=>{const image=args.at(-1);inspected.push(image);if(!pinned.includes(image))throw missing(image);return Buffer.from(JSON.stringify([{Id:'sha256:pinned-runtime-image'}]))}})
  assert.deepEqual(inspected,pinned) // Only the runtime digests exist; old tags are absent.

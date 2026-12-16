@@ -26,14 +26,21 @@ def stage(suite,phase):
  finally:
   with output_lock: print(json.dumps(event),flush=True)
 
+class IndexNotFound(RuntimeError):
+ pass
+
 def fetch(suite,phase,url,path,max_size):
  part=path.with_suffix(path.suffix+'.partial')
  with stage(suite,phase) as event:
-  result=subprocess.run(['curl','--fail','--location','--silent','--show-error','--retry','0','--connect-timeout','10','--max-time','60','--max-filesize',str(max_size),'--write-out','%{http_code}',url,'-o',str(part)],env=env,capture_output=True)
+  # Index status must come from this exact URL, never a redirect or curlrc.
+  is_index=phase in ('index','index-named')
+  options=['-q','--proto','=https'] if is_index else ['--location']
+  result=subprocess.run(['curl',*options,'--fail','--silent','--show-error','--retry','0','--connect-timeout','10','--max-time','60','--max-filesize',str(max_size),'--write-out','%{http_code}',url,'-o',str(part)],env=env,capture_output=True)
   event['curlExit']=result.returncode
   event['httpStatus']=int(result.stdout) if re.fullmatch(rb'[1-5][0-9]{2}',result.stdout) else None
   (root/(suite+'.'+phase+'.download.log')).write_bytes(result.stderr)
-  if result.returncode: raise RuntimeError('official download failed: '+path.name+' exit'+str(result.returncode))
+  if phase=='index' and result.returncode==22 and event['httpStatus']==404: raise IndexNotFound()
+  if result.returncode or (is_index and event['httpStatus']!=200): raise RuntimeError('official download failed: '+path.name+' exit'+str(result.returncode))
   assert part.stat().st_size<=max_size;part.replace(path);path.chmod(0o600)
   return hashlib.sha256(path.read_bytes()).hexdigest()
 def metadata(suite,origin):
@@ -54,7 +61,14 @@ def metadata(suite,origin):
     if len(parts)==3:entries[parts[2]]={'sha256':parts[0],'size':int(parts[1])}
   name=next(x for x in ['main/binary-amd64/Packages.xz','main/binary-amd64/Packages.gz'] if x in entries)
   expected=entries[name];assert expected['size']<10*1024**2
- index=dest/Path(name).name;actual=fetch(suite,'index',origin+'/dists/'+suite+'/main/binary-amd64/by-hash/SHA256/'+expected['sha256'],index,10*1024**2)
+  if not re.fullmatch('[0-9a-f]{64}',expected['sha256']): raise ValueError('invalid signed index digest')
+ index=dest/Path(name).name
+ prefix=origin+'/dists/'+suite+'/'
+ try:
+  actual=fetch(suite,'index',prefix+'main/binary-amd64/by-hash/SHA256/'+expected['sha256'],index,10*1024**2)
+ except IndexNotFound:
+  # One alternate address for the same signed bytes. Never refresh Release.
+  actual=fetch(suite,'index-named',prefix+name,index,10*1024**2)
  with stage(suite,'index-verify'):
   assert actual==expected['sha256'] and index.stat().st_size==expected['size']
   data=lzma.decompress(index.read_bytes()) if name.endswith('.xz') else gzip.decompress(index.read_bytes())
