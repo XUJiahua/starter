@@ -120,3 +120,11 @@ deadline，父先到期时返回 context.DeadlineExceeded，gateway 只在 globa
 `bash scripts/verify-backend.sh --format-only` 通过。vet 检出跨包 SharedRoute 未使用
 字段名，已改为显式构造。接下来在干净开发提交用原 preview build + verify-artifact
 核发布输入与文件模式，同步检查原 PG grants，未触发最终 verify/CI。
+
+开发提交 7c401d35 的原 preview build 和 verify-artifact 通过，Build
+5b4a5b89-14cd-4874-a35c-491de9c9636d。独立 verify-tunnel-grants.py 原用例通过，
+已删专属容器和网络。复用原 prepare-browser-apt --from 验证公开包，独立 manager。
+下一段使用原 test-e2e 增加显式 tunnel-shared profile，保留原两个 suite。目标是同一次
+release、原最小权限 PG、独立进程与网络、实际 CDP 浏览器完全同一业务 origin。示例
+部署按各自隔离网络绑定固定私有地址，只有受审进程收到该部署口令。若组合失败按原
+阶段和首个失败边界定位，不靠重复启动或业务重发。

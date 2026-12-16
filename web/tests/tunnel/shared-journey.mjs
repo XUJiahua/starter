@@ -5,21 +5,24 @@ import { chromium } from '@playwright/test'
 import { strict as assert } from 'node:assert'
 import { readFileSync } from 'node:fs'
 
-const input = JSON.parse(readFileSync(0, 'utf8'))
+import { fileURLToPath } from 'node:url'
+import { resolve } from 'node:path'
+
+export async function sharedJourney(input, harness) {
 let stage = 'browser'
 let browser
 try {
-  browser = await chromium.launch({ args: [`--ignore-certificate-errors-spki-list=${input.pin}`] })
-  const context = await browser.newContext()
-  context.setDefaultTimeout(4500)
+  if (!harness) browser = await chromium.launch({ args: [`--ignore-certificate-errors-spki-list=${input.pin}`] })
+  const context = harness?.context ?? await browser.newContext()
+  if (!harness) context.setDefaultTimeout(4500)
   await configureTunnelPresentation(context,{control:input.console})
-  const control=await context.newPage()
+  const control=harness?.page ?? await context.newPage()
   const origin=input.origin
   const fixture={c:{origins:{control:input.console},people:{alice:{username:input.username,password:input.password}}}}
   let foreign = false
   context.on('request', req => { if (![origin,input.console].includes(new URL(req.url()).origin)) foreign = true })
   stage='control-login'
-  await enterLocalTunnelLogin(fixture,control,'alice')
+  if (!harness) await enterLocalTunnelLogin(fixture,control,'alice')
   const launch=async (i,verify)=>{
     const d=input.deployments[i]
     stage='select-'+i
@@ -178,83 +181,85 @@ try {
   }
   await attachStreams(copy,0)
   await attachStreams(second,1)
-  stage='shared-capacity'
-  // Chromium limits HTTP/1.1 connections per origin. Keep the genuine
-  // browser WS/SSE consumers active and use independent TLS sockets to
-  // measure contention for the same exact URL, cookie and certificate.
-  const [source]=await context.cookies(origin)
-  const api=p=>new URL('/api/issues'+new URL(p.url()).search,origin)
-  const options={ca:input.ca,agent:false,headers:{Cookie:source.name+'='+source.value}}
-  const probe=p=>new Promise((resolve,reject)=>{
-    const start=performance.now()
-    const request=https.get(api(p),{...options,signal:AbortSignal.timeout(5000)},res=>{
-      res.resume()
-      res.on('error',reject)
-      res.on('end',()=>resolve({status:res.statusCode,ms:performance.now()-start,stage:res.headers['x-starter-tunnel-stage']}))
+  if (!harness) {
+    stage='shared-capacity'
+    // Chromium limits HTTP/1.1 connections per origin. Keep the genuine
+    // browser WS/SSE consumers active and use independent TLS sockets to
+    // measure contention for the same exact URL, cookie and certificate.
+    const [source]=await context.cookies(origin)
+    const api=p=>new URL('/api/issues'+new URL(p.url()).search,origin)
+    const options={ca:input.ca,agent:false,headers:{Cookie:source.name+'='+source.value}}
+    const probe=p=>new Promise((resolve,reject)=>{
+      const start=performance.now()
+      const request=https.get(api(p),{...options,signal:AbortSignal.timeout(5000)},res=>{
+        res.resume()
+        res.on('error',reject)
+        res.on('end',()=>resolve({status:res.statusCode,ms:performance.now()-start,stage:res.headers['x-starter-tunnel-stage']}))
+      })
+      request.on('error',reject)
     })
-    request.on('error',reject)
-  })
-  const occupy=async p=>{
-    await p.evaluate(async()=>{
-      const u=new URL(document.querySelector('details').dataset.ws,location.origin)
-      u.protocol='wss:'
-      window.held=[]
-      for(let i=0;i<6;i++){
-        const ws=new WebSocket(u)
-        window.held.push(ws)
-        await new Promise((resolve,reject)=>{
-          ws.onopen=()=>ws.send('容量')
-          ws.onmessage=event=>event.data.endsWith(' · 容量')?resolve():reject(new Error('echo'))
-          ws.onerror=()=>reject(new Error('open'))
-        })
-      }
+    const occupy=async p=>{
+      await p.evaluate(async()=>{
+        const u=new URL(document.querySelector('details').dataset.ws,location.origin)
+        u.protocol='wss:'
+        window.held=[]
+        for(let i=0;i<6;i++){
+          const ws=new WebSocket(u)
+          window.held.push(ws)
+          await new Promise((resolve,reject)=>{
+            ws.onopen=()=>ws.send('容量')
+            ws.onmessage=event=>event.data.endsWith(' · 容量')?resolve():reject(new Error('echo'))
+            ws.onerror=()=>reject(new Error('open'))
+          })
+        }
+      })
+    }
+    await occupy(copy)
+    const [fullA,freeB]=await Promise.all([probe(a),probe(b)])
+    stage=fullA.stage==='edge_admission'?'edge-admission':'unexpected-admission'
+    assert.equal(fullA.status,429)
+    assert.equal(fullA.stage,'edge_admission')
+    assert.ok(fullA.ms>=1800 && fullA.ms<3500)
+    assert.equal(freeB.status,200)
+    await occupy(second)
+    stage='global-admission'
+    const waiting=await Promise.all(Array.from({length:17},(_,i)=>probe(pages[i%2])))
+    assert.ok(waiting.every(r=>r.status===429 && r.stage==='global_admission' && r.ms<3500))
+    assert.equal(waiting.filter(r=>r.ms>=1800).length,16)
+    assert.equal(waiting.filter(r=>r.ms<1000).length,1)
+    for(const p of [copy,second]){
+      await p.evaluate(()=>window.held.forEach(ws=>ws.close()))
+      await p.waitForFunction(()=>window.held.every(ws=>ws.readyState===3))
+    }
+    assert.equal((await probe(a)).status,200)
+    stage='slow-upload'
+    const uploadURL=new URL('/upload'+new URL(a.url()).search,origin)
+    const csrf=await a.locator('[name=csrf]').first().inputValue()
+    const headers={...options.headers,Origin:origin,'X-Issues-CSRF':csrf}
+    const over=await new Promise((resolve,reject)=>{
+      const req=https.request(uploadURL,{...options,method:'POST',headers:{...headers,'Content-Length':32*1024*1024+1},signal:AbortSignal.timeout(5000)},res=>{
+        res.resume()
+        resolve(res.statusCode)
+      })
+      req.on('error',reject)
+      req.flushHeaders()
     })
-  }
-  await occupy(copy)
-  const [fullA,freeB]=await Promise.all([probe(a),probe(b)])
-  stage=fullA.stage==='edge_admission'?'edge-admission':'unexpected-admission'
-  assert.equal(fullA.status,429)
-  assert.equal(fullA.stage,'edge_admission')
-  assert.ok(fullA.ms>=1800 && fullA.ms<3500)
-  assert.equal(freeB.status,200)
-  await occupy(second)
-  stage='global-admission'
-  const waiting=await Promise.all(Array.from({length:17},(_,i)=>probe(pages[i%2])))
-  assert.ok(waiting.every(r=>r.status===429 && r.stage==='global_admission' && r.ms<3500))
-  assert.equal(waiting.filter(r=>r.ms>=1800).length,16)
-  assert.equal(waiting.filter(r=>r.ms<1000).length,1)
-  for(const p of [copy,second]){
-    await p.evaluate(()=>window.held.forEach(ws=>ws.close()))
-    await p.waitForFunction(()=>window.held.every(ws=>ws.readyState===3))
-  }
-  assert.equal((await probe(a)).status,200)
-  stage='slow-upload'
-  const uploadURL=new URL('/upload'+new URL(a.url()).search,origin)
-  const csrf=await a.locator('[name=csrf]').first().inputValue()
-  const headers={...options.headers,Origin:origin,'X-Issues-CSRF':csrf}
-  const over=await new Promise((resolve,reject)=>{
-    const req=https.request(uploadURL,{...options,method:'POST',headers:{...headers,'Content-Length':32*1024*1024+1},signal:AbortSignal.timeout(5000)},res=>{
-      res.resume()
-      resolve(res.statusCode)
-    })
-    req.on('error',reject)
-    req.flushHeaders()
-  })
-  assert.equal(over,413)
-  const slow=https.request(uploadURL,{...options,method:'POST',headers:{...headers,Expect:'100-continue','Content-Length':32*1024*1024},signal:AbortSignal.timeout(8000)})
-  try{
-    await new Promise((resolve,reject)=>{
-      slow.once('error',reject)
-      slow.once('continue',resolve)
-      slow.flushHeaders()
-    })
-    slow.write(Buffer.from('partial'))
-    assert.equal((await probe(b)).status,200)
-    await second.waitForFunction(n=>window.proof.received>n,await second.evaluate(()=>window.proof.received))
-  }finally{
-    const closed=new Promise(resolve=>slow.once('close',resolve))
-    slow.destroy()
-    await closed
+    assert.equal(over,413)
+    const slow=https.request(uploadURL,{...options,method:'POST',headers:{...headers,Expect:'100-continue','Content-Length':32*1024*1024},signal:AbortSignal.timeout(8000)})
+    try{
+      await new Promise((resolve,reject)=>{
+        slow.once('error',reject)
+        slow.once('continue',resolve)
+        slow.flushHeaders()
+      })
+      slow.write(Buffer.from('partial'))
+      assert.equal((await probe(b)).status,200)
+      await second.waitForFunction(n=>window.proof.received>n,await second.evaluate(()=>window.proof.received))
+    }finally{
+      const closed=new Promise(resolve=>slow.once('close',resolve))
+      slow.destroy()
+      await closed
+    }
   }
   stage='transfer'
   const transfer=async(p,index)=> {
@@ -318,8 +323,19 @@ try {
   await second.waitForFunction(n=>window.proof.received>n&&window.proof.socket.readyState===1,last)
   assert.equal(foreign,false)
 } catch (error) {
-  console.error(stage,error.name,typeof error.actual==='number'?error.actual:'')
-  process.exitCode=1
+  const category=error instanceof assert.AssertionError?'assertion':error.name==='TimeoutError'?'timeout':'browser'
+  const status=typeof error.actual==='number' && error.actual>=100 && error.actual<=599?error.actual:null
+  throw new Error([stage,category,status].filter(Boolean).join(' '),{cause:error})
 } finally {
   await browser?.close()
+}
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    await sharedJourney(JSON.parse(readFileSync(0, 'utf8')))
+  } catch (error) {
+    console.error(error.message)
+    process.exitCode=1
+  }
 }

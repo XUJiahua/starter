@@ -24,7 +24,7 @@ export class TunnelBrowser {
  attribution=[]
  privateFailures=[]
  static async connect(target,chromium,evidence){
-  if(target.mode!=='test'||target.state!=='ready'||target.targetKind!=='tunnel-topology'||!['tunnel/v1','tunnel-local/v1'].includes(target.dataset?.fixtureVersion))fail('fresh owned tunnel test Dataset required')
+  if(target.mode!=='test'||target.state!=='ready'||target.targetKind!=='tunnel-topology'||!['tunnel/v1','tunnel-local/v1','tunnel-shared/v1'].includes(target.dataset?.fixtureVersion))fail('fresh owned tunnel test Dataset required')
   const manager=new Environment(),d=await manager.select(target.instanceId)
   for(const key of ['instanceId','allocationId','managerId','task','runId'])assert.equal(d[key],target[key])
   assert.equal(d.source.sourceHash,target.source.sourceHash);assert.equal(d.build.buildId,target.build.buildId)

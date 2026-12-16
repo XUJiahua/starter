@@ -253,7 +253,15 @@ func main() {
 	binary.Close()
 	a.build = fmt.Sprintf("%x", hash.Sum(nil))
 	a.issues = []issue{{1, 1, a.caption + " · 核对接入", false}}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	addr := "127.0.0.1:0"
+	if ip := os.Getenv("ISSUES_PRIVATE_IP"); ip != "" {
+		parsed := net.ParseIP(ip)
+		if parsed == nil || parsed.To4() == nil || !parsed.IsPrivate() || parsed.String() != ip {
+			os.Exit(2)
+		}
+		addr = net.JoinHostPort(ip, "8082")
+	}
+	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		os.Exit(1)
 	}

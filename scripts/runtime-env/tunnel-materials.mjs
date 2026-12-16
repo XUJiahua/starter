@@ -71,7 +71,7 @@ export class TunnelMaterials {
  async plan(component,environment){
   const bindings=[{type:'bind',source:this.directory(component),target:'/fixture',rw:false}]
   if(component==='browser')bindings.push({type:'bind',source:this.d.tunnel.publicAPT.directory,target:'/public-apt',rw:false})
-  const binaries=component==='browser'||component==='idp'||component==='front'||component.startsWith('edge-tls-')||component.startsWith('echo-')?['tunnel-fixture']:component.startsWith('agent-')?['starteredge','tunnel-fixture']:component.startsWith('pg-')?['starterctl','tunnel-fixture']:['starterd','tunnel-fixture']
+  const binaries=component.startsWith('issues-')?['tunnel-issues']:component==='browser'||component==='idp'||component==='front'||component.startsWith('edge-tls-')||component.startsWith('echo-')?['tunnel-fixture']:component.startsWith('agent-')?['starteredge','tunnel-fixture']:component.startsWith('pg-')?['starterctl','tunnel-fixture']:['starterd','tunnel-fixture']
   if(component==='starter-control')binaries.push('starteredge','starteredge-artifact.json')
   for(const name of binaries)bindings.push({type:'bind',source:join((this.d.tunnel.componentBuilds?.[component]||this.d.tunnel.fixtureBuild||this.d.build).releaseDirectory,name),target:'/release/'+name,rw:false})
   if(component==='idp')bindings.push({type:'bind',source:join(this.directory(component),'realm.json'),target:'/opt/keycloak/data/import/realm.json',rw:false})

@@ -45,6 +45,7 @@ export async function startTunnel(manager,d,request){
  // One spare website for local human previews only. Derive the certificate,
  // network aliases, front and control allowlists from the same finite set.
  if(!oidc&&d.mode==='preview')origins.demo='https://demo.tunnel.test:8443'
+ if(profile.shared)origins.shared='https://issues.tunnel.test:8443'
  const hosts=Object.values(origins).filter(value=>value!==origins.idp).map(value=>new URL(value).host)
  const hostNames=hosts.map(value=>value.split(':')[0])
  d.targetKind='tunnel-topology';d.tunnel={format:'starter-tunnel-topology/v1',runtimeOwner:owner,authentication:profile.authentication,phase:'source',networks:[],containers:[],origins,cleanup:[]};await manager.save(d)
@@ -113,6 +114,25 @@ export async function startTunnel(manager,d,request){
    const person=people[name],result=JSON.parse(await resources.exec(ref,['/release/tunnel-fixture','-identity-stdin'],{environment:{STARTER_DATABASE_DSN:ownerDSN,FIXTURE_OPERATOR_PASSWORD:config.fixtureOperators[key].password,FIXTURE_PERSONA_PASSWORD:person.password},input:JSON.stringify({mode:'identity',identity:{action:'local-persona',component:key,name}})}))
    if(!/^gva:[a-f0-9-]{36}$/.test(result.subject))fail('local fixture persona identity missing')
    config.subjects[key][name]=result.subject
+  }
+  if(profile.shared&&key==='control'){
+   // Obtain real site IDs and use the existing offline plan/apply boundary
+   // before the controller starts. The target credentials never enter PG.
+   const sites=JSON.parse(await resources.exec(ref,['/release/tunnel-fixture','-identity-stdin'],{environment:{STARTER_DATABASE_DSN:ownerDSN,FIXTURE_PERSONA_PASSWORD:people.alice.password},input:JSON.stringify({mode:'identity',identity:{component:'control',action:'shared-sites'}})}))
+   const routes=['alpha','beta'].map((tenant,i)=>({tenant,siteId:sites[tenant],targetURL:'http://issues-'+(i?'b':'a')+'.internal:8082'}))
+   const {adapter,sha256,scriptSHA256}=b.manifest.sharedExample
+   config.sharedEntry={id:uuid(),publicHost:new URL(origins.shared).host,shared:{adapter,build:sha256,scriptSHA256,routes}}
+   const path='/tmp/shared-entries.json',environment={STARTER_DATABASE_DSN:ownerDSN}
+   await resources.exec(ref,['sh','-ec','umask 077; set -C; cat > /tmp/shared-entries.json'],{input:JSON.stringify({consoleURL:origins.control,entries:[...entries,config.sharedEntry],mappings:[]})})
+   const plan=JSON.parse(await resources.exec(ref,['/release/starterctl','tunnel-entry-plan','-plan',path],{environment}))
+   await resources.exec(ref,['/release/starterctl','tunnel-entry-apply','-plan',path,'-plan-sha256',plan.sha256,'-ack-stopped'],{environment})
+   await resources.exec(ref,['rm',path])
+   config.sharedEntryDigests=plan.sharedEntryDigests
+   config.issues={}
+   for(const name of ['a','b']){
+    const target=config.issues[name]={reader:random(),writer:random(),caption:name==='a'?'甲站':'乙站'}
+    for(const role of ['reader','writer'])materials.secret('issues-'+name+':'+role,'issues-'+name,target[role])
+   }
   }
   await write(join(privateRoot,'config.json'),config)
  }
@@ -197,7 +217,7 @@ exec setpriv --reuid=${owner.uid} --regid=${owner.gid} --clear-groups --bounding
   if(oidc)await materials.config('starter-'+key,'oidc.json','config:oidc-'+key,{'provider-secret-key-env':'STARTER_PROVIDER_SECRET_KEY','session-key-env':'STARTER_SESSION_KEY',ssrf:policy})
   if(key==='control'){
    Object.assign(env,{STARTER_TUNNEL_CONFIG:'/fixture/tunnel.json'})
-   await materials.config('starter-control','tunnel.json','config:control',{enabled:true,consoleURL:origins.control,applicationHosts:hosts.filter(host=>host!==new URL(origins.control).host),upstreamCAFile:'/fixture/upstream-ca.crt',agentBundleDirectory:'/release'})
+   await materials.config('starter-control','tunnel.json','config:control',{enabled:true,consoleURL:origins.control,...(profile.shared?{sharedEntryDigests:config.sharedEntryDigests}:{}),applicationHosts:hosts.filter(host=>host!==new URL(origins.control).host),upstreamCAFile:'/fixture/upstream-ca.crt',agentBundleDirectory:'/release'})
   }
   const environmentResources={STARTER_DATABASE_DSN:'db-app:'+key}
   for(const name of ['STARTER_OBSERVE_TOKEN',...(oidc?['STARTER_PROVIDER_SECRET_KEY','STARTER_SESSION_KEY']:[])]){const id='runtime:'+key+':'+name;materials.secret(id,'starter-'+key,env[name]);environmentResources[name]=id}
@@ -228,7 +248,15 @@ exec setpriv --reuid=${owner.uid} --regid=${owner.gid} --clear-groups --bounding
   await resources.container('edge-tls-'+key,{image:images.postgres.reference,network:networks['edge-'+key],offset:9,aliases:['app-'+key+'.internal'],args:[...common('edge-tls-'+key),...noAnonymousPGVolume,'--memory=64m','--entrypoint','/release/tunnel-fixture'],command:['/fixture/front.json']})
   await materials.config('echo-'+key,'echo.json','config:echo-'+key,{mode:'echo',listen:resources.ip(networks['edge-'+key],6)+':8081',names:[key]})
   await resources.container('echo-'+key,{image:images.postgres.reference,network:networks['edge-'+key],offset:6,aliases:['echo-'+key+'.internal'],args:[...common('echo-'+key),...noAnonymousPGVolume,'--memory=64m','--entrypoint','/release/tunnel-fixture'],command:['/fixture/echo.json']})
-  await materials.config('agent-'+key,'edge.json','config:agent-'+key,{controlURL:origins.control,caFile:'/fixture/tls/ca.crt',credentialFile:'/agent-state/credential.json',rules:[{cidr:networks['edge-'+key].subnet,host:'app-'+key+'.internal',ports:[8444]},{cidr:networks['edge-'+key].subnet,host:'echo-'+key+'.internal',ports:[8081]}]})
+  const rules=[{cidr:networks['edge-'+key].subnet,host:'app-'+key+'.internal',ports:[8444]},{cidr:networks['edge-'+key].subnet,host:'echo-'+key+'.internal',ports:[8081]}]
+  if(profile.shared){
+   const component='issues-'+key,network=networks['edge-'+key],target=config.issues[key]
+   const environment={ISSUES_PRIVATE_IP:resources.ip(network,8),ISSUES_TENANT:key==='a'?'alpha':'beta',ISSUES_CAPTION:target.caption,ISSUES_ORIGIN:origins.shared,ISSUES_WRITER:target.writer,ISSUES_READER:target.reader}
+   const environmentResources={ISSUES_WRITER:component+':writer',ISSUES_READER:component+':reader'}
+   await resources.container(component,{image:images.postgres.reference,network,offset:8,aliases:[component+'.internal'],environment,environmentResources,args:[...common(component),...noAnonymousPGVolume,'--memory=128m','--entrypoint','/release/tunnel-issues']})
+   rules.push({cidr:network.subnet,host:component+'.internal',ports:[8082]})
+  }
+  await materials.config('agent-'+key,'edge.json','config:agent-'+key,{controlURL:origins.control,caFile:'/fixture/tls/ca.crt',credentialFile:'/agent-state/credential.json',rules})
   const agent=await resources.container('agent-'+key,{image:images.postgres.reference,network:networks['edge-'+key],offset:5,args:[...common('agent-'+key),...noAnonymousPGVolume,'--memory=128m','--entrypoint','sh'],command:['-c','trap "exit 0" TERM INT; while [ ! -e /tmp/start-agent ]; do sleep .1; done; exec /release/starteredge run -config /fixture/edge.json']})
   await resources.connect(agent,networks['egress-'+key],5)
  }
