@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -87,6 +88,31 @@ func value(r *http.Request, name string) string {
 	return c.Value
 }
 func equal(a, b string) bool { return a != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
+
+// Only validate submitted fields here. Missing values still go through the
+// existing CSRF, credential and business checks. Routing stays in the URL.
+func validFormFields(path string, form url.Values) bool {
+	var allowed []string
+	switch path {
+	case "/relay":
+		allowed = []string{"csrf", "password"}
+	case "/issues":
+		allowed = []string{"csrf", "title"}
+	case "/status", "/delete":
+		allowed = []string{"csrf", "id", "version"}
+	case "/logout":
+		allowed = []string{"csrf"}
+	default:
+		return false
+	}
+	for name, values := range form {
+		if len(values) != 1 || !slices.Contains(allowed, name) {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Issues-Build", a.build)
@@ -110,6 +136,10 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 8192)
 		if r.Header.Get("Origin") != a.origin || r.ParseForm() != nil {
 			w.WriteHeader(403)
+			return
+		}
+		if !validFormFields(r.URL.Path, r.PostForm) {
+			a.rejectForm(w, l, http.StatusBadRequest, "表单字段无效或重复，请返回后重新填写。")
 			return
 		}
 	}

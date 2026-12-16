@@ -193,6 +193,21 @@ async function fillSharedPages(h, original) {
  }
 }
 
+// Observe execution and parsing immediately, before a later workload assertion
+// can obscure the first failure. Let the caller release held uploads while
+// joining a still-running command if the workload fails first.
+export async function withSharedSlowReader(command, workload) {
+ const reader=command.then(raw=>JSON.parse(raw))
+ const work=Promise.resolve().then(()=>workload(reader))
+ try {
+  return await Promise.all([reader,work])
+ } catch (first) {
+  // If the reader failed first, the workload may still be using the pages.
+  await Promise.allSettled([work])
+  throw first
+ }
+}
+
 // Use the same manager process fences, PID1 samples and nearest-rank calculation.
 // The gateway batch reads the previous 1 KiB attachment during replacement.
 // The absolute gateway threshold is also enforced, so the direct echo baseline
@@ -251,32 +266,34 @@ export async function sharedCapacity(h, a, b, consumers) {
   const q=new URL(a.url()).searchParams
   const input=JSON.stringify({mode:'slow-client',targets:[publicPeer.ipv4+':8443'],hosts:['issues.tunnel.test'],cookie:cookie.name+'='+cookie.value,probeId:h.d.allocationId,pageContext:q.get('ctx'),deployment:q.get('deployment')})
   await h.checkpoint('shared slow reader and two streamed uploads')
-  slow=h.resources.exec(ref('browser'),['/release/tunnel-fixture','-request-stdin'],{input}).then(raw=>JSON.parse(raw),()=>null)
-  // The old file is pinned by the reader across the atomic replacement.
-  await wait(1000)
-  uploads=Promise.all([transfer(a,size,true),transfer(b,size,true)]).then(rows=>({rows}),error=>({error}))
-  for(const page of [a,b])await page.waitForFunction(()=>typeof window.completeUpload==='function')
-  const direct=JSON.parse(await h.resources.exec(ref('agent-b'),['/release/tunnel-fixture','-request-stdin'],{input:JSON.stringify({mode:'measure',targets:[h.resources.ip(network('edge-b'),6)+':8081']})}))
-  const gateway=await gatewaySamples(b,true)
-  requireSamples(direct);requireSamples(gateway)
-  const directP95=percentile(direct.samples.map(r=>r.milliseconds)),gatewayP95=percentile(gateway.samples.map(r=>r.milliseconds)),addedP95=gatewayP95-directP95
-  await write(join(h.evidence,'tunnel-capacity-latency.json'),{source:h.d.source,buildId:h.d.build.buildId,direct,gateway,directP95,gatewayP95,addedP95,method:'shared private download versus same-edge direct echo, identical 1 KiB payload, 20 warmups then 200 samples, nearest rank. Also require absolute gateway p95 <=100ms.'})
-  assert.ok(gatewayP95<=100 && addedP95<=100)
-  await Promise.all([a,b].map(page=>page.evaluate(()=>window.completeUpload())))
-  const finished=await uploads
-  if(finished.error)throw finished.error
-  finished.rows.forEach(row=>checkUpload(row,size))
-  await h.checkpoint('shared slow reader release')
-  assert.equal(await fileCount(),2)
-  const progress=()=>Promise.all(consumers.map(p=>p.evaluate(()=>({ws:window.proof.echoes,sse:window.proof.received,open:window.proof.socket.readyState===1&&window.proof.events.readyState===1}))))
-  let previous=await progress()
-  const finishedSlow=slow.then(()=>true)
-  while(!await Promise.race([finishedSlow,wait(5000).then(()=>false)])){
-   const current=await progress()
-   current.forEach((row,i)=>assert.ok(row.open && row.ws>previous[i].ws && row.sse>previous[i].sse))
-   previous=current
-  }
-  const read=await slow
+  slow=h.resources.exec(ref('browser'),['/release/tunnel-fixture','-request-stdin'],{input})
+  const [read,{gatewayP95,addedP95}]=await withSharedSlowReader(slow,async reader=>{
+   // The old file is pinned by the reader across the atomic replacement.
+   await wait(1000)
+   uploads=Promise.all([transfer(a,size,true),transfer(b,size,true)]).then(rows=>({rows}),error=>({error}))
+   for(const page of [a,b])await page.waitForFunction(()=>typeof window.completeUpload==='function')
+   const direct=JSON.parse(await h.resources.exec(ref('agent-b'),['/release/tunnel-fixture','-request-stdin'],{input:JSON.stringify({mode:'measure',targets:[h.resources.ip(network('edge-b'),6)+':8081']})}))
+   const gateway=await gatewaySamples(b,true)
+   requireSamples(direct);requireSamples(gateway)
+   const directP95=percentile(direct.samples.map(r=>r.milliseconds)),gatewayP95=percentile(gateway.samples.map(r=>r.milliseconds)),addedP95=gatewayP95-directP95
+   await write(join(h.evidence,'tunnel-capacity-latency.json'),{source:h.d.source,buildId:h.d.build.buildId,direct,gateway,directP95,gatewayP95,addedP95,method:'shared private download versus same-edge direct echo, identical 1 KiB payload, 20 warmups then 200 samples, nearest rank. Also require absolute gateway p95 <=100ms.'})
+   assert.ok(gatewayP95<=100 && addedP95<=100)
+   await Promise.all([a,b].map(page=>page.evaluate(()=>window.completeUpload())))
+   const finished=await uploads
+   if(finished.error)throw finished.error
+   finished.rows.forEach(row=>checkUpload(row,size))
+   await h.checkpoint('shared slow reader release')
+   assert.equal(await fileCount(),2)
+   const progress=()=>Promise.all(consumers.map(p=>p.evaluate(()=>({ws:window.proof.echoes,sse:window.proof.received,open:window.proof.socket.readyState===1&&window.proof.events.readyState===1}))))
+   let previous=await progress()
+   const finishedSlow=reader.then(()=>true)
+   while(!await Promise.race([finishedSlow,wait(5000).then(()=>false)])){
+    const current=await progress()
+    current.forEach((row,i)=>assert.ok(row.open && row.ws>previous[i].ws && row.sse>previous[i].sse))
+    previous=current
+   }
+   return {gatewayP95,addedP95}
+  })
   assert.ok(read && read.status===200 && read.verifiedTLS && read.readBytes===1024 && read.milliseconds>=60000 && read.receiveBufferEffectiveBytes>0 && read.receiveBufferEffectiveBytes<=65536)
   const start=Date.now()
   while(await fileCount()!==1){assert.ok(Date.now()-start<10000);await wait(100)}

@@ -22,7 +22,7 @@ KC、SSO、受限 HTTP 与 OTP，P7 综合收口。
 - AC47 显式 URL、表单、导航、静态与私有文件、relay/callback 调用。
 - AC48 WS、SSE、流式上传下载及摘要与撤权。
 - AC49 复测断线、取消、容量、慢请求、CPU/RSS/p95，保留原限额。
-- AC50 独立站点、HTTPS、身份过滤与原 11+9。
+- AC50 独立站点、HTTPS、身份过滤与原 11+9，另计共享 1 例。
 
 ## 权限与数据
 
@@ -45,7 +45,8 @@ P1 未冻结共享预算。初拟 32 页、每来源 4 页、300 秒且不超来
 生产 canonical。执行 `(cd server && go test -race ./internal/starter/tunnel ./internal/starter/migrate ./cmd/starterctl)`、
 `git diff --check`、示例测试及受影响 Node 检查。涉及运行时和 schema，固定最终 SHA 后
 以独占 STARTER_TEST_POSTGRES_DSN 执行 `bash scripts/verify.sh`、PG restore、原生专项、
-`node scripts/test-e2e.mjs --suite tunnel --artifact ...` 和 tunnel-oidc、完整 CI 与 starter-gate。
+同制品的 tunnel、tunnel-shared、tunnel-oidc、完整 CI 与 starter-gate。
+[验收矩阵 I.2–I.3](012-ACCEPTANCE.md) 列出开发、发布拓扑及逐套收据命令。
 仅用专属临时数据库与生命周期，未执行项不得视为通过。
 
 开发反馈：第一轮目录回归发现已停用入口由 Forbidden 变 NotFound，已恢复并单跑
@@ -181,7 +182,7 @@ release 闭包硬校验，许可单测 6 通过。旧结果不代表新 HEAD。
 133152768B，最多 81 goroutine；200 次私有下载 p95 15.7ms，直达 0.155ms。
 沿用原容器 CPU、内存、PID 限额。32 页是 P4 受审示例上限，单页 jar 名称仅四个，
 本地登录稳定持有两个，8 条/8 KiB 为拒绝上限，未按虚构 Cookie 填充。
-独立站点、原冷启动和 KC 仍各自执行专门套件。
+独立站点、原冷启动和 KC 仍须分别按对应套件验证。
 
 收口新增原生表单错误后经 GET 返回当前页、主动检查当前部署的 API 与 WS/SSE
 并关闭。真实 Chromium 错口令、旧版本删除冲突和返回后列表、按钮交互用时
@@ -191,3 +192,45 @@ tunnel 26.832s、runtime 17.577s 通过，已核容器销毁。额外 HTTP 准�
 及零业务拨号。发布拓扑不插入计数器。测试身份结果不代替真实登录链。
 CI、原生、恢复和全量本地只认最后冻结的 HEAD。环境预检曾把独立 restore
 命令误作 browser suite，零用例；按实际三个 suite 预检与签名依赖准备通过。
+
+## PR #61 限定维护（起点 80287c7ad359556e0e9d353ac5fe67fd175856f9）
+
+沿用 #60 堆叠与上列 integrationBase。本次只做开发自检。原 worker 两次被平台
+网络安全风险检查中止，保留事实，不读取旧会话或重试被拦截工作。其余 P4–P7 暂停。
+共享页面会话、Cookie、授权、身份、租户及网关信任边界的独立审阅发现仍开放。
+不操作 HTTP18280、其他人工/P1 资源或任何预览，不复建 review802。
+
+1. M1 示例原生 POST 按动作白名单拒绝未知与重复字段，无副作用；正常登录、
+   新增、读取、状态、删除、退出及 CSRF 拒绝保持原合同。
+2. M2 共享慢读命令失败或解析失败须保留原错误，后续观察失败不得覆盖；
+   用本地合成失败核对错误对象及完成顺序，不改变真实负载、限时或阈值。
+3. M3 对照 suite 注册、spec 和 CI 接线校准命令与分母，分列开发、发布拓扑和
+   最终门禁，保留历史失败及 unknown。
+
+沿用上表权限矩阵，未登录者可提交登录、读者只读、写者仍需原 CSRF 与适用版本；
+operator、维护者、来源用户无变化。无 schema、迁移或授权变化。计划仅执行
+`(cd examples/tunnel-issues && GOPROXY=off go test -count=1 ./...)`、
+`node --check scripts/runtime-env/tunnel-capacity.mjs`、
+`node --test scripts/tunnel-capacity.test.mjs`、本地文档链接/分母核对与
+`git diff --check`。运行时与验证行为变更仍需完整最终验收，本次按用户限定
+不做构建、发布拓扑、full verify、专项或 CI，不推送或合并。
+
+### 限定维护结果
+
+- M1 开发回归。改前 `(cd examples/tunnel-issues && GOPROXY=off go test -count=1 -run '^TestNativeForm' ./...)`
+  退出 1，重复 csrf 在登录、新增、状态和删除得到 303，退出得到 200。
+  改后上述示例全包命令退出 0（Go 1.27.2），五个动作的未知字段、重复字段及
+  正常登录至退出、错误 CSRF 和过期版本已用 httptest 核对。gofmt 检查无输出。
+- M2 开发回归。上述 Node 24.22.0 语法检查和单测均退出 0，合成测试 5/5。
+  命令与解析失败由原异常向上传递，核对双方先后失败、单方失败和正常值。
+  未改变 60 秒慢读、双 32 MiB、采样与预算。本次没有实测负载或浏览器体验。
+- M3 本地 Python 静态核对两文档 14 个相对链接、AC01–78 唯一有序、注册表、
+  spec 展开分母及 CI job/制品/收据命令均通过，`git diff --check` 退出 0。
+  正式发布拓扑本次执行 tunnel 0/11、tunnel-shared 0/1、tunnel-oidc 0/9，
+  21 例全部未覆盖。独立 grants、restore、PG、原生、完整本地与 CI 门禁、
+  starter-gate 和本增量独立审阅均未执行，无新 CI 链接。
+
+上文 TestSharedBrowser 为开发测试，需显式 STARTER_SHARED_BROWSER=1。
+1fa1fd17 和 44ee45a8 的各 1/1 仅属于各自发布制品的共享套件，不能证明当前
+增量或修复后的慢读错误路径已在发布拓扑通过。保留准备失败、超时及未确认原因
+（unknown），不从后续通过反推原因。共享 OIDC、受限网络与最终验收仍未证。
