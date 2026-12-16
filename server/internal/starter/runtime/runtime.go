@@ -14,6 +14,8 @@ import (
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/routecontract"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/runtimehttp"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel"
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentartifact"
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/webui"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -83,6 +85,9 @@ func (a *Application) Close(ctx context.Context) error {
 
 func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Application, error) {
 	if cfg.Starter.Tunnel.Enabled {
+		if cfg.Starter.Tunnel.AgentCatalogFile != "" && cfg.Starter.Tunnel.AgentBundleDirectory != "" {
+			return nil, fmt.Errorf("tunnel agent catalogue and single bundle are mutually exclusive")
+		}
 		if !cfg.Starter.Projects || cfg.System.RouterPrefix != "/api" || (cfg.Starter.Auth.EffectiveMode() != "local" && cfg.Starter.OIDC.PublicBaseURL != cfg.Starter.Tunnel.ConsoleURL+"/api") {
 			return nil, fmt.Errorf("tunnel requires projects, /api and matching control OIDC public base")
 		}
@@ -119,8 +124,22 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 	}
 	r.identity = &applicationIdentity{auth: auth, admin: admin, providers: providerService}
 	if cfg.Starter.Tunnel.Enabled {
+		var bundle *agentartifact.Bundle
+		var catalog *agentartifact.Catalog
+		if cfg.Starter.Tunnel.AgentCatalogFile != "" {
+			catalog, e = agentartifact.LoadCatalogFile(cfg.Starter.Tunnel.AgentCatalogFile)
+			if e != nil {
+				return nil, fmt.Errorf("approved tunnel agent catalogue unavailable")
+			}
+		}
+		if cfg.Starter.Tunnel.AgentBundleDirectory != "" {
+			bundle, e = agentartifact.Load(cfg.Starter.Tunnel.AgentBundleDirectory, agentmeta.Current())
+			if e != nil {
+				return nil, fmt.Errorf("approved tunnel agent artifact unavailable")
+			}
+		}
 		boundary := newGatewayAuthentication(auth)
-		r.Tunnel, e = tunnel.NewModule(context.Background(), db, tunnel.ModuleOptions{Observe: func(event tunnel.ModuleEvent) {
+		r.Tunnel, e = tunnel.NewModule(context.Background(), db, tunnel.ModuleOptions{Build: agentmeta.Current(), AgentBundle: bundle, AgentCatalog: catalog, Observe: func(event tunnel.ModuleEvent) {
 			if log != nil {
 				log.Info("tunnel_event", zap.Time("at", event.At), zap.String("kind", event.Kind), zap.String("reason", event.Reason), zap.String("agent_id", event.AgentID), zap.Int64("generation", event.Generation), zap.Uint64("connection", event.Connection), zap.String("request_id", event.RequestID), zap.String("proxy_error_class", event.ProxyErrorClass), zap.String("request_context", event.RequestContextState), zap.String("root_context", event.RootContextState), zap.String("lease_state", event.LeaseState), zap.String("lease_reason", event.LeaseReason), zap.String("transport_operation", event.TransportOperation), zap.String("session_context", event.SessionContextState), zap.String("stream_context", event.StreamContextState), zap.String("connection_error_class", event.ConnectionErrorClass), zap.String("authorization_context", event.ContextState), zap.Float64("reference_ms", event.Authorization.ReferenceMS), zap.Float64("verification_ms", event.Authorization.VerificationMS), zap.Float64("decision_ms", event.Authorization.DecisionMS), zap.Int("provider_status", event.ProviderStatus), zap.Uint32("provider_protocol_code", event.ProviderProtocolCode), zap.String("provider_protocol", event.ProviderProtocol), zap.Bool("provider_reused", event.ProviderReused), zap.Bool("provider_idle", event.ProviderIdle), zap.Int32("provider_connections", event.ProviderConnections))
 			}

@@ -32,7 +32,8 @@
   "workers": [
     "leases",
     "sessions",
-    "status"
+    "status",
+    "health"
   ],
   "budget": {
     "edges": 2,

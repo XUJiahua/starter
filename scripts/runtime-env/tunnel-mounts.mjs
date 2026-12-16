@@ -33,6 +33,7 @@ const filePolicies=policies()
 export function componentFilePolicy(component,name,authentication='oidc'){
  if(authentication==='local'&&(component==='idp'||name==='idp-ca.crt'||name==='tls/idp-ca.crt'||name==='oidc.json'))return null
  if(!componentKeys.has(component))return null
+ if(component==='pg-control'&&name==='entry-catalog.json')return 'seed:pg-control:entry-catalog.json'
  if(component.startsWith('pg-')){const key=component.slice(3);if(new RegExp('^'+key+'-(account-[a-z]+|access-(alpha|beta))\\.json$').test(name))return 'seed:'+component+':'+name}
  return filePolicies[component]?.[name]||null
 }
@@ -63,7 +64,7 @@ export class TunnelMounts {
    for(const block of blocks){const cert=new X509Certificate(block);if(cert.ca===id.startsWith('leaf:'))fail('wrong certificate class')}
   }
   if(kind==='source'){
-   const sourcePath={'source:fetch-trusted':'scripts/runtime-env/fetch-trusted.mjs','source:browser-apt-verify':'scripts/runtime-env/browser-apt-verify.cjs'}[id],expected=this.d.build.source.files.find(file=>file.path===sourcePath)
+   const sourcePath={'source:fetch-trusted':'scripts/runtime-env/fetch-trusted.mjs','source:browser-apt-verify':'scripts/runtime-env/browser-apt-verify.cjs'}[id],expected=(this.d.tunnel.fixtureBuild||this.d.build).source.files.find(file=>file.path===sourcePath)
    if(!sourcePath||path!==join(this.d.worktree,sourcePath)||!expected||(s.mode&0o777)!==expected.mode||hash(bytes)!==expected.sha256)fail('browser helper is not pinned source')
   }
   const material={id,owner,kind,path,sha256:hash(bytes),bytes:bytes.length,mode:s.mode&0o777}
@@ -117,20 +118,30 @@ export class TunnelMounts {
   return seen
  }
  async binding(component,binding){
-  const directory=this.directory(component),release=this.d.build.releaseDirectory
+  const build=this.d.tunnel.componentBuilds?.[component]||this.d.tunnel.fixtureBuild||this.d.build,directory=this.directory(component),release=build.releaseDirectory
   const binaries=component==='browser'||component==='idp'||component==='front'||component.startsWith('edge-tls-')||component.startsWith('echo-')?['tunnel-fixture']:component.startsWith('agent-')?['starteredge','tunnel-fixture']:component.startsWith('pg-')?['starterctl','tunnel-fixture']:['starterd','tunnel-fixture']
+  if(component==='starter-control')binaries.push('starteredge','starteredge-artifact.json')
   if(binding.source===directory&&binding.target==='/fixture'&&!binding.rw)return
   if(component==='browser'&&this.d.tunnel?.publicAPT&&binding.source===this.d.tunnel.publicAPT.directory&&binding.target==='/public-apt'&&!binding.rw){const actual=await checkedBrowserAPT(dirname(dirname(this.d.root)));if(!isDeepStrictEqual(actual.files,this.d.tunnel.publicAPT.files))fail('public package provenance changed');for(const name of Object.keys(actual.files)){const bytes=await fs.readFile(join(actual.directory,name));for(const material of this.materials.values())if(privateKinds.has(material.kind)&&hash(bytes)===material.sha256)fail('foreign private material in public package cache');for(const secret of this.secrets.values())if(bytes.includes(Buffer.from(secret.value)))fail('foreign secret in public package cache')}return}
   if(component==='idp'&&binding.source===join(directory,'realm.json')&&binding.target==='/opt/keycloak/data/import/realm.json'&&!binding.rw)return
-  for(const name of binaries)if(binding.source===join(release,name)&&binding.target==='/release/'+name&&!binding.rw){const s=await fs.lstat(binding.source);if(!s.isFile()||s.isSymbolicLink()||hash(await fs.readFile(binding.source))!==this.d.build.manifest.files[name])fail('public executable bytes differ from Build');return}
+  for(const name of binaries)if(binding.source===join(release,name)&&binding.target==='/release/'+name&&!binding.rw){const s=await fs.lstat(binding.source);if(!s.isFile()||s.isSymbolicLink()||hash(await fs.readFile(binding.source))!==build.manifest.files[name])fail('public executable bytes differ from Build');return}
   const mutable=component==='browser'?{source:join(this.d.root,'browser-artifacts'),target:join(this.d.root,'browser-artifacts')}:component.startsWith('agent-')?{source:join(this.d.root,'private/tunnel-data',component),target:'/agent-state'}:component.startsWith('pg-')?{source:join(this.d.root,'private/tunnel-data',component),target:'/var/lib/postgresql/data'}:null
   if(mutable&&binding.source===mutable.source&&binding.target===mutable.target&&binding.rw){const s=await fs.lstat(binding.source);if(!s.isDirectory()||s.isSymbolicLink()||await fs.realpath(binding.source)!==binding.source||s.uid!==process.getuid()||s.mode&0o077)fail('mutable component directory identity drift');return}
   fail('unreviewed component binding source/destination')
  }
  async assert(component,actual){
+  if(actual.State?.Running)fail('mount preflight must precede process start')
+  return this.check(component,actual)
+ }
+ async retained(component,actual,proof){
+  if(proof?.containerId!==actual.Id||proof.component!==component||proof.status!=='passed-before-start'||hash(JSON.stringify(actual.Config.Env))!==proof.environmentSHA256)fail('retained component original proof mismatch')
+  const checked=await this.check(component,actual)
+  if(!isDeepStrictEqual(checked.files,proof.files)||!isDeepStrictEqual(checked.bindings,proof.bindings))fail('retained component material proof changed')
+  return checked
+ }
+ async check(component,actual){
   const plan=this.plans.get(component);if(!plan)fail('component mount preflight plan required')
   const owner=requireFixtureOwner(this.d.tunnel.runtimeOwner);if(actual.Config.User!==fixtureContainerUser(component,owner))fail('component process user differs from trusted owner profile')
-  if(actual.State?.Running)fail('mount preflight must precede process start')
   const mounts=actual.Mounts||[],binds=mounts.filter(m=>m.Type==='bind')
   if(mounts.some(m=>m.Type==='volume')||binds.length!==plan.bindings.length)fail('unexpected/anonymous component mount')
   for(const mount of binds){const expected=plan.bindings.find(b=>b.target===mount.Destination);if(!expected||expected.source!==mount.Source||expected.rw!==mount.RW)fail('actual Docker mount differs from plan');if(inside(this.operatorDirectory,mount.Source)||inside(mount.Source,this.operatorDirectory))fail('operator-private ancestor is mounted');await this.binding(component,expected)}
