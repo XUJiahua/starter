@@ -25,6 +25,14 @@ type realmTransport struct {
 // RealmTransport is restricted to public metadata reads. The deployment pins
 // the sole address instead of using DNS. Policy and safeurl still check that IP.
 func (p Policy) RealmTransport(issuer string, ip netip.Addr, caDER []byte) (http.RoundTripper, error) {
+	tr, err := p.pinnedRealm(issuer, ip, caDER)
+	if err != nil {
+		return nil, err
+	}
+	return &realmTransport{tr, issuer + "/.well-known/openid-configuration", issuer + "/protocol/openid-connect/certs"}, nil
+}
+
+func (p Policy) pinnedRealm(issuer string, ip netip.Addr, caDER []byte) (*http.Transport, error) {
 	if p.Development || p.Validate() != nil || len(issuer) > 512 || !ip.IsValid() || ip.Zone() != "" || ip.Is4In6() || (!ip.IsGlobalUnicast() && !ip.IsLoopback()) {
 		return nil, ErrTarget
 	}
@@ -72,7 +80,7 @@ func (p Policy) RealmTransport(issuer string, ip netip.Addr, caDER []byte) (http
 		}
 		return dial(ctx, network, net.JoinHostPort(ip.String(), port))
 	}
-	return &realmTransport{tr, issuer + "/.well-known/openid-configuration", issuer + "/protocol/openid-connect/certs"}, nil
+	return tr, nil
 }
 
 func (t *realmTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -89,11 +97,15 @@ func (t *realmTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, ErrTarget
 	}
-	resp, err := t.transport.RoundTrip(req)
+	return boundedRoundTrip(t.transport, req)
+}
+
+func boundedRoundTrip(tr *http.Transport, req *http.Request) (*http.Response, error) {
+	resp, err := tr.RoundTrip(req)
 	if err != nil {
 		// net/http detaches dials from request cancellation for possible reuse.
 		// This transport never reuses a connection. Retire any abandoned dial.
-		t.transport.CloseIdleConnections()
+		tr.CloseIdleConnections()
 		return nil, ErrTarget
 	}
 	if resp.ContentLength > maxResponse || resp.Header.Get("Content-Encoding") != "" {
