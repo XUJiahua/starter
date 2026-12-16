@@ -315,7 +315,10 @@ async function continueAgentSetup(h,expect,oldSetup){
  await section.getByRole('button',{name:'指定验证并准入',exact:true}).click()
  const result=await verify;assert.equal(result.status(),200);assert.equal((await result.json()).data.state,'admitted')
  await section.getByText(/当前连接已验证/).waitFor()
- await section.getByRole('button',{name:'查看分层诊断',exact:true}).click();await section.getByText('诊断详情与标识',{exact:true}).click();await section.getByText(/诊断：target_reachable/).waitFor()
+ const wizard=section.getByRole('region',{name:'应用接入向导',exact:true})
+ await wizard.getByRole('button',{name:'查看分层诊断',exact:true}).click()
+ await wizard.getByText('诊断详情与标识',{exact:true}).click()
+ await wizard.getByText(/诊断：target_reachable/).waitFor()
  // A is healthy, but a different enabled app B is now outside the Agent's
  // locally approved port. The complete-set result must point at B, never A.
  const broken=h.sites.a.applications.find(app=>!app.transport)
@@ -339,8 +342,8 @@ async function continueAgentSetup(h,expect,oldSetup){
  // Write or Read; show that exact finite result, not a guessed TCP stage.
  assert.equal(diagnosed.stage,'target_http')
  assert.ok(['target_unreachable','target_http_unavailable'].includes(diagnosed.code))
- await section.getByText('诊断详情与标识',{exact:true}).click()
- await section.getByText(new RegExp('诊断：'+diagnosed.code+' / '+diagnosed.stage)).waitFor()
+ await wizard.getByText('诊断详情与标识',{exact:true}).click()
+ await wizard.getByText(new RegExp('诊断：'+diagnosed.code+' / '+diagnosed.stage)).waitFor()
  // An explicitly authorized disable removes B from the complete enabled set.
  assert.equal((await humanRequest(page,path+'/applications/'+broken.id,'PATCH',{...input,enabled:false,version:changed.body.data.version})).status,200)
  await section.getByRole('button',{name:'刷新接入状态',exact:true}).click()
