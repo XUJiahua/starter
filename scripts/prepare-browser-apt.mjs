@@ -12,8 +12,8 @@ import {inspectOwned,removeOwned,absentInspect} from './runtime-env/containers.m
 import {stateBudget} from './runtime-env/build.mjs'
 import {run,write,uuid,hash,privateRoot,lock,fail,withCleanup,installCancellation} from './runtime-env/core.mjs'
 // The private child stream is never copied into an artifact, even on failure.
-// Two suites x five steps and two packages x three steps.
-const downloads=['release','index','libnss3','libnss3-tools']
+// Two suites x (five steps + one optional named index) and two packages x three steps.
+const downloads=['release','index','index-named','libnss3','libnss3-tools']
 const phases=[...downloads,'signature','index-metadata','index-verify','libnss3-pin','libnss3-tools-pin','libnss3-verify','libnss3-tools-verify']
 function fetchEvents(stdout){
  if(!stdout?.length||stdout.length>8192)return []
@@ -30,7 +30,7 @@ function fetchEvents(stdout){
    event.curlCategory=({0:'ok',6:'dns',7:'connect',22:'http',28:'timeout',35:'tls',60:'certificate',63:'size'})[event.curlExit]??'other'
   }
   events.push(event)
-  if(events.length===16)break
+  if(events.length===18)break
  }
  return events
 }

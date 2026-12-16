@@ -68,11 +68,33 @@ elif command=='curl':
  dest=Path(args[args.index('-o')+1])
  path=Path(str(dest).removesuffix('.partial')).relative_to(next(parent for parent in dest.parents if parent.name=='bundle'))
  print(private,dest.parent.name,file=sys.stderr)
- if path.name=='Packages.xz' and 'download' in fault:
-  if dest.parent.name=='noble-updates':
-   print('404',end='');sys.exit(22)
-  print(private,end='');sys.exit(28)
  data=(cache/path).read_bytes()
+ if path.name in ['Packages.xz','InRelease']:
+  suite=dest.parent.name
+  meta=next(m for m in json.loads((cache/'manifest.json').read_bytes())['metadata'] if m['suite']==suite)
+  prefix=meta['origin']+'/dists/'+suite+'/'
+  url=args[args.index('-o')-1]
+  if path.name=='InRelease':
+   assert url==prefix+'InRelease'
+   phase='release'
+  else:
+   prefix+='main/binary-amd64/'
+   phase='index' if url==prefix+'by-hash/SHA256/'+meta['signedIndex']['sha256'] else 'index-named'
+   if phase=='index-named': assert url==prefix+'Packages.xz'
+   assert args[0]=='-q' and '--location' not in args and '--insecure' not in args
+  with (root/(suite+'.calls')).open('a') as log: print(phase,file=log)
+  if phase=='index' and (fault.startswith('named-') or fault=='download-cleanup' and suite=='noble-updates'):
+   print('404',end='');sys.exit(22)
+  if phase=='index' and fault=='download-cleanup':
+   print(private,end='');sys.exit(28)
+  if phase=='index' and fault.startswith('error-'):
+   _,code,http=fault.split('-')
+   print(http,end='');sys.exit(int(code))
+  if phase=='index-named':
+   if fault=='named-404': print('404',end='');sys.exit(22)
+   if fault=='named-redirect': print('302',end='');sys.exit(0)
+   if fault=='named-hash': data=bytes([data[0]^1])+data[1:]
+   if fault=='named-length': data=data[:-1]
  if (fault=='signature' and path.name=='InRelease' and dest.parent.name=='noble-security') or (fault=='index' and path.name=='Packages.xz' and dest.parent.name=='noble-updates') or (fault=='package' and path.name.endswith('.deb')):
   data=bytes([data[0]^1])+data[1:]
  dest.write_bytes(data)
@@ -86,8 +108,13 @@ async function prepare(t,fault){
  for(const cli of ['flock','git','python3','gpgv','dpkg'])await fs.symlink('/usr/bin/'+cli,join(root,cli))
  for(const cli of ['docker','curl'])await fs.writeFile(join(root,cli),fakeCLI,{mode:0o700})
  const env={...process.env,STARTER_PREVIEW_HOME:root,STARTER_PREVIEW_TASK:'synthetic-apt',TEST_APT_CACHE:cache.directory,TEST_APT_FAULT:fault,PATH:root}
+ if(fault==='named-decode'){
+  // Fail the decoder after the real signed compressed bytes have matched.
+  await fs.writeFile(join(root,'lzma.py'),"def decompress(data):\n raise ValueError('PRIVATE_SECRET')\n")
+  env.PYTHONPATH=root
+ }
  const result=spawnSync(process.execPath,['scripts/prepare-browser-apt.mjs'],{env,encoding:'utf8',timeout:30000})
- assert.equal(result.status,fault?1:0)
+ assert.equal(result.status,!fault||fault==='named-ok'?0:1)
  assert.equal(result.stderr,'')
  assert.doesNotMatch(result.stdout+result.stderr,/PRIVATE_SECRET|invalid\.example|token=secret/)
  const receipt=JSON.parse(result.stdout)
@@ -96,7 +123,8 @@ async function prepare(t,fault){
  assert.equal(receipt.preparedSource,spawnSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).stdout.trim())
  const family=join(root,'public-apt'),attempt=join(family,(await fs.readdir(family)).find(x=>x.startsWith('prepare-')))
  const manifest=JSON.parse(await fs.readFile(join(cache.directory,'manifest.json')))
- return {receipt,attempt,packageSource:manifest.packages.find(x=>x.package.Package==='libnss3').suite.slice(6)}
+ const calls=async source=>(await fs.readFile(join(root,'noble-'+source+'.calls'),'utf8')).trim().split('\n')
+ return {receipt,attempt,calls,packageSource:manifest.packages.find(x=>x.package.Package==='libnss3').suite.slice(6)}
 }
 test('NSS parallel downloads retain both sources and failures independently of cleanup',async t=>{
  const {receipt,attempt}=await prepare(t,'download-cleanup')
@@ -106,8 +134,8 @@ test('NSS parallel downloads retain both sources and failures independently of c
  for(const source of ['updates','security']){
   for(const phase of ['release','index'])assert.match(await fs.readFile(join(attempt,'noble-'+source+'.'+phase+'.download.log'),'utf8'),new RegExp('PRIVATE_SECRET .* noble-'+source))
   const events=receipt.events.filter(x=>x.source===source)
-  assert.deepEqual(events.map(x=>x.phase),['release','signature','index-metadata','index'])
-  assert.deepEqual(events.at(-1),{phase:'index',source,status:'failed',curlExit:source==='updates'?22:28,httpStatus:source==='updates'?404:null,curlCategory:source==='updates'?'http':'timeout'})
+  assert.deepEqual(events.map(x=>x.phase),['release','signature','index-metadata','index',...(source==='updates'?['index-named','index-verify']:[])])
+  assert.deepEqual(events[3],{phase:'index',source,status:'failed',curlExit:source==='updates'?22:28,httpStatus:source==='updates'?404:null,curlCategory:source==='updates'?'http':'timeout'})
  }
 })
 for(const fault of ['signature','index','package','cleanup',''])test('NSS real prepare receipt '+(fault||'success'),async t=>{
@@ -124,5 +152,35 @@ for(const fault of ['signature','index','package','cleanup',''])test('NSS real p
   assert.equal(failed.length,1)
   assert.equal(failed[0].phase,{signature:'signature',index:'index-verify',package:'libnss3-verify'}[fault])
   assert.equal(failed[0].source,fault==='signature'?'security':fault==='index'?'updates':packageSource)
+ }
+})
+
+for(const fault of ['named-ok','named-hash','named-length','named-decode','named-404','named-redirect'])test('NSS signed index addressing '+fault,async t=>{
+ const {receipt,attempt,calls}=await prepare(t,fault)
+ const downloadFailed=['named-404','named-redirect'].includes(fault)
+ assert.equal(receipt.status,fault==='named-ok'?'prepared':'failed')
+ assert.deepEqual(receipt.cleanup,[{status:'removed'}])
+ for(const source of ['updates','security']){
+  assert.deepEqual(await calls(source),['release','index','index-named'])
+  const events=receipt.events.filter(e=>e.source===source)
+  assert.deepEqual(events[3],{phase:'index',source,status:'failed',curlExit:22,httpStatus:404,curlCategory:'http'})
+  assert.deepEqual(events[4],{phase:'index-named',source,status:downloadFailed?'failed':'passed',curlExit:fault==='named-404'?22:0,httpStatus:fault==='named-404'?404:fault==='named-redirect'?302:200,curlCategory:fault==='named-404'?'http':'ok'})
+  for(const phase of ['index','index-named'])assert.match(await fs.readFile(join(attempt,'noble-'+source+'.'+phase+'.download.log'),'utf8'),new RegExp('PRIVATE_SECRET .* noble-'+source))
+  if(downloadFailed)assert.equal(events.length,5)
+  else assert.deepEqual(events[5],{source,phase:'index-verify',status:fault==='named-ok'?'passed':'failed'})
+ }
+ if(fault==='named-ok'){
+  assert.equal(receipt.events.length,18)
+  assert.equal(receipt.events.at(-1).phase,'libnss3-tools-verify')
+ }else assert.equal(receipt.events.some(e=>e.phase.startsWith('libnss3')),false)
+})
+for(const [code,http] of [[22,403],[22,500],[28,404],[6,'000'],[60,'000']])test('NSS no named request after curl '+code+' HTTP '+http,async t=>{
+ const {receipt,calls}=await prepare(t,'error-'+code+'-'+http)
+ for(const source of ['updates','security']){
+  assert.deepEqual(await calls(source),['release','index'])
+  const event=receipt.events.filter(e=>e.source===source).at(-1)
+  assert.equal(event.phase,'index')
+  assert.equal(event.curlExit,code)
+  assert.equal(event.status,'failed')
  }
 })
