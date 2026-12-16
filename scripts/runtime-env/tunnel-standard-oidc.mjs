@@ -1,4 +1,5 @@
 // One browser context, three public HTTPS origins. Keep protocol values out of reports.
+import {clientOutage,keycloakActions} from './tunnel-keycloak-actions.mjs'
 import assert from 'node:assert/strict'
 import {acceptJITPersona} from './tunnel-personas.mjs'
 import {waitForTunnelControlCallback} from './tunnel-login.mjs'
@@ -59,11 +60,10 @@ async function signIn(h,key,page){
 }
 
 export async function standardOIDC(h){
- const log=observe(h.context,h.c)
+ const log=observe(h.context,h.c),pages={}
  try{
   await h.login()
   await h.seedEdges()
-  const pages={}
   for(const key of ['a','b']){
    await h.checkpoint('standard-login-'+key)
    const page=pages[key]=await h.launch(key,false)
@@ -84,4 +84,8 @@ export async function standardOIDC(h){
   assert.equal((await humanRequest(pages.a,projects)).status,200)
   h.steps.push({step:'A local logout and explicit SSO return',passed:true,...log.check(['control','a','b','a'])})
  }finally{log.close()}
+ await clientOutage(h,pages.a,pages.b)
+ await signIn(h,'a',pages.a)
+ assert.equal((await humanRequest(pages.a,projects)).status,200)
+ await keycloakActions(h)
 }

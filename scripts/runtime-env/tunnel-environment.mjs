@@ -77,7 +77,21 @@ export async function startTunnel(manager,d,request){
  const clients=config.clients;for(const key of ['control','a','b'])clients[key]={id:uuid(),clientId:'starter-tunnel-'+key,secret:random(),origin:origins[key],providerId:uuid()}
  for(const [key,client]of Object.entries(clients))materials.secret('oidc-client:'+key,'starter-'+key,client.secret)
  const templates=join(d.worktree,'server/internal/starter/e2e/keycloak'),realmConfig=await json(join(templates,'realm.json')),clientTemplate=(await json(join(templates,'clients.json')))[0]
- Object.assign(realmConfig,{realm,id:realmId,sslRequired:'all',loginTheme:'keycloak.v2',clients:Object.values(clients).map(client=>({...clientTemplate,id:client.id,clientId:client.clientId,secret:client.secret,redirectUris:[client.origin+'/api/starter/auth/oidc/'+client.providerId+'/callback'],webOrigins:[client.origin],protocolMappers:clientTemplate.protocolMappers.map(mapper=>({...mapper,config:{...mapper.config,'included.client.audience':client.clientId}}))})),users:Object.entries(people).map(([name,p])=>({id:p.sub,username:p.username,firstName:'Tunnel',lastName:name,email:name+'@tunnel.invalid',emailVerified:true,enabled:true,realmRoles:name==='unbound'?['starter-admin']:[],credentials:[{type:'password',value:p.password,temporary:false}]}))})
+ Object.assign(realmConfig,{
+  realm,id:realmId,sslRequired:'all',loginTheme:'keycloak.v2',
+  bruteForceProtected:true,failureFactor:2,waitIncrementSeconds:60,quickLoginCheckMilliSeconds:0,
+  otpPolicyType:'totp',otpPolicyAlgorithm:'HmacSHA1',otpPolicyDigits:6,otpPolicyPeriod:30,
+  clients:Object.values(clients).map(client=>({
+   ...clientTemplate,id:client.id,clientId:client.clientId,secret:client.secret,
+   redirectUris:[client.origin+'/api/starter/auth/oidc/'+client.providerId+'/callback'],webOrigins:[client.origin],
+   protocolMappers:clientTemplate.protocolMappers.map(mapper=>({...mapper,config:{...mapper.config,'included.client.audience':client.clientId}}))
+  })),
+  users:Object.entries(people).map(([name,p])=>({
+   id:p.sub,username:p.username,firstName:'Tunnel',lastName:name,email:name+'@tunnel.invalid',emailVerified:true,enabled:true,
+   realmRoles:name==='unbound'?['starter-admin']:[],requiredActions:name==='unbound'?['UPDATE_PASSWORD','CONFIGURE_TOTP']:[],
+   credentials:[{type:'password',value:p.password,temporary:name==='unbound'}]
+  }))
+ })
  await materials.config('idp','realm.json','realm:idp',realmConfig,'realm')
 
  materials.secret('idp-admin-password','idp',config.idpAdmin.password)
