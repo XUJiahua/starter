@@ -5,6 +5,7 @@
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <p v-if="loading && !site" role="status">正在加载站点…</p>
     <template v-if="site">
+      <RouterLink :to="{ name: 'StarterTunnelOnboarding', query: { tenant, site: site.id } }">在此站点接入应用</RouterLink>
       <dl class="tunnel-summary"><dt>站点状态</dt><dd>{{ site.enabled ? '已启用' : '已停用' }}</dd><dt>完整标识</dt><dd><EntityId :value="site.id" /></dd><dt>所有者</dt><dd><EntityId :value="site.ownerId" /></dd><dt>版本</dt><dd>{{ site.version }}</dd></dl>
       <RecordEditor v-if="editor" :key="`${editor.kind}-${editor.row?.id || 'new'}`" :kind="editor.kind" :row="editor.row" :available="available && snapshotReady && !loading && can(editor.kind, editor.row ? 'update' : 'create', editor.row || site)" :busy="busy" :error="editError" @save="save" @cancel="cancelEdit" />
       <section v-for="kind in kinds" :key="kind.key" class="tunnel-section" :aria-labelledby="`${sectionId}-${kind.key}`">
@@ -20,14 +21,19 @@
               <template v-if="kind.key === 'agents'"><dt>凭据代次</dt><dd>{{ row.generation }}</dd><dt>设备连接</dt><dd>{{ statusText(statuses[row.id]?.state) }}</dd></template>
               <template v-else><dt>公网入口</dt><dd>{{ row.publicHost }}</dd><dt>边缘目标</dt><dd>{{ row.targetURL }}</dd><dt>最近探测</dt><dd>{{ probeText(probes[row.id]) }}</dd><template v-if="probes[row.id]?.requestId"><dt>关联标识</dt><dd>{{ probes[row.id].requestId }}</dd></template></template>
             </dl>
+            <p v-if="kind.key === 'agents' && admissionUnknown[row.id]" role="status">验证或撤准入结果未知，请先刷新连接状态核对；不会重放原写入。</p>
+            <p v-if="kind.key === 'applications' && diagnostics[row.id]" role="status">{{ diagnostics[row.id].code }} / {{ diagnostics[row.id].stage }} · 关联标识 {{ diagnostics[row.id].requestId }}。可达不等于业务健康。</p>
             <div class="tunnel-actions">
               <template v-if="kind.key === 'agents'">
                 <el-button :disabled="!available || !snapshotReady || loading || busy" @click="checkStatus(row)">刷新连接状态</el-button>
+                <el-button v-if="can('agents', 'verify', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor || !statuses[row.id]?.online || admissionUnknown[row.id]" @click="verify(row)">指定验证并准入</el-button>
+                <el-button v-if="can('agents', 'unapprove', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor || !statuses[row.id]?.approvalVersion || admissionUnknown[row.id]" @click="unapprove(row)">撤销准入</el-button>
                 <el-button v-if="can('agents', 'credential', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor || !site.enabled || !row.enabled" @click="rotate(row, $event)">注册 / 轮换</el-button>
                 <el-button v-if="can('agents', 'credential', row)" type="danger" plain :disabled="!available || !snapshotReady || loading || busy || !!editor" @click="revoke(row)">撤销凭据</el-button>
               </template>
               <template v-else>
                 <el-button v-if="can('applications', 'connect', row)" type="primary" :disabled="!available || !snapshotReady || loading || busy || !!editor || !site.enabled || !row.enabled" @click="launch(row)">打开应用</el-button>
+                <el-button v-if="can('applications', 'diagnostics', row)" :disabled="!available || !snapshotReady || loading || busy" @click="diagnose(row)">查看分层诊断</el-button>
                 <el-button v-if="can('applications', 'probe', row)" :disabled="!available || !snapshotReady || loading || busy || !site.enabled || !row.enabled" @click="probe(row)">探测目标</el-button>
               </template>
               <el-button v-if="can(kind.key, 'update', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor" @click="edit(kind.key, row, $event)">编辑{{ kind.label }}</el-button>
@@ -49,7 +55,7 @@ import EntityId from '@/components/starter/EntityId.vue'
 import { canAct } from '@/starter/permissions'
 import { session } from '@/starter/session'
 import { confirmAction, errorText, usePageContext, usePageLoader } from '@/starter/page'
-import { agentStatus, createRecord, deleteRecord, getSite, launchApplication, listChildren, probeApplication, revokeAgent, rotateAgent, updateRecord } from '@/api/starter/tunnel'
+import { agentStatus, createRecord, deleteRecord, getSite, launchApplication, listChildren, probeApplication, revokeAgent, rotateAgent, updateRecord, verifyAgent, unapproveAgent, diagnoseApplication } from '@/api/starter/tunnel'
 import RecordEditor from './RecordEditor.vue'
 import EnrollmentDialog from './EnrollmentDialog.vue'
 import './tunnel.css'
@@ -58,11 +64,11 @@ const route = useRoute(), router = useRouter(), sectionId = useId(), refreshButt
 let editorInvoker
 const snapshotReady = ref(false)
 const site = ref(null), loading = ref(false), busy = ref(false), error = ref(''), notice = ref(''), editor = ref(null), editError = ref(''), materialDialog = ref(null)
-const records = reactive({ agents: [], applications: [] }), offsets = reactive({ agents: 0, applications: 0 }), sectionErrors = reactive({ agents: '', applications: '' }), statuses = reactive({}), probes = reactive({})
+const records = reactive({ agents: [], applications: [] }), offsets = reactive({ agents: 0, applications: 0 }), sectionErrors = reactive({ agents: '', applications: '' }), statuses = reactive({}), probes = reactive({}), admissionUnknown = reactive({}), diagnostics = reactive({})
 const kinds = [ { key: 'agents', title: '边缘设备', label: '设备', help: '每个站点一个 Agent。注册材料一次显示，设备运行凭据不会返回给管理界面。' }, { key: 'applications', title: '应用目标', label: '应用', help: '设备在线不等于目标可达。打开应用需要独立连接权限，边缘应用仍单独认证。' } ]
 let mounted = true, sequence = 0
 const can = (kind, action, row) => canAct('tunnel', `${kind}.${action}`, row)
-const statusText = (state) => ({ online: '在线', offline: '离线', unregistered: '尚未注册', disabled: '设备已停用', site_disabled: '站点已停用' })[state] || '尚未查询'
+const statusText = (state) => ({ online: '在线', admitted: '在线（已准入）', pending: '在线，待指定验证', recovering: '在线，正在复验', offline: '离线', unregistered: '尚未注册', disabled: '设备已停用', site_disabled: '站点已停用' })[state] || '尚未查询'
 const probeText = (value) => !value ? '尚未探测' : value.reachable ? '目标可达' : value.online ? '设备在线，目标不可达' : '设备离线'
 async function load() {
   const seq = ++sequence
@@ -98,11 +104,11 @@ async function cancelEdit() {
     element?.focus()
   }
 }
-async function operation(work, success, targetError = error) {
+async function operation(work, success, targetError = error, unknownResult) {
   const stamp = session.capture()
   if (!available.value || !snapshotReady.value || loading.value || busy.value) return
   busy.value = true; targetError.value = ''; notice.value = ''
-  try { const response = await work(); if (mounted && session.current(stamp)) { await success(response); return true } } catch (err) { if (mounted && session.current(stamp)) targetError.value = errorText(err) } finally { if (mounted) busy.value = false }
+  try { const response = await work(); if (mounted && session.current(stamp)) { await success(response, stamp); return true } } catch (err) { if (mounted && session.current(stamp)) { targetError.value = errorText(err); if ((!err.response || err.response.status >= 500) && unknownResult) unknownResult() } } finally { if (mounted) busy.value = false }
   return false
 }
 async function save(fields) {
@@ -115,12 +121,12 @@ async function remove(kind, row) {
   if (!available.value || !snapshotReady.value || loading.value || busy.value || !can(kind.key, 'delete', row)) return
   try { await confirmAction(`确认删除${kind.label}“${row.title}”？相关连接和访问将停止。`, `删除${kind.label}`, { type: 'warning' }); await operation(() => deleteRecord(tenant.value, kind.key, row), async () => { notice.value = '已删除。'; await load() }) } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
 }
-async function checkStatus(row) { await operation(() => agentStatus(tenant.value, row.id), (response) => { statuses[row.id] = response.data }) }
+async function checkStatus(row) { await operation(() => agentStatus(tenant.value, row.id), (response) => { statuses[row.id] = response.data; delete admissionUnknown[row.id] }) }
 async function rotate(row, event) {
   if (!available.value || !snapshotReady.value || loading.value || busy.value || !can('agents', 'credential', row)) return
   const invoker = event.currentTarget, stamp = session.capture()
   try {
-    await confirmAction('生成新的一次性注册材料会撤销旧设备凭据并断开旧连接。响应丢失后需再次轮换，不能取回原材料。', '注册 / 轮换设备', { type: 'warning' })
+    await confirmAction('初次接入请先在应用向导完成下载校验、CA、本机 ACL 和服务准备。普通重启或二进制升级可保留有效凭据，不需轮换。生成新材料会撤销旧凭据并断开连接；响应丢失时先核对状态，原材料无法取回。', '注册 / 轮换设备', { type: 'warning' })
     let material
     const saved = await operation(() => rotateAgent(tenant.value, row), async (response) => { material = response.data; await load() })
     // Native dialog focus restoration needs its invoker enabled before showModal.
@@ -133,6 +139,28 @@ async function revoke(row) {
   if (!available.value || !snapshotReady.value || loading.value || busy.value || !can('agents', 'credential', row)) return
   try { await confirmAction('撤销后旧凭据和待注册材料失效，当前设备连接会断开。', '撤销设备凭据', { type: 'warning' }); await operation(() => revokeAgent(tenant.value, row), async () => { notice.value = '凭据已撤销。'; statuses[row.id] = { state: 'offline' }; await load() }) } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
 }
+async function verify(row) {
+  const current = statuses[row.id]
+  if (!current?.online || admissionUnknown[row.id] || !can('agents', 'verify', row)) return
+  try {
+    await confirmAction('将验证此连接及站点全部启用目标，任一目标不可达则不准入。需要全集读取和探测权限；HTTP 可达不代表业务健康。', '指定验证并准入', { type: 'warning' })
+    await operation(() => verifyAgent(tenant.value, row.id, { agentVersion: current.agentVersion, approvalVersion: current.approvalVersion }), async (response, stamp) => {
+      const latest = await agentStatus(tenant.value, row.id)
+      if (!mounted || !session.current(stamp)) return
+      notice.value = response.data.state === 'admitted' ? '指定连接已验证并准入。' : `仍待验证：${response.data.code}。请在 Agent 主机运行本机诊断，修正后再显式验证。`
+      statuses[row.id] = latest.data
+    }, error, () => { admissionUnknown[row.id] = true })
+  } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
+}
+async function unapprove(row) {
+  const current = statuses[row.id]
+  if (!current?.approvalVersion || admissionUnknown[row.id] || !can('agents', 'unapprove', row)) return
+  try {
+    await confirmAction('撤销整个站点的配置准入，业务访问停止，管理连接和有效机器凭据保留。恢复需要重新指定验证。', '撤销准入', { type: 'warning' })
+    await operation(() => unapproveAgent(tenant.value, row.id, current.approvalVersion), async (_, stamp) => { const latest = await agentStatus(tenant.value, row.id); if (mounted && session.current(stamp)) { statuses[row.id] = latest.data; notice.value = '准入已撤销，未轮换或重发凭据。' } }, error, () => { admissionUnknown[row.id] = true })
+  } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
+}
+async function diagnose(row) { if (can('applications', 'diagnostics', row)) await operation(() => diagnoseApplication(tenant.value, row.id), response => { diagnostics[row.id] = response.data }) }
 async function probe(row) {
   if (!can('applications', 'probe', row)) return
   await operation(() => probeApplication(tenant.value, row), (response) => { probes[row.id] = response.data })
@@ -150,7 +178,7 @@ async function launch(row) {
   })
   if (!opened) popup.close()
 }
-watch([tenant, () => route.params.id], () => { sequence++; site.value = null; records.agents = []; records.applications = []; offsets.agents = 0; offsets.applications = 0; editor.value = null; error.value = ''; notice.value = ''; for (const key of Object.keys(statuses)) delete statuses[key]; for (const key of Object.keys(probes)) delete probes[key]; load() })
+watch([tenant, () => route.params.id], () => { sequence++; site.value = null; records.agents = []; records.applications = []; offsets.agents = 0; offsets.applications = 0; editor.value = null; error.value = ''; notice.value = ''; for (const key of Object.keys(statuses)) delete statuses[key]; for (const key of Object.keys(probes)) delete probes[key]; for (const key of Object.keys(admissionUnknown)) delete admissionUnknown[key]; for (const key of Object.keys(diagnostics)) delete diagnostics[key]; load() })
 usePageLoader(load)
 onMounted(load)
 onBeforeUnmount(() => { mounted = false; sequence++ })

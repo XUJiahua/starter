@@ -14,7 +14,7 @@ func TestTunnelDisabledDoesNotRequireTablesSecretsOrEntrypoints(t *testing.T) {
 	t.Setenv("STARTER_SESSION_KEY", "")
 	t.Setenv("STARTER_PROVIDER_SECRET_KEY", "")
 	// The disabled base needs no optional table access at all.
-	for _, table := range []string{"starter_tunnel_sessions", "starter_tunnel_tickets", "starter_tunnel_enrollments", "starter_tunnel_applications", "starter_tunnel_agents", "starter_tunnel_sites"} {
+	for _, table := range []string{"starter_tunnel_agent_catalog", "starter_tunnel_health_samples", "starter_tunnel_health_delegations", "starter_tunnel_health_profiles", "starter_tunnel_health_capacity", "starter_tunnel_agent_approvals", "starter_tunnel_sessions", "starter_tunnel_tickets", "starter_tunnel_enrollments", "starter_tunnel_setups", "starter_tunnel_applications", "starter_tunnel_entries", "starter_tunnel_agents", "starter_tunnel_sites"} {
 		if e := f.db.Exec("DROP TABLE " + table).Error; e != nil {
 			t.Fatal(e)
 		}
@@ -26,7 +26,7 @@ func TestTunnelDisabledDoesNotRequireTablesSecretsOrEntrypoints(t *testing.T) {
 	if e != nil || app.module != nil {
 		t.Fatal("disabled tunnel required module resources")
 	}
-	for _, path := range []string{"/api/starter/tunnel/agent/enroll", "/api/starter/tunnel/agent/connect", "/_starter/entry"} {
+	for _, path := range []string{"/api/starter/tunnel/agent/enroll", "/api/starter/tunnel/agent/connect", "/api/starter/tunnel/agent/catalog", "/_starter/entry"} {
 		r := httptest.NewRequest("GET", path, nil)
 		r.Host = "unconfigured-app.example"
 		w := httptest.NewRecorder()
@@ -76,5 +76,12 @@ func TestEnabledLocalTunnelUsesCanonicalOpaqueIdentityWithoutOIDCSecrets(t *test
 	defer cancel()
 	if e = app.Close(stop); e != nil {
 		t.Fatal("local tunnel workers did not join", e)
+	}
+}
+
+func TestTunnelRejectsAmbiguousCatalogAndSingleBundleBeforeAssembly(t *testing.T) {
+	cfg := config.Server{Starter: config.Starter{Tunnel: config.StarterTunnel{Enabled: true, AgentCatalogFile: "/private/catalog.json", AgentBundleDirectory: "/private/bundle"}}}
+	if _, err := NewApplication(nil, cfg, zap.NewNop()); err == nil {
+		t.Fatal("two overlapping artifact sources accepted")
 	}
 }

@@ -1,6 +1,7 @@
 <template>
   <PageContainer class="tunnel-page" title="边缘隧道" description="管理经批准的边缘设备与应用。访问经中控转发，边缘业务仍使用独立登录与权限。" :notice="notice">
     <template #actions>
+      <RouterLink class="tunnel-back" :to="{ name: 'StarterTunnelOnboarding', query: { tenant } }">接入内网应用</RouterLink>
       <el-button ref="refreshButton" :disabled="!available || loading || busy" @click="load">刷新站点</el-button>
       <el-button v-if="allowed('create')" type="primary" :disabled="!available || !snapshotReady || loading || busy || !!editor" @click="edit(null, $event)">新建站点</el-button>
     </template>

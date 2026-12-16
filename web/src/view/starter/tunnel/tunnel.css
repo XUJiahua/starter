@@ -40,3 +40,123 @@
 @media (forced-colors: active) {
   .tunnel-page .el-input__wrapper:has(.el-input__inner:focus-visible), .tunnel-page :where(button, a, input, select):focus-visible { outline-color: Highlight; }
 }
+
+.tunnel-page fieldset { min-inline-size: 0; border: 1px solid var(--el-border-color); padding: 1rem; }
+.tunnel-page select { max-inline-size: 100%; min-block-size: 48px; font: inherit; color: var(--starter-text); background: var(--starter-surface, var(--el-bg-color)); padding: .5rem; }
+.tunnel-page select:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
+
+.tunnel-onboarding-steps { container: tunnel-steps / inline-size; margin-block: 2rem; min-inline-size: 0; }
+.tunnel-onboarding-steps article { display: grid; gap: 1rem; padding-block: 1rem; min-inline-size: 0; }
+.tunnel-onboarding-steps form { display: grid; gap: 1rem; min-inline-size: 0; }
+.tunnel-onboarding-steps input:not([type="checkbox"]) { inline-size: 100%; box-sizing: border-box; font: inherit; font-size: max(1rem, 1em); min-block-size: 48px; padding: .65rem; color: var(--starter-text); background: var(--starter-surface); border: 1px solid var(--el-border-color); }
+.tunnel-step-list { display: flex; flex-wrap: wrap; gap: .75rem; padding-inline-start: 1.5rem; }
+.tunnel-step-list button { min-block-size: 48px; padding: .65rem; color: var(--starter-text); background: var(--starter-surface); border: 1px solid var(--el-border-color); border-radius: .4rem; font: inherit; text-align: start; }
+.tunnel-step-list button[aria-current="step"] { border-width: 2px; border-color: var(--el-color-primary); font-weight: 700; }
+.tunnel-onboarding-steps :where(h2, h3) { text-wrap: balance; }
+.tunnel-onboarding-steps p { text-wrap: pretty; line-height: 1.65; }
+.tunnel-onboarding-steps :where(button, .tunnel-checkbox, .tunnel-actions) { max-inline-size: 100%; }
+@container tunnel-steps (inline-size < 30rem) {
+  .tunnel-step-list { display: grid; }
+  .tunnel-onboarding-steps .tunnel-summary { grid-template-columns: minmax(0, 1fr); }
+  .tunnel-onboarding-steps .el-button { white-space: normal; height: auto; }
+}
+
+.tunnel-command { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1rem; border: 1px solid var(--el-border-color); border-radius: .5rem; }
+.tunnel-onboarding-steps summary { padding-block: .75rem; cursor: pointer; }
+
+/* Application-first onboarding; request controllers stay mounted across panels. */
+.tunnel-onboarding-page { max-inline-size: 74rem; margin-inline: auto; }
+.tunnel-onboarding-page > .tunnel-back { margin-block-end: 1.25rem; }
+.tunnel-onboarding-page .starter-page-header { align-items: center; }
+.tunnel-create { margin-block-start: 0; }
+.tunnel-create .tunnel-field { grid-template-columns: minmax(0, 1fr); }
+.tunnel-create select { box-sizing: border-box; min-inline-size: 0; inline-size: 100%; }
+.tunnel-create fieldset, .tunnel-setup-edit-form fieldset { display: grid; gap: 1.25rem; border: 0; padding: 0; margin: 0; }
+.tunnel-create legend, .tunnel-setup-edit-form legend { margin-block-end: .75rem; font-weight: 600; }
+.tunnel-create > h2 { margin-block-end: .5rem; }
+.tunnel-request > summary { cursor: pointer; padding-block: .75rem; }
+.tunnel-request { margin-block: 1rem; color: var(--starter-muted); font-size: .875rem; }
+.tunnel-task-grid { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; gap: 1.5rem; align-items: start; }
+.tunnel-main-task { display: grid; gap: 1rem; min-inline-size: 0; }
+.tunnel-onboarding-steps { margin-block: 0; }
+.tunnel-onboarding-steps .tunnel-card { margin: 0; }
+.tunnel-config-summary > header { align-items: center; gap: .5rem; margin: 0 0 1rem; }
+.tunnel-config-summary h2 { font-size: .95rem; }
+.tunnel-config-summary dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; margin: 0; font-size: .875rem; }
+.tunnel-config-summary dt { color: var(--starter-muted); font-size: .8rem; }
+.tunnel-config-summary dd { margin-block-end: 1rem; }
+.tunnel-config-summary .tunnel-help { border-block-start: 1px solid var(--starter-border); padding-block-start: 1rem; font-size: .8rem; }
+.tunnel-config-summary .el-button { white-space: normal; height: auto; }
+.tunnel-overview-intro { display: flex; gap: 1rem; align-items: flex-start; margin-block-end: 1.5rem; }
+.tunnel-overview-intro .tunnel-help { margin-block: .5rem 0; max-inline-size: 44ch; }
+.tunnel-overview-icon { display: grid; place-items: center; inline-size: 2.75rem; block-size: 2.75rem; border-radius: 50%; background: var(--starter-tint); color: var(--starter-accent); flex-shrink: 0; font-size: 1.5rem; }
+.tunnel-main-actions { margin-block-end: 1.5rem; }
+.tunnel-onboarding-steps .tunnel-connection-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; margin: 0; padding-block: 1.25rem; border-block: 1px solid var(--starter-border); }
+.tunnel-connection-facts dt { font-size: .8rem; color: var(--starter-muted); margin-block-end: .5rem; }
+.tunnel-connection-facts dd { margin: 0; }
+.tunnel-connection-facts .starter-status { min-inline-size: 0; }
+.tunnel-health-note { font-size: .8rem; margin-block: 1rem; }
+.tunnel-maintenance > header p { margin-block-end: 0; }
+.tunnel-maintenance-task { display: grid; gap: .75rem; margin-block-start: 1.5rem; padding-block-start: 1.25rem; border-block-start: 1px solid var(--starter-border); }
+.tunnel-maintenance-task p { margin: 0; font-size: .875rem; }
+.tunnel-maintenance-task > .el-button { justify-self: start; white-space: normal; block-size: auto; }
+.tunnel-maintenance-danger h3 { color: var(--starter-danger); }
+.tunnel-overview-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+.tunnel-onboarding-steps .tunnel-step-card { padding: 0; overflow-wrap: anywhere; }
+.tunnel-step-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); list-style: none; margin: 0; padding: 1rem; gap: .5rem; background: var(--starter-raised); border-block-end: 1px solid var(--starter-border); border-radius: var(--starter-radius) var(--starter-radius) 0 0; }
+.tunnel-step-list button { border: 0; background: transparent; display: flex; align-items: center; gap: .55rem; font-size: .8rem; inline-size: 100%; color: var(--starter-muted); border-radius: .4rem; padding: .25rem; }
+.tunnel-step-list button[aria-current="step"] { border: 0; color: var(--starter-accent); font-weight: 600; }
+.tunnel-step-number { display: grid; place-items: center; inline-size: 1.65rem; block-size: 1.65rem; flex-shrink: 0; border: 1px solid var(--starter-input-border); border-radius: 50%; }
+.tunnel-step-list button[aria-current="step"] .tunnel-step-number { background: var(--starter-tint); color: var(--starter-accent); border-color: var(--starter-accent); }
+.tunnel-step-status { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .5rem; padding: .5rem 1.4rem; color: var(--starter-muted); font-size: .8rem; border-block-end: 1px solid var(--starter-border); }
+.tunnel-onboarding-steps article { padding: 1.4rem; gap: 1rem; }
+.tunnel-onboarding-steps article > p { margin: 0; font-size: .875rem; }
+.tunnel-onboarding-steps .tunnel-help { line-height: 1.65; }
+.tunnel-step-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .75rem; border-block-start: 1px solid var(--starter-border); padding-block-start: 1rem; margin-block-start: .5rem; }
+.tunnel-onboarding-steps .tunnel-step-footer .el-button { white-space: normal; height: auto; }
+.tunnel-notice { border: 1px solid var(--starter-border); background: var(--starter-raised); border-radius: .5rem; padding: .85rem 1rem; margin: 0; font-size: .875rem; }
+.tunnel-notice p { margin-block: .3rem .65rem; }
+.tunnel-notice.is-error { color: var(--starter-danger); border-color: var(--starter-danger); }
+.tunnel-deployment { padding: 0 1.25rem 1rem; }
+.tunnel-deployment:not([open]) { padding-block-end: 0; }
+.tunnel-deployment .tunnel-summary { grid-template-columns: 4.5rem minmax(0, 1fr); font-size: .875rem; }
+.tunnel-onboarding-steps summary { min-block-size: 2.75rem; display: flex; align-items: center; gap: .5rem; }
+.tunnel-onboarding-steps summary::before { content: '▸'; color: var(--starter-muted); }
+.tunnel-onboarding-steps details[open] > summary::before { content: '▾'; }
+.tunnel-sr-only { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tunnel-setup-drawer .el-drawer__header { color: var(--starter-text); padding: 1.25rem 1.5rem; margin: 0; border-block-end: 1px solid var(--starter-border); }
+.tunnel-setup-drawer .el-drawer__body { padding: 1.25rem 1.5rem; }
+.tunnel-setup-drawer .el-drawer__footer { border-block-start: 1px solid var(--starter-border); padding: 1rem 1.5rem; }
+.tunnel-drawer-actions { justify-content: flex-end; }
+.tunnel-copy-dialog { inline-size: min(36rem, calc(100vw - 2rem)); max-block-size: calc(100dvh - 2rem); overflow: auto; padding: 1.25rem; background: var(--starter-surface); color: var(--starter-text); border: 1px solid var(--starter-border); border-radius: var(--starter-radius); }
+.tunnel-copy-dialog::backdrop { background: color-mix(in srgb, var(--starter-text) 28%, transparent); }
+.tunnel-copy-dialog textarea { display: block; inline-size: 100%; box-sizing: border-box; padding: .75rem; color: var(--starter-text); background: var(--starter-surface); border: 1px solid var(--starter-input-border); margin-block: .5rem 1rem; font: inherit; resize: vertical; }
+@media (max-width: 64rem) { .tunnel-task-grid { grid-template-columns: minmax(0, 1fr); } .tunnel-config-summary { order: 2; } }
+@media (max-width: 43rem) {
+  .tunnel-overview-intro { gap: .75rem; } .tunnel-step-list { padding: .75rem; }
+  .tunnel-step-list button { display: grid; align-content: start; justify-items: start; gap: .4rem; }
+  .tunnel-onboarding-steps .tunnel-connection-facts { grid-template-columns: minmax(0, 1fr); gap: .8rem; }
+  .tunnel-connection-facts > div { display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; align-items: center; }
+  .tunnel-connection-facts dt { margin: 0; }
+  .tunnel-onboarding-steps article { padding: 1rem; } .tunnel-step-status { padding-inline: 1rem; }
+  .tunnel-deployment .tunnel-summary { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 25rem) {
+  .tunnel-main-actions, .tunnel-step-footer { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .tunnel-main-actions > .el-button, .tunnel-step-footer > .el-button { inline-size: 100%; }
+  .tunnel-onboarding-steps .el-button { white-space: normal; height: auto; }
+  .tunnel-drawer-actions { flex-direction: column; align-items: stretch; }
+}
+
+/* Health remains one maintenance task; no new global workflow/chrome. */
+.tunnel-health { min-inline-size: 0; }
+.tunnel-health-header { display: flex; align-items: flex-start; justify-content: space-between; gap: calc(var(--starter-space) * 2); flex-wrap: wrap; }
+.tunnel-health > section, .tunnel-health > form { margin-block-start: calc(var(--starter-space) * 3); }
+.tunnel-health fieldset { min-inline-size: 0; border: 0; padding: 0; margin: 0 0 calc(var(--starter-space) * 2); }
+.tunnel-health legend { font-weight: 600; margin-block-end: calc(var(--starter-space) * 1.5); }
+.tunnel-health-choice { display: flex; align-items: center; gap: var(--starter-space); min-block-size: 48px; overflow-wrap: anywhere; }
+.tunnel-health .tunnel-health-choice input { min-block-size: 1.125rem; padding: 0; flex: 0 0 auto; inline-size: 1.125rem; block-size: 1.125rem; }
+.tunnel-health .el-button { min-block-size: 48px; }
+.tunnel-health-history { list-style: none; padding: 0; margin: 0; }
+.tunnel-health-history li { display: grid; gap: var(--starter-space); padding-block: calc(var(--starter-space) * 2); border-block-end: 1px solid var(--starter-border); overflow-wrap: anywhere; }
+.tunnel-health .tunnel-actions { flex-wrap: wrap; }

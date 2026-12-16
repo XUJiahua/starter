@@ -44,6 +44,14 @@ func New(auth Authorizer, errorWriter ErrorWriter) *Server {
 }
 
 func (s *Server) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
+	s.ServeHTTPWithHeaders(rw, req, nil)
+}
+
+// ServeHTTPWithHeaders includes controller-owned compatibility metadata in the
+// actual 101 response. Callers must construct it from trusted server context,
+// never forward request headers. Authentication and protocol validation still
+// precede the upgrade; this does not change stream negotiation or admission.
+func (s *Server) ServeHTTPWithHeaders(rw http.ResponseWriter, req *http.Request, responseHeader http.Header) {
 	if values := req.Header.Values(ProtocolHeader); len(values) != 1 || values[0] != ProtocolVersion {
 		rw.Header().Set(ProtocolHeader, ProtocolVersion)
 		s.errorWriter(rw, req, http.StatusUpgradeRequired, ErrProtocol)
@@ -67,7 +75,12 @@ func (s *Server) ServeHTTP(rw http.ResponseWriter, req *http.Request) {
 		Error:            s.errorWriter,
 	}
 
-	wsConn, err := upgrader.Upgrade(rw, req, http.Header{ProtocolHeader: []string{ProtocolVersion}})
+	responseHeader = responseHeader.Clone()
+	if responseHeader == nil {
+		responseHeader = make(http.Header)
+	}
+	responseHeader.Set(ProtocolHeader, ProtocolVersion)
+	wsConn, err := upgrader.Upgrade(rw, req, responseHeader)
 	if err != nil {
 		s.errorWriter(rw, req, 400, errors.Wrapf(err, "Error during upgrade for host [%v]", clientKey))
 		return
