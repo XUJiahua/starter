@@ -180,3 +180,89 @@ func checkSharedExpiry(t *testing.T, m *Module) {
 		return len(m.pages.pages) == 0 && p.token == "" && p.jar == nil
 	})
 }
+
+func TestSharedCatalogCannotReviveOldGrant(t *testing.T) {
+	for _, change := range []string{"remove", "build"} {
+		t.Run(change, func(t *testing.T) {
+			f, m, app := sharedFixture(t)
+			ctx := t.Context()
+			entry := EntryDefinition{ID: *app.EntryID, PublicHost: app.PublicHost, Shared: &SharedProfile{
+				ScriptSHA256: issuesScriptHash, Adapter: sharedProfile, Build: strings.Repeat("a", 64),
+				Routes: []SharedRoute{{Tenant: app.TenantID, SiteID: app.SiteID, TargetURL: app.TargetURL}},
+			}}
+			catalog := EntryCatalog{ConsoleURL: f.s.options.ConsoleURL, Entries: []EntryDefinition{entry}}
+			other := EntryDefinition{ID: uuid.NewString(), PublicHost: entry.PublicHost}
+			if _, err := PlanEntries(ctx, f.db, EntryCatalog{ConsoleURL: catalog.ConsoleURL, Entries: []EntryDefinition{other}}); err == nil {
+				t.Fatal("reused a shared hostname for an independent site")
+			}
+			original := f.s.options.SharedEntryDigests[app.PublicHost]
+			ref := fixtureReference()
+			issue := func() Launch {
+				t.Helper()
+				l, err := f.s.Launch(f.alice, app.TenantID, app.ID, app.Version, ref)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return l
+			}
+			w := httptest.NewRecorder()
+			m.entry(ctx, w, httptest.NewRequest("GET", issue().EntryURL, nil))
+			if w.Code != http.StatusSeeOther {
+				t.Fatal(w.Code)
+			}
+			r := httptest.NewRequest("GET", w.Header().Get("Location"), nil)
+			r.Host = app.PublicHost
+			p, token, err := m.pages.resolve(r, w.Result().Cookies()[0].Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = m.authenticatePage(ctx, p, token, app.PublicHost, original); err != nil {
+				t.Fatal(err)
+			}
+			pending := launchToken(t, issue())
+			apply := func(c EntryCatalog) {
+				t.Helper()
+				plan, err := PlanEntries(ctx, f.db, c)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err = ApplyEntries(ctx, f.db, c, plan.SHA256, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if change == "remove" {
+				apply(EntryCatalog{ConsoleURL: catalog.ConsoleURL})
+			} else {
+				next := *entry.Shared
+				next.Build = strings.Repeat("b", 64)
+				entry.Shared = &next
+				apply(EntryCatalog{ConsoleURL: catalog.ConsoleURL, Entries: []EntryDefinition{entry}})
+			}
+			if f.s.checkSharedEntries(ctx, nil) == nil {
+				t.Fatal("unreviewed catalog accepted")
+			}
+			apply(catalog)
+			if err = f.s.checkSharedEntries(ctx, nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = f.s.EntryReference(ctx, pending, app.PublicHost); err == nil {
+				t.Fatal("old ticket restored")
+			}
+			if _, err = m.authenticatePage(ctx, p, token, app.PublicHost, original); err == nil {
+				t.Fatal("old page restored")
+			}
+			if _, _, err = m.pages.resolve(r, w.Result().Cookies()[0].Value); err == nil {
+				t.Fatal("page retained after rejection")
+			}
+			var fresh Application
+			if err = f.db.Where("id = ?", app.ID).Take(&fresh).Error; err != nil {
+				t.Fatal(err)
+			}
+			if fresh.RoutingRevision != app.RoutingRevision+2 || fresh.Version != app.Version+2 {
+				t.Fatal("missing revisions")
+			}
+			_, err = f.s.Launch(f.alice, app.TenantID, app.ID, fresh.Version, ref)
+			requireError(t, err, ErrAdmissionChanged)
+		})
+	}
+}

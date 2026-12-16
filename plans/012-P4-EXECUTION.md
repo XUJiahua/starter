@@ -152,3 +152,23 @@ echo 的相同字节，同步要求真实私有下载绝对 p95 也 ≤100ms，�
 验证假设为历史恢复没有新 load 通知；改为真实 history.back/forward 后各 5s 内
 断言实际内容和精确 URL，同时给上传、流建立分段限时，以区分业务失败。总时限、
 原 11+9 和所有容量门槛不变。原用例资源清理成功。CI 保持 core 先完成原收据核验。
+
+1fa1fd17，release Build 18f1805b-56a3-4dd7-87fe-2e2cce790b85，artifact
+6947b3f29b5ddf3cd7732ce1e447cfb6026ea62189228c026a84fab3e6c53c0b。
+原 manager run a0fe77ce-43f5-49e6-8e20-6209cb8ed84f，16 容器 7 网、
+两独立 tunnel-issues、原 Vue、发布控制器与两 Agent 的 tunnel-shared 1/1 通过
+103.74s。验收私网内精确 HTTPS origin、真实 WSS、同号交错、反序回调及错页/重放、
+键盘根选择和历史、文件摘要、WS/SSE、断线重连、单页退出/B写、撤权重授、
+同人换来源/注销和禁用。亲看 320 与选择页，标题、空间、任务和后续动作清楚。
+慢读 60s 与替换、双 32MiB、200 次 1KiB 私有下载 p95 19ms，直达同 edge echo
+0.177601ms；83 次控制器与两 Agent 联合 RSS 与保守峰值 132730880B，最多 83
+goroutine。清理成功，4 分配均 destroyed 且专属容器网络均 0。混有最早准备失败
+空 index 的开发 home 被 ci-suite-evidence 拒绝。保留所有失败，最终使用新 home。
+独占 PG 定向 race TestShared*（含新增 catalog ABA）tunnel 16.072s、runtime
+18.412s，PG 已移除。go version -m -json 的实际依赖 gorilla/websocket
+v1.5.4-0.20250319132907-e064f32e3674、x/net v0.60.0 都有同版本许可，新增
+release 闭包硬校验，许可单测 6 通过。旧结果不代表新 HEAD。
+
+继续验证满载假设：独立来源真实登录，填满 32 个已登录的页，每来源第 5 个及
+全局第 33 个须拒绝，容量前后查原会话占用，退出释放。本轮若失败按登录、页配额、
+原有请求、PID1 资源或清理的原边界定位，不调高预算或重放写入。

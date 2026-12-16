@@ -5,6 +5,8 @@ import * as http from 'node:http'
 import {join} from 'node:path'
 import {createHash} from 'node:crypto'
 import {identity,alive,run,write} from './core.mjs'
+import {configureTunnelPresentation} from './tunnel-login.mjs'
+import {enterLocalTunnelLogin,humanRequest} from './tunnel-local.mjs'
 
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const digest=createHash('sha256').update(Buffer.alloc(1024,120)).digest('hex')
@@ -144,6 +146,53 @@ export async function capacity(h){
  }
 }
 
+// Browser contexts can disappear without a logout. Their authenticated
+// pages must still occupy the pool until retirement or the absolute TTL.
+async function fillSharedPages(h, original) {
+ const app=h.sites.a.application
+ const path='/api/starter/tenants/alpha/tunnel/applications/'+app.id+'/launch'
+ // Two original pages plus 7 * 4 + 2. The last source is below its own
+ // limit, so its next rejection can only be the global page bound.
+ for(let i=0;i<8;i++){
+  const context=await h.browser.newContext({locale:'zh-CN'})
+  let retained=false
+  try{
+   context.setDefaultTimeout(10000)
+   await configureTunnelPresentation(context,h.c.origins)
+   const control=await context.newPage()
+   await enterLocalTunnelLogin(h,control,i%2===0?'connector':'alice')
+   const tab=await context.newPage()
+   const enter=async()=>{
+    const response=await humanRequest(control,path,'POST',{version:app.version})
+    assert.equal(response.status,200)
+    const url=new URL(response.body.data.entryURL)
+    assert.ok(url.origin===h.c.origins.shared && url.pathname==='/_starter/entry')
+    return tab.goto(url.href)
+   }
+   const count=i===7?2:4
+   for(let n=0;n<count;n++){
+    assert.equal((await enter()).status(),200)
+    await tab.getByLabel('演示口令').fill(h.c.issues.a.reader)
+    await tab.getByRole('button',{name:'登录'}).click()
+    await tab.getByText('只读访问').waitFor()
+    if(i===0 && n===0)assert.equal((await tab.goto(original.url())).status(),401)
+   }
+   if(i===0 || i===7){
+    const denied=await enter()
+    assert.equal(denied.status(),429)
+    assert.equal(await denied.headerValue('x-starter-tunnel-error'),'gateway_capacity')
+   }
+   if(i===7){
+    retained=true
+    return async()=>{
+     try{assert.equal((await humanRequest(control,'/api/starter/auth/logout','POST')).status,200)}
+     finally{await context.close()}
+    }
+   }
+  }finally{if(!retained)await context.close()}
+ }
+}
+
 // Use the same manager process fences, PID1 samples and nearest-rank calculation.
 // The gateway batch reads the previous 1 KiB attachment during replacement.
 // The absolute gateway threshold is also enforced, so the direct echo baseline
@@ -182,8 +231,17 @@ export async function sharedCapacity(h, a, b, consumers) {
  const size=32*1024**2
  const hash=createHash('sha256').update(Buffer.alloc(size,120)).digest('hex')
  const checkUpload=(row,n)=>assert.deepEqual(row,{status:200,bytes:n,sent:n,sha256:n===1024?digest:hash,protocol:'h2'})
- let slow,uploads,stopped=false
+ const checkPages=async expected=>{
+  const input='SELECT count(*) FROM starter_tunnel_sessions WHERE expires_at > now()'
+  const result=await h.resources.exec(ref('pg-control'),['psql','-X','-U','operator','-d','business','-At','-v','ON_ERROR_STOP=1'],{input})
+  assert.equal(Number(result),expected)
+ }
+ let slow,uploads,releasePages,stopped=false
  try {
+  await h.checkpoint('shared capacity authenticated page limits')
+  await checkPages(2)
+  releasePages=await fillSharedPages(h,a)
+  await checkPages(32)
   await h.checkpoint('shared capacity initial private files')
   checkUpload(await transfer(a,size),size)
   checkUpload(await transfer(b,1024),1024)
@@ -222,14 +280,21 @@ export async function sharedCapacity(h, a, b, consumers) {
   assert.ok(read && read.status===200 && read.verifiedTLS && read.readBytes===1024 && read.milliseconds>=60000 && read.receiveBufferEffectiveBytes>0 && read.receiveBufferEffectiveBytes<=65536)
   const start=Date.now()
   while(await fileCount()!==1){assert.ok(Date.now()-start<10000);await wait(100)}
+  await checkPages(32)
   const samples=await sampling.stop();stopped=true
   const rss=Math.max(...samples.map(r=>r.rssBytes)),peak=Math.max(...samples.map(r=>r.conservativePeakBytes)),go=Math.max(...samples.map(r=>r.observedGoroutines))
   await write(join(h.evidence,'tunnel-capacity-resources.json'),{source:h.d.source,buildId:h.d.build.buildId,samples,maxAbsoluteRSSBytes:rss,conservativePeakBytes:peak,maxObservedGoCount:go,method:'controller plus both standalone Agents. Target, DB, front and browser excluded as in core.'})
   assert.ok(samples.length>=30 && rss<=256*1024**2 && peak<=512*1024**2 && go<=384)
+  const retire=releasePages
+  releasePages=null
+  await retire()
+  await checkPages(30)
+  h.steps.push({step:'32 authenticated pages retained through capacity, fifth per source and 33rd global refused, explicit logout freed two',passed:true})
   h.steps.push({step:'shared private download, 60s held old attachment released, dual 32MiB uploads and original budgets',passed:true,rss,peak,go,gatewayP95,addedP95,samples:samples.length})
  } finally {
-  if(!stopped)await sampling.stop()
-  if(uploads){await Promise.allSettled([a,b].map(page=>page.evaluate(()=>window.completeUpload?.())));await uploads}
-  if(slow)await slow
+  // If the body failed, join all outstanding operations without losing
+  // the original failure. The manager will always dispose of the dataset.
+  if(uploads)await Promise.allSettled([a,b].map(page=>page.evaluate(()=>window.completeUpload?.())))
+  await Promise.allSettled([uploads,slow,releasePages?.(),stopped?undefined:sampling.stop()])
  }
 }
