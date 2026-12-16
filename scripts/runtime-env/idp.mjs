@@ -1,3 +1,4 @@
+import {fixtureImageReference} from './tunnel-images.mjs'
 import {saveState} from './state.mjs'
 import * as fs from 'node:fs/promises'
 import { createServer } from 'node:net'
@@ -23,7 +24,7 @@ export async function createDevIdP(instance,templates,{tls}={}){
  const args=['--user','0:0','--cap-drop=ALL','--cap-add=DAC_OVERRIDE','--security-opt=no-new-privileges','--memory=1g','--cpus=2','--pids-limit=512','--label','starter.dataset='+instance.dataset.datasetId,'--label','starter.realm='+realm.id,'--label','starter.client='+d.clientUUID,'-e','KC_BOOTSTRAP_ADMIN_USERNAME','-e','KC_BOOTSTRAP_ADMIN_PASSWORD','-v',imports+':/opt/keycloak/data/import:ro']
  if(tls)args.push('--network','host','-v',join(tls.directory,'server.crt')+':/tls/server.crt:ro','-v',join(tls.directory,'server.key')+':/tls/server.key:ro')
  else args.push('-p',`127.0.0.1:${port}:8080`)
- args.push('quay.io/keycloak/keycloak@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43',tls?'start':'start-dev','--import-realm','--hostname='+d.origin)
+ args.push(fixtureImageReference('keycloak'),tls?'start':'start-dev','--import-realm','--hostname='+d.origin)
  if(tls)args.push('--https-port='+port,'--https-certificate-file=/tls/server.crt','--https-certificate-key-file=/tls/server.key','--http-enabled=false')
  await startOwned({name:'starter-idp-'+instance.dataset.datasetId,allocationId:instance.allocationId,managerId:instance.managerId,task:instance.task,args,env,record})
  for(let n=0;n<180;n++){

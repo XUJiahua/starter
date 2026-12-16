@@ -14,7 +14,7 @@ export const fixtureImageSource=fileURLToPath(new URL('../../',import.meta.url))
 const definitions=Object.freeze({
  postgres16:{repository:'docker.io/library/postgres',directory:'postgres16',index:'ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a',child:'e8a7960781a4aeb21928aa4565124f0e469bd27e0bcc4321d8b9102145312f84',config:'a026aff735540e5492c2ac4a782edd7dffa9b3b816dbda710d63b7a84f2c9b82'},
  postgres:{repository:'docker.io/library/postgres',directory:'postgres17',index:'58b1ad1807d86ca43d0e37fded9f0a899a7ab8763fa9576a63059a52de223e1b',child:'9d4105e2fcb1308961d4ee01f0ebc14fdd0497b11243982a4a0935fdb1a8f8dc',config:'41d7a92bda0ef66b5d0bb6b8d0f5b253976a9e538173596bcdb813c209faa3b5'},
- keycloak:{repository:'quay.io/keycloak/keycloak',directory:'keycloak26',index:'b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43',child:'410dba713cf9941eb26caf66ab3e382d7a5600b478906f476345503432cfaa51',config:'606f606a94c0183c056f491c1c29c14295d5d852fc83160d5f86df39c8594971'},
+ keycloak:{repository:'quay.io/keycloak/keycloak',directory:'keycloak26',index:'d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222',child:'95de2c5998d1992acdaea863aa4c71054cce7ee2e07db80936c8785564308c4e',config:'d5fd4bf6ceebbceb33021b94df45d7f0e494bb8bde22a063138e8aa0127412d6'},
  browser:{repository:'mcr.microsoft.com/playwright',directory:'playwright161',index:'5b8f294aff9041b7191c34a4bab3ac270157a28774d4b0660e9743297b697e48',child:'cf0daee9b994042e011bc29f20cdff1a9f682a039b43fcd738f7d8a9d3bcd9d6',config:'89924b46ec81c1c0eb0055a7d72790b8067a16a5d0d0512e8117a01aa4a5d7ee',executeChild:true}
 })
 // Docker reports the official library image using its familiar name even when

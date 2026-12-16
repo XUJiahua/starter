@@ -32,3 +32,12 @@ test('tunnel OIDC independent edge identity after control connect has no busines
  try{await harness.login();await harness.seedEdges();await harness.independentEdgeIdentity();status='passed'}
  finally{await harness.report(status);await harness.close()}
 })
+
+test('standard HTTPS OIDC separate clients and local permissions',async({playwright})=>{
+ const {standardOIDC}=await import('../../scripts/runtime-env/tunnel-standard-oidc.mjs')
+ const harness=await TunnelBrowser.connect(target,playwright.chromium,dirname(process.env.STARTER_E2E_TARGET))
+ harness.caseKey='standard-https'
+ let status='failed'
+ try{await standardOIDC(harness);status='passed'}
+ finally{try{await harness.report(status)}finally{await harness.close()}}
+})

@@ -16,6 +16,21 @@ import {checkedBrowserAPT} from './browser-apt.mjs'
 import {operatorIdPRequest} from './tunnel-idp-operator.mjs'
 import {verifyMountNegatives} from './tunnel-mount-negatives.mjs'
 
+function verifyRegisteredClient({status,body},client){
+ const callback=client.origin+'/api/starter/auth/oidc/'+client.providerId+'/callback'
+ const mapper=body?.protocolMappers?.find(m=>m.name==='starter-audience')
+ if(status!==200||body.id!==client.id||body.clientId!==client.clientId||!body.enabled||
+    body.protocol!=='openid-connect'||body.publicClient!==false||!body.standardFlowEnabled||
+    body.directAccessGrantsEnabled||body.implicitFlowEnabled||body.serviceAccountsEnabled||
+    body.attributes?.['pkce.code.challenge.method']!=='S256'||
+    JSON.stringify(body.redirectUris)!==JSON.stringify([callback])||
+    JSON.stringify(body.webOrigins)!==JSON.stringify([client.origin])||
+    mapper?.protocolMapper!=='oidc-audience-mapper'||mapper.config['included.client.audience']!==client.clientId||
+    mapper.config['access.token.claim']!=='true'||mapper.config['introspection.token.claim']!=='true'){
+  fail('final Keycloak client registration mismatch')
+ }
+}
+
 const random=()=>randomBytes(32).toString('hex')
 const allOrigins=Object.freeze({control:'https://control.tunnel.test:8443',a:'https://edge-a.tunnel.test:8443',b:'https://edge-b.tunnel.test:8443',streamA:'https://stream-a.tunnel.test:8443',streamB:'https://stream-b.tunnel.test:8443',idp:'https://idp.tunnel.test:8443'})
 const hosts=Object.values(allOrigins).filter(value=>value!==allOrigins.idp).map(value=>new URL(value).host)
@@ -62,7 +77,7 @@ export async function startTunnel(manager,d,request){
  const clients=config.clients;for(const key of ['control','a','b'])clients[key]={id:uuid(),clientId:'starter-tunnel-'+key,secret:random(),origin:origins[key],providerId:uuid()}
  for(const [key,client]of Object.entries(clients))materials.secret('oidc-client:'+key,'starter-'+key,client.secret)
  const templates=join(d.worktree,'server/internal/starter/e2e/keycloak'),realmConfig=await json(join(templates,'realm.json')),clientTemplate=(await json(join(templates,'clients.json')))[0]
- Object.assign(realmConfig,{realm,id:realmId,sslRequired:'all',clients:Object.values(clients).map(client=>({...clientTemplate,id:client.id,clientId:client.clientId,secret:client.secret,redirectUris:[client.origin+'/api/starter/auth/oidc/'+client.providerId+'/callback'],webOrigins:[client.origin],protocolMappers:clientTemplate.protocolMappers.map(mapper=>({...mapper,config:{...mapper.config,'included.client.audience':client.clientId}}))})),users:Object.entries(people).map(([name,p])=>({id:p.sub,username:p.username,firstName:'Tunnel',lastName:name,email:name+'@tunnel.invalid',emailVerified:true,enabled:true,realmRoles:name==='unbound'?['starter-admin']:[],credentials:[{type:'password',value:p.password,temporary:false}]}))})
+ Object.assign(realmConfig,{realm,id:realmId,sslRequired:'all',loginTheme:'keycloak.v2',clients:Object.values(clients).map(client=>({...clientTemplate,id:client.id,clientId:client.clientId,secret:client.secret,redirectUris:[client.origin+'/api/starter/auth/oidc/'+client.providerId+'/callback'],webOrigins:[client.origin],protocolMappers:clientTemplate.protocolMappers.map(mapper=>({...mapper,config:{...mapper.config,'included.client.audience':client.clientId}}))})),users:Object.entries(people).map(([name,p])=>({id:p.sub,username:p.username,firstName:'Tunnel',lastName:name,email:name+'@tunnel.invalid',emailVerified:true,enabled:true,realmRoles:name==='unbound'?['starter-admin']:[],credentials:[{type:'password',value:p.password,temporary:false}]}))})
  await materials.config('idp','realm.json','realm:idp',realmConfig,'realm')
 
  materials.secret('idp-admin-password','idp',config.idpAdmin.password)
@@ -158,7 +173,7 @@ exec setpriv --reuid=${owner.uid} --regid=${owner.gid} --clear-groups --bounding
  const auth=await tunnelIdPRequest(resources,issuer,'/realms/master/protocol/openid-connect/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'password',client_id:'admin-cli',username:config.idpAdmin.username,password:config.idpAdmin.password}).toString()})
  if(auth.status!==200||!auth.body.access_token)fail('owned IdP administrative identity unavailable')
  authHeaders={Authorization:'Bearer '+auth.body.access_token};const actualRealm=await tunnelIdPRequest(resources,issuer,'/admin/realms/'+realm,{headers:authHeaders})
- if(actualRealm.status!==200||actualRealm.body.id!==realmId)fail('fresh owned realm identity mismatch')
+ if(actualRealm.status!==200||actualRealm.body.id!==realmId||actualRealm.body.loginTheme!=='keycloak.v2')fail('fresh owned realm identity mismatch')
  for(const client of Object.values(clients)){
   const r=await tunnelIdPRequest(resources,issuer,'/admin/realms/'+realm+'/clients?clientId='+encodeURIComponent(client.clientId),{headers:authHeaders}),actual=r.body?.[0]
   if(r.status!==200||r.body.length!==1||actual.id!==client.id||actual.publicClient||actual.directAccessGrantsEnabled||JSON.stringify(actual.redirectUris)!==JSON.stringify([client.origin+'/api/starter/auth/oidc/'+client.providerId+'/callback'])||JSON.stringify(actual.webOrigins)!==JSON.stringify([client.origin]))fail('independent client identity/callback/Origin mismatch')
@@ -200,6 +215,8 @@ exec setpriv --reuid=${owner.uid} --regid=${owner.gid} --clear-groups --bounding
   if(current.status!==200||current.body.id!==clients[key].id)fail('owned client identity changed before callback update')
   const changed=await tunnelIdPRequest(resources,issuer,clientPath,{method:'PUT',headers:{...authHeaders,'Content-Type':'application/json'},body:JSON.stringify({...current.body,redirectUris:[origins[key]+'/api/starter/auth/oidc/'+provider.providerId+'/callback'],webOrigins:[origins[key]]})})
   if(changed.status!==204)fail('owned exact provider callback registration failed')
+  const registered=await tunnelIdPRequest(resources,issuer,clientPath,{headers:authHeaders})
+  verifyRegisteredClient(registered,clients[key])
   await write(join(privateRoot,'config.json'),config)
   }
  }
