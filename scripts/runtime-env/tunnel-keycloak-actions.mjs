@@ -15,7 +15,7 @@ function testOTP(secret){
  return String(value%1000000).padStart(6,'0')
 }
 
-async function realmOperator(h){
+export async function realmOperator(h){
  const {issuer,idpAdmin,realm,realmId}=h.c
  const post={method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({
   grant_type:'password',client_id:'admin-cli',username:idpAdmin.username,password:idpAdmin.password
