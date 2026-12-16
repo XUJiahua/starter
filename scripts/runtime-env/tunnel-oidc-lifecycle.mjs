@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
+import {observedResult} from './tunnel-attribution.mjs'
 import {realmOperator} from './tunnel-keycloak-actions.mjs'
 import {humanRequest} from './tunnel-local.mjs'
 import {acceptJITPersona} from './tunnel-personas.mjs'
@@ -82,6 +83,18 @@ async function returnToControl(h,pages,remoteLogout){
  }
 }
 
+// Only the bounded observations enter the public report. Keep the original
+// execution rejection even if retiring the temporary resource also fails.
+export async function withLifecycleCleanup(h,phase,execute,restore){
+ assert.ok(['signing-key-retirement','remote-user-restore'].includes(phase))
+ const row={phase}
+ h.attribution.push(row)
+ const execution=await observedResult(Promise.resolve().then(execute),row,'execution')
+ const cleanup=await observedResult(Promise.resolve().then(restore),row,'cleanup')
+ if(execution.status==='rejected')throw execution.error
+ if(cleanup.status==='rejected')throw new Error(phase+' cleanup failed ('+row.cleanup.error.name+')')
+}
+
 async function signingKey(h,pages){
  await h.checkpoint('signing-rollover')
  const request=await realmOperator(h),name='acceptance-'+randomUUID()
@@ -103,7 +116,7 @@ async function signingKey(h,pages){
  }
  assert.ok(!await ownedComponent())
  let temporary
- try{
+ await withLifecycleCleanup(h,'signing-key-retirement',async()=>{
   const body={name,parentId:h.c.realmId,providerType:type,providerId:'rsa-generated',
    config:{priority:['1000'],enabled:['true'],active:['true'],algorithm:['RS256'],keySize:['2048']}}
   assert.equal((await request('/components',{method:'POST',body:JSON.stringify(body)})).status,201)
@@ -115,10 +128,10 @@ async function signingKey(h,pages){
   await signIn(h,'a',pages.a)
   await permissions(h,pages)
   await h.checkpoint('signing-retirement')
- }finally{
+ },async()=>{
   const created=await ownedComponent()
   if(created)assert.equal((await request('/components/'+created.id,{method:'DELETE'})).status,204)
- }
+ })
  const restored=await keys()
  assert.ok(restored.active.RS256===original&&!restored.keys.some(k=>k.kid===temporary))
  await expectStatus(pages.a,401)
@@ -148,8 +161,8 @@ async function remoteRevocation(h,pages,mode){
   const updated=await request(path)
   assert.ok(updated.status===200&&updated.body.id===person.sub&&updated.body.enabled===enabled)
  }
- const started=Date.now()
- try{
+ async function revoke(){
+  const started=Date.now()
   if(mode==='disable')await setEnabled(false)
   else assert.equal((await request(path+'/logout',{method:'POST'})).status,204)
   await expectStatus(h.page,401)
@@ -164,7 +177,9 @@ async function remoteRevocation(h,pages,mode){
    assert.equal((await request(path+'/logout',{method:'POST'})).status,204)
    assert.equal((await sessions()).length,0)
   }else assert.equal(remaining.length,0)
- }finally{if(mode==='disable')await setEnabled(true)}
+ }
+ if(mode==='disable')await withLifecycleCleanup(h,'remote-user-restore',revoke,()=>setEnabled(true))
+ else await revoke()
  await h.checkpoint('remote-return-'+mode)
  await expectStatus(h.page,401)
  await returnToControl(h,pages,true)

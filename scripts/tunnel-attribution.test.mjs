@@ -4,6 +4,7 @@ import {finiteBrowserError,routeClass,observedResult} from './runtime-env/tunnel
 import {EventEmitter} from 'node:events'
 import {TunnelBrowser} from './runtime-env/tunnel-browser.mjs'
 import {prepareEdgePersonas} from './runtime-env/tunnel-personas.mjs'
+import {withLifecycleCleanup} from './runtime-env/tunnel-oidc-lifecycle.mjs'
 import {createTunnelHandlerJobs} from '../web/tests/fixtures/tunnel-handler-jobs.js'
 
 test('attribution excludes raw browser errors and routes while retaining source locations',()=>{
@@ -24,6 +25,38 @@ test('page and click rejection are immediately handled and preserve both exact e
  assert.equal(row.page.status,'rejected');assert.equal(row.click.status,'rejected')
  assert.equal(Object.hasOwn(row.page.error,'message'),false)
 })
+
+for(const phase of ['signing-key-retirement','remote-user-restore']){
+ for(const [executionFails,cleanupFails] of [[true,true],[false,true],[true,false],[false,false]]){
+  const outcome=failed=>failed?'rejected':'fulfilled'
+  test(phase+' execution '+outcome(executionFails)+', cleanup '+outcome(cleanupFails),async()=>{
+   const h={attribution:[]},calls=[]
+   const primary=Object.freeze(new TypeError('synthetic-private-token'))
+   const secondary=executionFails?new Error('synthetic-private-body'):new assert.AssertionError({actual:'synthetic-private-body',expected:'synthetic-private-secret'})
+   const result=withLifecycleCleanup(h,phase,async()=>{
+    await Promise.resolve()
+    calls.push('execute')
+    if(executionFails)throw primary
+   },async()=>{
+    await Promise.resolve()
+    calls.push('restore')
+    if(cleanupFails)throw secondary
+   })
+   if(executionFails)await assert.rejects(result,error=>error===primary)
+   else if(cleanupFails)await assert.rejects(result,error=>error.message===phase+' cleanup failed (AssertionError)')
+   else await result
+   assert.deepEqual(calls,['execute','restore'])
+   assert.equal(h.attribution.length,1)
+   const [row]=h.attribution
+   assert.equal(row.phase,phase)
+   assert.equal(row.execution.status,outcome(executionFails))
+   assert.equal(row.cleanup.status,outcome(cleanupFails))
+   assert.equal(row.execution.error?.name,executionFails?'TypeError':undefined)
+   assert.equal(row.cleanup.error?.name,cleanupFails?secondary.name:undefined)
+   assert.doesNotMatch(JSON.stringify(row),/synthetic-private|message|stack|actual|expected/)
+  })
+ }
+}
 
 test('actual launch retains response observer until original destination wait settles and removes listeners',async()=>{
  const destination=Promise.withResolvers(),arrived=Promise.withResolvers(),page=new EventEmitter(),context=new EventEmitter(),edge=new EventEmitter()
