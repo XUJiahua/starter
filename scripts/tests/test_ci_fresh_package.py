@@ -141,5 +141,63 @@ class PublicStageSummary(unittest.TestCase):
    self.assertEqual(result.returncode,127);self.assertNotIn(b'PRIVATE_COOKIE_COMMAND',result.stdout+result.stderr)
    report=json.loads(result.stdout.splitlines()[0]);self.assertEqual(report['commandKind'],'other')
    self.assertIn('missing-dependency',report['errorClasses'])
+ def _go_summary(self, output, summary_failure=False):
+  directory=tempfile.TemporaryDirectory(prefix='ci-go-summary-');self.addCleanup(directory.cleanup)
+  state=Path(directory.name);state.chmod(0o700)
+  fixture=state/'raw-go-output.txt';fixture.write_bytes(output);fixture.chmod(0o600)
+  summary=state/'github-summary'
+  if summary_failure:summary.mkdir()
+  command=('cat '+str(fixture)+'\nexit 1\n').encode()
+  env={**os.environ,'STARTER_PREVIEW_HOME':str(state),'GITHUB_STEP_SUMMARY':str(summary)}
+  result=subprocess.run(['bash','scripts/ci-step.sh'],input=command,cwd=SOURCE,env=env,capture_output=True)
+  public=result.stdout+result.stderr+(b'' if summary_failure else summary.read_bytes())
+  report=json.loads(result.stdout.splitlines()[0]) if result.stdout.splitlines() else None
+  logs=list(state.glob('oracles/ci-stage-*/stage.log'))
+  return result,report,public,fixture,logs
+ def test_synthetic_go_failures_are_finite_classified_and_identifiers_only(self):
+  cases=[
+   ('go-test-fail',b'=== RUN   TestSafe/private-cookie\n--- FAIL: TestSafe/private-cookie (0.01s)\n    secret_test.go:12: RAW_SECRET_OUTPUT DSN=postgres://starter:password-secret@127.0.0.1:5432/starter cookie=secret-cookie\nFAIL\tgithub.com/example/privateapp\t0.01s\n',['TestSafe/private-cookie'],['github.com/example/privateapp']),
+   ('go-panic',b'panic: PRIVATE_PANIC_VALUE\n\ngoroutine 1 [running]:\nmain.SensitiveStack(/home/runner/private.go:9)\n',[],[]),
+   ('go-race',b'WARNING: DATA RACE\nWrite at 0x00 by goroutine 7:\n  PRIVATE_RACE_STACK\n',[],[]),
+   ('go-timeout',b'panic: test timed out after 10m0s\n\ngoroutine 1 [running]:\n',[],[]),
+   ('go-build-fail',b'# github.com/example/broken\n./main.go:3:2: undefined: PRIVATE_BUILD_SYMBOL\nFAIL\tgithub.com/example/broken [build failed]\n',[],['github.com/example/broken']),
+  ]
+  for expected,tail,want_tests,want_packages in cases:
+   with self.subTest(expected):
+    result,report,public,fixture,logs=self._go_summary(tail)
+    self.assertEqual(result.returncode,1)
+    self.assertIsNotNone(report)
+    self.assertIn(expected,report['errorClasses'])
+    self.assertEqual(report.get('goFailedTests'),want_tests)
+    self.assertEqual(report.get('goFailedPackages'),want_packages)
+    for canary in [b'RAW_SECRET_OUTPUT',b'password-secret',b'secret-cookie',b'PRIVATE_PANIC_VALUE',b'PRIVATE_RACE_STACK',b'PRIVATE_BUILD_SYMBOL',b'/home/runner']:
+     self.assertNotIn(canary,public)
+    self.assertEqual(len(logs),1);self.assertEqual(logs[0].stat().st_mode&0o777,0o600)
+    self.assertIn(tail.splitlines()[0],logs[0].read_bytes())
+  json_output=b'{"Action":"fail","Package":"github.com/example/jsonpkg","Test":"TestJSONFailure","Output":"PRIVATE_JSON_OUTPUT\\n"}\n{"Action":"fail","Package":"github.com/example/jsonpkg"}\n'
+  result,report,public,fixture,logs=self._go_summary(json_output)
+  self.assertEqual(result.returncode,1)
+  self.assertIn('go-test-fail',report['errorClasses'])
+  self.assertEqual(report.get('goFailedTests'),['TestJSONFailure'])
+  self.assertEqual(report.get('goFailedPackages'),['github.com/example/jsonpkg'])
+  self.assertNotIn(b'PRIVATE_JSON_OUTPUT',public)
+ def test_truncated_go_output_keeps_head_failure_and_summary_failure_preserves_exit(self):
+  head=b'--- FAIL: TestHeadFailure (0.01s)\nFAIL\tgithub.com/example/headpkg\t0.01s\n'
+  tail=b'WARNING: DATA RACE\n' + (b'PRIVATE_TAIL_FILLER\n'*16000)
+  result,report,public,fixture,logs=self._go_summary(head+tail)
+  self.assertEqual(result.returncode,1)
+  self.assertTrue(report['logTailTruncated'])
+  self.assertIn('go-test-fail',report['errorClasses'])
+  self.assertIn('go-race',report['errorClasses'])
+  self.assertEqual(report.get('goFailedTests'),['TestHeadFailure'])
+  self.assertEqual(report.get('goFailedPackages'),['github.com/example/headpkg'])
+  self.assertNotIn(b'PRIVATE_TAIL_FILLER',public)
+  self.assertLess(len(public),8192)
+  failed,report,public,fixture,logs=self._go_summary(b'--- FAIL: TestSummaryFailure (0.01s)\nFAIL\tgithub.com/example/summarypkg\t0.01s\n',summary_failure=True)
+  self.assertEqual(failed.returncode,1)
+  self.assertIn('go-test-fail',report['errorClasses'])
+  self.assertEqual(report['goFailedTests'],['TestSummaryFailure'])
+  self.assertIn(b'CI summary unavailable',failed.stdout+failed.stderr)
+  self.assertFalse((Path(fixture.parent)/'github-summary').is_file())
 
 if __name__=='__main__':unittest.main()

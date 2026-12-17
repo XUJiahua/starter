@@ -16,6 +16,89 @@ import (
 	"time"
 )
 
+// upstreamLifecycle joins every per-request Transport dial with handler
+// retirement. beginDial increments the active set under the same lock that
+// close uses to close admission, so no Add/Wait race exists and a late-start
+// dial never reaches the tunnel after the site/global slot is released.
+type upstreamLifecycle struct {
+	mu      sync.Mutex
+	cond    *sync.Cond
+	closing bool
+	next    uint64
+	dials   map[uint64]context.CancelFunc
+	conns   map[*requestConn]struct{}
+}
+
+func newUpstreamLifecycle() *upstreamLifecycle {
+	l := &upstreamLifecycle{dials: map[uint64]context.CancelFunc{}, conns: map[*requestConn]struct{}{}}
+	l.cond = sync.NewCond(&l.mu)
+	return l
+}
+
+func (l *upstreamLifecycle) beginDial(parent context.Context) (context.Context, func(), bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closing {
+		return nil, nil, false
+	}
+	ctx, cancel := context.WithCancel(parent)
+	l.next++
+	id := l.next
+	l.dials[id] = cancel
+	return ctx, func() { l.finishDial(id) }, true
+}
+
+func (l *upstreamLifecycle) finishDial(id uint64) {
+	l.mu.Lock()
+	cancel := l.dials[id]
+	delete(l.dials, id)
+	if len(l.dials) == 0 {
+		l.cond.Broadcast()
+	}
+	l.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (l *upstreamLifecycle) track(conn *requestConn) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closing {
+		return false
+	}
+	l.conns[conn] = struct{}{}
+	return true
+}
+
+func (l *upstreamLifecycle) close(closeTransportIdle func()) {
+	l.mu.Lock()
+	l.closing = true
+	cancels := make([]context.CancelFunc, 0, len(l.dials))
+	for _, cancel := range l.dials {
+		cancels = append(cancels, cancel)
+	}
+	conns := make([]*requestConn, 0, len(l.conns))
+	for conn := range l.conns {
+		conns = append(conns, conn)
+	}
+	l.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+	if closeTransportIdle != nil {
+		closeTransportIdle()
+	}
+	for _, conn := range conns {
+		_ = conn.Close()
+	}
+	l.mu.Lock()
+	for len(l.dials) > 0 {
+		l.cond.Wait()
+	}
+	l.mu.Unlock()
+}
+
 // No runtime route is registered here. The trusted gateway adapter must resolve
 // its session, authorize the app and bind a live Lease before invoking this handler.
 func newApplicationProxy(target Target, dial func(context.Context, string, string) (net.Conn, error), roots *x509.CertPool, onFailure func(string, error)) (http.Handler, error) {
@@ -39,37 +122,31 @@ func newApplicationProxy(target Target, dial func(context.Context, string, strin
 		r.Body = http.MaxBytesReader(w, r.Body, 32<<20)
 		// One transport per request prevents cross-target/session pool contamination
 		// and prevents a write on a reused connection from being automatically retried.
-		var upstreamMu sync.Mutex
-		var upstreamConns []*requestConn
+		lifecycle := newUpstreamLifecycle()
 		transport := &http.Transport{Proxy: nil, DisableKeepAlives: true, ForceAttemptHTTP2: false,
 			TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: target.TLSServerName()},
 			TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 30 * time.Second, MaxResponseHeaderBytes: 64 << 10, DisableCompression: true,
 			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-				conn, e := dial(ctx, network, address)
+				dialCtx, finish, admitted := lifecycle.beginDial(ctx)
+				if !admitted {
+					return nil, net.ErrClosed
+				}
+				defer finish()
+				conn, e := dial(dialCtx, network, address)
 				if e != nil {
 					return nil, e
 				}
 				// Bind to the request/lease, not Transport's reusable dial context. This
 				// explicitly tears down upgraded WS and blocked SSE reads on revocation.
 				tracked := bindRequestConn(r.Context(), conn)
-				upstreamMu.Lock()
-				upstreamConns = append(upstreamConns, tracked)
-				upstreamMu.Unlock()
+				if !lifecycle.track(tracked) {
+					_ = tracked.Close()
+					return nil, net.ErrClosed
+				}
 				return tracked, nil
 			},
 		}
-		defer func() {
-			transport.CloseIdleConnections()
-			// Do not return (and release the gateway slot) while a per-request
-			// tunnel stream is still open/closing: its close/error frame must be
-			// ordered before any later request's CONNECT on the same Agent session.
-			upstreamMu.Lock()
-			conns := append([]*requestConn(nil), upstreamConns...)
-			upstreamMu.Unlock()
-			for _, conn := range conns {
-				_ = conn.Close()
-			}
-		}()
+		defer lifecycle.close(transport.CloseIdleConnections)
 		upstream := target.UpstreamURL()
 		proxy := &httputil.ReverseProxy{Transport: transport, FlushInterval: -1, ErrorLog: log.New(io.Discard, "", 0),
 			Rewrite: func(pr *httputil.ProxyRequest) {
