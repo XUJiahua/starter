@@ -154,50 +154,61 @@ class PublicStageSummary(unittest.TestCase):
   report=json.loads(result.stdout.splitlines()[0]) if result.stdout.splitlines() else None
   logs=list(state.glob('oracles/ci-stage-*/stage.log'))
   return result,report,public,fixture,logs
- def test_synthetic_go_failures_are_finite_classified_and_identifiers_only(self):
+ def test_synthetic_go_failures_are_finite_classified_without_dynamic_identifiers(self):
   cases=[
-   ('go-test-fail',b'=== RUN   TestSafe/private-cookie\n--- FAIL: TestSafe/private-cookie (0.01s)\n    secret_test.go:12: RAW_SECRET_OUTPUT DSN=postgres://starter:password-secret@127.0.0.1:5432/starter cookie=secret-cookie\nFAIL\tgithub.com/example/privateapp\t0.01s\n',['TestSafe/private-cookie'],['github.com/example/privateapp']),
-   ('go-panic',b'panic: PRIVATE_PANIC_VALUE\n\ngoroutine 1 [running]:\nmain.SensitiveStack(/home/runner/private.go:9)\n',[],[]),
-   ('go-race',b'WARNING: DATA RACE\nWrite at 0x00 by goroutine 7:\n  PRIVATE_RACE_STACK\n',[],[]),
-   ('go-timeout',b'panic: test timed out after 10m0s\n\ngoroutine 1 [running]:\n',[],[]),
-   ('go-build-fail',b'# github.com/example/broken\n./main.go:3:2: undefined: PRIVATE_BUILD_SYMBOL\nFAIL\tgithub.com/example/broken [build failed]\n',[],['github.com/example/broken']),
+   ('go-test-fail',b'=== RUN   TestKnown/SYNTHETIC_DYNAMIC_VALUE\n--- FAIL: TestKnown/SYNTHETIC_DYNAMIC_VALUE (0.01s)\n    secret_test.go:12: RAW_SECRET_OUTPUT DSN=postgres://starter:password-secret@127.0.0.1:5432/starter cookie=secret-cookie\nFAIL\tgithub.com/example/SYNTHETIC_PACKAGE_VALUE\t0.01s\n',[b'SYNTHETIC_DYNAMIC_VALUE',b'SYNTHETIC_PACKAGE_VALUE']),
+   ('go-panic',b'panic: PRIVATE_PANIC_VALUE\n\ngoroutine 1 [running]:\nmain.SensitiveStack(/home/runner/private.go:9)\n',[b'PRIVATE_PANIC_VALUE']),
+   ('go-race',b'WARNING: DATA RACE\nWrite at 0x00 by goroutine 7:\n  PRIVATE_RACE_STACK\n',[b'PRIVATE_RACE_STACK']),
+   ('go-timeout',b'panic: test timed out after 10m0s\n\ngoroutine 1 [running]:\n',[b'goroutine 1']),
+   ('go-build-fail',b'# github.com/example/SYNTHETIC_BUILD_PACKAGE\n./main.go:3:2: undefined: PRIVATE_BUILD_SYMBOL\nFAIL\tgithub.com/example/SYNTHETIC_BUILD_PACKAGE [build failed]\n',[b'SYNTHETIC_BUILD_PACKAGE',b'PRIVATE_BUILD_SYMBOL']),
   ]
-  for expected,tail,want_tests,want_packages in cases:
+  for expected,tail,identifiers in cases:
    with self.subTest(expected):
     result,report,public,fixture,logs=self._go_summary(tail)
     self.assertEqual(result.returncode,1)
     self.assertIsNotNone(report)
     self.assertIn(expected,report['errorClasses'])
-    self.assertEqual(report.get('goFailedTests'),want_tests)
-    self.assertEqual(report.get('goFailedPackages'),want_packages)
-    for canary in [b'RAW_SECRET_OUTPUT',b'password-secret',b'secret-cookie',b'PRIVATE_PANIC_VALUE',b'PRIVATE_RACE_STACK',b'PRIVATE_BUILD_SYMBOL',b'/home/runner']:
+    self.assertNotIn('goFailedTests',report);self.assertNotIn('goFailedPackages',report)
+    for canary in [b'RAW_SECRET_OUTPUT',b'password-secret',b'secret-cookie',b'PRIVATE_PANIC_VALUE',b'PRIVATE_RACE_STACK',b'PRIVATE_BUILD_SYMBOL',b'/home/runner',b'secret_test.go',*identifiers]:
      self.assertNotIn(canary,public)
     self.assertEqual(len(logs),1);self.assertEqual(logs[0].stat().st_mode&0o777,0o600)
     self.assertIn(tail.splitlines()[0],logs[0].read_bytes())
-  json_output=b'{"Action":"fail","Package":"github.com/example/jsonpkg","Test":"TestJSONFailure","Output":"PRIVATE_JSON_OUTPUT\\n"}\n{"Action":"fail","Package":"github.com/example/jsonpkg"}\n'
+  json_output=b'{"Action":"fail","Package":"github.com/example/SYNTHETIC_JSON_PACKAGE","Test":"TestKnown/SYNTHETIC_JSON_DYNAMIC_VALUE","Output":"PRIVATE_JSON_OUTPUT\\n"}\n{"Action":"fail","Package":"github.com/example/SYNTHETIC_JSON_PACKAGE"}\n'
   result,report,public,fixture,logs=self._go_summary(json_output)
   self.assertEqual(result.returncode,1)
   self.assertIn('go-test-fail',report['errorClasses'])
-  self.assertEqual(report.get('goFailedTests'),['TestJSONFailure'])
-  self.assertEqual(report.get('goFailedPackages'),['github.com/example/jsonpkg'])
-  self.assertNotIn(b'PRIVATE_JSON_OUTPUT',public)
+  self.assertNotIn('goFailedTests',report);self.assertNotIn('goFailedPackages',report)
+  for canary in [b'PRIVATE_JSON_OUTPUT',b'SYNTHETIC_JSON_PACKAGE',b'SYNTHETIC_JSON_DYNAMIC_VALUE',b'TestKnown']:
+   self.assertNotIn(canary,public)
  def test_truncated_go_output_keeps_head_failure_and_summary_failure_preserves_exit(self):
-  head=b'--- FAIL: TestHeadFailure (0.01s)\nFAIL\tgithub.com/example/headpkg\t0.01s\n'
+  head=b'--- FAIL: TestKnown/SYNTHETIC_HEAD_VALUE (0.01s)\nFAIL\tgithub.com/example/SYNTHETIC_HEAD_PACKAGE\t0.01s\n'
   tail=b'WARNING: DATA RACE\n' + (b'PRIVATE_TAIL_FILLER\n'*16000)
   result,report,public,fixture,logs=self._go_summary(head+tail)
   self.assertEqual(result.returncode,1)
   self.assertTrue(report['logTailTruncated'])
   self.assertIn('go-test-fail',report['errorClasses'])
   self.assertIn('go-race',report['errorClasses'])
-  self.assertEqual(report.get('goFailedTests'),['TestHeadFailure'])
-  self.assertEqual(report.get('goFailedPackages'),['github.com/example/headpkg'])
+  self.assertNotIn('goFailedTests',report);self.assertNotIn('goFailedPackages',report)
   self.assertNotIn(b'PRIVATE_TAIL_FILLER',public)
+  self.assertNotIn(b'SYNTHETIC_HEAD_VALUE',public)
   self.assertLess(len(public),8192)
-  failed,report,public,fixture,logs=self._go_summary(b'--- FAIL: TestSummaryFailure (0.01s)\nFAIL\tgithub.com/example/summarypkg\t0.01s\n',summary_failure=True)
+  failed,report,public,fixture,logs=self._go_summary(b'--- FAIL: TestKnown/SYNTHETIC_SUMMARY_VALUE (0.01s)\nFAIL\tgithub.com/example/SYNTHETIC_SUMMARY_PACKAGE\t0.01s\n',summary_failure=True)
   self.assertEqual(failed.returncode,1)
   self.assertIn('go-test-fail',report['errorClasses'])
-  self.assertEqual(report['goFailedTests'],['TestSummaryFailure'])
+  self.assertNotIn('goFailedTests',report);self.assertNotIn('goFailedPackages',report)
+  self.assertNotIn(b'SYNTHETIC_SUMMARY_VALUE',failed.stdout+failed.stderr)
   self.assertIn(b'CI summary unavailable',failed.stdout+failed.stderr)
   self.assertFalse((Path(fixture.parent)/'github-summary').is_file())
+ def test_passed_go_output_has_no_failure_classes_or_dynamic_identifiers(self):
+  spec=importlib.util.spec_from_file_location('stage_summary_success',SOURCE/'scripts/ci-stage-summary.py')
+  stage=importlib.util.module_from_spec(spec);spec.loader.exec_module(stage)
+  with tempfile.TemporaryDirectory(prefix='ci-go-success-') as directory:
+   path=Path(directory)
+   (path/'stage.log').write_bytes(b'=== RUN   TestKnown/SYNTHETIC_SUCCESS_VALUE\n--- PASS: TestKnown/SYNTHETIC_SUCCESS_VALUE (0.01s)\nPASS\nok  \tgithub.com/example/SYNTHETIC_SUCCESS_PACKAGE\t0.01s\n')
+   report=stage.summary(path,0)
+   self.assertEqual(report['status'],'passed');self.assertEqual(report['errorClasses'],[])
+   self.assertNotIn('goFailedTests',report);self.assertNotIn('goFailedPackages',report)
+   public=json.dumps(report,sort_keys=True)
+   self.assertNotIn('SYNTHETIC_SUCCESS_VALUE',public);self.assertNotIn('SYNTHETIC_SUCCESS_PACKAGE',public)
 
 if __name__=='__main__':unittest.main()

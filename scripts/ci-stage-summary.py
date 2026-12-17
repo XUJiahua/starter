@@ -5,31 +5,6 @@ from pathlib import Path
 VERIFY_STAGES=frozenset(['environment','backend-format','ci-wiring-tests','verification-tests',
     'preview-tests','module-install','frontend-install','test-state','lint-starter',
     'browser-check','backend','build','tunnel-components','e2e-dev-suites','generated'])
-GO_IDENTIFIER=re.compile(r'^[A-Za-z0-9_./-]{1,200}$')
-GO_TEST_FAIL=re.compile(r'^--- FAIL:\s+([^\s]+)\s+\(')
-GO_PACKAGE_FAIL=re.compile(r'^FAIL[ \t]+([^\s]+)')
-GO_BUILD_PACKAGE=re.compile(r'^# ([A-Za-z0-9_./-]+)(?: |$)')
-
-def go_failure_identifiers(scan):
-    tests,packages=[],[]
-    def add(values,value):
-        if isinstance(value,str) and GO_IDENTIFIER.fullmatch(value) and '..' not in value and value not in values and len(values)<8:
-            values.append(value)
-    for line in scan.splitlines():
-        match=GO_TEST_FAIL.match(line)
-        if match:add(tests,match.group(1))
-        match=GO_PACKAGE_FAIL.match(line)
-        if match:add(packages,match.group(1))
-        match=GO_BUILD_PACKAGE.match(line)
-        if match:add(packages,match.group(1))
-        if line.startswith('{'):
-            try:event=json.loads(line)
-            except (ValueError,RecursionError):continue
-            if isinstance(event,dict) and event.get('Action')=='fail':
-                add(packages,event.get('Package'))
-                add(tests,event.get('Test'))
-    return tests,packages
-
 def summary(directory, code):
     with (directory/'stage.log').open('rb') as log:
         log.seek(0, 2)
@@ -78,9 +53,6 @@ def summary(directory, code):
     result={'format':'starter-ci-stage/v1','status':'failed' if code else 'passed','exitCode':code,
             **location,**failed_stage,'errorClasses':classes or (['unclassified'] if code else []),
             'tapCounts':counts,'logTailTruncated':size>256*1024}
-    if code and any(name.startswith('go-') for name in classes):
-        tests,packages=go_failure_identifiers(scan)
-        result.update(goFailedTests=tests,goFailedPackages=packages)
     return result
 
 if __name__=='__main__':
