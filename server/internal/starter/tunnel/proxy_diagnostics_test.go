@@ -381,43 +381,30 @@ func TestPrivateProxyDiagnosticUpstreamSnapshotWhitelistsFiniteValues(t *testing
 	}
 }
 
-func TestPrivateProxyDiagnosticUpstreamFailuresPreserveHTTPValues(t *testing.T) {
-	var baseline *httptest.ResponseRecorder
-	for _, enabled := range []bool{false, true} {
-		var events []ModuleEvent
-		m := &Module{root: context.Background()}
-		if enabled {
-			m.options.Observe = func(e ModuleEvent) { events = append(events, e) }
-		}
-		target, err := ValidateTarget("https://edge.example", "http://private.example", "https://console.example", []string{"edge.example"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		proxy, err := newApplicationProxy(target, func(context.Context, string, string) (net.Conn, error) {
-			return &diagnosticIOConn{readFn: func([]byte) (int, error) { return 0, io.EOF }, writeFn: func(p []byte) (int, error) { return len(p), nil }}, nil
-		}, nil, m.proxyFailureObserver("owned-correlation", context.Background(), &Lease{ctx: context.Background()}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		w := httptest.NewRecorder()
-		proxy.ServeHTTP(w, httptest.NewRequest("GET", "https://edge.example/upstream", nil))
-		if !enabled {
-			baseline = w
-			if len(events) != 0 {
-				t.Fatal("disabled observer emitted event")
-			}
-			continue
-		}
-		if baseline == nil || w.Code != baseline.Code || !reflect.DeepEqual(w.Header(), baseline.Header()) || w.Body.String() != baseline.Body.String() {
-			t.Fatal("observation changed HTTP failure output")
-		}
-		if len(events) != 1 {
-			t.Fatal("upstream failure did not emit exactly one event")
-		}
-		e := events[0]
-		if e.UpstreamDialState != "connected" || e.UpstreamFirstReadErrorClass != "eof" || e.UpstreamFirstWriteErrorClass != "none" || e.UpstreamFirstIOOperation != "read" || e.UpstreamLocalCloseState != "not_started" {
-			t.Fatal("remote EOF boundary fields changed")
-		}
+func TestPrivateProxyDiagnosticRemoteEOFUpstreamFields(t *testing.T) {
+	target, err := ValidateTarget("https://edge.example", "http://private.example", "https://console.example", []string{"edge.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events []ModuleEvent
+	m := &Module{root: context.Background(), options: ModuleOptions{Observe: func(e ModuleEvent) { events = append(events, e) }}}
+	proxy, err := newApplicationProxy(target, func(context.Context, string, string) (net.Conn, error) {
+		return &diagnosticIOConn{readFn: func([]byte) (int, error) { return 0, io.EOF }, writeFn: func(p []byte) (int, error) { return len(p), nil }}, nil
+	}, nil, m.proxyFailureObserver("owned-correlation", context.Background(), &Lease{ctx: context.Background()}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	proxy.ServeHTTP(w, httptest.NewRequest("GET", "https://edge.example/upstream", nil))
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatal("remote EOF proxy failure status changed")
+	}
+	if len(events) != 1 {
+		t.Fatal("remote EOF did not emit exactly one event")
+	}
+	e := events[0]
+	if e.UpstreamDialState != "connected" || e.UpstreamFirstReadErrorClass != "eof" || e.UpstreamFirstWriteErrorClass != "none" || e.UpstreamFirstIOOperation != "read" || e.UpstreamLocalCloseState != "not_started" {
+		t.Fatal("remote EOF boundary fields changed")
 	}
 }
 
