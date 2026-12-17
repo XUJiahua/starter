@@ -6,7 +6,9 @@ import {hash,fail} from './core.mjs'
 import {readTunnelPrivate} from './tunnel-materials.mjs'
 
 export const publicOriginsFormat='starter-tunnel-public-origins/v1'
-const allowedKeys=['onboarding','control','a','b','streamA','streamB','idp']
+// Public override contract is deliberately limited to the four approved
+// canonical endpoints; internal onboarding/stream fixture origins stay fixed.
+const allowedKeys=['control','a','b','idp']
 const requiredOIDC=['control','a','b','idp'],requiredLocal=['control','a','b']
 const label=/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 

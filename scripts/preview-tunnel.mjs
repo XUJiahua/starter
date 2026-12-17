@@ -7,6 +7,7 @@ import {parseArgs} from 'node:util'
 import {Environment} from './runtime-env/environment.mjs'
 import {loadArtifact} from './runtime-env/artifact.mjs'
 import {tunnelProfile} from './runtime-env/tunnel-profile.mjs'
+import {readTunnelPublicOrigins} from './runtime-env/tunnel-origins.mjs'
 import {tunnelRoutes} from './runtime-env/tunnel-lifecycle.mjs'
 import {run,uuid,installCancellation,withCleanup,fail} from './runtime-env/core.mjs'
 
@@ -21,6 +22,7 @@ export async function previewTunnel(argv,manager=new Environment()){
  if(action!=='up'&&(!id.test(v.instance||'')||!id.test(v.allocation||''))||v.operation&&!id.test(v.operation))fail('exact lifecycle UUIDs required')
  if(action==='up'){
   const profile=tunnelProfile(v.suite||'tunnel')
+  if(v['origins-file'])await readTunnelPublicOrigins(v['origins-file'],{authentication:profile.authentication})
   if((await run('git',['rev-parse','HEAD'])).toString().trim()!==v.source||(await run('git',['status','--porcelain'])).length)fail('exact clean source required')
   const artifact=await loadArtifact(v.artifact,{sourceCommit:v.source})
   const d=await manager.up({mode:'preview',suite:v.suite||'tunnel',fixture:profile.fixture,targetKind:'tunnel-topology',build:artifact,worktree:process.cwd(),runId:uuid(),clean:true,...(v['origins-file']?{originsFile:v['origins-file']}:{})})
