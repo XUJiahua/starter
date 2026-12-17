@@ -27,9 +27,10 @@ export async function isolatedKeycloak(resources,network,operator){
  const files=['server.key','server.crt','business-realm.json'],dest=['/fixture/server.key','/fixture/server.crt','/opt/keycloak/data/import/business-realm.json']
  const paths=files.map(f=>join(dir,f))
  const digests=await Promise.all(paths.map(async path=>hash(await fs.readFile(path))))
+ const bindings=paths.map((path,i)=>({type:'bind',source:path,target:dest[i],rw:false}))
  const original=resources.materials
  resources.materials={...original,
-  plan:async()=>({args:paths.flatMap((path,i)=>['--mount','type=bind,source='+path+',target='+dest[i]+',readonly'])}),
+  plan:async()=>({plan:{component:'idp',bindings},args:paths.flatMap((path,i)=>['--mount','type=bind,source='+path+',target='+dest[i]+',readonly'])}),
   boundary:{async assert(key,c){
    if(key!=='idp'||c.State.Running||c.HostConfig.PublishAllPorts||Object.keys(c.HostConfig.PortBindings||{}).length||c.Mounts.length!==3||c.Config.Env.some(e=>/^(http|https|all)_proxy=.+/i.test(e)))fail('unexpected KC boundary')
    for(const [i,path] of paths.entries()){

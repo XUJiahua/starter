@@ -39,6 +39,9 @@ try{
  await fs.mkdir(operator,{mode:0o700})
  await run('go',['test','-c','-tags','oidcisolation','-o',exe,'./internal/starter/tunnel/edge'],{cwd:join(process.cwd(),'server'),env:{...process.env,CGO_ENABLED:'0'}})
  result.binarySHA256=hash(await fs.readFile(exe))
+ // The fixture's only built artifact is this source-pinned test binary; record
+ // a truthful component identity for the retained material recipe checks.
+ d.build={buildId:uuid(),source:{commit:sourceCommit,sourceHash:hash(JSON.stringify({commit:sourceCommit,binarySHA256:result.binarySHA256,clean})),dirty:!clean}}
  result.stage='image'
  const image=await verifyFixtureImage(fixtureImageSource,'postgres')
  d.tunnel.images={postgres:image}
@@ -51,7 +54,7 @@ try{
    }
    return values
   },
-  plan:async()=>({args:['--mount','type=bind,source='+exe+',target=/fixture,readonly']}),
+  plan:async()=>({plan:{bindings:[{type:'bind',source:exe,target:'/fixture',rw:false}]},args:['--mount','type=bind,source='+exe+',target=/fixture,readonly']}),
   receipt:()=>resources.save(),
   boundary:{async assert(key,c){
    for(const pair of c.Config.Env){

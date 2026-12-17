@@ -50,6 +50,13 @@ Draft PR。最终候选 SHA、CI 与本地门禁结果见 PR 正文“验证”�
   仍硬编码旧 Keycloak digest `b12c...`，与 #67 将 `oidc` 镜像 pin 到 Keycloak 26.8.3
   `d4b6...` 冲突，导致 3 项失败；更新为当前固定 digest 后 20/20 通过，不放宽断言/
   超时/重试或生产行为。
+- 普通集成修复：`verify-oidc-isolation.mjs` 与 `isolated-keycloak.mjs` 的测试材料
+  plan 仅返回 `args`，缺 #60 `TunnelResources.container` 新增的受信 bindings recipe
+  校验；补齐实际只读 bindings 清单并给隔离夹具记录由当前 clean/commit/测试二进制
+  SHA 派生的诚实 Build 身份。两种隔离模式通过（synthetic：3 处直连拒绝、agentTLS、
+  1 次 introspection、7 资源 retired；keycloak：6 处直连拒绝、Realm 26.8.3 discovery/
+  JWKS/enabled/authorizationStarted/inactive/retired、10 资源 retired），无网络/挂载
+  边界放宽。
 
 未发现集成实质依赖 #61 的生产调用点；若后续出现，停下报告具体调用点，不悄然引入。
 
@@ -138,5 +145,8 @@ python3 scripts/verify-delivery.py  # 或 STARTER_DELIVERY_CI=1 专用 PG 容器
   scripts/tunnel-attribution.test.mjs` 53/53 通过；`ci-lanes`/`ci-suite-evidence`/
   `preview` 134 项、`local-verification` 修正 digest 后 20/20、module-install 与
   release licenses 通过；前端生产 build 通过。Draft 集成 PR #68 已创建。
-  本任务 owned state/browser-apt 准备成功（直接 by-hash，均 200/验签通过）。
-  后续固定候选门禁与真实旅程结果追加于 PR/本记录。
+  本任务 owned state/browser-apt 准备成功（直接 by-hash，均 200/验签通过）；
+  隔离夹具补齐 bindings/Build identity 后 `scripts/verify-oidc-isolation.mjs` 两种
+  模式 passed，`browser-apt.test.mjs` 25/25。开发期 `provisioning,members` 真实浏览器
+  套件通过且 cleanup success（属中间 SHA，最终候选须重跑）。后续固定候选门禁与
+  真实旅程结果追加于 PR/本记录。
