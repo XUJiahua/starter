@@ -548,11 +548,11 @@ test('gateway projection never infers a match from a header, unrelated row, abse
 test('gateway projection preserves only whitelisted upstream finite fields and rejects ASCII canaries',async t=>{
  const {project,event,write}=await proxyFixture(t)
  const canary='PRIVATE_ASCII_CANARY'
- await write([{...event,upstream_dial_state:'in_flight',upstream_first_read_error_class:'closed_pipe',upstream_first_write_error_class:'cancelled',upstream_first_io_operation:'write',upstream_local_close_state:'started',unknown_extension:canary}])
+ await write([{...event,upstream_dial_state:'in_flight',upstream_first_read_error_class:'credit',upstream_first_write_error_class:'cancelled',upstream_first_io_operation:'write',upstream_local_close_state:'started',unknown_extension:canary}])
  const r=await project()
  assert.equal(r.status,'available')
  assert.equal(r.events[0].upstreamDialState,'in_flight')
- assert.equal(r.events[0].upstreamFirstReadErrorClass,'closed_pipe')
+ assert.equal(r.events[0].upstreamFirstReadErrorClass,'credit')
  assert.equal(r.events[0].upstreamFirstWriteErrorClass,'cancelled')
  assert.equal(r.events[0].upstreamFirstIOOperation,'write')
  assert.equal(r.events[0].upstreamLocalCloseState,'started')

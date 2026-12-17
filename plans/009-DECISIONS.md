@@ -2146,13 +2146,20 @@ projection camelCase):
   error value is returned unchanged so sentinel equality/Is/As and transport
   classification are unchanged.
 - `upstream_first_io_operation` -> `upstreamFirstIOOperation`:
-  `none | read | write | unknown`. Earliest terminal read/write operation.
+  `none | read | write | unknown`. Under the wrapper's diagnostic lock, the
+  operation whose error completion was observed first by the wrapper.
 - `upstream_local_close_state` -> `upstreamLocalCloseState`:
-  `not_started | started | unknown`. Local `requestConn.Close` or target
-  context-AfterFunc close state at the first terminal I/O boundary; a local
-  close after a remote EOF never rewrites the first boundary, while a read
-  error occurring after local close is marked `started` rather than called a
-  remote root cause. If no terminal I/O error was observed, state is `unknown`.
+  `not_started | started | unknown`. Whether local `requestConn.Close` or target
+  context-AfterFunc close was already observed at the wrapper lock point where
+  that first error completion was recorded; a local close observed after a
+  remote EOF never rewrites the recorded first boundary, while a read error
+  observed after local close is marked `started` rather than called a remote
+  root cause. If no terminal I/O error was observed, state is `unknown`.
+  The underlying I/O return and the diagnostic lock acquisition are separate
+  steps, so concurrent Read/Write goroutines cannot use these fields to claim
+  physical ordering or a root cause; controlled injection tests retain their
+  known injected order. `remotedialer.ErrCredit` maps to finite `credit`
+  (`window_credit` from `transportevent.Classify` is explicitly normalized).
 
 Hypothesis / discriminating signal: natural `gateway_proxy_failed` events with
 `proxy_cancelled` and active request/root/lease contexts can arise from

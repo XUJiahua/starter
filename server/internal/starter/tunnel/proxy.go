@@ -309,6 +309,10 @@ func (c *requestConn) markLocalCloseStarted() {
 	c.diagMu.Unlock()
 }
 
+// Diagnostic fields record the first error completion observed under diagMu
+// and whether local close was already observed at that lock point. The I/O
+// return and this recording are separate steps, so concurrent Read/Write
+// goroutines do not establish a physical ordering or root cause.
 func (c *requestConn) recordIOError(operation string, err error) {
 	class := diagnosticIOErrorClass(err)
 	c.diagMu.Lock()

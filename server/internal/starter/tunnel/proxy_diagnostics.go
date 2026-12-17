@@ -90,8 +90,10 @@ func diagnosticIOErrorClass(err error) string {
 		return "buffer_limit"
 	case "io_timeout":
 		return "timeout"
-	case "frame_limit", "window_credit", "protocol", "cancelled", "deadline", "connection_closed", "websocket_closed", "tls_verification":
+	case "frame_limit", "protocol", "cancelled", "deadline", "connection_closed", "websocket_closed", "tls_verification":
 		return code
+	case "window_credit":
+		return "credit"
 	default:
 		return "unknown"
 	}

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/transportevent"
+	"github.com/rancher/remotedialer"
 )
 
 // Pure state fixture: no cancellation, timers, sockets or workers are started.
@@ -226,8 +227,8 @@ func (c *diagnosticIOConn) SetReadDeadline(time.Time) error  { return nil }
 func (c *diagnosticIOConn) SetWriteDeadline(time.Time) error { return nil }
 
 func TestPrivateProxyDiagnosticUpstreamIOFieldsDistinguishRemoteEOFAndLocalClose(t *testing.T) {
-	// Remote EOF first: requestConn preserves the original error and records
-	// local close state at that boundary; later local Close must not rewrite it.
+	// Remote EOF first: requestConn preserves the original error and records the
+	// observed first terminal I/O boundary; later local Close must not rewrite it.
 	remote := bindRequestConn(context.Background(), &diagnosticIOConn{
 		readFn:  func([]byte) (int, error) { return 0, io.EOF },
 		writeFn: func(p []byte) (int, error) { return len(p), nil },
@@ -244,7 +245,7 @@ func TestPrivateProxyDiagnosticUpstreamIOFieldsDistinguishRemoteEOFAndLocalClose
 	}
 	afterClose := remote.diagnosticSnapshot()
 	if afterClose.FirstReadErrorClass != "eof" || afterClose.FirstIOOperation != "read" || afterClose.LocalCloseState != "not_started" {
-		t.Fatal("local close after terminal I/O rewrote first-cause boundary")
+		t.Fatal("local close after terminal I/O rewrote observed first terminal I/O boundary")
 	}
 	typed := &net.OpError{Op: "read", Net: "tcp", Err: context.DeadlineExceeded}
 	typedConn := bindRequestConn(context.Background(), &diagnosticIOConn{readFn: func([]byte) (int, error) { return 0, typed }, writeFn: func(p []byte) (int, error) { return len(p), nil }})
@@ -446,5 +447,30 @@ func TestPrivateProxyDiagnosticUpstreamDialStates(t *testing.T) {
 	failedFinish()
 	if got := failed.diagnosticSnapshot().DialState; got != "failed" {
 		t.Fatal("failed dial state lost")
+	}
+}
+
+func TestPrivateProxyDiagnosticCreditClassPreservedThroughEvent(t *testing.T) {
+	if diagnosticIOErrorClass(remotedialer.ErrCredit) != "credit" {
+		t.Fatal("actual ErrCredit did not classify as credit")
+	}
+	conn := bindRequestConn(context.Background(), &diagnosticIOConn{
+		readFn:  func([]byte) (int, error) { return 0, remotedialer.ErrCredit },
+		writeFn: func(p []byte) (int, error) { return len(p), nil },
+	})
+	if _, err := conn.Read(make([]byte, 1)); err != remotedialer.ErrCredit || !errors.Is(err, remotedialer.ErrCredit) {
+		t.Fatal("requestConn replaced ErrCredit sentinel")
+	}
+	snapshot := conn.diagnosticSnapshot()
+	if snapshot.FirstReadErrorClass != "credit" || snapshot.FirstWriteErrorClass != "none" || snapshot.FirstIOOperation != "read" {
+		t.Fatal("credit snapshot lost classification")
+	}
+	var event ModuleEvent
+	m := &Module{root: context.Background(), options: ModuleOptions{Observe: func(e ModuleEvent) { event = e }}}
+	m.proxyFailureObserver("owned-correlation", context.Background(), &Lease{ctx: context.Background()})("window_credit", remotedialer.ErrCredit, proxyUpstreamDiagnostic{
+		DialState: "connected", FirstReadErrorClass: snapshot.FirstReadErrorClass, FirstWriteErrorClass: snapshot.FirstWriteErrorClass, FirstIOOperation: snapshot.FirstIOOperation, LocalCloseState: snapshot.LocalCloseState,
+	})
+	if event.UpstreamFirstReadErrorClass != "credit" || proxyIOErrorClass(event.UpstreamFirstReadErrorClass) != "credit" {
+		t.Fatal("ErrCredit ModuleEvent lost credit enum")
 	}
 }
