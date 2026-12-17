@@ -137,6 +137,13 @@ README全新副本用verify-readme.py；当前下游用verify-fresh-application.
 `node scripts/preview-tunnel.mjs up --source <commit> --artifact <manifest>` 默认本地核心；
 显式 `--suite tunnel-oidc` 沿原 OIDC fixture，不接受其它认证模式。新生命周期仅用于由本版
 入口建立并记录原材料来源的 allocation；旧人验环境不会自动补 seal 或接管。
+创建时另可显式传入 `--certificate-validity-hours <integer>`：缺省仍为 **12h**；人工长期保留预览使用
+显式值 `168`（7天）。仅接受严格十进制整数 **1..168**，非法值、超上限或未知选项在 allocation 前拒绝。
+该值用于本次新 allocation 的所有 CA 与 leaf（leaf 与 CA 同一有效窗口且不得超过 CA），并记录在受管
+descriptor、私有 operator config、lifecycle seal 以及 `routes`/`status` 的 `certificateValidityHours`/
+`certificateNotAfter` 供 owner 核对到期时间。该选项只在创建前选择一次；recover/refresh/status/stop/destroy
+不接受该选项，也不修改既有 CA、材料、期限或 seal；无该字段的历史 allocation 仍按兼容的 12h 解释且不重写旧记录。
+**7天是固定证书有效期，不是自动续期**：到期后不会隐式换 CA/材料；需另行明确审阅续留/新 allocation 决策。
 
 `status|routes|stop|recover|smoke|destroy --instance <id> --allocation <id>` 复用同一 manager；
 `refresh` 还需 `--source <commit> --artifact <manifest>`，只兼容替换五个 execution 组件。

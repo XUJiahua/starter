@@ -204,8 +204,12 @@ CDP readiness reports `none` with `logStatus: not-read`. Phase observations narr
 where startup stopped; they do not establish why a command stalled. The existing
 readiness budget, CA/NSS verification and per-case resource cleanup still apply.
 
-The default CA certificate is a seven-day local fixture, not a public certificate.
-Public route configuration remains an external operator action.
+The default CA certificate for the generic local preview TLS fixture is a seven-day
+local fixture, not a public certificate. Public route configuration remains an
+external operator action. Separate tunnel-preview certificate lifetime is documented
+in [operations.md](operations.md#有限-tunnel-preview-维护): default 12 hours, optional
+creation-only `--certificate-validity-hours` strict integer 1..168 (7 days max for a
+human-retained preview), fixed lifetime without automatic renewal.
 
 New Dataset credentials and fixture plans live in `datasets/ID/private/`; their
 public `dataset.json` contains identity/hash metadata. PostgreSQL raw logs live

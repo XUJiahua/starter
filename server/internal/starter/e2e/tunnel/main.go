@@ -36,22 +36,67 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+const (
+	defaultCertificateValidityHours = 12
+	maxCertificateValidityHours     = 168
+)
+
+// certificateValidityHours is an optional strict integer field. Absence keeps
+// the ordinary 12h fixture lifetime; any explicit value (including null, zero,
+// negative, non-integer or >7d) is rejected by the closed fixture config.
+type certificateValidityHours struct {
+	set   bool
+	hours int
+}
+
+func (v *certificateValidityHours) UnmarshalJSON(raw []byte) error {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return errors.New("certificate validity hours must be a strict integer 1..168")
+	}
+	var hours int
+	if err := json.Unmarshal(trimmed, &hours); err != nil {
+		return errors.New("certificate validity hours must be a strict integer 1..168")
+	}
+	if hours < 1 || hours > maxCertificateValidityHours {
+		return errors.New("certificate validity hours must be a strict integer 1..168")
+	}
+	v.set = true
+	v.hours = hours
+	return nil
+}
+
+func (v certificateValidityHours) value() (int, error) {
+	if !v.set {
+		return defaultCertificateValidityHours, nil
+	}
+	if v.hours < 1 || v.hours > maxCertificateValidityHours {
+		return 0, errors.New("certificate validity hours must be a strict integer 1..168")
+	}
+	return v.hours, nil
+}
+
 type configuration struct {
-	Identity  *identityConfiguration `json:"identity"`
-	Mode      string                 `json:"mode"`
-	Listen    string                 `json:"listen"`
-	Directory string                 `json:"directory"`
-	Names     []string               `json:"names"`
-	Hosts     []string               `json:"hosts"`
-	Backend   string                 `json:"backend"`
-	Targets   []string               `json:"targets"`
-	Cookie    string                 `json:"cookie"`
-	ProbeID   string                 `json:"probeId"`
+	Identity      *identityConfiguration   `json:"identity"`
+	Mode          string                   `json:"mode"`
+	Listen        string                   `json:"listen"`
+	Directory     string                   `json:"directory"`
+	Names         []string                 `json:"names"`
+	Hosts         []string                 `json:"hosts"`
+	Backend       string                   `json:"backend"`
+	Targets       []string                 `json:"targets"`
+	Cookie        string                   `json:"cookie"`
+	ProbeID       string                   `json:"probeId"`
+	ValidityHours certificateValidityHours `json:"validityHours"`
 }
 
 func certificates(c configuration) error {
 	if !filepath.IsAbs(c.Directory) || len(c.Names) == 0 || len(c.Names) > 64 {
 		return errors.New("invalid certificate fixture")
+	}
+	validityHours, e := c.ValidityHours.value()
+	if e != nil {
+		return e
 	}
 	key, e := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if e != nil {
@@ -61,7 +106,9 @@ func certificates(c configuration) error {
 	if e != nil {
 		return e
 	}
-	ca := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "disposable-tunnel-suite"}, NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(12 * time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature}
+	notBefore := time.Now().Add(-time.Minute)
+	notAfter := notBefore.Add(time.Duration(validityHours) * time.Hour)
+	ca := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "disposable-tunnel-suite"}, NotBefore: notBefore, NotAfter: notAfter, IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature}
 	der, e := x509.CreateCertificate(rand.Reader, ca, ca, &key.PublicKey, key)
 	if e != nil {
 		return e
@@ -116,7 +163,7 @@ func certificates(c configuration) error {
 			return e
 		}
 	}
-	return json.NewEncoder(os.Stdout).Encode(map[string]any{"status": "created", "names": len(c.Names), "caSHA256": fmt.Sprintf("%x", sha256.Sum256(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})))})
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"status": "created", "names": len(c.Names), "caSHA256": fmt.Sprintf("%x", sha256.Sum256(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))), "validityHours": validityHours, "notBefore": ca.NotBefore.UTC().Format(time.RFC3339), "notAfter": ca.NotAfter.UTC().Format(time.RFC3339)})
 }
 
 func probe(c configuration) error {
@@ -457,6 +504,19 @@ func echo(edge string) http.Handler {
 	})
 }
 
+func decodeFixtureConfig(input io.Reader) (configuration, error) {
+	var c configuration
+	decoder := json.NewDecoder(io.LimitReader(input, 32769))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&c) != nil || decoder.Decode(new(any)) != io.EOF {
+		return configuration{}, errors.New("invalid fixture config")
+	}
+	if c.ValidityHours.set && c.Mode != "certificates" {
+		return configuration{}, errors.New("invalid fixture config")
+	}
+	return c, nil
+}
+
 func run() error {
 	if len(os.Args) != 2 {
 		return errors.New("explicit fixture configuration required")
@@ -472,11 +532,9 @@ func run() error {
 		defer f.Close()
 		input = f
 	}
-	var c configuration
-	decoder := json.NewDecoder(io.LimitReader(input, 32769))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&c) != nil || decoder.Decode(new(any)) != io.EOF {
-		return errors.New("invalid fixture config")
+	c, e := decodeFixtureConfig(input)
+	if e != nil {
+		return e
 	}
 	if os.Args[1] == "-probe-stdin" && c.Mode != "probe" {
 		return errors.New("stdin only permits bounded probe")
@@ -503,7 +561,6 @@ func run() error {
 		return probe(c)
 	}
 	var handler http.Handler
-	var e error
 	switch c.Mode {
 	case "frontend":
 		handler, e = frontend(c)

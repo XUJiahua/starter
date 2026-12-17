@@ -15,7 +15,7 @@ import {build as buildArtifact} from './build.mjs'
 import {releasePath,loadArtifact} from './artifact.mjs'
 import {verifyTunnelImage} from './tunnel-images.mjs'
 import {TunnelResources} from './tunnel-resources.mjs'
-import {TunnelMaterials} from './tunnel-materials.mjs'
+import {TunnelMaterials,assertTunnelCertificateValidityHours} from './tunnel-materials.mjs'
 import {checkedBrowserAPT} from './browser-apt.mjs'
 import {operatorIdPRequest} from './tunnel-idp-operator.mjs'
 import {verifyMountNegatives} from './tunnel-mount-negatives.mjs'
@@ -57,6 +57,7 @@ async function seedDatabase(resources,ref,key,ownerDSN,credentials){
 }
 export async function startTunnel(manager,d,request){
  if(d.tunnel||!['preview','test'].includes(d.mode)||!isTunnelSuite(request.suite)||request.fixture!==tunnelProfile(request.suite).fixture)fail('fresh finite tunnel allocation required')
+ const requestedCertificateValidityHours=assertTunnelCertificateValidityHours(request.certificateValidityHours)
  const profile=tunnelProfile(request.suite),oidc=profile.authentication==='oidc'
  const baseOrigins=oidc?allOrigins:Object.fromEntries(Object.entries(allOrigins).filter(([key])=>key!=='idp'))
  const originOverride=request.originsFile?await readTunnelPublicOrigins(request.originsFile,{authentication:profile.authentication}):null
@@ -80,9 +81,12 @@ export async function startTunnel(manager,d,request){
  d.tunnel.publicAPT=await checkedBrowserAPT(manager.root);d.tunnel.images=images;d.tunnel.phase='networks';await manager.save(d)
  const networks={};for(const key of ['public','control','edge-a','edge-b','egress-a','egress-b','browser-setup'])networks[key]=await resources.network(key,{internal:key!=='public'})
  const materials=new TunnelMaterials(d);resources.materials=materials
- await materials.initialize({front:hostNames,...(oidc?{idp:[idpHost]}:{}),'edge-a':['app-a.internal'],'edge-b':['app-b.internal'],'pg-control':['pg-control','localhost','127.0.0.1'],'pg-a':['pg-a','localhost','127.0.0.1'],'pg-b':['pg-b','localhost','127.0.0.1']})
+ const materialNames={front:hostNames,...(oidc?{idp:[idpHost]}:{}),'edge-a':['app-a.internal'],'edge-b':['app-b.internal'],'pg-control':['pg-control','localhost','127.0.0.1'],'pg-a':['pg-a','localhost','127.0.0.1'],'pg-b':['pg-b','localhost','127.0.0.1']}
+ const certificateValidity=await materials.initialize(materialNames,{certificateValidityHours:requestedCertificateValidityHours})
+ d.tunnel.certificateValidityHours=certificateValidity.certificateValidityHours
+ d.tunnel.certificateNotAfter=certificateValidity.certificateNotAfter
  const people={};for(const name of ['alice','reader','manager','connector','foreignowner','operator','nomember','unbound','governor',...(!oidc?['preparer','registrar']:[])])people[name]={sub:uuid(),username:'tunnel-'+name,password:random()}
- const config={runtimeEnvironments:{},format:'starter-tunnel-private/v1',authentication:profile.authentication,instanceId:d.instanceId,allocationId:d.allocationId,source:d.source,buildId:b.buildId,origins,...(originsSource?{originsSource}:{}),people,clients:{},databases:{},subjects:{control:{},a:{},b:{}},fixtureOperators:{}}
+ const config={runtimeEnvironments:{},format:'starter-tunnel-private/v1',authentication:profile.authentication,instanceId:d.instanceId,allocationId:d.allocationId,source:d.source,buildId:b.buildId,origins,...(originsSource?{originsSource}:{}),certificateValidityHours:certificateValidity.certificateValidityHours,certificateNotAfter:certificateValidity.certificateNotAfter,people,clients:{},databases:{},subjects:{control:{},a:{},b:{}},fixtureOperators:{}}
  if(oidc){
  Object.assign(config,{realm:'tunnel-'+d.dataset.datasetId,realmId:uuid(),idpAdmin:{username:'task-admin',password:random()}})
  const {realm,realmId}=config,issuer=origins.idp+'/realms/'+realm;config.issuer=issuer

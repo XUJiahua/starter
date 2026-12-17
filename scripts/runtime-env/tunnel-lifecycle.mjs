@@ -5,7 +5,7 @@ import {isDeepStrictEqual} from 'node:util'
 import {hash,json,write,fail,uuid,withCleanup,throwIfCancelled} from './core.mjs'
 import {loadArtifact,releasePath} from './artifact.mjs'
 import {TunnelResources,executionSourcePending} from './tunnel-resources.mjs'
-import {TunnelMaterials,readTunnelPrivate} from './tunnel-materials.mjs'
+import {TunnelMaterials,readTunnelPrivate,validateRetainedCertificateValidity} from './tunnel-materials.mjs'
 import {recordRuntimeFailure} from './runtime-failure.mjs'
 import {tunnelFixtureProfile} from './tunnel-profile.mjs'
 import {tunnelFixtureFiles} from './tunnel-source.mjs'
@@ -22,7 +22,7 @@ const grantFiles=key=>key==='control'?['runtime-grants.sql','tunnel-grants.sql']
 export function tunnelRoutes(d){
  if(d.targetKind!=='tunnel-topology')fail('finite tunnel allocation required')
  const explicitPublic=Boolean(d.tunnel.originsSource&&d.origins?.public&&d.origins.public===d.tunnel.origins.control)
- return {status:d.observedState==='blocked'?'blocked':d.state==='ready'?'processes-ready':d.state,owner:d.task,managerId:d.managerId,instanceId:d.instanceId,allocationId:d.allocationId,source:d.source,buildId:d.build.buildId,local:{origin:d.tunnel.origins.control,frontLoopbackPort:d.slot,classification:explicitPublic?'explicit operator-provided origins; public DNS/TLS/source readiness verified separately':'private TLS origin; no public DNS/route assertion'},public:explicitPublic?{status:'configured',url:d.origins.public}:{status:'not-configured',url:null},credentials:{status:'private-explicit-read',file:join(d.root,'private/tunnel/config.json')},readiness:{...d.tunnel.readiness},state:d.state,components:Object.fromEntries(Object.entries(d.tunnel.componentBuilds||{}).map(([key,b])=>[key,{buildId:b.buildId,sourceHash:b.source.sourceHash}])),operation:d.tunnel.refreshJournal?{id:d.tunnel.refreshJournal.operationId,phase:d.tunnel.refreshJournal.phase}:null,nextAction:d.observedState==='blocked'?'status':d.state==='stopped'?'recover':d.state==='ready'?'smoke':d.tunnel.refreshJournal&&!['complete','rolled-back'].includes(d.tunnel.refreshJournal.phase)?'recover --operation '+d.tunnel.refreshJournal.operationId:'status'}
+ return {status:d.observedState==='blocked'?'blocked':d.state==='ready'?'processes-ready':d.state,owner:d.task,managerId:d.managerId,instanceId:d.instanceId,allocationId:d.allocationId,source:d.source,buildId:d.build.buildId,...(d.tunnel.certificateValidityHours!==undefined?{certificateValidityHours:d.tunnel.certificateValidityHours,certificateNotAfter:d.tunnel.certificateNotAfter}:{}),local:{origin:d.tunnel.origins.control,frontLoopbackPort:d.slot,classification:explicitPublic?'explicit operator-provided origins; public DNS/TLS/source readiness verified separately':'private TLS origin; no public DNS/route assertion'},public:explicitPublic?{status:'configured',url:d.origins.public}:{status:'not-configured',url:null},credentials:{status:'private-explicit-read',file:join(d.root,'private/tunnel/config.json')},readiness:{...d.tunnel.readiness},state:d.state,components:Object.fromEntries(Object.entries(d.tunnel.componentBuilds||{}).map(([key,b])=>[key,{buildId:b.buildId,sourceHash:b.source.sourceHash}])),operation:d.tunnel.refreshJournal?{id:d.tunnel.refreshJournal.operationId,phase:d.tunnel.refreshJournal.phase}:null,nextAction:d.observedState==='blocked'?'status':d.state==='stopped'?'recover':d.state==='ready'?'smoke':d.tunnel.refreshJournal&&!['complete','rolled-back'].includes(d.tunnel.refreshJournal.phase)?'recover --operation '+d.tunnel.refreshJournal.operationId:'status'}
 }
 export async function directorySeal(path){
  const s=await fs.lstat(path);if(!s.isDirectory()||s.isSymbolicLink()||await fs.realpath(path)!==path||s.uid!==process.getuid()||s.mode&0o077)fail('retained private directory identity invalid')
@@ -104,12 +104,12 @@ export async function initializeTunnelLifecycle(manager,d,materials){
  d.tunnel.operatorConfigSHA256=hash(await readTunnelPrivate(join(d.root,'private/tunnel/config.json')))
  const resources=new TunnelResources(manager,d),config=await originalConfig(d)
  const databases=await liveTunnelDatabases(resources,d,config,d.build)
- await saveLifecycle(manager,d,{format:'starter-tunnel-lifecycle/v1',instanceId:d.instanceId,allocationId:d.allocationId,datasetId:d.dataset.datasetId,directories,databases,agents:{},stop:null})
+ await saveLifecycle(manager,d,{format:'starter-tunnel-lifecycle/v1',instanceId:d.instanceId,allocationId:d.allocationId,datasetId:d.dataset.datasetId,...(d.tunnel.certificateValidityHours!==undefined?{certificateValidityHours:d.tunnel.certificateValidityHours,certificateNotAfter:d.tunnel.certificateNotAfter}:{}),directories,databases,agents:{},stop:null})
  d.tunnel.readiness={url:'configured',processes:'ready',static:'not-checked',smoke:'not-run'};await manager.save(d)
 }
 export async function retainedTunnel(manager,d,{allowStopped=false,allowCredentialChange=false}={}){
  if(!d.tunnel?.materialsSHA256||d.cleanupJournal||d.state==='destroyed')fail('retained lifecycle unavailable; never adopt an unknown allocation')
- const raw=await readTunnelPrivate(lifecyclePath(d));if(hash(raw)!==d.tunnel.lifecycleSHA256)fail('original lifecycle seal changed');const seal=JSON.parse(raw);await originalConfig(d);if(seal.format!=='starter-tunnel-lifecycle/v1'||seal.instanceId!==d.instanceId||seal.allocationId!==d.allocationId||seal.datasetId!==d.dataset.datasetId)fail('retained lifecycle owner mismatch')
+ const raw=await readTunnelPrivate(lifecyclePath(d));if(hash(raw)!==d.tunnel.lifecycleSHA256)fail('original lifecycle seal changed');const seal=JSON.parse(raw),config=await originalConfig(d);if(seal.format!=='starter-tunnel-lifecycle/v1'||seal.instanceId!==d.instanceId||seal.allocationId!==d.allocationId||seal.datasetId!==d.dataset.datasetId)fail('retained lifecycle owner mismatch');validateRetainedCertificateValidity({descriptor:d.tunnel,config,seal})
  const resources=new TunnelResources(manager,d),materials=await new TunnelMaterials(d).restore();resources.materials=materials
  const profile=tunnelFixtureProfile(d.fixture)
  if(!exact([...d.tunnel.containers.map(r=>r.key)].sort(),[...profile.components].sort()))fail('retained active component inventory changed')
