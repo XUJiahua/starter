@@ -60,9 +60,10 @@ func TestModuleCatalogBothActualWSSBuildsUseTheirOwnApprovalAndFreshNonce(t *tes
 		if err = a.f.db.Where("agent_id=?", a.agent.ID).Take(&row).Error; err != nil || row.BuildID != build.Info.BuildID || row.SourceHash != build.Info.SourceHash || row.CatalogRevision != 1 {
 			t.Fatal("persisted actual build/catalog mismatch", err)
 		}
+		started := time.Now()
 		diagnosis, err := a.m.diagnoseApplication(a.f.alice, "alpha", a.app.ID)
 		if err != nil || !diagnosis.Online || !diagnosis.Reachable {
-			t.Fatal("catalogued Agent diagnostics rejected", err)
+			t.Fatalf("catalogued Agent diagnostics rejected n=%d online=%t reachable=%t code=%s stage=%s httpStatus=%d elapsedMs=%d errPresent=%t", n, diagnosis.Online, diagnosis.Reachable, diagnosis.Code, diagnosis.Stage, diagnosis.HTTPStatus, time.Since(started).Milliseconds(), err != nil)
 		}
 		probe, err := a.m.probe(a.f.alice, a.app)
 		if err != nil || !probe.Online || !probe.Reachable {
