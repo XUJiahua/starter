@@ -39,6 +39,8 @@ func newApplicationProxy(target Target, dial func(context.Context, string, strin
 		r.Body = http.MaxBytesReader(w, r.Body, 32<<20)
 		// One transport per request prevents cross-target/session pool contamination
 		// and prevents a write on a reused connection from being automatically retried.
+		var upstreamMu sync.Mutex
+		var upstreamConns []*requestConn
 		transport := &http.Transport{Proxy: nil, DisableKeepAlives: true, ForceAttemptHTTP2: false,
 			TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: target.TLSServerName()},
 			TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 30 * time.Second, MaxResponseHeaderBytes: 64 << 10, DisableCompression: true,
@@ -49,10 +51,25 @@ func newApplicationProxy(target Target, dial func(context.Context, string, strin
 				}
 				// Bind to the request/lease, not Transport's reusable dial context. This
 				// explicitly tears down upgraded WS and blocked SSE reads on revocation.
-				return bindRequestConn(r.Context(), conn), nil
+				tracked := bindRequestConn(r.Context(), conn)
+				upstreamMu.Lock()
+				upstreamConns = append(upstreamConns, tracked)
+				upstreamMu.Unlock()
+				return tracked, nil
 			},
 		}
-		defer transport.CloseIdleConnections()
+		defer func() {
+			transport.CloseIdleConnections()
+			// Do not return (and release the gateway slot) while a per-request
+			// tunnel stream is still open/closing: its close/error frame must be
+			// ordered before any later request's CONNECT on the same Agent session.
+			upstreamMu.Lock()
+			conns := append([]*requestConn(nil), upstreamConns...)
+			upstreamMu.Unlock()
+			for _, conn := range conns {
+				_ = conn.Close()
+			}
+		}()
 		upstream := target.UpstreamURL()
 		proxy := &httputil.ReverseProxy{Transport: transport, FlushInterval: -1, ErrorLog: log.New(io.Discard, "", 0),
 			Rewrite: func(pr *httputil.ProxyRequest) {
