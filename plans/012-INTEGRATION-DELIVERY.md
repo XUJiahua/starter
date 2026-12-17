@@ -46,6 +46,10 @@ Draft PR。最终候选 SHA、CI 与本地门禁结果见 PR 正文“验证”�
 - 其他自动合并文件逐项保持双方功能：`tunnel-environment.mjs` 同时保留本地演示入口
   与 P5/P6 标准 Realm/keycloak.v2/固定 client 校验；`identity.go` 同时保留本地演示
   职责分离 persona 与 provider 轮换；`ci.yaml` 保留双方专项步骤/产物。
+- 普通集成修复：`local-verification.test.mjs` 中 #60 新增的三个 image 准备反馈用例
+  仍硬编码旧 Keycloak digest `b12c...`，与 #67 将 `oidc` 镜像 pin 到 Keycloak 26.8.3
+  `d4b6...` 冲突，导致 3 项失败；更新为当前固定 digest 后 20/20 通过，不放宽断言/
+  超时/重试或生产行为。
 
 未发现集成实质依赖 #61 的生产调用点；若后续出现，停下报告具体调用点，不悄然引入。
 
@@ -131,5 +135,8 @@ python3 scripts/verify-delivery.py  # 或 STARTER_DELIVERY_CI=1 专用 PG 容器
 - 2026-12-17：核对 #60/#63/#67 精确远端 head 与 #61 排除；no-ff 合入 #60、#67，
   解决两处测试冲突并保留双方有限归属/NSS 修复；Go Tunnel/OIDC/provider 定向测试、
   前端 `test:state` 141 项与 `lint:starter` 通过；`node --test
-  scripts/tunnel-attribution.test.mjs` 53/53 通过。后续固定候选门禁与真实旅程结果
-  追加于 PR/本记录。
+  scripts/tunnel-attribution.test.mjs` 53/53 通过；`ci-lanes`/`ci-suite-evidence`/
+  `preview` 134 项、`local-verification` 修正 digest 后 20/20、module-install 与
+  release licenses 通过；前端生产 build 通过。Draft 集成 PR #68 已创建。
+  本任务 owned state/browser-apt 准备成功（直接 by-hash，均 200/验签通过）。
+  后续固定候选门禁与真实旅程结果追加于 PR/本记录。

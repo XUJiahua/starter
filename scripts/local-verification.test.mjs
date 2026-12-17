@@ -217,7 +217,7 @@ test('preflight requires only images for selected suites; missing images never p
 
 test('image preparation feedback distinguishes actual pull and post-pull inspection without retry or error replacement',async t=>{
  const {checkImages,imagePreparationFailure}=await import('./preview-setup.mjs')
- const image='quay.io/keycloak/keycloak@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43'
+ const image='quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222'
  const missing=()=>Object.assign(Error('private missing'),{exitCode:1,stdout:Buffer.from('[]'),cause:'Error: No such image: '+image})
  const realTimeout=AbortSignal.timeout,deadlines=[];t.mock.method(AbortSignal,'timeout',ms=>{deadlines.push(ms);return Reflect.apply(realTimeout,AbortSignal,[ms])})
  for(const operation of ['pull','post-pull-inspect'])for(const outcome of ['nonzero-exit','timeout','cancelled','unknown']){
@@ -243,7 +243,7 @@ test('image feedback rejects forged metadata getters unknown images and invalid 
  const {checkImages,imagePreparationFailure}=await import('./preview-setup.mjs')
  let reads=0;const forged=Object.defineProperties({},Object.fromEntries(['name','message','exitCode','cause','imagePreparation'].map(key=>[key,{get(){reads++;return 'private secret'}}])))
  assert.equal(imagePreparationFailure(forged),null);assert.equal(reads,0)
- const image='quay.io/keycloak/keycloak@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43',missing=ref=>Object.assign(Error('missing'),{exitCode:1,stdout:Buffer.from('[]'),cause:'Error: No such image: '+ref})
+ const image='quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222',missing=ref=>Object.assign(Error('missing'),{exitCode:1,stdout:Buffer.from('[]'),cause:'Error: No such image: '+ref})
  for(const exitCode of [-1,256,1.5,'19',null,0]){
   const cause=Object.assign(Error('TimeoutError private'),{exitCode,name:'TimeoutError'});let caught,calls=0
   await assert.rejects(checkImages('oidc',{prepare:true,execute:async()=>{if(++calls===1)throw missing(image);throw cause}}),e=>{caught=e;return e.cause===cause})
@@ -262,7 +262,7 @@ test('image feedback rejects forged metadata getters unknown images and invalid 
 })
 
 test('image preparation feedback uses the actual deadline signal and retains invalid post-pull identity rejection',async t=>{
- const {checkImages,imagePreparationFailure}=await import('./preview-setup.mjs'),image='quay.io/keycloak/keycloak@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43'
+ const {checkImages,imagePreparationFailure}=await import('./preview-setup.mjs'),image='quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222'
  const missing=()=>Object.assign(Error('missing'),{exitCode:1,stdout:Buffer.from('[]'),cause:'Error: No such image: '+image}),realTimeout=AbortSignal.timeout
  let expire='pull',inspects=0
  t.mock.method(AbortSignal,'timeout',ms=>{
