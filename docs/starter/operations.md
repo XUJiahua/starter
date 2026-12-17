@@ -28,7 +28,13 @@ Migration 0012 replaces old identity tables only when all existing application d
 
 ## 可选边缘隧道的启用与使用
 
-隧道默认关闭。部署人员先核发布清单与 `starterctl advanced-check`，在停机窗口用
+隧道默认关闭。部署人员先在受信 clean 源码 checkout 只读核对整包发布清单：
+`node scripts/verify-artifact.mjs --source "$(git rev-parse HEAD)" /absolute/release/manifest.json`
+（不带 `--restore-modes`/`--repo`），再对已验证 release 执行
+`/absolute/release/starterctl advanced-check -manifest /absolute/release/tunnel.json`
+（校验 `starter-advanced/v1` 声明清单，不是 release manifest）和
+`/absolute/release/starteredge version`（对照 manifest/descriptor 的版本）；上述校验
+不连接 DB/网络，源码 checkout 预检不是独立 release 的运行前置。随后在停机窗口用
 operator 执行离线迁移、基础 runtime grants 和独立 `tunnel-grants.sql`，再配置
 `STARTER_TUNNEL_CONFIG`、公网域名及 TLS。新启用/停用控制台身份 profile 前，须按
 [隧道手册](tunnel.md)执行停机确认和显式会话重置；恢复备份另走独立信任隔离流程。

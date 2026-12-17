@@ -176,8 +176,23 @@ auth_profile。改名 Cookie/flow 不能跨 profile 使用。已知但不属于�
 
 发布目录含 `starteredge`、`starteredge-version.json`、`SHA256SUMS`、
 `tunnel.json`、`tunnel-{control,edge}.example.json`、独立 grants、第三方许可与补丁清单。
-Agent 不要求安装中控、数据库或 Vue。先校验整个发布清单，再确认
-`starteredge version` 的 revision 与发布 manifest.revision 一致。
+Agent 不要求安装中控、数据库或 Vue。先在受信 clean SHA 源码 checkout 以只读方式核对
+整包清单，再对已验证 release 运行以下离线命令：
+
+```sh
+# 在受信 clean 候选源码 checkout；只读校验 manifest/Source/文件 SHA 与模式，不写源码或 release
+node scripts/verify-artifact.mjs --source "$(git rev-parse HEAD)" /absolute/release/manifest.json
+# 以下均为整包校验通过的 release 内二进制；不连接 DB/网络，不修改文件
+/absolute/release/starterctl advanced-check -manifest /absolute/release/tunnel.json
+/absolute/release/starteredge version
+```
+
+`starterctl advanced-check` 校验已编译高级模块声明 `starter-advanced/v1`
+（`tunnel.json`），不是发布清单 `manifest.json`；`starteredge version` 的
+revision、sourceHash、buildId、平台与 protocol/capability 须与
+`manifest.json`/`starteredge-artifact.json` 一致。`verify-artifact.mjs` 是受信源码
+checkout 中的离线预检工具（不加 `--restore-modes`/`--repo` 时只读），不是独立 release
+的运行前置；release 启动仍须已完成的离线迁移/grants、配置、证书与密钥引用。
 
 1. 按 `tunnel-control.example.json` 修改中控的受信任配置，设置
    `STARTER_TUNNEL_CONFIG=/private/tunnel-control.json`。控制台公网 base 必须等于
@@ -517,8 +532,13 @@ OIDC 三端/独立 client/权限/退出边界。**不包含 P4 共享业务入�
 
 ### 升级、回退与备份恢复步骤
 
-1. **准备**：固定 clean candidate SHA；按该 Source 构建 release 并核对 manifest、SHA、
-   `starterctl advanced-check` 与 `starteredge version`；确认当前库/grants/ledger 兼容性和
+1. **准备**：固定 clean candidate SHA；按该 Source 构建 release；在受信 clean 源码
+   checkout 只读执行
+   `node scripts/verify-artifact.mjs --source "$(git rev-parse HEAD)" /absolute/release/manifest.json`
+   （不要加 `--restore-modes` 或 `--repo`），再对已验证 release 执行
+   `/absolute/release/starterctl advanced-check -manifest /absolute/release/tunnel.json`
+   （校验声明清单而非 release manifest）与 `/absolute/release/starteredge version`
+   （核对版本输出与 manifest/descriptor 一致）；确认当前库/grants/ledger 兼容性和
    回滚构建可接受当前 ledger；备份数据库并核对备份目的地/权限/保留策略。
 2. **离线迁移与授权**（停机窗口，operator DSN；HTTP/worker 全停）：按追加
    `starterctl migrate -driver pgsql`（或版本实际命令）→ `runtime-grants.sql` +
@@ -542,7 +562,10 @@ OIDC 三端/独立 client/权限/退出边界。**不包含 P4 共享业务入�
 
 ### 人工验收最少步骤
 
-在固定 clean SHA 的新受管环境（不接管现有用户预览）由对应责任方按顺序核对：
+在固定 clean SHA 的新受管环境（不接管现有用户预览）由对应责任方按顺序核对。先按上文
+在受信源码 checkout 执行整包 `verify-artifact.mjs` 只读预检，再对已验证 release 执行
+`starterctl advanced-check -manifest /absolute/release/tunnel.json` 与
+`starteredge version`；未通过不得进入人工验收，且该预检不替代下面旅程与独立 review。
 
 1. 本地管理员首登→改密→建立租户/成员/角色；按职责矩阵只授予动作所需键，另用仅 read
    或只 connect 的合成账号核对 403/隐藏按钮不代替服务端拒绝。
