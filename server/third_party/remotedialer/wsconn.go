@@ -120,8 +120,14 @@ func (j *writeJob) finish(err error) {
 		j.mu.Unlock()
 		return
 	}
-	if e := j.ctx.Err(); e != nil {
-		err = e
+	// Once a frame entered the shared socket write, its real outcome is final.
+	// Stream context cancellation must not convert a completed physical write to
+	// a false cancellation or replace the underlying write error. Jobs canceled
+	// before socket entry still preserve the caller cancellation/deadline result.
+	if j.state != jobSocketWriting {
+		if e := j.ctx.Err(); e != nil {
+			err = e
+		}
 	}
 	j.state = jobFinished
 	j.data = nil
@@ -233,6 +239,16 @@ func (w *wsWrapper) enqueue(j *writeJob) error {
 		return ErrQueueLimit
 	}
 }
+func (j *writeJob) waitSocketResult() (error, bool) {
+	j.mu.Lock()
+	wait := j.state == jobSocketWriting || j.state == jobFinished
+	j.mu.Unlock()
+	if !wait {
+		return nil, false
+	}
+	return <-j.done, true
+}
+
 func (w *wsWrapper) submit(parent context.Context, kind int, deadline time.Time, data []byte) error {
 	j := w.newJob(parent, kind, deadline, data, nil)
 	if e := w.enqueue(j); e != nil {
@@ -246,6 +262,9 @@ func (w *wsWrapper) submit(parent context.Context, kind int, deadline time.Time,
 	case e := <-j.done:
 		return e
 	case <-j.ctx.Done():
+		if e, waiting := j.waitSocketResult(); waiting {
+			return e
+		}
 		select {
 		case e := <-j.done:
 			return e
@@ -253,6 +272,9 @@ func (w *wsWrapper) submit(parent context.Context, kind int, deadline time.Time,
 			return j.ctx.Err()
 		}
 	case <-w.closed:
+		if e, waiting := j.waitSocketResult(); waiting {
+			return e
+		}
 		select {
 		case e := <-j.done:
 			return e

@@ -7,8 +7,8 @@
     {
       "path": "PATCHES-starter.md",
       "beforeSHA256": null,
-      "afterSHA256": "c897e4a76025675309f531ef883bba2974cb46a23d449666f3a55f0de8496b9a",
-      "reason": "Separate source-preserving local patch description and limitations."
+      "afterSHA256": "b9987f6853380048a3cd695c8a419dd61e60cdcec7e40b51cce80893c98a0d50",
+      "reason": "Separate source-preserving local patch description/limitations and updated final frame write outcome contract."
     },
     {
       "path": "client_dialer.go",
@@ -61,8 +61,8 @@
     {
       "path": "starter_bounds_test.go",
       "beforeSHA256": null,
-      "afterSHA256": "6e2893a94b0eebe382548c69342eb9fe4057ae06c4a7ee0aea76f3bde8d944c1",
-      "reason": "Real WSS malformed/partial/slow-stream/32MiB/cancel/capacity and deadline/queue regressions. Actual WSS concurrent legal Dial submission-order barrier; test-only observation, no manufactured IDs. Finite actual WSS ordinary-log canary and separate legacy-env flag counterexamples; no payload output. Separate actual DATA-negative and incoming Error-text debug exposure child; mutex-protected private capture."
+      "afterSHA256": "74370fbb90d09478ba6db04e470182a3cc34b6ab29b2a0f37cca96012c979a01",
+      "reason": "Real WSS malformed/partial/slow-stream/32MiB/cancel/capacity and deadline/queue regressions; updated entered-frame cancellation test plus queued cancel, physical socket failure and session-close bounded write regressions; test-only observation, finite logging/privacy contracts unchanged."
     },
     {
       "path": "starter_limits.go",
@@ -85,8 +85,8 @@
     {
       "path": "wsconn.go",
       "beforeSHA256": "e569fbc02dbc30e5bac4322be1538b5e2f5651f4179e0daed2c2e8919f7ab29f",
-      "afterSHA256": "b6a64d47dd52a0e7f6d3eb2cd6e9938b5d09fe2a066a278b99cce7623ca6d90b",
-      "reason": "One bounded writer/control queue, writer-owned deadlines, frame bounds/watchdog and explicit abort/join."
+      "afterSHA256": "0ce1bee530bb469b4f0fbf5f83e2a7943c4b69c93532c02b86661d00185e2099",
+      "reason": "Bound writer/control queue with job-state final socket write semantics: completed or failed entered frame result preserved despite later stream cancellation; queued/claimed cancellation still returns cancellation; no retry/timeout/limit change."
     },
     {
       "path": "wsconn_patch_test.go",

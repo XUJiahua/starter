@@ -902,19 +902,22 @@ func TestStarterCancelAlreadyEmittedFrameFinishesBeforeSibling(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("actual TCP frame prefix was not emitted")
 	}
+	wrapper.activeMu.Lock()
+	active := wrapper.active
+	wrapper.activeMu.Unlock()
+	if active == nil {
+		t.Fatal("active socket job not observable")
+	}
 	cancel()
 	select {
-	case e = <-returned:
-		if !errors.Is(e, context.Canceled) {
-			t.Fatal("writing cancellation not returned")
-		}
+	case <-active.callbackDone:
 	case <-time.After(time.Second):
-		t.Fatal("writing cancellation blocked caller")
+		t.Fatal("active stream cancellation callback did not complete")
 	}
-	// The caller may immediately reuse bytes after its canceled call returns.
-	// The active writer must retain its own immutable bounded frame storage.
-	for i := range wire {
-		wire[i] ^= 0xff
+	select {
+	case e = <-returned:
+		t.Fatalf("canceled caller returned before completed socket frame result: %v", e)
+	default:
 	}
 	select {
 	case <-wrapper.closed:
@@ -922,6 +925,14 @@ func TestStarterCancelAlreadyEmittedFrameFinishesBeforeSibling(t *testing.T) {
 	default:
 	}
 	release.Do(func() { close(barrier.release) })
+	select {
+	case e = <-returned:
+		if e != nil {
+			t.Fatalf("completed socket frame did not report its real success: %v", e)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("completed socket frame did not return caller result")
+	}
 	if e = wrapper.WriteMessage(websocket.BinaryMessage, time.Now().Add(time.Second), newMessage(4, []byte("sibling")).Bytes()); e != nil {
 		t.Fatal("sibling could not follow completed frame")
 	}
@@ -934,6 +945,229 @@ func TestStarterCancelAlreadyEmittedFrameFinishesBeforeSibling(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Fatal("canceled active frame or sibling was lost")
 		}
+	}
+}
+
+func TestStarterCancelQueuedFrameNeverWritesLater(t *testing.T) {
+	wrapper, messages := idleSocketFixture(t, true)
+	wrapper.Lock()
+	locked := true
+	defer func() {
+		if locked {
+			wrapper.Unlock()
+		}
+	}()
+	first := make(chan error, 1)
+	go func() {
+		first <- wrapper.WriteMessage(websocket.BinaryMessage, time.Now().Add(time.Second), newMessage(2, []byte("first")).Bytes())
+	}()
+	waitUntil(t, func() bool { wrapper.activeMu.Lock(); defer wrapper.activeMu.Unlock(); return wrapper.active != nil })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	queuedResult := make(chan error, 1)
+	go func() {
+		queuedResult <- wrapper.WriteMessageContext(ctx, websocket.BinaryMessage, time.Time{}, newMessage(2, []byte("queued canceled")).Bytes())
+	}()
+	waitUntil(t, func() bool { return len(wrapper.queue) == 1 })
+	cancel()
+	select {
+	case e := <-queuedResult:
+		if !errors.Is(e, context.Canceled) {
+			t.Fatal("queued cancellation did not return context cancellation")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("queued cancellation blocked caller")
+	}
+	wrapper.Unlock()
+	locked = false
+	if e := <-first; e != nil {
+		t.Fatal("first write failed after queued cancellation")
+	}
+	if e := wrapper.WriteMessage(websocket.BinaryMessage, time.Now().Add(time.Second), newMessage(4, []byte("last")).Bytes()); e != nil {
+		t.Fatal("writer did not recover after queued cancellation")
+	}
+	for _, want := range []string{"first", "last"} {
+		select {
+		case data := <-messages:
+			m, e := newServerMessage(bytes.NewReader(data))
+			if e != nil {
+				t.Fatal("invalid DATA after queued cancellation")
+			}
+			payload, e := io.ReadAll(m.body)
+			if e != nil || string(payload) != want {
+				t.Fatal("queued canceled frame wrote or sibling changed")
+			}
+		case <-time.After(time.Second):
+			t.Fatal("missing live frame after queued cancellation")
+		}
+	}
+	select {
+	case <-messages:
+		t.Fatal("queued canceled frame wrote late")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+type failingPrefixSocket struct {
+	net.Conn
+	barrier *emittedPrefixBarrier
+	failure error
+	once    sync.Once
+}
+
+func (c *failingPrefixSocket) NetConn() net.Conn { return c.Conn }
+
+func (c *failingPrefixSocket) Write(data []byte) (int, error) {
+	if c.barrier == nil {
+		return c.Conn.Write(data)
+	}
+	first := false
+	c.once.Do(func() { first = true })
+	if !first {
+		return c.Conn.Write(data)
+	}
+	n := len(data)
+	if n > 8 {
+		n = 8
+	}
+	sent, e := c.Conn.Write(data[:n])
+	if e != nil {
+		return sent, e
+	}
+	close(c.barrier.entered)
+	<-c.barrier.release
+	return sent, c.failure
+}
+
+func TestStarterCancelledSocketWriteFailureReturnsPhysicalFailure(t *testing.T) {
+	physicalFailure := errors.New("physical socket write sentinel")
+	serverDone := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(serverDone)
+		ws, e := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if e != nil {
+			return
+		}
+		defer ws.Close()
+		for {
+			if _, _, e := ws.NextReader(); e != nil {
+				return
+			}
+		}
+	}))
+	defer server.Close()
+	var socket *failingPrefixSocket
+	dialer := websocket.Dialer{NetDialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+		c, e := (&net.Dialer{}).DialContext(ctx, network, address)
+		if e != nil {
+			return nil, e
+		}
+		socket = &failingPrefixSocket{Conn: c, failure: physicalFailure}
+		return socket, nil
+	}}
+	ws, _, e := dialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	wrapper := newWSConn(ws)
+	barrier := &emittedPrefixBarrier{entered: make(chan struct{}), release: make(chan struct{})}
+	socket.barrier = barrier
+	var release sync.Once
+	defer func() {
+		release.Do(func() { close(barrier.release) })
+		wrapper.Close()
+		select {
+		case <-serverDone:
+		case <-time.After(time.Second):
+			t.Error("failing socket fixture handler leaked")
+		}
+	}()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	wire := newMessage(2, bytes.Repeat([]byte("x"), MaxDataPayload)).Bytes()
+	returned := make(chan error, 1)
+	go func() { returned <- wrapper.WriteMessageContext(ctx, websocket.BinaryMessage, time.Time{}, wire) }()
+	select {
+	case <-barrier.entered:
+	case <-time.After(time.Second):
+		t.Fatal("failing socket write prefix was not reached")
+	}
+	wrapper.activeMu.Lock()
+	active := wrapper.active
+	wrapper.activeMu.Unlock()
+	if active == nil {
+		t.Fatal("active failing socket job not observable")
+	}
+	cancel()
+	select {
+	case <-active.callbackDone:
+	case <-time.After(time.Second):
+		t.Fatal("failing socket cancellation callback did not complete")
+	}
+	release.Do(func() { close(barrier.release) })
+	select {
+	case got := <-returned:
+		if got == nil || errors.Is(got, context.Canceled) || !errors.Is(got, physicalFailure) {
+			t.Fatal("canceled socket write failure did not preserve physical failure")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("canceled socket failure did not return caller result")
+	}
+	waitUntil(t, func() bool {
+		select {
+		case <-wrapper.closed:
+			return true
+		default:
+			return false
+		}
+	})
+	select {
+	case <-wrapper.done:
+	case <-time.After(time.Second):
+		t.Fatal("failing socket writer did not exit bounded")
+	}
+}
+
+func TestStarterSessionCloseDuringSocketWriteIsBounded(t *testing.T) {
+	wrapper, _ := idleSocketFixture(t, false)
+	wire := newMessage(2, bytes.Repeat([]byte("y"), 4<<20)).Bytes()
+	returned := make(chan error, 1)
+	go func() {
+		returned <- wrapper.WriteMessageContext(context.Background(), websocket.BinaryMessage, time.Time{}, wire)
+	}()
+	waitUntil(t, func() bool {
+		wrapper.activeMu.Lock()
+		active := wrapper.active
+		wrapper.activeMu.Unlock()
+		if active == nil {
+			return false
+		}
+		active.mu.Lock()
+		defer active.mu.Unlock()
+		return active.state == jobSocketWriting
+	})
+	closed := make(chan struct{})
+	go func() {
+		wrapper.Close()
+		close(closed)
+	}()
+	select {
+	case e := <-returned:
+		if e == nil {
+			t.Fatal("session close reported a completed socket write success")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("session close left socket writer blocked")
+	}
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("session close did not join writer bounded")
+	}
+	select {
+	case <-wrapper.done:
+	default:
+		t.Fatal("session close returned before writer done channel")
 	}
 }
 
