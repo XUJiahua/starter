@@ -7,6 +7,7 @@ const idPattern=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 export function referencedBuilds(descriptors){
  const ids=new Set()
  for(const d of descriptors)for(const id of [d.build?.buildId,d.previousBuild?.buildId,d.pendingBuild?.buildId,d.activeBuildId,d.artifactContainer?.buildId,d.resetJournal?.oldBuild?.buildId])if(id)ids.add(id)
+ for(const d of descriptors)for(const b of [d.tunnel?.fixtureBuild,...Object.values(d.tunnel?.componentBuilds||{}),d.tunnel?.refreshJournal?.oldBuild,d.tunnel?.refreshJournal?.candidate])if(b?.buildId)ids.add(b.buildId)
  return ids
 }
 export async function collectBuilds(manager,d,descriptors,{dryRun=true,now=Date.now()}={}){

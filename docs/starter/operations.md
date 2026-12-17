@@ -82,7 +82,10 @@ bash scripts/verify.sh
 当前生成精确重放、固定28+独立14角色断言+query12、有效receipt owner/漏read/漏role变异体。
 报告必须在仓库外，生成验收要求clean tracked源码；候选代码不是恶意代码沙箱。
 
-PostgreSQL专用一次性集群中，账号需CREATE SCHEMA，各例创建/删除独立schema：
+PostgreSQL专用一次性集群中，账号需CREATE SCHEMA，各例创建/删除独立schema；
+`cmd/starterd`的实际最小权限对照还需CREATE ROLE/CREATE DATABASE，
+因此完整backend验收的DSN使用该一次性集群的测试管理员，不能使用生产runtime或普通Dataset owner账号。
+测试内部单独创建受限runtime角色，并验证超额权限被拒绝：
 
 ```bash
 (cd server && go test -race -count=1 ./internal/starter/... ./cmd/starterctl ./cmd/starterd ./cmd/starterdev)
@@ -122,3 +125,18 @@ README全新副本用verify-readme.py；当前下游用verify-fresh-application.
 最终同一HEAD完整CI/starter-gate必须通过全部jobs，仍需独立源码review；不自动合并或部署。
 
 默认Dataset最低PG16与Keycloak/可信浏览器使用明确官方镜像digest；既有旧PG17 preview证据不重标为最低PG16。新schema升版/恢复使用单独Dataset，不借race集群代替整库恢复。
+
+### 有限 tunnel preview 维护
+
+`node scripts/preview-tunnel.mjs up --source <commit> --artifact <manifest>` 默认本地核心；
+显式 `--suite tunnel-oidc` 沿原 OIDC fixture，不接受其它认证模式。新生命周期仅用于由本版
+入口建立并记录原材料来源的 allocation；旧人验环境不会自动补 seal 或接管。
+
+`status|routes|stop|recover|smoke|destroy --instance <id> --allocation <id>` 复用同一 manager；
+`refresh` 还需 `--source <commit> --artifact <manifest>`，只兼容替换五个 execution 组件。
+停止保留数据/凭据/CA/端口，恢复不 seed/轮换；pending refresh 只能显式
+`recover --instance <id> --allocation <id> --operation <operation-id>` 核对原 journal 回旧。
+不兼容 ledger/grants 需另行三库 offline plan，fixture/安全输入变化需新 allocation。
+URL 配置、进程/静态身份与显式本地 login/context smoke 分开，均不代表 Agent 已准入或
+业务健康；OIDC smoke 沿原显式 browser suite，不降为本地登录。未批准公网 route 固定
+`not-configured`，不自动改 DNS/hosts/信任；演示凭据仅从返回的私有 config 路径显式读取。

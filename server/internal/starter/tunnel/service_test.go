@@ -226,6 +226,9 @@ func TestServiceAuditFailureRollsBackAndDoesNotCancel(t *testing.T) {
 	site := createSite(t, f, f.alice, "alpha")
 	agent := createAgent(t, f, f.alice, site)
 	app := createApp(t, f, f.alice, site, "edge.example")
+	// Successful target creation already emitted its site safety invalidation.
+	beforeChanges := len(f.changes)
+	beforeSite, _ := f.s.GetSite(f.alice, "alpha", site.ID)
 	if e := f.db.Migrator().DropTable(&audit.Event{}); e != nil {
 		t.Fatal(e)
 	}
@@ -257,7 +260,8 @@ func TestServiceAuditFailureRollsBackAndDoesNotCancel(t *testing.T) {
 	}
 	var n int64
 	f.db.Model(&enrollment{}).Count(&n)
-	if n != 0 || len(f.changes) != 0 {
+	afterSite, _ := f.s.GetSite(f.alice, "alpha", site.ID)
+	if n != 0 || len(f.changes) != beforeChanges || afterSite.SafetyRevision != beforeSite.SafetyRevision {
 		t.Fatal("failed transaction emitted material or teardown")
 	}
 }

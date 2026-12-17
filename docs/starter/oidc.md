@@ -33,3 +33,95 @@ ZITADEL OP fixture 在按能力默认追加 offline_access 后验证取得及轮
 本地会话为随机 opaque token，显式 x-token，DB 只存摘要，不接受旧 JWT 或本地 ambient Cookie。外部 Cookie 生产用 __Host- 前缀、Secure/HttpOnly/SameSite=Lax/Path=/；写请求校验精确 Origin。存在外部 Cookie（含空/重复/失效）不能回退本地 header。退出可清理失效外部 Cookie，但不回退撤销另一个本地凭据。Starter 退出不等于 IdP 全局 SSO 退出。部署须有稳定 public origin；开发显式设置 STARTER_PUBLIC_BASE_URL，例如 http://127.0.0.1:28187/api。
 
 CI 保留一次性 Keycloak，并用 ZITADEL 成熟 OP fixture 覆盖第二 provider、无 introspection、PKCE/code/refresh/rotation/失败/并发，不自己实现 OP 协议。定向入口：`go test ./internal/starter/oidcauth ./internal/starter/oidchttp ./internal/starter/identityhttp`。浏览器 Keycloak 与嵌入严格 TLS 用 `scripts/test-e2e.mjs --suite oidc` / `oidc-embedded` 专项，不能用 mock UI 替代；资源准备见 [操作手册](operations.md) 与 [测试说明](testing.md)。
+
+## 隧道下的标准 HTTPS 示例
+
+控制台和两个目标都运行同一套 Go Starter，各自持有数据库、在线 provider、加密密钥和会话。
+示例复用 `identityhttp`、`oidcauth`、`providers`、`oidcclient` 和 `oidchttp`。
+OAuth2 负责 code + S256，go-oidc 验证 ID token，ZITADEL 处理 introspection。
+目标的 projects 服务只读取本地 Principal。接入其他产品时由其自身的 RP 实现同等校验。
+公网请求、回调和 IdP 走 HTTPS，Agent 访问示例目标也验证 HTTPS 证书和主机名。
+
+### 配置与权限
+
+以下是私有验收网络的示例名称。每次新建业务 Realm，issuer 固定为
+`https://idp.tunnel.test:8443/realms/<realm>`，三个部署逐字使用相同 issuer。
+master 仅用于一次性环境管理。真实部署替换为组织管理的稳定 HTTPS 地址。
+
+| 部署 | STARTER_PUBLIC_URL 和唯一 Web Origin | 独立 client ID 和预期 audience | 同一合成人员的 alpha 权限 |
+| --- | --- | --- | --- |
+| 控制台 | https://control.tunnel.test:8443 | starter-tunnel-control | 管理自己的站点、设备、应用并 connect |
+| A | https://edge-a.tunnel.test:8443 | starter-tunnel-a | 自己的项目读写 |
+| B | https://edge-b.tunnel.test:8443 | starter-tunnel-b | 项目只读，直接 POST 也拒绝 |
+
+1. 在业务 Realm 为每个部署新建 confidential client，分别生成 secret。只启用标准授权码流程，
+   强制 S256，关闭 implicit、direct grants 和 service accounts。每端 scope 为
+   `openid profile email`。配置 audience mapper 将本端 client ID 加入 access token
+   与 introspection 响应。ID token 的 aud 必须包含本 client，多 audience 时要求匹配的 azp。
+2. 逐端设置公开地址和独立密钥，按上文通过平台管理员测试并保存 provider。
+   将该端唯一 redirect URI 设为 `<STARTER_PUBLIC_URL>/api/starter/auth/oidc/<本端 provider ID>/callback`。
+   不允许通配符、跨端 callback 或由请求选择 issuer。内网解析的 IdP 还需精确 SSRF 白名单和受信 CA。
+3. 用各端登录按钮完成实际回调，核对 issuer/sub 对应的本地账号 ID，分别办理成员和角色授权。
+   仅有外部角色或控制台 connect 时没有目标项目权限。示例保留 mixed 的本地入口，
+   不根据 Host、query 或 IdP 故障改选认证方式。只允许外部登录时按上文验证替代登录路径后切换 oidc。
+4. 应用退出只清本端会话。再次点击登录会产生新 state、nonce、PKCE 和 code，
+   Realm 会话仍有效时可以免输密码。需要重新认证、MFA 或 consent 时以 Realm 策略为准。
+   这里的共享仅限浏览器向同一个 Keycloak 发送它自己的 SSO Cookie。
+   独立应用不交换令牌、Cookie 或身份头，未覆盖共享入口、受限 HTTP 或跨浏览器 SSO。
+
+### 版本与准入
+
+固定 [Keycloak 26.8.3](https://github.com/keycloak/keycloak/releases/tag/26.8.3)、
+[内置 keycloak.v2 登录主题](https://github.com/keycloak/keycloak/tree/26.8.3/themes/src/main/resources/theme/keycloak.v2/login)
+和默认 browser flow。镜像原始 index、Linux amd64 manifest 与 config 在
+`contracts/advanced/keycloak26`，执行 digest 见 `scripts/runtime-env/tunnel-images.mjs`。
+这是兼容性基线。生产准入还需核对[官方发布信息](https://www.keycloak.org/downloads)和安全公告；
+私有单机测试数据库、合成口令和测试域名不能用于生产。
+
+| 场景 | 适用范围 |
+| --- | --- |
+| 普通密码 | 同一 Chromium 上下文，控制台 → A → B，逐端授权，统计密码与 OTP 提交，验证 A 退出及显式返回 |
+| 必需动作 | 固定主题的 UPDATE_PASSWORD、CONFIGURE_TOTP，30 秒、6 位、HmacSHA1。合成测试进程处理注册材料，禁止公开 seed 或验证码接口 |
+| 强制 MFA | 启用前须落实组织批准的 OTP 注册、取码和恢复渠道。无手机、无需安装的终端方案仍未验收，缺少渠道时停止准入，保留组织策略 |
+| 其他策略 | 自定义主题、Passkey、外部联邦、邮件验证或恢复、其他 required actions、动作中途取消与过期均未认证兼容。要求这些能力时先在隔离环境扩充验证 |
+| 生命周期 | Keycloak 每请求 introspection，无静默 refresh。连接异常拒绝当前请求，恢复后仍有效的会话可重新检查。inactive 会撤本地会话。无端点 refresh/轮换由独立 ZITADEL OP 验证 |
+| 退出与吊销 | 本端退出、控制台退出、远端人员停用和 Realm 全局退出是不同操作。未提供 backchannel logout，远端时限取决于 IdP 返回 inactive 或本地到期，不承诺十秒全局退出 |
+
+升级时核对新补丁公告和主题动作，更新镜像 digest 与原始元数据，在一次性 Realm 重跑
+`oidc`、`oidc-embedded`、`tunnel-oidc` 及 Go 身份测试。任何必需动作失败均阻止切换。
+回退前确认旧补丁仍满足安全要求，从升级前备份恢复匹配版本的隔离实例验证后再切换，
+不得直接用旧二进制连接升级后的数据库。
+
+### 标准 HTTPS 的密钥维护和退出边界
+
+适用于上面的三个独立站点和 Keycloak 26.8.3 单节点测试 Realm。由各部署的平台管理员维护本端 provider，
+由 Realm 管理员维护 IdP。两者均需独立于待操作客户端的可用管理路径。普通人员只操作自己的登录和退出。
+以下步骤不轮换 Starter 的存储加密密钥，也不改变本地成员、角色或 issuer/sub 绑定。
+
+1. 逐端安排维护窗口，确认 issuer、client ID、精确回调与 provider ID。先停用本端 provider，
+   再在 Keycloak 为该 client 重新生成秘密，使用受控渠道交付。使用原 provider 的新版本在线测试、
+   保存并启用。连接测试仅验证 discovery/JWKS。使用专用测试账号实际重新登录并检查受保护请求和写权限后才切下一端。
+   出错时保持或重新置为停用，核对密钥版本并修复。不要回填已退役的秘密或自动重放写操作。
+2. 故障演练故意先在 IdP 换密，观察旧秘密导致应用受保护请求返回 503，再停用、更新并恢复原 provider。
+   停用清除该端待完成流程和会话，旧会话返回 401。A 或 B 换密时另一应用仍可读。
+   控制台换密影响两侧入口，恢复后需重新建立连接。每轮核验 A 本人写入成功、B 可读但写入被拒。
+3. 按 [Keycloak Realm 密钥轮换说明](https://www.keycloak.org/docs/latest/server_admin/index.html#rotating-keys)
+   增加更高优先级的签名键，确认活动 kid 变化，保留旧公钥用于过渡。验证新登录与仍有效的旧会话，
+   等待相关 token 和 SSO cookie 到期后再退役旧键。测试专门提前退役临时 RS256 键，恢复原活动键，
+   检查使用临时键的 A 被拒，B 和控制台仍有效，A 经新流程恢复。实际泄露事件须按组织策略立即撤销，
+   不得恢复已泄露的键。此测试不证明分布式 JWKS 缓存会同步失效。
+
+| 操作 | 真实检查与边界 |
+| --- | --- |
+| A 本地退出 | A 会话失效，B、控制台和 IdP SSO 仍可用。再次点击登录走 A 自己的新 code flow |
+| 控制台本地退出 | 控制台和原入口拒绝请求。显式登录并重新打开入口后，仍在有效期内的独立 A/B 会话可用 |
+| Keycloak 管理员注销该用户全部会话 | 核对服务端会话清空，控制台下一次请求拒绝。重新输入密码后重新进入，A/B 旧会话也必须拒绝，各自重新登录 |
+| Keycloak 停用人员 | 控制台下一请求被拒，IdP 仍列出原会话。恢复人员前显式注销该用户全部会话并确认清空，再重新登录。仅停用不能证明注销，未发起检查的独立应用可能仍持有本地会话 |
+
+Starter 未提供 RP-Initiated Logout、Front-Channel 或 Back-Channel Logout 联动。
+管理员注销只针对指定人员。每个受保护请求都查 introspection，inactive 撤本地会话，
+通信失败拒绝本次访问。测试报告的 observedMs 从管理员发起操作到控制台首次观察拒绝，包含管理请求耗时，
+不能作为远端传播上限。无请求时不会主动推送清除。此 profile 登录时的会话截止取本地 TTL、access token、
+ID token 和绝对期限的最早值，测试 Realm 的 access token 生命周期为 300 秒。具体剩余时间以
+`/api/starter/me` 的 `externalSession.expiresAt` 为准。无 introspection 的提供方另按上文短会话续期合同处理。
+版本回退、生产多节点传播和同入口 SSO 仍需单独验收。

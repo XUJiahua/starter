@@ -188,9 +188,9 @@ test('dev source reuse refuses foreign manager/run, changed registration, source
 test('preflight requires only images for selected suites; missing images never pull implicitly and daemon errors never look absent',async()=>{
  const {requiredImages,checkImages}=await import('./preview-setup.mjs')
  assert.deepEqual(requiredImages('app,frontend-integration,presentation,roles,workorders,admin-boundary,members,attachments,provisioning,customers'),[])
- assert.deepEqual(requiredImages('oidc'),['quay.io/keycloak/keycloak@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43'])
+ assert.deepEqual(requiredImages('oidc'),['quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222'])
  assert.deepEqual(requiredImages('embedded,module:stocktasks'),['postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a'])
- assert.deepEqual(requiredImages('oidc-embedded').slice(0,2),['postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a','quay.io/keycloak/keycloak@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43'])
+ assert.deepEqual(requiredImages('oidc-embedded').slice(0,2),['postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a','quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222'])
  const {fixtureImageReference}=await import('./runtime-env/tunnel-images.mjs')
  assert.deepEqual(requiredImages('tunnel'),['postgres','browser'].map(fixtureImageReference))
  assert.deepEqual(requiredImages('tunnel-oidc'),['postgres','keycloak','browser'].map(fixtureImageReference))
@@ -199,7 +199,7 @@ test('preflight requires only images for selected suites; missing images never p
  const execute=async(name,args)=>{calls.push(args);throw missing(args.at(-1))}
  await assert.rejects(checkImages('tunnel',{execute:async()=>{throw missing(fixtureImageReference('postgres').replace('docker.io/library/',''))}}),/required image missing/)
  await assert.rejects(checkImages('oidc',{execute}),/required image missing/);assert.equal(calls.length,1)
- await assert.rejects(checkImages('oidc',{prepare:true,execute:async()=>{throw Object.assign(missing('quay.io/keycloak/keycloak@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43'),{cause:'permission denied'})}}),/inspection failed/)
+ await assert.rejects(checkImages('oidc',{prepare:true,execute:async()=>{throw Object.assign(missing('quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222'),{cause:'permission denied'})}}),/inspection failed/)
  let present=false,pulls=0
  const prepared=await checkImages('oidc',{prepare:true,execute:async(name,args,options)=>{
   assert.ok(options.signal instanceof AbortSignal)
@@ -208,11 +208,80 @@ test('preflight requires only images for selected suites; missing images never p
   return Buffer.from(JSON.stringify([{Id:'sha256:exact-local-image'}]))
  }})
  assert.equal(pulls,1);assert.equal(prepared[0].imageId,'sha256:exact-local-image')
- const pinned=['postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a','quay.io/keycloak/keycloak@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43',process.env.STARTER_PREVIEW_BROWSER_IMAGE||'mcr.microsoft.com/playwright@sha256:cf0daee9b994042e011bc29f20cdff1a9f682a039b43fcd738f7d8a9d3bcd9d6']
+ const pinned=['postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a','quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222',process.env.STARTER_PREVIEW_BROWSER_IMAGE||'mcr.microsoft.com/playwright@sha256:cf0daee9b994042e011bc29f20cdff1a9f682a039b43fcd738f7d8a9d3bcd9d6']
  const inspected=[]
  await checkImages('oidc-embedded',{execute:async(name,args)=>{const image=args.at(-1);inspected.push(image);if(!pinned.includes(image))throw missing(image);return Buffer.from(JSON.stringify([{Id:'sha256:pinned-runtime-image'}]))}})
  assert.deepEqual(inspected,pinned) // Only the runtime digests exist; old tags are absent.
  await assert.rejects(checkImages('oidc',{prepare:true,execute:async(name,args)=>{if(args[0]==='pull')throw Error('deliberate TLS timeout');throw missing(args.at(-1))}}),/bounded image preparation failed/)
+})
+
+test('image preparation feedback distinguishes actual pull and post-pull inspection without retry or error replacement',async t=>{
+ const {checkImages,imagePreparationFailure}=await import('./preview-setup.mjs')
+ const image='quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222'
+ const missing=()=>Object.assign(Error('private missing'),{exitCode:1,stdout:Buffer.from('[]'),cause:'Error: No such image: '+image})
+ const realTimeout=AbortSignal.timeout,deadlines=[];t.mock.method(AbortSignal,'timeout',ms=>{deadlines.push(ms);return Reflect.apply(realTimeout,AbortSignal,[ms])})
+ for(const operation of ['pull','post-pull-inspect'])for(const outcome of ['nonzero-exit','timeout','cancelled','unknown']){
+  const controller=new AbortController(),cause=outcome==='timeout'?new DOMException('private timeout URL https://private.invalid/','TimeoutError'):Object.assign(Error('private text TimeoutError https://private.invalid/?credential=hidden'),outcome==='nonzero-exit'?{exitCode:23}:{})
+  const calls=[];deadlines.length=0;let original
+  await assert.rejects(checkImages('oidc',{prepare:true,signal:controller.signal,execute:async(_command,args,options)=>{
+   calls.push(args.slice(0,2));assert.ok(options.signal instanceof AbortSignal)
+   if(calls.length===1)throw missing()
+   if(operation==='post-pull-inspect'&&args[0]==='pull')return Buffer.from('')
+   if(outcome==='cancelled')controller.abort(Error('private cancellation reason'))
+   throw cause
+  }}),error=>{original=error;assert.equal(error.cause,cause);assert.equal(error.message,'bounded image preparation failed: '+image);assert.equal(Object.hasOwn(error,'exitCode'),false);return true})
+  const projection=imagePreparationFailure(original)
+  assert.deepEqual(projection,{imageKey:'keycloak',operation,outcome,exitCode:outcome==='nonzero-exit'?23:null})
+  assert.equal(calls.length,operation==='pull'?2:3);assert.deepEqual(calls.map(x=>x[0]),operation==='pull'?['image','pull']:['image','pull','image'])
+  assert.deepEqual(deadlines,operation==='pull'?[15000,120000]:[15000,120000,15000])
+  assert.doesNotMatch(JSON.stringify(projection),/private|https:|credential|reason|stderr|command/)
+  projection.operation='forged';assert.equal(imagePreparationFailure(original).operation,operation)
+ }
+})
+
+test('image feedback rejects forged metadata getters unknown images and invalid exits; successful preparation contract stays unchanged',async t=>{
+ const {checkImages,imagePreparationFailure}=await import('./preview-setup.mjs')
+ let reads=0;const forged=Object.defineProperties({},Object.fromEntries(['name','message','exitCode','cause','imagePreparation'].map(key=>[key,{get(){reads++;return 'private secret'}}])))
+ assert.equal(imagePreparationFailure(forged),null);assert.equal(reads,0)
+ const image='quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222',missing=ref=>Object.assign(Error('missing'),{exitCode:1,stdout:Buffer.from('[]'),cause:'Error: No such image: '+ref})
+ for(const exitCode of [-1,256,1.5,'19',null,0]){
+  const cause=Object.assign(Error('TimeoutError private'),{exitCode,name:'TimeoutError'});let caught,calls=0
+  await assert.rejects(checkImages('oidc',{prepare:true,execute:async()=>{if(++calls===1)throw missing(image);throw cause}}),e=>{caught=e;return e.cause===cause})
+  assert.equal(calls,2);assert.deepEqual(imagePreparationFailure(caught),{imageKey:'keycloak',operation:'pull',outcome:'unknown',exitCode:null})
+ }
+ const getterCause=Object.defineProperties(Error('private'),{exitCode:{get(){reads++;throw Error('private accessor')}},name:{get(){reads++;throw Error('private accessor')}}});let caught,calls=0
+ await assert.rejects(checkImages('oidc',{prepare:true,execute:async()=>{if(++calls===1)throw missing(image);throw getterCause}}),e=>{caught=e;return e.cause===getterCause})
+ assert.equal(imagePreparationFailure(caught).outcome,'unknown');assert.equal(reads,0)
+ const old=process.env.STARTER_PREVIEW_BROWSER_IMAGE;process.env.STARTER_PREVIEW_BROWSER_IMAGE='private.invalid/not-reviewed:fixture';t.after(()=>{if(old===undefined)delete process.env.STARTER_PREVIEW_BROWSER_IMAGE;else process.env.STARTER_PREVIEW_BROWSER_IMAGE=old})
+ await assert.rejects(checkImages('oidc-embedded',{prepare:true,execute:async(_name,args)=>{
+  const ref=args.at(-1);if(ref===process.env.STARTER_PREVIEW_BROWSER_IMAGE){if(args[0]==='pull')throw Error('private image stderr');throw missing(ref)}return Buffer.from(JSON.stringify([{Id:'sha256:fixture-image'}]))
+ }}),e=>{caught=e;return true})
+ assert.deepEqual(imagePreparationFailure(caught),{imageKey:null,operation:'pull',outcome:'unknown',exitCode:null});assert.doesNotMatch(JSON.stringify(imagePreparationFailure(caught)),/private|not-reviewed/)
+ const success=await checkImages('oidc',{prepare:true,execute:async()=>Buffer.from(JSON.stringify([{Id:'sha256:fixture-image'}]))})
+ assert.deepEqual(success,[{reference:image,imageId:'sha256:fixture-image'}]);assert.equal(imagePreparationFailure(Error('bounded image preparation failed: '+image)),null)
+})
+
+test('image preparation feedback uses the actual deadline signal and retains invalid post-pull identity rejection',async t=>{
+ const {checkImages,imagePreparationFailure}=await import('./preview-setup.mjs'),image='quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222'
+ const missing=()=>Object.assign(Error('missing'),{exitCode:1,stdout:Buffer.from('[]'),cause:'Error: No such image: '+image}),realTimeout=AbortSignal.timeout
+ let expire='pull',inspects=0
+ t.mock.method(AbortSignal,'timeout',ms=>{
+  if(ms===15000)inspects++
+  return expire==='pull'&&ms===120000||expire==='post-pull-inspect'&&inspects===2?AbortSignal.abort(new DOMException('private deadline','TimeoutError')):Reflect.apply(realTimeout,AbortSignal,[ms])
+ })
+ for(const operation of ['pull','post-pull-inspect']){
+  expire=operation;inspects=0;let calls=0,caught;const cause=Object.assign(Error('private non-timeout text'),{exitCode:143})
+  await assert.rejects(checkImages('oidc',{prepare:true,execute:async(_command,args,options)=>{
+   if(++calls===1)throw missing()
+   if(operation==='post-pull-inspect'&&args[0]==='pull')return Buffer.from('')
+   assert.equal(options.signal.aborted,true);throw cause
+  }}),e=>{caught=e;return e.cause===cause})
+  assert.deepEqual(imagePreparationFailure(caught),{imageKey:'keycloak',operation,outcome:'timeout',exitCode:143})
+  assert.equal(calls,operation==='pull'?2:3)
+ }
+ expire='none';let calls=0,caught
+ await assert.rejects(checkImages('oidc',{prepare:true,execute:async(_command,args)=>{calls++;if(calls===1)throw missing();return args[0]==='pull'?Buffer.from(''):Buffer.from('[{}]')}}),e=>{caught=e;return e.message==='image inspection returned no identity: '+image})
+ assert.equal(calls,3);assert.equal(caught.cause,undefined);assert.deepEqual(imagePreparationFailure(caught),{imageKey:'keycloak',operation:'post-pull-inspect',outcome:'unknown',exitCode:null})
 })
 
 test('unsafe standalone preflight fails before registry allocation or expensive tests',async t=>{
@@ -317,4 +386,24 @@ test('verify explicitly reports unavailable PostgreSQL checks without changing e
    assert.deepEqual(report.checks, ['compound authorization snapshot/barrier', 'concurrent last-owner protection', 'runtime-role grants/readiness'])
   }
  }
+})
+
+
+test('read-only operation local signal preserves global cancellation, child close and cleanup semantics',async()=>{
+ const core=new URL('./runtime-env/core.mjs',import.meta.url).href
+ const script=`import assert from 'node:assert/strict';import {run,installCancellation,withCleanup} from ${JSON.stringify(core)};
+ await assert.rejects(run(process.execPath,['-e','process.stderr.write("synthetic-private-stderr");process.exit(23)']),error=>error.exitCode===23&&error.cause==='synthetic-private-stderr'&&!error.message.includes('synthetic-private-stderr'));
+ const global=installCancellation(),local=new AbortController();let primary;
+ try{await run(process.execPath,['-e',\`const natural=setTimeout(()=>{console.log('natural');process.exit(0)},1000);process.once('SIGTERM',()=>{clearTimeout(natural);setTimeout(()=>{console.log('child-closed');process.exit(0)},60)});console.log('ready')\`],{signal:local.signal,log:1})}catch(error){primary=error}
+ assert.equal(primary,global.reason);assert.equal(local.signal.aborted,false);console.log('returned-after-close');
+ await withCleanup(()=>run(process.execPath,['-e','console.log("cleanup-ran")'],{log:1}));
+ await assert.rejects(withCleanup(()=>run(process.execPath,['-e','console.log("must-not-start")'],{signal:AbortSignal.abort(new Error('local cleanup cancel'))})),/task cancelled/);`
+ const child=spawn(process.execPath,['--input-type=module','-e',script],{stdio:['ignore','pipe','pipe']})
+ let output='',errors='',signalled=false
+ child.stderr.on('data',b=>{errors+=b})
+ child.stdout.on('data',b=>{output+=b;if(!signalled&&output.includes('ready')){signalled=true;child.kill('SIGTERM')}})
+ const [code,signal]=await once(child,'close')
+ assert.equal(code,0,errors);assert.equal(signal,null);assert.ok(signalled)
+ assert.ok(output.indexOf('child-closed')>=0&&output.indexOf('child-closed')<output.indexOf('returned-after-close'))
+ assert.ok(output.includes('cleanup-ran'));assert.ok(!output.includes('natural'));assert.ok(!output.includes('must-not-start'))
 })

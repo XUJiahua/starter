@@ -266,14 +266,63 @@ func browserCDP(c configuration) (http.Handler, error) {
 	}), nil
 }
 
+const demoPage = `<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>内网接入演示</title>
+<style>body{font:1rem/1.7 system-ui;color:#19324a;background:#f4f7fb;margin:0}main{max-width:34rem;margin:12vh auto;padding:2rem;background:white;border-top:4px solid #165dcc}strong{color:#10745a}h1{font-size:1.6rem}</style>
+<main><strong>内网接入演示</strong><h1>已访问内网示例应用</h1>
+<p>这次请求通过业务入口和出站 Agent 到达了内网服务。</p>
+<p>此页面仅演示访问链路。要检查服务是否持续可用，请回到控制台，选择“维护接入”中的“业务健康与历史”。</p></main></html>`
+
+func demoNavigation(r *http.Request) bool {
+	if (r.Host != "onboarding.tunnel.test:8443" && r.Host != "demo.tunnel.test:8443") || r.URL.RequestURI() != "/" || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+		return false
+	}
+	for _, part := range strings.Split(r.Header.Get("Accept"), ",") {
+		if strings.EqualFold(strings.TrimSpace(part), "text/html") {
+			return true
+		}
+	}
+	return false
+}
+
 func echo(edge string) http.Handler {
 	var writes atomic.Int64
+	// Task-only health oracle: no reset/control input and no unbounded counter.
+	// HEAD and GET share the same per-instance three-failure sequence.
+	var healthMu sync.Mutex
+	healthReads := 0
 	var largeMu sync.Mutex
 	largeStates := map[string]*largeState{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Tunnel-Fixture-Edge", edge)
+		if demoNavigation(r) {
+			w.Header().Set("Vary", "Accept")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			if r.Method == http.MethodGet {
+				_, _ = io.WriteString(w, demoPage)
+			}
+			return
+		}
 		switch r.URL.Path {
+		case "/health-sequence":
+			if r.URL.RawQuery != "" || r.URL.ForceQuery {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			healthMu.Lock()
+			status := http.StatusOK
+			if healthReads < 3 {
+				healthReads++
+				status = http.StatusServiceUnavailable
+			}
+			healthMu.Unlock()
+			w.WriteHeader(status)
 		case "/ws":
 			conn, e := (&websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == "https://"+r.Host }}).Upgrade(w, r, nil)
 			if e != nil {

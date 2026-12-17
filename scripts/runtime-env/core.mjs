@@ -11,30 +11,41 @@ const operationContext=new AsyncLocalStorage()
 let taskSignal
 export const withCleanup=fn=>operationContext.run({cleanup:true},fn)
 export function throwIfCancelled(){if(!operationContext.getStore()?.cleanup&&taskSignal?.aborted)fail('task cancelled; owned state retained for cleanup/recovery')}
+// Compose the existing task signal with a narrower operation deadline. Cleanup
+// ignores task cancellation, while an explicitly supplied local signal remains.
+export function cancellationSignal(local){const task=operationContext.getStore()?.cleanup?undefined:taskSignal;return local&&task?AbortSignal.any([local,task]):local||task}
 export function installCancellation(){const controller=new AbortController();for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>controller.abort(new Error('task cancelled')));taskSignal=controller.signal;return taskSignal}
 export const hash = b => createHash('sha256').update(b).digest('hex')
 export const uuid = randomUUID
 export function fail(message) { throw new Error(message) }
 export async function run(command, args = [], options = {}) {
-  if((options.signal||(operationContext.getStore()?.cleanup?undefined:taskSignal))?.aborted)fail('task cancelled; no new process started')
+  const signal=cancellationSignal(options.signal)
+  if(signal?.aborted)fail('task cancelled; no new process started')
   const guard=process.env.STARTER_PREVIEW_BUILD_MODE==='disk'&&!operationContext.getStore()?.cleanup&&['go','corepack','pnpm','bash'].includes(command)
   const check=async()=>{const {budget,stateBudget}=await import('./build.mjs');const stateRoot=options.stateRoot||home();await budget(buildHome(),{stateRoot});await stateBudget(stateRoot)}
   if(guard)await check()
   let primaryError
   try{return await new Promise((yes, no) => {
     const {input,log,combined,privateFiles,stateRoot,...spawnOptions}=options
+    // Cancellation is handled by the owned group below; spawn's native signal
+    // rejects on 'error' before the child/its stdio has actually closed.
+    delete spawnOptions.signal
     const launcher=['go','corepack','bash'].includes(command)
     if(privateFiles&&!launcher){no(new Error('private files require the existing owned command host'));return}
     const child = spawn(launcher?process.execPath:command,launcher?[fileURLToPath(new URL('./process-host.mjs',import.meta.url)),...(privateFiles?['--private-files']:[]),command,...args]:args, {detached:true,...spawnOptions, stdio: ['pipe', log??'pipe', log??'pipe'] })
-    const signal=options.signal||(operationContext.getStore()?.cleanup?undefined:taskSignal)
     const owned=identity(child.pid)
-    const cancel=async()=>{const id=await owned;if(id&&await alive(id))process.kill(-id.pid,'SIGTERM')}
+    let cancellation,cancelError,childError
+    const cancel=()=>{cancellation||=(async()=>{const id=await owned;if(id&&await alive(id))try{process.kill(-id.pid,'SIGTERM')}catch(error){if(error.code!=='ESRCH')throw error}})().catch(error=>{cancelError=error})}
     if(signal?.aborted)void cancel();else signal?.addEventListener('abort',cancel,{once:true})
     child.once('close',()=>signal?.removeEventListener('abort',cancel))
     const out = [], err = [], merged = []
     child.stdout?.on('data', b => {out.push(b);merged.push(b)}); child.stderr?.on('data', b => {err.push(b);merged.push(b)})
-    child.on('error', no)
-    child.on('close', code => {
+    child.on('error', error=>{childError||=error})
+    child.on('close', async code => {
+      await cancellation
+      if(childError){no(childError);return}
+      if(cancelError){no(cancelError);return}
+      if(signal?.aborted){no(signal.reason);return}
       if(code===0)yes(Buffer.concat(combined?merged:out))
       else {const error=new Error(`${command} failed (${code}); private log required`,{cause:Buffer.concat(err).toString()});error.stdout=Buffer.concat(out);error.exitCode=code;no(error)}
     })

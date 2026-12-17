@@ -18,3 +18,42 @@ SQLite 每个连接启用 foreign_keys；连接回收、事务孤儿拒绝、独
 离线客户/附件导入仍须显式审阅 tenant/owner 映射。旧授权数据非空拒绝执行的规则不能用跳过检查绕过。
 
 `0013_provider_renewal_observation.sql` 追加提供方最近成功登录的续期观察与时间，仅用于提示，不参与授权；连接变更/重新启用清为未验证。0012 与更早 SQL 字节不变。
+
+`0017_tunnel_onboarding.sql`仅追加operator入口目录、nullable application.entry_id与
+setup确认记录/复合祖先FK，不改变原live hostname/单Agent唯一约束。
+旧数据的批准入口映射由显式离线plan/apply完成，不在migrate/HTTP/startup自动登记。
+HTTP runtime新增entry只读与setup有限DML需单独tunnel-grants，基础grants不扩大。
+参见[应用接入保存](tunnel.md#应用优先接入保存012-p1)。
+
+
+`0018_tunnel_agent_admission.sql`追加站点safety_revision、应用routing_revision与私有
+agent_approvals。旧app routing_revision精确回填旧version；旧ID/owner/target/enable、
+机器generation/有效凭据和历史checksum不变，不seed批准。显示改名只推进display version；
+目标/入口/启停/新增删除推进安全修订。gateway原application_version字段改存安全
+routing_revision，保留迁移前值映射。新增表使用独立tunnel-grants有限SELECT/INSERT/UPDATE。
+既有owner新增key仅明确离线plan/apply，不在生产HTTP/startup自动授予。旧Agent升级同批
+binary后保留有效机器凭据进入pending，再指定验证；旧capability不fallback。restore/
+profile reset撤持久批准并审计，普通同Build重启仅丢瞬态证明，新连接固定目标复验后恢复。
+实施与未验项见[012 P2](../../plans/012-P2-EXECUTION.md)。
+
+`0019_tunnel_health.sql`追加可选健康profile、显式监测委托、有限历史样本与容量单例。
+旧应用没有自动profile、委托或健康历史；单例只由离线迁移创建，启动/HTTP不seed。
+profile与target routing修订分别保存，改健康path/status不改变业务准入；历史带原修订，
+不当实时proof。委托仅真实授权人opt-in，后台专用查权不接受任意account/tenant/keys。
+站点停用、显式profile变更和离线profile/restore reset撤监测委托；再启用需显式重新授权。
+样本七天/每应用1440/全局100000为逻辑容量，有限TTL清理不承诺物理DB文件大小。
+独立tunnel-grants仅profile/委托SIU、sample SID与容量SELECT/UPDATE(id)，基础runtime默认仍不可访问。
+新health权限需显式分配，不借旧probe/verify自动授予。当前开发接缝和未接线部分见
+[012 P3](../../plans/012-P3-EXECUTION.md)，不能据迁移已存在声称后台采样/历史页面已交付。
+
+`0020_tunnel_health_runs.sql`仅追加委托运行观察列。旧授权保留原version/Authority/时间与范围，
+新增last_run_state=never，其余实际执行/采样时间和存储状态为空；不以active推断一次采样。
+原表库存、最小SIU grants不扩；full-row restore哈希覆盖新增列。离线迁移后worker才能运行，
+不开HTTP/startup自动迁移；原始历史与当前连接证明仍分开。
+
+`0021_tunnel_agent_catalog.sql`追加离线catalog单例及approval.catalog_revision。
+旧行映射0仍只原exact-current，未自动批准新Build。显式停机catalog apply递增revision/digest，
+清全部旧approval并同事务审计；撤回再加不重用revision。runtime仅catalog SELECT，不能写目录。
+C1只交存储/CLI并拒非零启动；C2静态装配必须与完整opaque目录/DB修订/当前control精确匹配，
+所有实际版本校验共用私有pin。未配置或错配仍拒非零启动；原生双Build升级验收仍独立。
+恢复/切profile仍必须原显式trust reset清旧批准/nonce，不能从备份复制当前连接证明。

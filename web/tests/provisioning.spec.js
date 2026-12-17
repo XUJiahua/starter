@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { json } from './helpers/identity.js'
+import { observeProvisioningNavigation } from './helpers/provisioning-observation.js'
 let state, binary, adminHeaders
 const server = fileURLToPath(new URL('../../server/', import.meta.url))
 const temporaryPassword = 'browser-test-only-initial-password', password = 'browser-test-only-formal-password'
@@ -19,7 +20,7 @@ test.beforeEach(() => {
   execFileSync('go', ['build', '-o', binary, './cmd/starterctl'], { cwd: server, env: process.env })
 })
 
-test('fresh production account: reviewed CLI plan, no grants, explicit grant, browser CRUD and safe replay', async ({ page }) => {
+test('fresh production account: reviewed CLI plan, no grants, explicit grant, browser CRUD and safe replay', async ({ page }, testInfo) => {
   // Historical case ID retained. Only first administrator init remains offline; all later onboarding is HTTP.
   test.setTimeout(90000)
   cli('init', ['-username', 'setupadmin', '-display-name', 'Setup administrator', '-password-env', 'PREVIEW_INIT_PASSWORD'], { PREVIEW_INIT_PASSWORD: temporaryPassword })
@@ -84,9 +85,16 @@ test('fresh production account: reviewed CLI plan, no grants, explicit grant, br
   const member = await json(page.request, '/api/starter/tenants/alpha/members', adminHeaders, 'post', { accountId: account.id, roleIds: [], reason: 'join without role' })
   await json(page.request, '/api/starter/tenants/alpha/projects', headers, 'get', undefined, 403)
   await json(page.request, `/api/starter/tenants/alpha/members/${member.id}/assignments`, adminHeaders, 'put', { memberVersion: member.version, assignmentVersion: member.assignmentVersion, roleIds: [role.id], reason: 'explicit own grant' })
-  await page.reload()
-  await page.goto('/#/starter/projects?tenant=alpha')
-  await expect(page.getByText('暂无记录', { exact: true })).toBeVisible()
+  const observation = observeProvisioningNavigation(page)
+  try {
+    await page.reload()
+    // The new document's initial SPA route must mount before a second hash navigation.
+    await expect(page.getByRole('heading', { name: '我的账号', exact: true })).toBeVisible()
+    await page.goto('/#/starter/projects?tenant=alpha')
+    void observation.sample('goto-complete')
+    try { await expect(page.getByText('暂无记录', { exact: true })).toBeVisible() }
+    catch (original) { try { await observation.sample('assertion-failure') } catch { /* Keep the original assertion. */ } throw original }
+  } finally { await observation.finish(testInfo) }
   await page.getByRole('button', { name: '新建项目' }).click()
   await page.getByRole('dialog').getByRole('textbox').fill('First production project')
   await page.getByRole('dialog').getByRole('button', { name: '保存', exact: true }).click()

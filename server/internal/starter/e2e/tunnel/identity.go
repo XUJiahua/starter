@@ -32,6 +32,7 @@ type identityConfiguration struct {
 	Issuer          string          `json:"issuer"`
 	ExternalSubject string          `json:"externalSubject"`
 	Operator        string          `json:"operator"`
+	ProviderID      string          `json:"providerId"`
 	ClientID        string          `json:"clientId"`
 	Policy          oidchttp.Policy `json:"policy"`
 }
@@ -85,7 +86,7 @@ func identityFixture(c configuration) error {
 			}
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"subject": "gva:" + a.ID})
-	case "provider":
+	case "provider", "rotate-provider":
 		if in.Issuer == "" || in.ClientID == "" {
 			return errors.New("explicit owned provider required")
 		}
@@ -110,21 +111,46 @@ func identityFixture(c configuration) error {
 		if e != nil {
 			return e
 		}
-		checked, e := ps.Test(actor, providers.TestInput{Connection: oidcclient.Connection{Issuer: in.Issuer, ClientID: in.ClientID, ClientSecret: os.Getenv("FIXTURE_CLIENT_SECRET"), Scopes: []string{"openid", "profile", "email"}}})
+		test := providers.TestInput{Connection: oidcclient.Connection{Issuer: in.Issuer, ClientID: in.ClientID, ClientSecret: os.Getenv("FIXTURE_CLIENT_SECRET"), Scopes: []string{"openid", "profile", "email"}}}
+		save := providers.SaveInput{Name: "本任务 Keycloak", AllowJIT: true, DisplayNameClaim: "name", EmailClaim: "email", EmailVerifiedClaim: "email_verified", Reason: "explicit owned online provider setup"}
+		rotate := in.Action == "rotate-provider"
+		var old identitystore.Provider
+		if rotate {
+			old, e = ps.Get(actor, in.ProviderID)
+			if e != nil {
+				return e
+			}
+			if !old.Enabled || old.ClientID != in.ClientID || old.Issuer != in.Issuer || test.ClientSecret == "" {
+				return errors.New("expected enabled fixture client")
+			}
+			if e = ps.Disable(actor, old.ID, providers.StateInput{Version: old.Version, Reason: "owned client secret maintenance"}); e != nil {
+				return e
+			}
+			test.ID, test.ExpectedVersion = old.ID, old.Version+1
+			save = providers.SaveInput{ExpectedVersion: test.ExpectedVersion, Name: old.Name, AllowJIT: old.AllowJIT, DisplayNameClaim: old.DisplayNameClaim, EmailClaim: old.EmailClaim, EmailVerifiedClaim: old.EmailVerifiedClaim, Reason: "restore owned fixture client after rotation"}
+		}
+		checked, e := ps.Test(actor, test)
 		if e != nil {
 			return e
 		}
-		provider, e := ps.Save(actor, checked.ProviderID, providers.SaveInput{CheckID: checked.CheckID, Name: "本任务 Keycloak", AllowJIT: true, DisplayNameClaim: "name", EmailClaim: "email", EmailVerifiedClaim: "email_verified", Reason: "explicit owned online provider setup"}, false)
+		save.CheckID = checked.CheckID
+		provider, e := ps.Save(actor, checked.ProviderID, save, rotate)
 		if e != nil {
 			return e
+		}
+		if rotate && (!provider.Enabled || provider.ID != old.ID || provider.Version != old.Version+2 || provider.AuthRevision != old.AuthRevision+1) {
+			return errors.New("fixture provider rotation incomplete")
 		}
 		if e = local.Logout(ctx, login.Token); e != nil {
 			return e
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"providerId": provider.ID, "checkMode": provider.SessionCheckMode})
 	case "persona", "local-persona":
-		if !map[string]bool{"alice": true, "reader": true, "manager": true, "connector": true, "foreignowner": true, "operator": true, "governor": true, "nomember": true, "unbound": true}[in.Name] {
+		if !map[string]bool{"alice": true, "reader": true, "manager": true, "connector": true, "foreignowner": true, "operator": true, "governor": true, "nomember": true, "unbound": true, "preparer": true, "registrar": true}[in.Name] {
 			return errors.New("finite persona required")
+		}
+		if (in.Name == "preparer" || in.Name == "registrar") && in.Component != "control" {
+			return errors.New("handoff persona requires control component")
 		}
 		var accountID string
 		if in.Action == "local-persona" {
@@ -220,7 +246,18 @@ func identityFixture(c configuration) error {
 					read = "tenant"
 				}
 				write := in.Name != "reader" && in.Name != "connector"
-				if in.Component == "control" {
+				if in.Component == "control" && (in.Name == "preparer" || in.Name == "registrar") {
+					// Explicit complementary personas: shared read only, no implicit owner,
+					// CRUD, probe, connect or verify. Materials and download remain separate.
+					for _, resource := range []string{"sites", "agents", "applications"} {
+						grants["tunnel."+resource+".read"] = "tenant"
+					}
+					if in.Name == "preparer" {
+						grants["tunnel.agents.artifact"] = "tenant"
+					} else {
+						grants["tunnel.agents.credential"] = "tenant"
+					}
+				} else if in.Component == "control" {
 					for _, resource := range []string{"sites", "agents", "applications"} {
 						grants["tunnel."+resource+".read"] = read
 						if write {
@@ -235,7 +272,12 @@ func identityFixture(c configuration) error {
 					}
 					if write {
 						grants["tunnel.agents.credential"] = read
+						grants["tunnel.agents.artifact"] = read
+						grants["tunnel.agents.verify"] = read
 						grants["tunnel.applications.probe"] = read
+					}
+					if write || in.Name == "reader" {
+						grants["tunnel.applications.diagnostics"] = read
 					}
 					if in.Name != "reader" && in.Name != "manager" {
 						grants["tunnel.applications.connect"] = read

@@ -1,6 +1,7 @@
 import {encryptionKeyBytes} from './identity-contract.mjs'
 import {collectBuilds} from './retention.mjs'
-import {startTunnel,probeTunnel,stopTunnel,destroyTunnel} from './tunnel-environment.mjs'
+import {startTunnel,probeTunnel,stopTunnel,destroyTunnel,recoverTunnel} from './tunnel-environment.mjs'
+import {refreshTunnel,smokeTunnel,tunnelRoutes,retainedTunnel} from './tunnel-lifecycle.mjs'
 import {recordRuntimeFailure} from './runtime-failure.mjs'
 import {suites} from './suites.mjs'
 import {isTunnelSuite,tunnelProfile} from './tunnel-profile.mjs'
@@ -89,6 +90,7 @@ export class Environment {
    if(d.state!=='allocated'&&request.tls!==undefined&&Boolean(request.tls)!==Boolean(d.tls))fail('existing TLS shape differs; up never silently changes identity configuration')
    if(d.state!=='allocated'&&request.build&&d.build&&(request.build.buildId!==d.build.buildId||request.build.artifactSHA256!==d.build.artifactSHA256))fail('existing Build differs; use explicit refresh')
    if(request.fixture&&request.fixture!==d.fixture)fail('needs-fixture-action: existing Dataset is never implicitly reset')
+   if(d.targetKind==='tunnel-topology'&&d.state==='stopped')fail('stopped tunnel requires explicit recover; up never reseeds')
    if(d.state==='ready'){if(d.targetKind==='tunnel-topology'){await probeTunnel(this,d);return d}if(d.targetKind==='readme-dev'){await probeDocumented(d);return d}if(d.targetKind==='dev-fixture'){await probeDev(d);return d}if(!await artifactAlive(d))fail('registered artifact process is gone; recover explicitly');await this.probe(d,d.build);return d}
    if(d.state!=='allocated'&&d.state!=='stopped')fail('failed/interrupted allocation requires explicit diagnosis; no implicit reset')
    try {
@@ -109,6 +111,7 @@ export class Environment {
   })
  }
  async start(d,b){
+  if(d.targetKind==='tunnel-topology')fail('finite tunnel lifecycle required; generic start never seeds or replaces it')
   if(d.fixture==='tunnel-restore')fail('recovery fixture is Dataset-only; application start refused')
   throwIfCancelled();await portFree(d.slot)
   const privateDir=join(d.root,'private');await fs.mkdir(privateDir,{recursive:true,mode:0o700})
@@ -136,9 +139,10 @@ export class Environment {
   }catch(e){await withCleanup(async()=>{try{await recordRuntimeFailure(this,d,b,{phase:launchPhase,error:e})}finally{await retireArtifact(this,d)}});throw e}
  }
  async probe(d,b=d.build){if(d.targetKind==='readme-dev')return probeDocumented(d);return d.tls?probeTLS(d,b):probe(d.origins.local,d,b)}
- async recover(id,buildId){return this.operation(id,async d=>{
+ async recover(id,buildId,expectedOperation){return this.operation(id,async d=>{
   if(d.cleanupJournal)fail('cleanup is pending; finish exact destroy, never rebootstrap')
   if(d.resetJournal&&['stopping','creating','starting'].includes(d.resetJournal.stage))fail('interrupted reset requires reset-recover with exact original plan SHA; no implicit Dataset selection')
+  if(d.targetKind==='tunnel-topology'){await recoverTunnel(this,d,buildId,expectedOperation);await probeTunnel(this,d);d.readiness.local='ready';await this.save(d);return d}
   if(d.targetKind!=='artifact'||d.state==='destroyed')fail('recover requires an owned artifact allocation')
   if(await artifactAlive(d))fail('live owned artifact requires explicit stop before recovery')
   if(d.artifactContainer)await retireArtifact(this,d)
@@ -171,8 +175,9 @@ export class Environment {
   d.dataset.compatibleFixtureHashes=[...new Set([d.dataset.fixtureCodeSHA256,...(d.dataset.compatibleFixtureHashes||[]),plan.toCodeSHA256])];d.dataset.fixtureCompatibilityPlanSHA256=planSHA256
   await saveDataset(d.dataset);await this.save(d);return d
  })}
- async resetPlan(id,fixture,buildId){return this.operation(id,async d=>{await this.noDatasetLeases(d);const {plan,planSHA256}=await resetPlan(d,fixture,buildId);return {plan,planSHA256}})}
+ async resetPlan(id,fixture,buildId){return this.operation(id,async d=>{if(d.targetKind==='tunnel-topology')fail('tunnel identity reset requires a new allocation');await this.noDatasetLeases(d);const {plan,planSHA256}=await resetPlan(d,fixture,buildId);return {plan,planSHA256}})}
  async reset(id,fixture,expected,buildId){return this.operation(id,async d=>{
+  if(d.targetKind==='tunnel-topology')fail('tunnel identity reset requires a new allocation')
   await this.noDatasetLeases(d)
   const {plan,planSHA256,candidate}=await resetPlan(d,fixture,buildId);if(expected!==planSHA256)fail('reset requires exact reviewed plan SHA256')
   await ensureImage(this,d,candidate)
@@ -198,6 +203,7 @@ export class Environment {
   }
  })}
  async recoverReset(id,expected){return this.operation(id,async d=>{
+  if(d.targetKind==='tunnel-topology')fail('tunnel identity reset requires a new allocation')
   const journal=d.resetJournal
   if(!journal||!['stopping','creating','starting','failed-recovery-required'].includes(journal.stage)||journal.planSHA256!==expected)fail('reset-recover requires exact pending reset plan SHA256')
   const oldRecord=[...(d.retiredDatasets||[]),{...d.dataset,...(d.idp?{idp:d.idp}:{})}].find(item=>item.datasetId===journal.plan.fromDatasetId)
@@ -224,8 +230,9 @@ export class Environment {
   await this.ownedDataset(d,retired);if(retired.idp)await destroyDevIdP(retired.idp);await destroyDataset(retired);await write(join(retired.path,'dataset.json'),datasetBrief(retired));if(retired.privatePath)await fs.rm(retired.privatePath,{recursive:true,force:true});else await fs.rm(datasetPrivate(retired,'personas.json'),{force:true})
   d.retiredDatasets=d.retiredDatasets.filter(item=>item.datasetId!==datasetId);await this.save(d);return {datasetId,cleanup:'success'}
  })}
- async migrationPlan(id,buildId){return this.operation(id,async d=>{await this.noDatasetLeases(d);const {plan,planSHA256}=await migrationPlan(d,buildId);return {plan,planSHA256}})}
+ async migrationPlan(id,buildId){return this.operation(id,async d=>{if(d.targetKind==='tunnel-topology')fail('tunnel migration needs explicit three-Dataset offline plan');await this.noDatasetLeases(d);const {plan,planSHA256}=await migrationPlan(d,buildId);return {plan,planSHA256}})}
  async migrate(id,expectedPlan,buildId){return this.operation(id,async d=>{
+  if(d.targetKind==='tunnel-topology')fail('tunnel migration needs explicit three-Dataset offline plan')
   await this.noDatasetLeases(d)
   const {plan,planSHA256,candidate}=await migrationPlan(d,buildId)
   if(expectedPlan!==planSHA256)fail('offline migration requires exact reviewed plan SHA256')
@@ -239,6 +246,7 @@ export class Environment {
   return this.operation(id,async d=>{
    if(d.cleanupJournal)fail('cleanup in progress')
    if(!['ready','stopped'].includes(d.state))fail('refresh requires ready or stopped owned environment')
+   if(d.targetKind==='tunnel-topology'){await stateBudget(this.root);await fs.mkdir(join(d.root,'builds'),{recursive:true,mode:0o700});const candidate=request.build?await loadArtifact(releasePath(request.build,'manifest.json')):request.buildId?await candidateBuild(d,request.buildId):await build(this.root,d.worktree,join(d.root,'builds'),request);return refreshTunnel(this,d,candidate)}
    const old=d.build
    d.pendingBuild={state:'building'};await this.save(d)
    try{
@@ -257,10 +265,21 @@ export class Environment {
    }catch(e){d.pendingBuild={...d.pendingBuild,state:'failed',error:e.message};await this.save(d);throw e}
   })
  }
+ async tunnelStatus(d){
+  try{
+   if(d.state==='ready')await probeTunnel(this,d)
+   else if(d.state==='stopped'){const {actuals}=await retainedTunnel(this,d,{allowStopped:true});if(Object.values(actuals).some(actual=>actual.State.Running))fail('stopped descriptor contains a running component')}
+   d.observedState=['ready','stopped'].includes(d.state)?d.state:'pending-or-recovery-required'
+  }catch{d.observedState='blocked';d.observedError='tunnel-identity-or-readiness-unconfirmed';d.readiness.local='failed';d.tunnel.readiness={url:'configured',processes:'unknown',static:'unknown',smoke:'not-run'}}
+  return d
+ }
+ async routes(id){return this.operation(id,async d=>d.targetKind==='tunnel-topology'?{...tunnelRoutes(await this.tunnelStatus(d)),observedState:d.observedState}:{origins:d.origins,readiness:d.readiness})}
+ async smoke(id){return this.operation(id,async d=>{if(d.targetKind!=='tunnel-topology')fail('explicit tunnel smoke requires tunnel topology');await probeTunnel(this,d);return smokeTunnel(this,d)})}
  async status(id){
   await this.init();const r=await this.registry(),out=[]
   for(const entry of r.instances.filter(e=>id?e.instanceId===id:!e.destroyed)){
    const d=await this.select(entry.instanceId)
+   if(d.targetKind==='tunnel-topology'){out.push(await this.operation(entry.instanceId,current=>this.tunnelStatus(current)));continue}
    if(d.state==='ready'){
     try{if(d.targetKind==='readme-dev')await probeDocumented(d);else if(d.targetKind==='dev-fixture')await probeDev(d);else {if(!await artifactAlive(d))fail('artifact container identity lost');await this.probe(d,d.build)}}catch(e){d.observedState='orphaned-or-unready';d.readiness.local='failed';d.observedError=e.message}
    }
@@ -326,6 +345,7 @@ export class Environment {
   return {instanceId:id,cleanup:'success',retainedEvidenceRoot:d.root}
  })}
  async assertNoLiveRuntime(d){
+  if(d.targetKind==='tunnel-topology'){const {TunnelResources}=await import('./tunnel-resources.mjs'),resources=new TunnelResources(this,d);for(const ref of d.tunnel.containers)if((await resources.inspectContainer(ref,{allowAbsent:true}))?.State.Running)fail('GC refuses a live tunnel component')}
   if(await artifactAlive(d)||await alive(d.process))fail('GC refuses a live runtime regardless of stopped metadata or TTL')
   for(const process of d.processes||[])if(await alive(process))fail('GC refuses a live runtime process')
   // An unknown listener also blocks collection; never signal or reuse it.

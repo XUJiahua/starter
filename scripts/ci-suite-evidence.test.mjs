@@ -6,13 +6,73 @@ import * as fs from 'node:fs/promises'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {createHash,randomUUID} from 'node:crypto'
+import {EventEmitter} from 'node:events'
 import {requireSuiteEvidence} from './ci-suite-evidence.mjs'
 import {suiteDirectory,suites as definitions} from './runtime-env/suites.mjs'
-import {caseResults} from './runtime-env/results.mjs'
+import {caseResults,requireCompleteResult,provisioningCaseTitle,provisioningObservationType,safeProvisioningObservation} from './runtime-env/results.mjs'
+import {observeProvisioningNavigation} from '../web/tests/helpers/provisioning-observation.js'
+import {secureEvidence} from './runtime-env/evidence.mjs'
 const source='a'.repeat(40),suite='module:stocktasks',buildId=randomUUID(),sourceHash='c'.repeat(64),artifactSHA256='d'.repeat(64),sha=s=>createHash('sha256').update(s).digest('hex')
 const full10={app:3,'frontend-integration':27,presentation:1,roles:4,workorders:5,'admin-boundary':4,members:4,attachments:4,provisioning:2,customers:4}
 // Current 008 producer adds safe-error mocks, administrative write faults and product experience.
 const full11={...full10,'frontend-integration':30,roles:5,members:5,'product-experience':13}
+const navigationDOM=()=>({pathCategory:'projects',expectedTenant:true,documentReady:true,crudMounted:true,projectsHeading:true,contentInert:false,readBranchMounted:true,listBusy:false,emptyVisible:true,expectedSpaceSelected:true,visibleAlerts:0,alertsCapped:false,contextReady:null,viewCurrent:null,hasTenant:null,canRead:null,listReady:null})
+const navigationValue=()=>({format:provisioningObservationType,phase:'post-grant',snapshots:[{point:'goto-complete',atMs:1,state:'observed',...navigationDOM()}],requests:[{atMs:0,endMs:1,status:200,outcome:'finished'}],truncated:false,captureFailed:false,cleanup:'detached'})
+function navigationRaw(value,{project='provisioning',file='provisioning.spec.js',title=provisioningCaseTitle,status='passed',annotations}={}){
+ const annotation={type:provisioningObservationType,description:typeof value==='string'?value:JSON.stringify(value)}
+ return {suites:[{specs:[{file,title,tests:[{projectName:project,annotations:annotations??[annotation],results:[{retry:0,status,duration:1,annotations:[annotation]}]}]}]}]}
+}
+test('provisioning observation projects only exact approved-case enums and booleans without changing verdict',()=>{
+ for(const status of ['passed','failed','timedOut']){
+  const row=caseResults(navigationRaw(navigationValue(),{status}),'provisioning')[0]
+  assert.equal(row.attempts[0].status,status);assert.equal(row.networkMode,'live');assert.deepEqual(row.attempts[0].navigationObservation,navigationValue())
+ }
+ for(const change of [{project:'app'},{file:'other.spec.js'},{title:'other'}])assert.equal(caseResults(navigationRaw(navigationValue(),change),'provisioning')[0].attempts[0].navigationObservation,undefined)
+ const raw=navigationRaw(navigationValue(),{status:'failed'});assert.throws(()=>requireCompleteResult(raw,1),/incomplete/)
+})
+test('provisioning public projection refuses arbitrary strings, additional fields, excessive arrays and fake internal state',()=>{
+ const mutations=[v=>v.headers='SECRET',v=>v.snapshots[0].pathCategory='https://private/?token=SECRET',v=>v.snapshots[0].contextReady=true,v=>v.snapshots[0].visibleAlerts=9,v=>v.snapshots[0].atMs=90001,v=>v.requests[0].status=999,v=>v.requests[0].endMs=-1,v=>v.requests.push(...Array.from({length:8},()=>({...v.requests[0]}))),v=>v.snapshots.push({...v.snapshots[0]}),v=>v.requests[0].body='SECRET']
+ for(const mutate of mutations){const value=navigationValue();mutate(value);assert.equal(safeProvisioningObservation(value),null);assert.equal(caseResults(navigationRaw(value),'provisioning')[0].attempts[0].navigationObservation,undefined)}
+ for(const value of ['SECRET'.repeat(1000),'{"format":"SECRET"','{"__proto__":{"secret":"SECRET"}}'])assert.equal(caseResults(navigationRaw(value),'provisioning')[0].attempts[0].navigationObservation,undefined)
+ const raw=navigationRaw(navigationValue(),{annotations:Array.from({length:9},()=>({type:'other',description:'SECRET'}))});assert.equal(caseResults(raw,'provisioning')[0].attempts[0].navigationObservation,undefined)
+})
+class NavigationPage extends EventEmitter {
+ url(){return 'http://127.0.0.1:31999/#/starter/account?private=not-collected'}
+ async evaluate(){return navigationDOM()}
+}
+const navigationRequest=(path='/api/starter/tenants/alpha/projects',method='GET')=>({url:()=>`http://127.0.0.1:31999${path}?secret=not-collected`,method:()=>method,headers:()=>{throw Error('must not read headers')},postData:()=>{throw Error('must not read body')},failure:()=>{throw Error('must not read raw error')}})
+test('navigation observer excludes pre-phase and unrelated requests, caps8, detaches and never captures request material',async()=>{
+ const page=new NavigationPage(),before=navigationRequest();page.emit('request',before)
+ const observation=observeProvisioningNavigation(page),info={annotations:[]}
+ page.emit('response',{request:()=>before,status:()=>403})
+ page.emit('request',navigationRequest('/api/starter/tenants/alpha/members'));page.emit('request',navigationRequest(undefined,'POST'))
+ for(let i=0;i<10;i++){const q=navigationRequest();page.emit('request',q);page.emit('response',{request:()=>q,status:()=>200});page.emit(i===0?'requestfailed':'requestfinished',q)}
+ await observation.sample('goto-complete');await observation.sample('assertion-failure');await observation.finish(info);await observation.finish(info)
+ assert.equal(info.annotations.length,1)
+ const value=JSON.parse(info.annotations[0].description);assert.equal(value.requests.length,8);assert.equal(value.truncated,true);assert.equal(value.requests[0].outcome,'transport-failed');assert.equal(value.cleanup,'detached');assert.equal(value.snapshots.length,2)
+ assert.ok(value.requests.every(q=>q.status===200));assert.doesNotMatch(JSON.stringify(value),/not-collected|headers|body|31999|403/)
+ assert.equal(page.eventNames().length,0);assert.ok(safeProvisioningObservation(value))
+})
+test('navigation sample timeout or exception is finite; original assertion is rethrown and cleanup survives reporting failure',async()=>{
+ for(const mode of ['throw','pending']){
+  const page=new NavigationPage();page.evaluate=mode==='throw'?()=>{throw Error('SECRET')}:()=>new Promise(()=>{})
+  const observer=observeProvisioningNavigation(page),info={annotations:[]},original=Error('original assertion')
+  let caught
+  try {try{throw original}catch(error){await observer.sample('assertion-failure');throw error}finally{await observer.finish(info)}}catch(error){caught=error}
+  assert.equal(caught,original);assert.equal(page.eventNames().length,0)
+  const value=JSON.parse(info.annotations[0].description);assert.equal(value.snapshots[0].state,mode==='throw'?'unavailable':'timeout');assert.doesNotMatch(info.annotations[0].description,/SECRET/)
+ }
+ const page=new NavigationPage(),observer=observeProvisioningNavigation(page);await observer.finish({get annotations(){throw Error('SECRET')}});assert.equal(page.eventNames().length,0)
+})
+test('safe navigation report uses the existing private evidence permission boundary',async()=>{
+ const root=await fs.mkdtemp(join(tmpdir(),'safe-navigation-'))
+ try{const p=join(root,'result.json');await fs.chmod(root,0o755);await fs.writeFile(p,JSON.stringify(caseResults(navigationRaw(navigationValue()),'provisioning')),{mode:0o644});await secureEvidence(root);assert.equal((await fs.stat(root)).mode&0o777,0o700);assert.equal((await fs.stat(p)).mode&0o777,0o600)}finally{await fs.rm(root,{recursive:true})}
+})
+test('navigation cleanup removes only its own listeners',async()=>{
+ const page=new NavigationPage(),existing=()=>{};page.on('request',existing)
+ const observer=observeProvisioningNavigation(page);await observer.finish({annotations:[]})
+ assert.deepEqual(page.listeners('request'),[existing]);assert.equal(page.listenerCount('response'),0)
+})
 test('failed attempt diagnostics retain only the exact spec location and finite class',()=>{
  const raw={suites:[{specs:[{file:'generated.spec.js',tests:[{results:[{retry:0,status:'timedOut',duration:30000,error:{message:'private selector/token/body',stack:'private stack',location:{file:'/owned/source/web/tests/generated.spec.js',line:211,column:19}}}]}]}]}]}
  const attempt=caseResults(raw)[0].attempts[0]
@@ -82,10 +142,10 @@ test('current full11 producer preserves all76 dev cases and explicit null Builds
 test('legitimate OIDC5 dev fixture explicitly null Build passes',()=>withFixture(async f=>assert.equal((await f.check()).suites[0].caseCount,5),{oidc:5}))
 test('complete core tunnel11 artifact receipts bind Source Build binary and discovery',()=>withFixture(async f=>{
  const report=await f.check({buildId,sourceHash,artifactSHA256})
- assert.deepEqual(Object.fromEntries(report.suites.map(s=>[s.suite,s.caseCount])),{tunnel:11,'tunnel-oidc':9})
+ assert.deepEqual(Object.fromEntries(report.suites.map(s=>[s.suite,s.caseCount])),{tunnel:11,'tunnel-oidc':11})
  for(const wrong of [{buildId:randomUUID(),sourceHash,artifactSHA256},{buildId,sourceHash:'e'.repeat(64),artifactSHA256},{buildId,sourceHash,artifactSHA256:'e'.repeat(64)}])await assert.rejects(f.check(wrong),/mismatch/)
  await f.write(join(f.dir,'selection.json'),{...f.selection,selected:f.selection.selected.slice(0,-1)});await assert.rejects(f.check(),/selection/)
-},{tunnel:11,'tunnel-oidc':9}))
+},{tunnel:11,'tunnel-oidc':11}))
 test('dev Source fingerprint can differ from embedded snapshot but remains required and bound',()=>withFixture(async f=>{
  for(const a of f.attempts){const p=join(a.path,'result.json'),r=await f.read(p);r.source.sourceHash='e'.repeat(64);await f.write(p,r)}
  f.index.results=f.index.results.map(r=>({...r,source:{...r.source,sourceHash:'e'.repeat(64)}}));await f.write(join(f.root,'index.json'),f.index)
