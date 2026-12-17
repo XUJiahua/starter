@@ -482,3 +482,81 @@ HTTP修改目录或自动兼容/回退能力。
 catalog_revision；下载/安装说明只给当前Bundle，不提供请求选旧版本入口。两份snapshot共享、
 每份原16MiB合计32MiB，下载仍原并发2。C2窄真实WSS测试不替代两份正式release/原生升级、
 RSS与最终PG/fullgate验收，native升级/slot journal仍后续独立范围。
+
+## 首期可交付范围的责任人与人工验收
+
+本节只覆盖当前集成候选已经交付并可独立验收的 P1–P3 本地核心流程，以及标准 HTTPS
+OIDC 三端/独立 client/权限/退出边界。**不包含 P4 共享业务入口、P6 受限网络真实浏览器
+登录/前通道、完整 P5 SSO 或 P7 公网交付**；这些仍按
+[012 验收矩阵](../../plans/012-ACCEPTANCE.md) 台账保持未完成，不能由本节清单推断通过。
+实际部署前仍须核对精确候选 SHA 的完整 CI、本地门禁、独立源码 review 与体验 review。
+
+### 责任分工
+
+| 责任方 | 负责动作 | 不承担/不能替代 |
+| --- | --- | --- |
+| 部署 operator | 核对发布 manifest/Source/Build；停机窗口执行离线迁移、runtime/tunnel grants、入口 catalog、provider/已批角色权限计划；配置公网域名/TLS/入口路由与密钥引用；执行恢复前 `tunnel-restore-reset` | 不能通过 HTTP/tenant API 登记入口或扩大 ACL；不代用户验收业务权限 |
+| 租户所有者/治理人员 | 在线创建/停用成员、角色和逐键 own/tenant 分配；授予需要的 credential/probe/verify/connect/diagnostics/health 键；配置健康监测委托 | 不绕过 Authorization/版本/审计；不把平台管理员身份带入租户 |
+| 应用接入维护者 | 从“接入内网应用”保存 setup/资源、查看非秘密进度、维护站点/设备/应用、指定验证和查看允许的诊断/历史 | 缺 credential 时只能交接并等待有权人；不猜 DNS 或越权读取目标详情 |
+| 主机运维 | 在目标内网 Linux/amd64 主机核验并安装 `starteredge`，保护私有文件，准备本机 ACL/CA，执行 register/run/diagnose、人工升级/回退；维护中控 trust | 控制面不能远程改本机 ACL/文件；不得无确认绕过失败候选或使用旧凭据文件 |
+| 业务用户 | 从获授权空间/站点打开应用，并自行完成目标应用登录与业务操作 | connect 不授目标业务角色；不分享一次性入口 URL |
+| 数据库 operator | 备份、恢复到独立停机目标、核对 schema/ledger/最小 grants/整库摘要、执行信任重置后再启用 | 不自动回填授权、不盲换 provider vault key、不把恢复后的旧设备/会话当新信任 |
+| 诊断只读/审计人员 | 使用明确 diagnostics/history/audit 读取权限查看有限事实与关联 ID | 普通 connect/状态不暴露详细内网 IP/DNS/config；平台只读不能读租户业务审计 |
+| 交付与体验负责人 | 固定候选后安排技术验收与独立体验走查、记录未覆盖项；决定是否安排新的人验预览 | 不以截图/CI 绿代替真实用户旅程、权限负例或独立源码 review |
+
+### 兼容与已验证边界
+
+| 项 / 组合 | 已支持与验证边界 | 未支持/禁止替代 |
+| --- | --- | --- |
+| 控制面 + `starteredge` 构建 | 同一发布批次 Source/Build；Linux/amd64 产物、protocol/capability/大小/SHA 目录校验后下载；可信目录可显式登记 current + 已审 previous | 不同批/未知平台/旧 Release 同名文件不能冒充；协议号相同不等于兼容；macOS/Windows/arm64 仅交叉构建未实机支持 |
+| Schema / 升级 | 新库离线 install；已有当前库只追加 0017–0021 迁移、校验 ledger/checksum；最小 `tunnel-grants.sql` 单独重授 | 不接管旧身份 schema（0012 之外的旧库）、无自动 down/删表、无启动 AutoMigrate/seed |
+| 本地核心身份 | 主线本地账号/opaque 会话、实时授权与租约；核心不启动 Keycloak、无需 issuer/IdP secret | 远端 IdP 撤权时效不能等同本地 10 秒；OIDC 提供方必须按其 introspection/refresh 能力核对 |
+| 标准 HTTPS OIDC | 独立 client code flow、精确 issuer/sub、锁定/改密/TOTP 合成、逐请求 introspection（有端点时）、受控 refresh/CAS、client 换密/签名键轮换、本地退出与远端 disable 分别核对的边界 | 同入口一次认证 SSO（AC61）、无手机/无安装 OTP 真实用户来源、统一 RP 发起/反向退出、任意主题/任意 required action 均未支持或未证明；其他 Keycloak patch 未验证，当前固定 26.8.3/keycloak.v2 |
+| 受管本地预览 | 同 manager/Environment/Dataset/Process、固定 Source/Build/instance/allocation 核验、URL/processes-ready/完整 ready/smoke 分立、失败保留旧服务、精确 cleanup | 公网一层域名/DNS/证书需 operator 另行提供并验证；localhost/Host 直连不能冒充公网；不得接管现有 human allocation |
+| 共享业务入口 / 受限内网 HTTP | 未交付。共享入口 P4 已被排除；受限浏览器到 KC 的前通道受平台安全限制未实现 | 不提供同源 A/B page context/jar/relay、统一 SSO 或凭据中转；不把后通道/introspection 证据当作真实浏览器登录 |
+
+### 升级、回退与备份恢复步骤
+
+1. **准备**：固定 clean candidate SHA；按该 Source 构建 release 并核对 manifest、SHA、
+   `starterctl advanced-check` 与 `starteredge version`；确认当前库/grants/ledger 兼容性和
+   回滚构建可接受当前 ledger；备份数据库并核对备份目的地/权限/保留策略。
+2. **离线迁移与授权**（停机窗口，operator DSN；HTTP/worker 全停）：按追加
+   `starterctl migrate -driver pgsql`（或版本实际命令）→ `runtime-grants.sql` +
+   `tunnel-grants.sql` → 需要的入口 catalog plan/apply、owner 新增权限 plan/apply、
+   （如适用）健康权限计划、停机 `tunnel-agent-catalog-plan/apply`。每次 plan 核对
+   SHA/范围/版本后再 apply；任何审计/事务失败回滚，不自动重试。
+3. **重启与上线核验**：先核对 `/api/health`、`/readyz`、`/metrics` 与最小权限；从控制台
+   确认旧数据/ID/凭据代次保留；新 Agent 进入 pending 须显式指定验证通过后才承载业务；
+   安全配置/目标/代次变化重新验证，纯显示改名不撤流。按[已交付用户旅程](#从接入到日常使用)
+   走桌面与 390/320 窄屏，核对错误/无结果/未知结果和下一步提示。
+4. **回退**：没有自动 down 迁移或 schema 降级。二进制回退必须是对当前 ledger 兼容且已
+   审阅的构建；若 schema/安全边界已变，停止新版本，恢复到独立停机目标并执行
+   `starterctl tunnel-restore-reset`，重新核对最新账号/授权后重注册设备、重新登录。
+   旧源/设备信任不复活；provider vault key 必须可解密，不能盲换 key。Agent 人工升级失败
+   先停候选、保留 previous/config/credential，再恢复已验证 previous；未知 journal/槽或
+   build 不猜测、不删除 foreign 资源。
+5. **备份恢复验收**：使用独立新目标（不是 race/最小权限库），逐表核对迁移 ledger、
+   checksum 与整库摘要；恢复命令只作用于停机目标，之后重建网关/设备信任并走一次
+   真实注册、指定验证、目标访问、健康/历史和权限撤销恢复。原失败与清理结果分别保留，
+   不能用清理成功掩盖产品/恢复失败。
+
+### 人工验收最少步骤
+
+在固定 clean SHA 的新受管环境（不接管现有用户预览）由对应责任方按顺序核对：
+
+1. 本地管理员首登→改密→建立租户/成员/角色；按职责矩阵只授予动作所需键，另用仅 read
+   或只 connect 的合成账号核对 403/隐藏按钮不代替服务端拒绝。
+2. 从“接入内网应用”保存草案/新资源→刷新/重开继续同一 setup→授权人查看非秘密进度→
+   下载并校验同源 release→按私有路径注册 `starteredge`→刷新成在线→**待验证不承载业务**→
+   显式指定验证（缺权限/过期连接/目标变更被拒）→`starteredge diagnose` 核对受控
+   失败→修正本机配置后重验→打开应用并实际读写目标、核对结果与审计。
+3. 检查健康与有限历史：无配置/无样本不显示健康成功；401/503 可达但非默认健康；
+   运行一次检查、历史/趋势与 3 次失败/恢复；存储/权限失败保留本次真实结果和
+   `historyStored=false`/不可得状态。
+4. 维护：改名不撤活动流/凭据；改目标/停用/撤销后旧 context/流/验证失效；轮换/撤销只影响
+   目标代次；断线/重连先读回结果、不重放写入；按实际设备流程演练显式轮换与恢复。
+5. 标准 OIDC 独立三端：每个 client 独立登录与退出、A 读写/B 只读/控制台本人连接；
+   错误/锁定/改密/TOTP 合成、client 换密、签名键过渡与退役、远端 disable 后显式退出/
+   重登；分别记录本地退出、远端 disable 与未支持的统一 logout 边界，**不声称同入口 SSO**。
+6. 记录实际命令/退出码、精确 Source/Build、清理状态与未覆盖项；体验结论与技术验收分开
+   记录，root/独立 reviewer 复核后再决定是否安排新的人验预览，旧预览仅在确认后退役。

@@ -148,5 +148,12 @@ python3 scripts/verify-delivery.py  # 或 STARTER_DELIVERY_CI=1 专用 PG 容器
   本任务 owned state/browser-apt 准备成功（直接 by-hash，均 200/验签通过）；
   隔离夹具补齐 bindings/Build identity 后 `scripts/verify-oidc-isolation.mjs` 两种
   模式 passed，`browser-apt.test.mjs` 25/25。开发期 `provisioning,members` 真实浏览器
-  套件通过且 cleanup success（属中间 SHA，最终候选须重跑）。后续固定候选门禁与
-  真实旅程结果追加于 PR/本记录。
+  套件通过且 cleanup success（属中间 SHA，最终候选须重跑）；真实 `tunnel` 接入旅程
+  用例（本地登录→新建/草稿/材料→Agent 上线/指定验证→目标访问→健康/维护）通过且
+  cleanup success；`tunnel-oidc` 标准 HTTPS 独立 client 与生命周期（client 换密/签名键
+  轮换/退出边界）两用例通过且 cleanup success；独占 PG 下完整 Go `-race` 后端/命令测试
+  通过（exit 0，含 `./internal/starter/...`、`cmd/starterctl|starterd|starterdev`）。
+- 文档补齐：`docs/starter/tunnel.md` 增加首期已交付范围的责任分工、兼容/未支持矩阵、
+  升级/回退/备份恢复步骤与人工验收最少步骤；`production-delivery.md` 补充追加迁移/
+  grants/恢复信任隔离入口。P4/P5 完整/P6/P7 未完成边界明确保留，不以文档补齐替代门禁。
+  后续固定候选门禁与真实旅程结果追加于 PR/本记录。
