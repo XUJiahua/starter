@@ -1,15 +1,19 @@
-import {test} from 'node:test'
-import assert from 'node:assert/strict'
-import {finiteBrowserError,routeClass,observedResult} from './runtime-env/tunnel-attribution.mjs'
-import {EventEmitter} from 'node:events'
-import vm from 'node:vm'
-import * as attribution from './runtime-env/tunnel-attribution.mjs'
-import {TunnelBrowser} from './runtime-env/tunnel-browser.mjs'
-import {prepareEdgePersonas} from './runtime-env/tunnel-personas.mjs'
-import {createTunnelHandlerJobs} from '../web/tests/fixtures/tunnel-handler-jobs.js'
 import * as fs from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import vm from 'node:vm'
+import {EventEmitter} from 'node:events'
+import * as attribution from './runtime-env/tunnel-attribution.mjs'
+import {hash,uuid} from './runtime-env/core.mjs'
+import {gatewayProxyEvidence} from './runtime-env/tunnel-proxy-evidence.mjs'
+import {finiteBrowserError,routeClass,observedResult} from './runtime-env/tunnel-attribution.mjs'
+import {TunnelBrowser} from './runtime-env/tunnel-browser.mjs'
+import {prepareEdgePersonas} from './runtime-env/tunnel-personas.mjs'
+import {submitFixtureOTP} from './runtime-env/tunnel-keycloak-actions.mjs'
+import {withLifecycleCleanup} from './runtime-env/tunnel-oidc-lifecycle.mjs'
+import {createTunnelHandlerJobs} from '../web/tests/fixtures/tunnel-handler-jobs.js'
 
 test('attribution excludes raw browser errors and routes while retaining source locations',()=>{
  const error=Error('synthetic-sensitive-value')
@@ -29,6 +33,77 @@ test('page and click rejection are immediately handled and preserve both exact e
  assert.equal(row.page.status,'rejected');assert.equal(row.click.status,'rejected')
  assert.equal(Object.hasOwn(row.page.error,'message'),false)
 })
+
+// RFC 4226 public test vector, 30-second counters as in the disposable Realm.
+// A 600ms form submission at 59.7s crosses the zero-tolerance boundary.
+for(const [name,now,previous,expected] of [
+ ['registration at rollover',59700,undefined,2],
+ ['registration within a step',44000,undefined,1],
+ ['challenge immediately after registration',44000,1,2],
+ ['challenge at a later rollover',59700,0,2]
+]){
+ test('fixture TOTP '+name+' submits once in its issuing step',async t=>{
+  t.mock.timers.enable({apis:['Date'],now})
+  const submitted=[],waits=[]
+  let code
+  const page={
+   waitForTimeout:async ms=>{waits.push(ms);t.mock.timers.tick(ms)},
+   locator:selector=>({
+    fill:async value=>{if(selector==='#totp'||selector==='#otp')code=value},
+    click:async()=>{
+     t.mock.timers.tick(600)
+     const step=Math.floor(Date.now()/30000)
+     submitted.push({selector,step,valid:code===['755224','287082','359152'][step]})
+    }
+   })
+  }
+  const issued=await submitFixtureOTP(page,'12345678901234567890',previous)
+  assert.deepEqual(submitted,[{selector:previous===undefined?'#saveTOTPBtn':'#kc-login',step:expected,valid:true}])
+  assert.equal(issued,expected)
+  assert.equal(waits.length,expected===1?0:1)
+ })
+}
+
+test('fixture TOTP misses its window without submitting or trying a later step',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:59700})
+ const page={
+  waitForTimeout:async ms=>t.mock.timers.tick(ms+30000),
+  locator:()=>assert.fail('must not touch the form')
+ }
+ await assert.rejects(submitFixtureOTP(page,'12345678901234567890'),/fixture TOTP submission window missed/)
+})
+
+for(const phase of ['signing-key-retirement','remote-user-restore']){
+ for(const [executionFails,cleanupFails] of [[true,true],[false,true],[true,false],[false,false]]){
+  const outcome=failed=>failed?'rejected':'fulfilled'
+  test(phase+' execution '+outcome(executionFails)+', cleanup '+outcome(cleanupFails),async()=>{
+   const h={attribution:[]},calls=[]
+   const primary=Object.freeze(new TypeError('synthetic-private-token'))
+   const secondary=executionFails?new Error('synthetic-private-body'):new assert.AssertionError({actual:'synthetic-private-body',expected:'synthetic-private-secret'})
+   const result=withLifecycleCleanup(h,phase,async()=>{
+    await Promise.resolve()
+    calls.push('execute')
+    if(executionFails)throw primary
+   },async()=>{
+    await Promise.resolve()
+    calls.push('restore')
+    if(cleanupFails)throw secondary
+   })
+   if(executionFails)await assert.rejects(result,error=>error===primary)
+   else if(cleanupFails)await assert.rejects(result,error=>error.message===phase+' cleanup failed (AssertionError)')
+   else await result
+   assert.deepEqual(calls,['execute','restore'])
+   assert.equal(h.attribution.length,1)
+   const [row]=h.attribution
+   assert.equal(row.phase,phase)
+   assert.equal(row.execution.status,outcome(executionFails))
+   assert.equal(row.cleanup.status,outcome(cleanupFails))
+   assert.equal(row.execution.error?.name,executionFails?'TypeError':undefined)
+   assert.equal(row.cleanup.error?.name,cleanupFails?secondary.name:undefined)
+   assert.doesNotMatch(JSON.stringify(row),/synthetic-private|message|stack|actual|expected/)
+  })
+ }
+}
 
 test('actual launch retains response observer until original destination wait settles and removes listeners',async()=>{
  const destination=Promise.withResolvers(),arrived=Promise.withResolvers(),page=new EventEmitter(),context=new EventEmitter(),edge=new EventEmitter()
@@ -374,4 +449,107 @@ test('finite health proof location uses only its exact existing-driver filename 
   e.stack='Error: hidden\n at /owned/scripts/runtime-env/'+file+':88:14'
   assert.deepEqual(finiteBrowserError(e).locations,[])
  }
+})
+
+async function proxyFixture(t){
+ const home=await fs.mkdtemp(join(tmpdir(),'starter-proxy-evidence-'))
+ t.after(()=>fs.rm(home,{recursive:true,force:true}))
+ const instanceId=uuid(),root=join(home,'instances',instanceId),runId=uuid(),datasetId=uuid(),buildId=uuid()
+ const source={commit:'a'.repeat(40),sourceHash:hash('source'),dirty:false},artifactSHA256=hash('artifact')
+ const controlBuildProof={instanceId,buildId,sourceHash:source.sourceHash,revision:source.commit}
+ const started={instanceId,root,runId,allocationId:uuid(),managerId:uuid(),task:'test',mode:'test',state:'ready',
+  targetKind:'tunnel-topology',source,build:{buildId,artifactSHA256,source},dataset:{datasetId},activeBuildId:buildId}
+ const closed={...structuredClone(started),state:'destroyed',tunnel:{controlBuildProof,logEvidence:[]}}
+ const result={instanceId,runId,datasetId,sourceCommit:source.commit,source,buildId,artifactSHA256,status:'failed',cleanup:'success',error:'original failure'}
+ const dir=join(root,'runtime'),path=join(dir,'tunnel-starter-control-'+uuid()+'.log')
+ await fs.mkdir(dir,{recursive:true,mode:0o700})
+ const event={level:'info',caller:'runtime/runtime.go:125',msg:'tunnel_event',kind:'gateway_proxy_failed',reason:'transport_failure',
+  request_id:uuid(),proxy_error_class:'cancelled',request_context:'active',root_context:'active',lease_state:'active',lease_reason:'unknown',
+  transport_operation:'stream_read',session_context:'active',stream_context:'cancelled',connection_error_class:'eof'}
+ async function write(rows){
+  const bytes=Buffer.from(rows.map(row=>'2026-12-16T13:34:08.604123456Z '+JSON.stringify(row)+'\n').join(''))
+  await fs.writeFile(path,bytes,{mode:0o600})
+  const ref={key:'starter-control',path,bytes:bytes.length,sha256:hash(bytes)}
+  closed.tunnel.logEvidence=[ref]
+  return ref
+ }
+ const ref=await write([event])
+ return {project:()=>gatewayProxyEvidence(home,started,closed,result),closed,result,event,write,ref}
+}
+
+test('gateway projection keeps only the controller ID and finite ModuleEvent fields after execution failure',async t=>{
+ const {project,event,write,result}=await proxyFixture(t)
+ const prior=structuredClone(result)
+ const secret='private-canary'
+ await write([{...event,kind:'other',request_id:uuid()},{...event,message:secret,stack:secret,url:'https://private.invalid/?q='+secret,
+  token:secret,cookie:secret,password:secret,dsn:secret,extension:{nested:secret},stream_context:[secret],lease_reason:secret}])
+ assert.deepEqual(await project(),{status:'available',events:[{requestID:event.request_id,proxyErrorClass:'cancelled',
+  requestContext:'active',rootContext:'active',leaseState:'active',leaseReason:'unknown',transportOperation:'stream_read',
+  sessionContext:'active',streamContext:'unknown',connectionErrorClass:'eof'}]})
+ assert.deepEqual(result,prior)
+})
+
+test('gateway projection rejects another allocation, source, build, dataset or controller proof',async t=>{
+ const {project,closed}=await proxyFixture(t)
+ for(const [obj,key] of [[closed,'instanceId'],[closed,'allocationId'],[closed,'managerId'],[closed,'runId'],[closed.dataset,'datasetId'],
+  [closed.source,'sourceHash'],[closed.source,'commit'],[closed,'activeBuildId'],[closed.build,'buildId'],[closed.build,'artifactSHA256'],
+  [closed.tunnel.controlBuildProof,'instanceId'],[closed.tunnel.controlBuildProof,'sourceHash'],[closed.tunnel.controlBuildProof,'buildId']]){
+  const saved=obj[key];obj[key]=uuid()
+  assert.deepEqual(await project(),{status:'unavailable',reason:'identity'},key)
+  obj[key]=saved
+ }
+})
+
+test('gateway projection requires one private ordinary managed file with the original size and digest',async t=>{
+ const {project,ref,closed}=await proxyFixture(t)
+ const original=ref.path,other=join(closed.root,'other.log')
+ await fs.rename(original,other)
+ assert.equal((await project()).reason,'missing')
+ ref.path=other
+ assert.equal((await project()).reason,'unsafe-log')
+ ref.path=original
+ await fs.symlink(other,original)
+ assert.equal((await project()).reason,'unsafe-log')
+ await fs.unlink(original)
+ await fs.rename(other,original)
+ await fs.link(original,other)
+ assert.equal((await project()).reason,'unsafe-log')
+ await fs.unlink(other)
+ await fs.chmod(original,0o644)
+ assert.equal((await project()).reason,'unsafe-log')
+ await fs.chmod(original,0o600)
+ ref.bytes++
+ assert.equal((await project()).reason,'integrity')
+ ref.bytes--
+ ref.sha256=hash('different')
+ assert.equal((await project()).reason,'integrity')
+})
+
+test('gateway projection never infers a match from a header, unrelated row, absent log or duplicate UUID',async t=>{
+ const {project,write,event,closed}=await proxyFixture(t)
+ closed.tunnel.logEvidence.push({...closed.tunnel.logEvidence[0]})
+ assert.equal((await project()).reason,'ambiguous')
+ closed.tunnel.logEvidence=[]
+ assert.equal((await project()).reason,'missing')
+ await write([{...event,msg:'request',header:event.request_id},{...event,caller:'other/file.go:12'},
+  {...event,kind:'gateway_rejected',request_id:uuid()}])
+ assert.deepEqual(await project(),{status:'unavailable',reason:'no-event'})
+ await write([{...event,request_id:'not-an-id',header:event.request_id}])
+ assert.equal((await project()).reason,'invalid-event')
+ await write([event,{...event,lease_state:'ended'}])
+ assert.deepEqual(await project(),{status:'unavailable',reason:'ambiguous'})
+ await write([event,{...event,kind:'gateway_rejected'}])
+ assert.equal((await project()).reason,'ambiguous')
+})
+
+test('gateway projection refuses excess input and output without reporting a partial match',async t=>{
+ const {project,event,write,ref}=await proxyFixture(t)
+ ref.bytes=4*1024*1024+1
+ assert.equal((await project()).reason,'limit')
+ await write([{...event,message:'x'.repeat(65536)}])
+ assert.equal((await project()).reason,'limit')
+ await write(Array.from({length:32},()=>({...event,request_id:uuid()})))
+ assert.equal((await project()).events.length,32)
+ await write(Array.from({length:33},()=>({...event,request_id:uuid()})))
+ assert.deepEqual(await project(),{status:'unavailable',reason:'limit'})
 })

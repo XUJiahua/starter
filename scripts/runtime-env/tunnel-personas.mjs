@@ -5,7 +5,8 @@ import {join} from 'node:path'
 import {write} from './core.mjs'
 import {observePersonaRequests,personaFailureView} from './tunnel-attribution.mjs'
 
-export async function acceptJITPersona(h,key,name,page){
+export async function acceptJITPersona(h,key,name,page,{readOnly=false}={}){
+ if(readOnly)assert.ok(key==='b'&&name==='alice')
  const me=await page.evaluate(async()=>{const r=await fetch('/api/starter/me');return {status:r.status,body:await r.json()}})
  assert.equal(me.status,200);const account=me.body.data.account
  assert.match(account.id,/^[a-f0-9-]{36}$/)
@@ -14,7 +15,7 @@ export async function acceptJITPersona(h,key,name,page){
  const caps=await page.evaluate(async()=>{const r=await fetch('/api/starter/capabilities');return {status:r.status,body:await r.json()}})
  assert.equal(caps.status,200);assert.equal(caps.body.data.format,'starter-capabilities/v4');assert.deepEqual(caps.body.data.spaces,[])
  const pg=h.d.tunnel.containers.find(ref=>ref.key==='pg-'+key)
- const configured=JSON.parse(await h.resources.exec(pg,['/release/tunnel-fixture','-identity-stdin'],{environment:{STARTER_DATABASE_DSN:h.c.databases[key].ownerDSN},input:JSON.stringify({mode:'identity',identity:{action:'persona',component:key,name,issuer:h.c.issuer,externalSubject:h.c.people[name].sub}})}))
+ const configured=JSON.parse(await h.resources.exec(pg,['/release/tunnel-fixture','-identity-stdin'],{environment:{STARTER_DATABASE_DSN:h.c.databases[key].ownerDSN},input:JSON.stringify({mode:'identity',identity:{action:'persona',component:key,name:readOnly?'reader':name,issuer:h.c.issuer,externalSubject:h.c.people[name].sub}})}))
  assert.equal(configured.subject,subject);h.c.subjects[key][name]=subject
  await write(join(h.d.root,'private/tunnel/config.json'),h.c)
  h.steps.push({step:'bare JIT then explicit canonical fixture governance '+key+' '+name,passed:true,implicitTenantGrants:false})

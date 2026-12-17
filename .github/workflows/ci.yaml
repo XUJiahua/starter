@@ -1572,6 +1572,8 @@ jobs:
         run: |
           go test -race -count=1 ./...
           go vet ./...
+      - name: Isolated Agent SDK introspection and direct socket denials
+        run: node scripts/verify-oidc-isolation.mjs
       - name: Independent PostgreSQL minimum tunnel grants
         run: python3 scripts/verify-tunnel-grants.py --out "$STARTER_PREVIEW_HOME/tunnel-minimum"
       - name: Independent whole PostgreSQL restore and offline trust quarantine
@@ -1599,6 +1601,8 @@ jobs:
             ${{ runner.temp }}/starter-preview-state/tunnel-minimum/summary.json
             ${{ runner.temp }}/starter-preview-state/oracles/tunnel-restore-*/summary.json
             ${{ runner.temp }}/starter-preview-state/oracles/tunnel-restore-*/recovery.json
+            ${{ runner.temp }}/starter-preview-state/oidc-isolation-*/oidc-isolation-result.json
+            ${{ runner.temp }}/starter-preview-state/browser-apt-prepare-result.json
             ${{ runner.temp }}/starter-preview-state/ci-cleanup-result.json
 
   tunnel-oidc:
@@ -1632,6 +1636,10 @@ jobs:
           name: starter-shared-embedded
           path: ${{ runner.temp }}/shared-release
       - run: node scripts/verify-artifact.mjs --restore-modes --source "$(git rev-parse HEAD)" "$RUNNER_TEMP/shared-release/manifest.json" > "$RUNNER_TEMP/tunnel-artifact.json"
+      - name: Isolated provider discovery and inactive-token rejection over WSS
+        run: |
+          (cd server && go test -race -count=1 -tags=oidcisolation ./internal/starter/providers)
+          node scripts/verify-oidc-isolation.mjs --keycloak
       - name: Real independent Keycloak cold bootstrap and OIDC lease revocations
         run: node scripts/test-e2e.mjs --suite tunnel-oidc --artifact "$RUNNER_TEMP/shared-release/manifest.json"
       - name: Independently require complete declared suite receipts
@@ -1644,6 +1652,7 @@ jobs:
           name: tunnel-oidc-owned-structured-results
           retention-days: 7
           path: |
+            ${{ runner.temp }}/starter-preview-state/oidc-isolation-*/oidc-realm-result.json
             ${{ runner.temp }}/tunnel-oidc-suite-evidence.json
             ${{ runner.temp }}/starter-preview-state/runs/**/public-service-*.log
             ${{ runner.temp }}/starter-preview-state/runs/**/index.json
@@ -1655,6 +1664,7 @@ jobs:
             ${{ runner.temp }}/starter-preview-state/tunnel-minimum/summary.json
             ${{ runner.temp }}/starter-preview-state/oracles/tunnel-restore-*/summary.json
             ${{ runner.temp }}/starter-preview-state/oracles/tunnel-restore-*/recovery.json
+            ${{ runner.temp }}/starter-preview-state/browser-apt-prepare-result.json
             ${{ runner.temp }}/starter-preview-state/ci-cleanup-result.json
 
   agent-native:
