@@ -12,10 +12,10 @@ import {run,uuid,installCancellation,withCleanup,fail} from './runtime-env/core.
 
 const id=/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 export async function previewTunnel(argv,manager=new Environment()){
- const {values:v,positionals}=parseArgs({args:argv,allowPositionals:true,options:{artifact:{type:'string'},source:{type:'string'},suite:{type:'string'},instance:{type:'string'},allocation:{type:'string'},operation:{type:'string'}}})
+ const {values:v,positionals}=parseArgs({args:argv,allowPositionals:true,options:{artifact:{type:'string'},source:{type:'string'},suite:{type:'string'},instance:{type:'string'},allocation:{type:'string'},operation:{type:'string'},'origins-file':{type:'string'}}})
  const action=positionals[0],actions=['up','status','routes','stop','recover','refresh','smoke','destroy']
  if(positionals.length!==1||!actions.includes(action))fail('one finite tunnel lifecycle action required')
- const allowed=new Set(action==='up'?['source','artifact','suite']:action==='refresh'?['instance','allocation','source','artifact']:action==='recover'?['instance','allocation','operation']:['instance','allocation'])
+ const allowed=new Set(action==='up'?['source','artifact','suite','origins-file']:action==='refresh'?['instance','allocation','source','artifact']:action==='recover'?['instance','allocation','operation']:['instance','allocation'])
  if(Object.keys(v).some(key=>!allowed.has(key)))fail('option not valid for lifecycle action')
  if(['up','refresh'].includes(action)&&(!/^[a-f0-9]{40}$/.test(v.source||'')||!v.artifact))fail('immutable source and complete artifact required')
  if(action!=='up'&&(!id.test(v.instance||'')||!id.test(v.allocation||''))||v.operation&&!id.test(v.operation))fail('exact lifecycle UUIDs required')
@@ -23,7 +23,7 @@ export async function previewTunnel(argv,manager=new Environment()){
   const profile=tunnelProfile(v.suite||'tunnel')
   if((await run('git',['rev-parse','HEAD'])).toString().trim()!==v.source||(await run('git',['status','--porcelain'])).length)fail('exact clean source required')
   const artifact=await loadArtifact(v.artifact,{sourceCommit:v.source})
-  const d=await manager.up({mode:'preview',suite:v.suite||'tunnel',fixture:profile.fixture,targetKind:'tunnel-topology',build:artifact,worktree:process.cwd(),runId:uuid(),clean:true})
+  const d=await manager.up({mode:'preview',suite:v.suite||'tunnel',fixture:profile.fixture,targetKind:'tunnel-topology',build:artifact,worktree:process.cwd(),runId:uuid(),clean:true,...(v['origins-file']?{originsFile:v['origins-file']}:{})})
   return tunnelRoutes(d)
  }
  await manager.init()

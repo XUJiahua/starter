@@ -6,8 +6,10 @@ import {join} from 'node:path'
 import {hash,write,fail} from './core.mjs'
 
 export async function operatorIdPRequest(resources,issuer,path,options={}){
- const origin='https://idp.tunnel.test:8443',u=new URL(path,origin),realm=new URL(issuer).pathname.slice('/realms/'.length),admin='/admin/realms/'+realm
- if(u.origin!==origin||![new URL(issuer).pathname+'/.well-known/openid-configuration','/realms/master/protocol/openid-connect/token',admin].includes(u.pathname)&&!u.pathname.startsWith(admin+'/'))fail('unreviewed IdP operator request')
+ let issuerURL
+ try{issuerURL=new URL(issuer)}catch{fail('owned issuer origin required')}
+ const origin=issuerURL.origin,u=new URL(path,origin),realm=issuerURL.pathname.slice('/realms/'.length),admin='/admin/realms/'+realm
+ if(issuerURL.protocol!=='https:'||!issuerURL.hostname||!issuerURL.pathname.startsWith('/realms/')||!realm||realm.includes('/')||u.origin!==origin||![issuerURL.pathname+'/.well-known/openid-configuration','/realms/master/protocol/openid-connect/token',admin].includes(u.pathname)&&!u.pathname.startsWith(admin+'/'))fail('unreviewed IdP operator request')
  if(Object.keys(options.headers||{}).some(key=>/^(host|forwarded|x-forwarded-.*)$/i.test(key)))fail('untrusted operator authority header')
  const d=resources.d,ref=d.tunnel.containers.find(c=>c.key==='idp'),network=d.tunnel.networks.find(n=>n.key==='public')
  const actual=await resources.inspectContainer(ref);if(!actual.State.Running)fail('owned IdP is stopped')
