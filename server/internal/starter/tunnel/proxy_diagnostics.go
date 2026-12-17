@@ -3,7 +3,10 @@ package tunnel
 import (
 	"context"
 	"errors"
+	"io"
 	"time"
+
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/transportevent"
 )
 
 func diagnosticContextState(ctx context.Context) string {
@@ -47,29 +50,129 @@ func diagnosticLeaseSnapshot(lease *Lease) (state, reason string) {
 	}
 }
 
+type proxyUpstreamDiagnostic struct {
+	DialState            string
+	FirstReadErrorClass  string
+	FirstWriteErrorClass string
+	FirstIOOperation     string
+	LocalCloseState      string
+}
+
+func mergeDiagnosticClass(first, next string) string {
+	if first == next {
+		return first
+	}
+	if first == "none" {
+		return next
+	}
+	if next == "none" {
+		return first
+	}
+	return "unknown"
+}
+
+func diagnosticIOErrorClass(err error) string {
+	if err == nil {
+		return "none"
+	}
+	if errors.Is(err, io.ErrClosedPipe) {
+		return "closed_pipe"
+	}
+	code, _ := transportevent.Classify(err)
+	switch code {
+	case "peer_eof":
+		return "eof"
+	case "stream_capacity":
+		return "stream_limit"
+	case "control_queue_capacity":
+		return "queue_limit"
+	case "receive_window":
+		return "buffer_limit"
+	case "io_timeout":
+		return "timeout"
+	case "frame_limit", "window_credit", "protocol", "cancelled", "deadline", "connection_closed", "websocket_closed", "tls_verification":
+		return code
+	default:
+		return "unknown"
+	}
+}
+
+func proxyUpstreamDialState(value string) string {
+	switch value {
+	case "not_started", "in_flight", "failed", "connected", "unknown":
+		return value
+	default:
+		return "unknown"
+	}
+}
+
+func proxyIOErrorClass(value string) string {
+	switch value {
+	case "none", "eof", "cancelled", "deadline", "connection_closed", "closed_pipe", "stream_limit", "frame_limit", "buffer_limit", "queue_limit", "protocol", "credit", "websocket_closed", "tls_verification", "timeout", "unknown":
+		return value
+	default:
+		return "unknown"
+	}
+}
+
+func proxyFirstIOOperation(value string) string {
+	switch value {
+	case "none", "read", "write", "unknown":
+		return value
+	default:
+		return "unknown"
+	}
+}
+
+func proxyLocalCloseState(value string) string {
+	switch value {
+	case "not_started", "started", "unknown":
+		return value
+	default:
+		return "unknown"
+	}
+}
+
+func proxyUpstreamSnapshot(snapshot proxyUpstreamDiagnostic) proxyUpstreamDiagnostic {
+	return proxyUpstreamDiagnostic{
+		DialState:            proxyUpstreamDialState(snapshot.DialState),
+		FirstReadErrorClass:  proxyIOErrorClass(snapshot.FirstReadErrorClass),
+		FirstWriteErrorClass: proxyIOErrorClass(snapshot.FirstWriteErrorClass),
+		FirstIOOperation:     proxyFirstIOOperation(snapshot.FirstIOOperation),
+		LocalCloseState:      proxyLocalCloseState(snapshot.LocalCloseState),
+	}
+}
+
 // Only gateway supplies requestID (its own generated correlation), not a header
-// or upstream. The proxy passes a finite class, never the original error.
-func (m *Module) proxyFailureObserver(requestID string, request context.Context, lease *Lease) func(string, error) {
+// or upstream. The proxy passes finite classes and bounded upstream state, never
+// the original error or raw I/O data.
+func (m *Module) proxyFailureObserver(requestID string, request context.Context, lease *Lease) func(string, error, proxyUpstreamDiagnostic) {
 	if m.options.Observe == nil {
 		return nil
 	}
-	return func(code string, err error) {
+	return func(code string, err error, upstream proxyUpstreamDiagnostic) {
 		state, reason := diagnosticLeaseSnapshot(lease)
 		operation, session, stream, connection := diagnosticTransportSnapshot(err)
+		finiteUpstream := proxyUpstreamSnapshot(upstream)
 		m.options.Observe(ModuleEvent{
-			At:                   time.Now().UTC(),
-			Kind:                 "gateway_proxy_failed",
-			Reason:               "transport_failure",
-			RequestID:            requestID,
-			ProxyErrorClass:      proxyDiagnosticClass(code),
-			RequestContextState:  diagnosticContextState(request),
-			RootContextState:     diagnosticContextState(m.root),
-			LeaseState:           state,
-			LeaseReason:          reason,
-			TransportOperation:   operation,
-			SessionContextState:  session,
-			StreamContextState:   stream,
-			ConnectionErrorClass: connection,
+			At:                           time.Now().UTC(),
+			Kind:                         "gateway_proxy_failed",
+			Reason:                       "transport_failure",
+			RequestID:                    requestID,
+			ProxyErrorClass:              proxyDiagnosticClass(code),
+			RequestContextState:          diagnosticContextState(request),
+			RootContextState:             diagnosticContextState(m.root),
+			LeaseState:                   state,
+			LeaseReason:                  reason,
+			TransportOperation:           operation,
+			SessionContextState:          session,
+			StreamContextState:           stream,
+			ConnectionErrorClass:         connection,
+			UpstreamDialState:            finiteUpstream.DialState,
+			UpstreamFirstReadErrorClass:  finiteUpstream.FirstReadErrorClass,
+			UpstreamFirstWriteErrorClass: finiteUpstream.FirstWriteErrorClass,
+			UpstreamFirstIOOperation:     finiteUpstream.FirstIOOperation,
+			UpstreamLocalCloseState:      finiteUpstream.LocalCloseState,
 		})
 	}
 }

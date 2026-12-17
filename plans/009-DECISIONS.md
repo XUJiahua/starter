@@ -2117,3 +2117,58 @@ Core isolation is exercised explicitly in its permissions case; its real NIC,
 direct-access rejection, own target/control positives remain. Only the IdP endpoint
 positive is conditional on the OIDC fixture actually owning that component. Core
 network isolation is not available solely as a side effect of the OIDC cold case.
+
+
+## Finite upstream I/O boundary observation for natural proxy failures (post-c058)
+
+Scope: extend only the existing `newApplicationProxy` ErrorHandler ->
+`Module.proxyFailureObserver` -> `ModuleEvent` -> existing private runtime
+`tunnel_event` logger -> `tunnel-proxy-evidence.mjs` projection path. Keep
+gateway-generated request-ID binding, private log SHA/instance/source binding,
+byte limits, duplicate-ID rejection and private original logs unchanged. No
+HTTP/error/callback/timeout/cancellation/authorization/slot/retry/target change,
+no error wrapping or replacement, no production observer/framework/worker or
+per-I/O logging. Disabled observation allocates no failure callback and emits
+no event/output.
+
+Finite field contract (private runtime log snake_case -> existing evidence
+projection camelCase):
+- `upstream_dial_state` -> `upstreamDialState`:
+  `not_started | in_flight | failed | connected` (old/unrecognized logs project
+  `unknown`). Sampled at failure before cleanup; `in_flight` distinguishes a
+  request whose transport failed while its dial was still admitted/in-flight.
+- `upstream_first_read_error_class` / `upstream_first_write_error_class` ->
+  `upstreamFirstReadErrorClass` / `upstreamFirstWriteErrorClass`:
+  `none | eof | cancelled | deadline | connection_closed | closed_pipe |
+  stream_limit | frame_limit | buffer_limit | queue_limit | protocol | credit |
+  websocket_closed | tls_verification | timeout | unknown`. First terminal I/O
+  error class observed by the existing `requestConn` wrapper; the original
+  error value is returned unchanged so sentinel equality/Is/As and transport
+  classification are unchanged.
+- `upstream_first_io_operation` -> `upstreamFirstIOOperation`:
+  `none | read | write | unknown`. Earliest terminal read/write operation.
+- `upstream_local_close_state` -> `upstreamLocalCloseState`:
+  `not_started | started | unknown`. Local `requestConn.Close` or target
+  context-AfterFunc close state at the first terminal I/O boundary; a local
+  close after a remote EOF never rewrites the first boundary, while a read
+  error occurring after local close is marked `started` rather than called a
+  remote root cause. If no terminal I/O error was observed, state is `unknown`.
+
+Hypothesis / discriminating signal: natural `gateway_proxy_failed` events with
+`proxy_cancelled` and active request/root/lease contexts can arise from
+different boundary orders (dial still in flight vs connected; remote EOF/read
+before local close vs local close before closed read; pending write error).
+The fields record boundary order and local-close precedence, not a causal
+claim. Same-shape `cancelled`+active events with identical new fields remain
+not uniquely attributable. Existing `device_transport_ended` AgentID/
+Generation/Connection private fields are not projected into public proxy
+evidence and no same-connection join or proximity-time inference is added;
+that device reason remains only related evidence. Old historical CI failures
+remain unknown/unchanged; existing c058/9fd invariants are not reverted.
+
+Verification: targeted memory-only Go race tests for the new finite fields,
+error/HTTP value preservation, normal-200 no-event, lifecycle states and
+whitelist canaries; affected Node tunnel evidence tests including invalid
+request ID/SHA/source/duplicate/limit/ASCII-canary rejections; local ci-summary
+regression tests. No full, build, CI dispatch, human preview/DNS/tunnel/CA/DB
+change; no push before root review.

@@ -38,6 +38,11 @@ type ModuleEvent struct {
 	SessionContextState              string
 	StreamContextState               string
 	ConnectionErrorClass             string
+	UpstreamDialState                string
+	UpstreamFirstReadErrorClass      string
+	UpstreamFirstWriteErrorClass     string
+	UpstreamFirstIOOperation         string
+	UpstreamLocalCloseState          string
 	Authorization                    AuthorizationTimings
 	ProviderStatus                   int
 	ProviderProtocolCode             uint32

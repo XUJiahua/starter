@@ -1,15 +1,19 @@
 package tunnel
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/transportevent"
 )
@@ -70,6 +74,9 @@ func TestPrivateProxyDiagnosticActualFailureKeepsHTTPUnchanged(t *testing.T) {
 		if e.Kind != "gateway_proxy_failed" || e.Reason != "transport_failure" || e.RequestID != ownedID || e.ProxyErrorClass != "transport_unavailable" || e.RequestContextState != "active" || e.RootContextState != "active" || e.LeaseState != "active" || e.LeaseReason != "unknown" || e.At.IsZero() {
 			t.Fatal("failure event fields lost or invented a termination cause")
 		}
+		if e.UpstreamDialState != "failed" || e.UpstreamFirstReadErrorClass != "none" || e.UpstreamFirstWriteErrorClass != "none" || e.UpstreamFirstIOOperation != "none" || e.UpstreamLocalCloseState != "unknown" {
+			t.Fatal("upstream failure snapshot lost bounded defaults")
+		}
 		encoded, _ := json.Marshal(e)
 		for _, forbidden := range []string{canary, "private.example", "private-target", "transport_ended"} {
 			if strings.Contains(string(encoded)+w.Body.String(), forbidden) {
@@ -96,7 +103,7 @@ func TestPrivateProxyDiagnosticSnapshotsFailureTime(t *testing.T) {
 	request.err = context.DeadlineExceeded
 	root.err = context.Canceled
 	lease.reason = "authorization_deadline"
-	observe("deadline", context.DeadlineExceeded)
+	observe("deadline", context.DeadlineExceeded, proxyUpstreamDiagnostic{})
 	if event.RequestContextState != "deadline" || event.RootContextState != "cancelled" || event.LeaseState != "ended" || event.LeaseReason != "authorization_deadline" {
 		t.Fatal("observer used construction-time state or guessed cancellation owner")
 	}
@@ -181,14 +188,263 @@ func TestPrivateProxyDiagnosticTransportSnapshotWhitelistsAndPreservesClassifica
 	failure := &fixedTransportSnapshot{cause: context.Canceled, operation: "stream_read", session: "active", stream: "active", connection: "eof"}
 	var event ModuleEvent
 	m := &Module{root: context.Background(), options: ModuleOptions{Observe: func(e ModuleEvent) { event = e }}}
-	m.proxyFailureObserver("owned-correlation", context.Background(), &Lease{ctx: context.Background()})("cancelled", failure)
+	m.proxyFailureObserver("owned-correlation", context.Background(), &Lease{ctx: context.Background()})("cancelled", failure, proxyUpstreamDiagnostic{DialState: "connected", FirstReadErrorClass: "eof", FirstWriteErrorClass: "none", FirstIOOperation: "read", LocalCloseState: "not_started"})
 	failure.operation = "untrusted later state"
 	failure.connection = "closed_pipe"
-	if event.TransportOperation != "stream_read" || event.SessionContextState != "active" || event.StreamContextState != "active" || event.ConnectionErrorClass != "eof" {
+	if event.TransportOperation != "stream_read" || event.SessionContextState != "active" || event.StreamContextState != "active" || event.ConnectionErrorClass != "eof" || event.UpstreamDialState != "connected" || event.UpstreamFirstReadErrorClass != "eof" || event.UpstreamFirstIOOperation != "read" || event.UpstreamLocalCloseState != "not_started" {
 		t.Fatal("observer retained mutable diagnostic state")
 	}
 	encoded, _ := json.Marshal(event)
 	if strings.Contains(string(encoded), "untrusted") {
 		t.Fatal("unbounded diagnostic metadata escaped")
+	}
+}
+
+type diagnosticIOAddr struct{}
+
+func (diagnosticIOAddr) Network() string { return "tcp" }
+func (diagnosticIOAddr) String() string  { return "owned-diagnostic" }
+
+type diagnosticIOConn struct {
+	readFn  func([]byte) (int, error)
+	writeFn func([]byte) (int, error)
+	closeFn func() error
+}
+
+func (c *diagnosticIOConn) Read(p []byte) (int, error)  { return c.readFn(p) }
+func (c *diagnosticIOConn) Write(p []byte) (int, error) { return c.writeFn(p) }
+func (c *diagnosticIOConn) Close() error {
+	if c.closeFn != nil {
+		return c.closeFn()
+	}
+	return nil
+}
+func (c *diagnosticIOConn) LocalAddr() net.Addr              { return diagnosticIOAddr{} }
+func (c *diagnosticIOConn) RemoteAddr() net.Addr             { return diagnosticIOAddr{} }
+func (c *diagnosticIOConn) SetDeadline(time.Time) error      { return nil }
+func (c *diagnosticIOConn) SetReadDeadline(time.Time) error  { return nil }
+func (c *diagnosticIOConn) SetWriteDeadline(time.Time) error { return nil }
+
+func TestPrivateProxyDiagnosticUpstreamIOFieldsDistinguishRemoteEOFAndLocalClose(t *testing.T) {
+	// Remote EOF first: requestConn preserves the original error and records
+	// local close state at that boundary; later local Close must not rewrite it.
+	remote := bindRequestConn(context.Background(), &diagnosticIOConn{
+		readFn:  func([]byte) (int, error) { return 0, io.EOF },
+		writeFn: func(p []byte) (int, error) { return len(p), nil },
+	})
+	if _, err := remote.Read(make([]byte, 1)); err != io.EOF || !errors.Is(err, io.EOF) {
+		t.Fatal("requestConn replaced remote EOF error")
+	}
+	remoteSnapshot := remote.diagnosticSnapshot()
+	if remoteSnapshot.FirstReadErrorClass != "eof" || remoteSnapshot.FirstWriteErrorClass != "none" || remoteSnapshot.FirstIOOperation != "read" || remoteSnapshot.LocalCloseState != "not_started" {
+		t.Fatal("remote EOF snapshot changed")
+	}
+	if err := remote.Close(); err != nil {
+		t.Fatal("remote conn local close failed")
+	}
+	afterClose := remote.diagnosticSnapshot()
+	if afterClose.FirstReadErrorClass != "eof" || afterClose.FirstIOOperation != "read" || afterClose.LocalCloseState != "not_started" {
+		t.Fatal("local close after terminal I/O rewrote first-cause boundary")
+	}
+	typed := &net.OpError{Op: "read", Net: "tcp", Err: context.DeadlineExceeded}
+	typedConn := bindRequestConn(context.Background(), &diagnosticIOConn{readFn: func([]byte) (int, error) { return 0, typed }, writeFn: func(p []byte) (int, error) { return len(p), nil }})
+	if _, err := typedConn.Read(make([]byte, 1)); err != typed || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("requestConn replaced typed deadline error")
+	}
+	var actualTyped *net.OpError
+	if _, err := typedConn.Read(make([]byte, 1)); !errors.As(err, &actualTyped) || actualTyped != typed {
+		t.Fatal("requestConn changed errors.As chain")
+	}
+
+	// Local close first: local Close starts before the blocked read observes
+	// closed_pipe, so the boundary marks local close started without changing
+	// the returned error sentinel.
+	readEntered := make(chan struct{})
+	unblockRead := make(chan struct{})
+	var enteredOnce, closeOnce sync.Once
+	var closeErr error
+	localRaw := &diagnosticIOConn{
+		readFn: func([]byte) (int, error) {
+			enteredOnce.Do(func() { close(readEntered) })
+			<-unblockRead
+			return 0, io.ErrClosedPipe
+		},
+		writeFn: func(p []byte) (int, error) { return len(p), nil },
+		closeFn: func() error {
+			closeOnce.Do(func() { close(unblockRead) })
+			return closeErr
+		},
+	}
+	local := bindRequestConn(context.Background(), localRaw)
+	readErrCh := make(chan error, 1)
+	go func() {
+		_, err := local.Read(make([]byte, 1))
+		readErrCh <- err
+	}()
+	<-readEntered
+	if err := local.Close(); err != nil {
+		t.Fatal("local Close failed")
+	}
+	if err := <-readErrCh; err != io.ErrClosedPipe || !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatal("requestConn replaced local close error")
+	}
+	localSnapshot := local.diagnosticSnapshot()
+	if localSnapshot.FirstReadErrorClass != "closed_pipe" || localSnapshot.FirstWriteErrorClass != "none" || localSnapshot.FirstIOOperation != "read" || localSnapshot.LocalCloseState != "started" {
+		t.Fatal("local close boundary snapshot changed")
+	}
+
+	var events []ModuleEvent
+	m := &Module{root: context.Background(), options: ModuleOptions{Observe: func(e ModuleEvent) { events = append(events, e) }}}
+	observer := m.proxyFailureObserver("owned-correlation", context.Background(), &Lease{ctx: context.Background()})
+	observer("connection_closed", io.EOF, proxyUpstreamDiagnostic{DialState: "connected", FirstReadErrorClass: remoteSnapshot.FirstReadErrorClass, FirstWriteErrorClass: remoteSnapshot.FirstWriteErrorClass, FirstIOOperation: remoteSnapshot.FirstIOOperation, LocalCloseState: remoteSnapshot.LocalCloseState})
+	observer("connection_closed", io.ErrClosedPipe, proxyUpstreamDiagnostic{DialState: "connected", FirstReadErrorClass: localSnapshot.FirstReadErrorClass, FirstWriteErrorClass: localSnapshot.FirstWriteErrorClass, FirstIOOperation: localSnapshot.FirstIOOperation, LocalCloseState: localSnapshot.LocalCloseState})
+	if len(events) != 2 || events[0].UpstreamFirstReadErrorClass != "eof" || events[0].UpstreamLocalCloseState != "not_started" || events[1].UpstreamFirstReadErrorClass != "closed_pipe" || events[1].UpstreamLocalCloseState != "started" {
+		t.Fatal("upstream finite fields do not distinguish remote EOF from local close")
+	}
+}
+
+func TestPrivateProxyDiagnosticNormalResponseEmitsNoFailureEvent(t *testing.T) {
+	target, err := ValidateTarget("https://edge.example", "http://private.example", "https://console.example", []string{"edge.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events []ModuleEvent
+	m := &Module{root: context.Background(), options: ModuleOptions{Observe: func(e ModuleEvent) { events = append(events, e) }}}
+	proxy, err := newApplicationProxy(target, func(context.Context, string, string) (net.Conn, error) {
+		requestWritten := make(chan struct{})
+		var writeOnce sync.Once
+		reader := bytes.NewReader([]byte("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"))
+		return &diagnosticIOConn{
+			readFn: func(p []byte) (int, error) {
+				<-requestWritten
+				return reader.Read(p)
+			},
+			writeFn: func(p []byte) (int, error) {
+				writeOnce.Do(func() { close(requestWritten) })
+				return len(p), nil
+			},
+		}, nil
+	}, nil, m.proxyFailureObserver("owned-correlation", context.Background(), &Lease{ctx: context.Background()}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	proxy.ServeHTTP(w, httptest.NewRequest("GET", "https://edge.example/ok", nil))
+	if w.Code != http.StatusOK || w.Body.String() != "ok" || len(events) != 0 {
+		t.Fatal("normal response emitted failure evidence or changed HTTP output")
+	}
+}
+
+func TestPrivateProxyDiagnosticUpstreamSnapshotWhitelistsFiniteValues(t *testing.T) {
+	for _, value := range []string{"not_started", "in_flight", "failed", "connected", "unknown"} {
+		if proxyUpstreamDialState(value) != value {
+			t.Fatal("known dial state lost")
+		}
+	}
+	for _, value := range []string{"PRIVATE_ASCII_CANARY", ""} {
+		if proxyUpstreamDialState(value) != "unknown" {
+			t.Fatal("dial state accepted unbounded value")
+		}
+	}
+	for _, value := range []string{"none", "eof", "cancelled", "deadline", "connection_closed", "closed_pipe", "stream_limit", "frame_limit", "buffer_limit", "queue_limit", "protocol", "credit", "websocket_closed", "tls_verification", "timeout", "unknown", "PRIVATE_ASCII_CANARY", ""} {
+		got := proxyIOErrorClass(value)
+		if strings.Contains(got, "PRIVATE") || (value == "PRIVATE_ASCII_CANARY" || value == "") && got != "unknown" {
+			t.Fatal("I/O error class accepted unbounded value")
+		}
+	}
+	for _, value := range []string{"none", "read", "write", "unknown", "PRIVATE_ASCII_CANARY", ""} {
+		got := proxyFirstIOOperation(value)
+		if strings.Contains(got, "PRIVATE") || (value == "PRIVATE_ASCII_CANARY" || value == "") && got != "unknown" {
+			t.Fatal("I/O operation accepted unbounded value")
+		}
+	}
+	for _, value := range []string{"not_started", "started", "unknown", "PRIVATE_ASCII_CANARY", ""} {
+		got := proxyLocalCloseState(value)
+		if strings.Contains(got, "PRIVATE") || (value == "PRIVATE_ASCII_CANARY" || value == "") && got != "unknown" {
+			t.Fatal("local close state accepted unbounded value")
+		}
+	}
+	bad := proxyUpstreamSnapshot(proxyUpstreamDiagnostic{DialState: "PRIVATE_ASCII_CANARY", FirstReadErrorClass: "PRIVATE_ASCII_CANARY", FirstWriteErrorClass: "PRIVATE_ASCII_CANARY", FirstIOOperation: "PRIVATE_ASCII_CANARY", LocalCloseState: "PRIVATE_ASCII_CANARY"})
+	if bad.DialState != "unknown" || bad.FirstReadErrorClass != "unknown" || bad.FirstWriteErrorClass != "unknown" || bad.FirstIOOperation != "unknown" || bad.LocalCloseState != "unknown" {
+		t.Fatal("upstream snapshot whitelist failed")
+	}
+	var event ModuleEvent
+	m := &Module{root: context.Background(), options: ModuleOptions{Observe: func(e ModuleEvent) { event = e }}}
+	m.proxyFailureObserver("owned-correlation", context.Background(), &Lease{ctx: context.Background()})("cancelled", context.Canceled, proxyUpstreamDiagnostic{DialState: "PRIVATE_ASCII_CANARY", FirstReadErrorClass: "PRIVATE_ASCII_CANARY", FirstWriteErrorClass: "PRIVATE_ASCII_CANARY", FirstIOOperation: "PRIVATE_ASCII_CANARY", LocalCloseState: "PRIVATE_ASCII_CANARY"})
+	if event.UpstreamDialState != "unknown" || event.UpstreamFirstReadErrorClass != "unknown" || event.UpstreamFirstWriteErrorClass != "unknown" || event.UpstreamFirstIOOperation != "unknown" || event.UpstreamLocalCloseState != "unknown" {
+		t.Fatal("event accepted unbounded upstream snapshot value")
+	}
+	encoded, _ := json.Marshal(event)
+	if strings.Contains(string(encoded), "PRIVATE_ASCII_CANARY") {
+		t.Fatal("unbounded upstream snapshot canary escaped event")
+	}
+}
+
+func TestPrivateProxyDiagnosticUpstreamFailuresPreserveHTTPValues(t *testing.T) {
+	var baseline *httptest.ResponseRecorder
+	for _, enabled := range []bool{false, true} {
+		var events []ModuleEvent
+		m := &Module{root: context.Background()}
+		if enabled {
+			m.options.Observe = func(e ModuleEvent) { events = append(events, e) }
+		}
+		target, err := ValidateTarget("https://edge.example", "http://private.example", "https://console.example", []string{"edge.example"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		proxy, err := newApplicationProxy(target, func(context.Context, string, string) (net.Conn, error) {
+			return &diagnosticIOConn{readFn: func([]byte) (int, error) { return 0, io.EOF }, writeFn: func(p []byte) (int, error) { return len(p), nil }}, nil
+		}, nil, m.proxyFailureObserver("owned-correlation", context.Background(), &Lease{ctx: context.Background()}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		proxy.ServeHTTP(w, httptest.NewRequest("GET", "https://edge.example/upstream", nil))
+		if !enabled {
+			baseline = w
+			if len(events) != 0 {
+				t.Fatal("disabled observer emitted event")
+			}
+			continue
+		}
+		if baseline == nil || w.Code != baseline.Code || !reflect.DeepEqual(w.Header(), baseline.Header()) || w.Body.String() != baseline.Body.String() {
+			t.Fatal("observation changed HTTP failure output")
+		}
+		if len(events) != 1 {
+			t.Fatal("upstream failure did not emit exactly one event")
+		}
+		e := events[0]
+		if e.UpstreamDialState != "connected" || e.UpstreamFirstReadErrorClass != "eof" || e.UpstreamFirstWriteErrorClass != "none" || e.UpstreamFirstIOOperation != "read" || e.UpstreamLocalCloseState != "not_started" {
+			t.Fatal("remote EOF boundary fields changed")
+		}
+	}
+}
+
+func TestPrivateProxyDiagnosticUpstreamDialStates(t *testing.T) {
+	lifecycle := newUpstreamLifecycle()
+	if got := lifecycle.diagnosticSnapshot().DialState; got != "not_started" {
+		t.Fatal("untried dial state changed")
+	}
+	_, finish, admitted := lifecycle.beginDial(context.Background())
+	if !admitted {
+		t.Fatal("dial admission failed")
+	}
+	if got := lifecycle.diagnosticSnapshot().DialState; got != "in_flight" {
+		t.Fatal("in-flight dial state lost")
+	}
+	lifecycle.recordDialResult(true)
+	finish()
+	if got := lifecycle.diagnosticSnapshot().DialState; got != "connected" {
+		t.Fatal("connected dial state lost")
+	}
+	failed := newUpstreamLifecycle()
+	_, failedFinish, admitted := failed.beginDial(context.Background())
+	if !admitted {
+		t.Fatal("failed dial admission failed")
+	}
+	failed.recordDialResult(false)
+	failedFinish()
+	if got := failed.diagnosticSnapshot().DialState; got != "failed" {
+		t.Fatal("failed dial state lost")
 	}
 }
