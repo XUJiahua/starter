@@ -8,6 +8,14 @@ import {secureEvidence} from './runtime-env/evidence.mjs'
 import {releaseBuildEvidence} from './runtime-env/release-evidence.mjs'
 export const upgradeTestName='TestNativeUbuntuSystemdBinaryUpgradeRollback'
 export const upgradeStages=Object.freeze(['intent','v1_a_running_then_stopped','same_binary_a2_adopted','fresh_a2_started','b_staged','b_switched_verified_access','a2_rollback_verified_access'])
+export const previousBuildStages=Object.freeze(['produce','load','bind','write-intent'])
+const previousBuildErrorClassCodes=new Map([['ENOENT','missing'],['EACCES','permission'],['EPERM','permission'],['EEXIST','exists'],['ENOSPC','storage'],['EIO','io'],['ERR_INVALID_ARG_TYPE','invalid'],['ERR_INVALID_STATE','invalid']])
+export function previousBuildErrorClass(error){
+ const code=error&&typeof error==='object'&&typeof error.code==='string'?error.code:''
+ if(previousBuildErrorClassCodes.has(code))return previousBuildErrorClassCodes.get(code)
+ if(error&&typeof error==='object'&&error.releaseEvidence)return 'build'
+ return 'unknown'
+}
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&JSON.stringify(Object.keys(v).sort())===JSON.stringify([...keys].sort())
 const id=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v)&&v!=='00000000-0000-0000-0000-000000000000'
 const digest=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)
@@ -112,19 +120,26 @@ function requireNativeMaintenance(m,r,fail){
 }
 // The producer seam is only for a fixed-failure owned-file unit test. Production
 // always uses the original full managed build, and still full-loads its output.
-export async function runNativeUpgrade({manager,owner,artifact,expected,attempt,env,checkPlatform},produce=build){
+export async function runNativeUpgrade({manager,owner,artifact,expected,attempt,env,checkPlatform},produce=build,deps={}){
  const directory=join(attempt,'upgrade');await fs.mkdir(directory,{mode:0o700})
+ const loadNativeArtifact=deps.loadArtifact??loadArtifact,bindNative= deps.bindNativeUpgrade??bindNativeUpgrade,writeIntent=deps.write??write,readFile=deps.readFile??fs.readFile
  const report=join(directory,'native.json'),result={format:'starter-native-upgrade-result/v1',status:'failed',sourceCommit:expected,managerId:owner.managerId,allocationId:env.STARTER_NATIVE_SERVICE_ALLOCATION,sourceHash:artifact.source.sourceHash,buildId:artifact.buildId,caseCount:0,caseCountState:'not-run',phase:'previous-build',cleanup:'not-created'}
- const output={raw:Buffer.alloc(0)};let primaryError
+ const output={raw:Buffer.alloc(0)};let primaryError,previousBuildStage='produce'
  try{
   // Original managed producer and scratch lock; a replay would keep BuildID and
   // cannot be used as the second build. No release export or envelope mutation.
   const artifacts=join(manager.root,'artifacts');await fs.mkdir(artifacts,{recursive:true,mode:0o700})
   const produced=await produce(manager.root,process.cwd(),artifacts,{clean:true})
-  const a=await loadArtifact(join(produced.releaseDirectory,'manifest.json'),{sourceCommit:expected})
-  const binding={managerId:owner.managerId,allocationId:result.allocationId,...bindNativeUpgrade(a,artifact,expected)}
-  Object.assign(result,binding,{previousArtifactSHA256:a.artifactSHA256,currentArtifactSHA256:artifact.artifactSHA256,previousManifestSHA256:hash(await fs.readFile(join(a.releaseDirectory,'manifest.json'))),currentManifestSHA256:hash(await fs.readFile(join(artifact.releaseDirectory,'manifest.json'))),phase:'native-case',cleanup:'unconfirmed'})
-  await write(join(directory,'intent.json'),result)
+  previousBuildStage='load'
+  const a=await loadNativeArtifact(join(produced.releaseDirectory,'manifest.json'),{sourceCommit:expected})
+  previousBuildStage='bind'
+  const binding={managerId:owner.managerId,allocationId:result.allocationId,...bindNative(a,artifact,expected)}
+  const previousManifestSHA256=hash(await readFile(join(a.releaseDirectory,'manifest.json'))),currentManifestSHA256=hash(await readFile(join(artifact.releaseDirectory,'manifest.json')))
+  Object.assign(result,binding,{previousArtifactSHA256:a.artifactSHA256,currentArtifactSHA256:artifact.artifactSHA256,previousManifestSHA256,currentManifestSHA256})
+  previousBuildStage='write-intent'
+  await writeIntent(join(directory,'intent.json'),{...result,phase:'native-case',cleanup:'unconfirmed'})
+  previousBuildStage=''
+  result.phase='native-case';result.cleanup='unconfirmed'
   const invocation=nativeUpgradeInvocation(env,a,artifact,report,binding)
   await captureNativeUpgradeRun(invocation,result,output)
   const raw=output.raw
@@ -134,6 +149,10 @@ export async function runNativeUpgrade({manager,owner,artifact,expected,attempt,
   return result
  }catch(error){
   primaryError=error
+  if(previousBuildStage){
+   result.previousBuildStage=previousBuildStage
+   result.errorClass=previousBuildErrorClass(error)
+  }
   if(error.releaseEvidence)result.releaseEvidence=releaseBuildEvidence({...error.releaseEvidence,source:error.releaseSource??error.releaseEvidence.source})
   throw error
  }finally{

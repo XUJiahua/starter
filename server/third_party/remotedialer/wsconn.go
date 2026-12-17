@@ -83,8 +83,9 @@ func (w *wsWrapper) newJob(parent context.Context, kind int, deadline time.Time,
 	if parentDeadline, ok := parent.Deadline(); ok && parentDeadline.Before(deadline) {
 		deadline = parentDeadline
 	}
-	// A canceled caller may return before an already-started frame finishes. Own
-	// legal frame bytes independently so caller reuse cannot change that frame.
+	// Own legal frame bytes independently so async queues/builders and caller
+	// buffer reuse cannot mutate a frame; once a job enters the shared socket
+	// write, its caller waits for the real frame result under submit below.
 	// The retained upstream raw32MiB deadline test is the only oversized caller;
 	// production logical encoding rejects it before this private method.
 	if len(data) > 0 && len(data) <= MaxFramePayload {

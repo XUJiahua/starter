@@ -85,7 +85,7 @@
     {
       "path": "wsconn.go",
       "beforeSHA256": "e569fbc02dbc30e5bac4322be1538b5e2f5651f4179e0daed2c2e8919f7ab29f",
-      "afterSHA256": "0ce1bee530bb469b4f0fbf5f83e2a7943c4b69c93532c02b86661d00185e2099",
+      "afterSHA256": "219a19dcffbf17f7c18ad173b1469934193d36248f2530c054b320800700e2fc",
       "reason": "Bound writer/control queue with job-state final socket write semantics: completed or failed entered frame result preserved despite later stream cancellation; queued/claimed cancellation still returns cancellation; no retry/timeout/limit change."
     },
     {
