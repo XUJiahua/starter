@@ -10,9 +10,11 @@ import (
 )
 
 type GatewayResetReport struct {
-	Tickets  int64  `json:"revokedTickets"`
-	Sessions int64  `json:"revokedGatewaySessions"`
-	AuditID  string `json:"auditId"`
+	Tickets           int64  `json:"revokedTickets"`
+	Sessions          int64  `json:"revokedGatewaySessions"`
+	AuditID           string `json:"auditId"`
+	Approvals         int64  `json:"invalidatedApprovals"`
+	HealthDelegations int64  `json:"revokedHealthDelegations"`
 }
 
 // ResetGatewaySessions is an explicit offline operator operation. All HTTP
@@ -25,7 +27,7 @@ func ResetGatewaySessions(ctx context.Context, db *gorm.DB, ackStopped bool) (Ga
 	var report GatewayResetReport
 	e := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if tx.Dialector.Name() == "postgres" {
-			if e := tx.Exec("LOCK TABLE starter_tunnel_tickets, starter_tunnel_sessions IN ACCESS EXCLUSIVE MODE").Error; e != nil {
+			if e := tx.Exec("LOCK TABLE starter_tunnel_tickets, starter_tunnel_sessions, starter_tunnel_agent_approvals, starter_tunnel_health_delegations IN ACCESS EXCLUSIVE MODE").Error; e != nil {
 				return e
 			}
 		}
@@ -37,7 +39,15 @@ func ResetGatewaySessions(ctx context.Context, db *gorm.DB, ackStopped bool) (Ga
 		if sessions.Error != nil {
 			return sessions.Error
 		}
-		report = GatewayResetReport{Tickets: tickets.RowsAffected, Sessions: sessions.RowsAffected, AuditID: uuid.NewString()}
+		approvals, err := resetApprovals(tx)
+		if err != nil {
+			return err
+		}
+		health, err := resetHealthDelegations(tx)
+		if err != nil {
+			return err
+		}
+		report = GatewayResetReport{Tickets: tickets.RowsAffected, Sessions: sessions.RowsAffected, AuditID: uuid.NewString(), Approvals: approvals, HealthDelegations: health}
 		return tx.Create(&audit.Event{ID: report.AuditID, Actor: "operator:starterctl", Action: "tunnel.sessions.reset", ResourceID: "gateway-tickets-and-sessions", CreatedAt: time.Now().UTC()}).Error
 	})
 	if e != nil {

@@ -12,8 +12,10 @@ export function idpBrief(d){
  return safe
 }
 export function publicState(d){
- const {dataset,idp,retiredDatasets,...safe}=d
- return {...safe,dataset:datasetBrief(dataset),idp:idpBrief(idp),...(retiredDatasets?{retiredDatasets:retiredDatasets.map(datasetBrief)}:{})}
+ const {dataset,idp,retiredDatasets,tunnel,...safe}=d
+ const brief=b=>b?{buildId:b.buildId,sourceHash:b.source?.sourceHash,artifactSHA256:b.artifactSHA256}:null
+ const publicTunnel=tunnel?{...tunnel,fixtureBuild:brief(tunnel.fixtureBuild),componentBuilds:Object.fromEntries(Object.entries(tunnel.componentBuilds||{}).map(([key,b])=>[key,brief(b)])),refreshJournal:tunnel.refreshJournal?{operationId:tunnel.refreshJournal.operationId,phase:tunnel.refreshJournal.phase,oldBuild:brief(tunnel.refreshJournal.oldBuild),candidate:brief(tunnel.refreshJournal.candidate),failure:tunnel.refreshJournal.failure||null,rollback:tunnel.refreshJournal.rollback||null}:null}:undefined
+ return {...safe,...(tunnel?{tunnel:publicTunnel}:{}),dataset:datasetBrief(dataset),idp:idpBrief(idp),...(retiredDatasets?{retiredDatasets:retiredDatasets.map(datasetBrief)}:{})}
 }
 export async function saveState(d){
  d.updatedAt=new Date().toISOString()

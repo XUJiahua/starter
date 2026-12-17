@@ -34,3 +34,11 @@ test('core compartment policy requires its TLS and code while refusing all IdP f
  assert.ok(requiredComponentFiles('starter-a','oidc').includes('oidc.json'))
  assert.ok(requiredComponentFiles('idp','oidc').includes('realm.json'))
 })
+
+test('offline onboarding catalogue is confined to the control database fixture',()=>{
+ for(const authentication of ['local','oidc']){
+  assert.equal(componentFilePolicy('pg-control','entry-catalog.json',authentication),'seed:pg-control:entry-catalog.json')
+  for(const component of ['browser','starter-control','starter-a','pg-a','agent-a'])assert.equal(componentFilePolicy(component,'entry-catalog.json',authentication),null)
+  for(const name of ['../entry-catalog.json','other-catalog.json'])assert.equal(componentFilePolicy('pg-control',name,authentication),null)
+ }
+})

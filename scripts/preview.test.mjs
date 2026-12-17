@@ -1,3 +1,4 @@
+import './release-evidence.test.mjs'
 import {sessionCookieName,secureCookiePrefix} from './runtime-env/identity-contract.mjs'
 import {retiredContract} from './retired-identity-contract.mjs'
 import { test } from 'node:test'
@@ -544,4 +545,269 @@ test('case browser has no package installation fallback and explicit override pr
  const explicit=await browserImage(root,{override:'custom-browser:prepared',execute:async(command,args)=>{assert.deepEqual(args,['image','inspect','custom-browser:prepared']);return Buffer.from(JSON.stringify([{Id:'sha256:'+'f'.repeat(64)}]))}})
  assert.match(explicit.source,/recipe not provided/);assert.equal(Object.hasOwn(explicit,'baseReference'),false)
  await assert.rejects(browserImage(root,{override:'user:password@registry/image',execute:()=>{throw Error('must not inspect')}}),/credential-free/)
+})
+
+test('admission release requires descriptor exact Source Build platform toolchain size and SHA',async t=>{
+ const {loadArtifact}=await import('./runtime-env/artifact.mjs'),{write}=await import('./runtime-env/core.mjs'),p=await temp(t),release=join(p,'release');await fs.mkdir(release)
+ const files=['contracts/advanced/tunnel.json','server/internal/starter/tunnel/agentartifact/bundle.go'].map(path=>({path,mode:420,size:1,sha256:'0'.repeat(64)}))
+ const source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files,sourceHash:hash(JSON.stringify(files))}
+ const manifest={format:'starter-release/v1',revision:source.commit,sourceDateEpoch:1,buildId:'11111111-1111-4111-8111-111111111111',sourceHash:source.sourceHash,toolchain:{go:'go version go1.27.2 linux/amd64'},files:{}}
+ const info={revision:source.commit,sourceHash:source.sourceHash,buildId:manifest.buildId,goos:'linux',goarch:'amd64',protocol:'starter-tunnel/1',capability:'starter-edge-admission/1'}
+ const binary=Buffer.from('finite test bytes; actual ELF inspection is exercised in Go with a real compiled binary')
+ const descriptor={format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:'go1.27.2',size:binary.length,sha256:hash(binary)}
+ const put=async(name,value)=>{const b=Buffer.isBuffer(value)?value:typeof value==='object'?JSON.stringify(value):value;await fs.writeFile(join(release,name),b);manifest.files[name]=hash(b)}
+ for(const name of ['starterd','starterctl','assets.json','runtime-grants.sql','e2e-fixture.py','starter_fixture.py','tunnel.json','tunnel-grants.sql','tunnel-control.example.json','tunnel-edge.example.json'])await put(name,'test fixture')
+ await put('source.json',source);await put('starteredge',binary);await put('starteredge-version.json',{command:'starteredge',...info});await put('starteredge-artifact.json',descriptor)
+ const path=join(release,'manifest.json');await write(path,manifest)
+ assert.equal((await loadArtifact(path)).buildId,manifest.buildId)
+ for(const edit of [d=>{d.info.buildId='22222222-2222-4222-8222-222222222222'},d=>{d.info.sourceHash='0'.repeat(64)},d=>{d.info.goarch='arm64'},d=>{d.filename='../starteredge'},d=>{d.goVersion='go1.0.0'},d=>{d.size++},d=>{d.size=16*1024**2+1},d=>{d.sha256='0'.repeat(64)},d=>{d.unreviewed='extra'}]){
+  const bad=structuredClone(descriptor);edit(bad);await put('starteredge-artifact.json',bad);await write(path,manifest)
+  await assert.rejects(loadArtifact(path),/agent artifact descriptor/)
+ }
+ delete manifest.files['starteredge-artifact.json'];await write(path,manifest);await assert.rejects(loadArtifact(path),/inventory missing starteredge-artifact.json/)
+})
+
+// Static producer-layout fixtures only. No binary, image or runtime is executed.
+async function retentionRegisteredFixture(t){
+ const {loadArtifact}=await import('./runtime-env/artifact.mjs'),{write}=await import('./runtime-env/core.mjs')
+ const p=await temp(t),root=join(p,'manager'),ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333','44444444-4444-4444-8444-444444444444','55555555-5555-4555-8555-555555555555','66666666-6666-4666-8666-666666666666','77777777-7777-4777-8777-777777777777'],task='r7-static-unit'
+ const mkdir=path=>fs.mkdir(path,{recursive:true,mode:0o700})
+ await mkdir(join(root,'instances'));await mkdir(join(root,'images'))
+ const content=new Map([['contracts/advanced/tunnel.json','unit source declaration'],['server/internal/starter/tunnel/agentartifact/bundle.go','unit source snapshot, never compiled']])
+ const files=[...content].map(([path,bytes])=>({path,mode:0o644,size:Buffer.byteLength(bytes),sha256:hash(bytes)})).sort((a,b)=>a.path.localeCompare(b.path))
+ const source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files,sourceHash:hash(JSON.stringify(files))}
+ async function make(directory,id){
+  const release=join(directory,'release');await mkdir(release);await mkdir(join(directory,'source'))
+  for(const [path,bytes] of content){const target=join(directory,'source',path);await mkdir(join(target,'..'));await fs.writeFile(target,bytes,{mode:0o644});await fs.chmod(target,0o644)} // match the real snapshot producer, independent of caller umask
+  await write(join(directory,'source.json'),source)
+  const manifest={format:'starter-release/v1',revision:source.commit,sourceDateEpoch:1,buildId:id,sourceHash:source.sourceHash,toolchain:{go:'go version go1.27.2 linux/amd64'},files:{},modes:{}}
+  const info={revision:source.commit,sourceHash:source.sourceHash,buildId:id,goos:'linux',goarch:'amd64',protocol:'starter-tunnel/1',capability:'starter-edge-admission/1'},binary=Buffer.from('unit binary metadata only '+id)
+  const put=async(name,value)=>{const b=Buffer.isBuffer(value)?value:typeof value==='object'?JSON.stringify(value):value;await fs.writeFile(join(release,name),b);const mode=['starterd','starterctl','starteredge'].includes(name)?0o755:0o644;await fs.chmod(join(release,name),mode);manifest.files[name]=hash(b);manifest.modes[name]=mode}
+  for(const name of ['starterd','starterctl','assets.json','runtime-grants.sql','e2e-fixture.py','starter_fixture.py','tunnel.json','tunnel-grants.sql','tunnel-control.example.json','tunnel-edge.example.json'])await put(name,'unit fixture '+id)
+  await put('source.json',source);await put('starteredge',binary);await put('starteredge-version.json',{command:'starteredge',...info});await put('starteredge-artifact.json',{format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:'go1.27.2',size:binary.length,sha256:hash(binary)})
+  await write(join(release,'manifest.json'),manifest)
+  const names=[...Object.keys(manifest.files),'manifest.json'].sort(),sums=(await Promise.all(names.map(async name=>`${hash(await fs.readFile(join(release,name)))}  ${name}\n`))).join('')
+  await fs.writeFile(join(release,'SHA256SUMS'),sums,{mode:0o644})
+  const build={...await loadArtifact(join(release,'manifest.json')),scratchDirectory:join(p,'scratch',id)}
+  await write(join(directory,'state.json'),{...build,state:'built'})
+  return build
+ }
+ const targetRoot=join(root,'instances',ids[2]),peerRoot=join(root,'instances',ids[5]);await mkdir(targetRoot);await mkdir(peerRoot)
+ const shared=await make(join(root,'artifacts',ids[0]),ids[0]),privateBuild=await make(join(targetRoot,'builds',ids[1]),ids[1])
+ const target={root:targetRoot,instanceId:ids[2],allocationId:ids[3],managerId:ids[4],task,worktree:join(p,'worktree-target'),mode:'test',targetKind:'artifact',state:'ready',readiness:{local:'ready'},slot:31601,origins:{local:'http://127.0.0.1:31601'},build:privateBuild,activeBuildId:privateBuild.buildId}
+ const peer={...target,root:peerRoot,worktree:join(p,'worktree-peer'),instanceId:ids[5],allocationId:ids[6],slot:31602,origins:{local:'http://127.0.0.1:31602'}}
+ const states=new Map([[target.instanceId,structuredClone(target)],[peer.instanceId,structuredClone(peer)]]),entries=[target,peer].map(({instanceId,allocationId,worktree})=>({instanceId,allocationId,worktree})),calls=[]
+ const manager={root,async registry(){return {managerId:target.managerId,task,instances:structuredClone(entries)}},async select(id){assert.ok(states.has(id));return structuredClone(states.get(id))},async refresh(id,request){assert.deepEqual(Object.keys(request),['build']);assert.equal(request.build.buildId,shared.buildId);calls.push([id,request.build.buildId]);const d=states.get(id);d.previousBuild=d.build;d.build=structuredClone(request.build);d.activeBuildId=d.build.buildId;return structuredClone(d)}}
+ const cache=join(root,'images',shared.buildId+'.json');await write(cache,{managerId:target.managerId,buildId:shared.buildId,artifactSHA256:shared.artifactSHA256,id:'sha256:'+'a'.repeat(64),tag:'unit-image-reference-only'})
+ return {p,manager,target,peer,shared,privateBuild,states,entries,calls,cache}
+}
+test('retention control keeps future shared input protected and only plans expiry of registered private B',async t=>{
+ const {preparePrivateRetention}=await import('./runtime-env/retention-control.mjs'),{collectBuilds}=await import('./runtime-env/retention.mjs'),{loadArtifact}=await import('./runtime-env/artifact.mjs'),{write}=await import('./runtime-env/core.mjs')
+ async function treeBytes(directory){
+  const result=[]
+  async function visit(path){for(const item of (await fs.readdir(path,{withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name))){const next=join(path,item.name);if(item.isDirectory())await visit(next);else {const st=await fs.lstat(next);result.push({path:next,mode:st.mode,dev:st.dev,ino:st.ino,sha256:hash(await fs.readFile(next))})}}}
+  await visit(directory);return result
+ }
+ const f=await retentionRegisteredFixture(t),sharedBytes=await fs.readFile(join(f.shared.releaseDirectory,'manifest.json')),cacheBytes=await fs.readFile(f.cache),stateBytes=await fs.readFile(join(f.privateBuild.directory,'state.json'))
+ for(const build of [f.shared,f.privateBuild])for(const file of build.source.files){
+  const source=join(build.directory,'source'),path=join(source,file.path)
+  assert.equal((await fs.lstat(path)).mode&0o777,file.mode,'fixture source must materialize its declared mode independent of umask')
+  const parts=file.path.split('/');for(let i=0;i<parts.length;i++){const dir=join(source,...parts.slice(0,i)),st=await fs.lstat(dir);assert.ok(st.isDirectory()&&!st.isSymbolicLink());assert.equal(st.uid,process.getuid());assert.equal(st.mode&0o777,0o700)}
+ }
+ const sharedTree=await treeBytes(f.shared.directory),privateTree=await treeBytes(f.privateBuild.directory)
+ const prepared=await preparePrivateRetention(f.manager,f.target,f.shared,f.peer)
+ assert.deepEqual(f.calls,[[f.target.instanceId,f.shared.buildId],[f.peer.instanceId,f.shared.buildId],[f.peer.instanceId,f.shared.buildId]])
+ assert.equal(prepared.target.build.buildId,f.shared.buildId);assert.equal(prepared.target.previousBuild.buildId,f.privateBuild.buildId)
+ assert.equal(prepared.peer.build.buildId,f.shared.buildId);assert.equal(prepared.peer.previousBuild.buildId,f.shared.buildId)
+ assert.equal(prepared.candidate.directory,f.privateBuild.directory);assert.equal(prepared.candidate.buildId,f.privateBuild.buildId)
+ assert.deepEqual(await fs.readFile(join(f.privateBuild.directory,'state.json')),stateBytes)
+ // Model the original explicit good refresh after failure/rollback, releasing previous B.
+ const d=await f.manager.refresh(f.target.instanceId,{build:f.shared}),peer=await f.manager.select(f.peer.instanceId)
+ const runtime=join(d.root,'runtime');await fs.mkdir(runtime,{mode:0o700});const failedAt=new Date().toISOString()
+ await write(join(runtime,'runtime-failure-88888888-8888-4888-8888-888888888888.json'),{format:'starter-runtime-failure/v1',managerId:d.managerId,instanceId:d.instanceId,allocationId:d.allocationId,buildId:f.privateBuild.buildId,sourceHash:f.privateBuild.source.sourceHash,artifactSHA256:f.privateBuild.artifactSHA256,failedAt})
+ assert.deepEqual(await collectBuilds(f.manager,d,[d,peer],{dryRun:true}),[])
+ const expired=await collectBuilds(f.manager,d,[d,peer],{dryRun:true,now:Date.parse(failedAt)+8*86400000})
+ assert.deepEqual(expired.map(entry=>entry.buildId),[f.privateBuild.buildId]);assert.ok(!expired.some(entry=>entry.buildId===f.shared.buildId))
+ // Future chaos/TLS/migration inputs retain the exact shared envelope/cache.
+ assert.deepEqual((await loadArtifact(join(f.shared.releaseDirectory,'manifest.json'))).manifest,f.shared.manifest)
+ assert.deepEqual(await fs.readFile(join(f.shared.releaseDirectory,'manifest.json')),sharedBytes);assert.deepEqual(await fs.readFile(f.cache),cacheBytes)
+ assert.deepEqual(await treeBytes(f.shared.directory),sharedTree);assert.deepEqual(await treeBytes(f.privateBuild.directory),privateTree)
+ assert.equal((await fs.stat(f.cache)).mode&0o777,0o600)
+})
+test('retention control rejects foreign unregistered or altered private producer state without accepting arbitrary existing directories',async t=>{
+ const {registeredRetentionCandidate}=await import('./runtime-env/retention-control.mjs'),{write,json}=await import('./runtime-env/core.mjs')
+ const edits=[
+  async f=>{f.target.task='foreign'},async f=>{f.target.allocationId=f.peer.allocationId},async f=>{f.target.worktree+='-foreign'},
+  async f=>{f.target.build={...f.privateBuild,directory:f.p}},async f=>{f.target.build={...f.privateBuild,releaseDirectory:f.shared.releaseDirectory}},
+  async f=>{const s=await json(join(f.privateBuild.directory,'state.json'));s.state='building';await write(join(f.privateBuild.directory,'state.json'),s)},
+  async f=>{const s=await json(join(f.privateBuild.directory,'state.json'));s.control='not a producer registration';await write(join(f.privateBuild.directory,'state.json'),s)},
+  async f=>{const s=await json(join(f.privateBuild.directory,'state.json'));s.artifactSHA256='e'.repeat(64);await write(join(f.privateBuild.directory,'state.json'),s)},
+  async f=>{const s=await json(join(f.privateBuild.directory,'state.json'));s.manifest.buildId=f.shared.buildId;await write(join(f.privateBuild.directory,'state.json'),s)},
+  async f=>{await fs.chmod(join(f.privateBuild.directory,'state.json'),0o644)},
+  async f=>{const path=join(f.privateBuild.directory,'state.json');await fs.rename(path,path+'.owned');await fs.symlink(path+'.owned',path)},
+  async f=>{await fs.writeFile(join(f.privateBuild.directory,'source/unknown-file'),'foreign marker')},
+  async f=>{await fs.writeFile(join(f.privateBuild.directory,'source/contracts/advanced/tunnel.json'),'changed source')},
+  async f=>{await fs.chmod(join(f.privateBuild.directory,'source/contracts'),0o755)},
+  async f=>{await fs.writeFile(join(f.privateBuild.releaseDirectory,'unknown-file'),'foreign marker')},
+  async f=>{await fs.writeFile(join(f.privateBuild.releaseDirectory,'SHA256SUMS'),'changed sums')},
+  async f=>{await fs.link(join(f.privateBuild.releaseDirectory,'starterd'),join(f.p,'hardlinked-payload'))},
+  async f=>{const path=join(f.privateBuild.directory,'source/contracts/advanced/tunnel.json');await fs.rename(path,path+'.owned');await fs.symlink(path+'.owned',path)},
+ ]
+ for(const edit of edits){const f=await retentionRegisteredFixture(t);await edit(f);await assert.rejects(registeredRetentionCandidate(f.manager,f.target,f.target.build,f.shared,'build'));assert.deepEqual(f.calls,[])}
+ const f=await retentionRegisteredFixture(t)
+ await assert.rejects(registeredRetentionCandidate(f.manager,f.target,f.shared,f.shared,'build'))
+ await assert.rejects(registeredRetentionCandidate(f.manager,f.target,f.privateBuild,f.shared))
+})
+test('retention control refuses other live private consumers and verifies peer previous reference release',async t=>{
+ const {preparePrivateRetention}=await import('./runtime-env/retention-control.mjs')
+ {
+  const f=await retentionRegisteredFixture(t),other={...structuredClone(f.peer),instanceId:'88888888-8888-4888-8888-888888888888',allocationId:'99999999-9999-4999-8999-999999999999'}
+  f.states.set(other.instanceId,other);f.entries.push({instanceId:other.instanceId,allocationId:other.allocationId,worktree:other.worktree})
+  await assert.rejects(preparePrivateRetention(f.manager,f.target,f.shared,f.peer),/another live consumer/);assert.deepEqual(f.calls,[])
+ }
+ {
+  const f=await retentionRegisteredFixture(t),refresh=f.manager.refresh
+  f.manager.refresh=async(id,request)=>{const d=await refresh.call(f.manager,id,request);if(id===f.peer.instanceId){d.previousBuild=f.privateBuild;f.states.set(id,structuredClone(d))}return d}
+  await assert.rejects(preparePrivateRetention(f.manager,f.target,f.shared,f.peer),/still referenced/)
+ }
+ for(const edit of [f=>{f.states.get(f.peer.instanceId).mode='preview'},f=>{f.states.get(f.peer.instanceId).managerId=f.peer.instanceId},f=>{f.states.get(f.peer.instanceId).state='stopped'}]){
+  const f=await retentionRegisteredFixture(t);edit(f);await assert.rejects(preparePrivateRetention(f.manager,f.target,f.shared,f.peer));assert.deepEqual(f.calls,[])
+ }
+})
+
+// Real file producer for event JSON/raw bytes; no container or runtime is run.
+async function retentionProbeEvidenceFixture(t){
+ const {recordRuntimeFailure}=await import('./runtime-env/runtime-failure.mjs'),{captureRetentionEvidence}=await import('./runtime-env/retention-control.mjs')
+ const f=retentionRouteFixture(),d={...f.target,root:await temp(t)},candidate=f.candidate
+ const manager={async save(){}}
+ let sequence=0
+ async function append(build,phase,exitCode){
+  const containerId=(++sequence).toString(16).padStart(64,'0')
+  const event=await recordRuntimeFailure(manager,d,build,{phase,containerId,error:new Error('owned metadata fixture only')})
+  const ref=d.runtimeFailures.at(-1),file=join(d.root,'runtime',`artifact-${build.buildId}-${crypto.randomUUID()}.log`),bytes='owned container log fixture '+sequence
+  await fs.writeFile(file,bytes,{mode:0o600,flag:'wx'})
+  const log={file,sha256:hash(bytes),containerId,buildId:build.buildId,exitCode,outcome:exitCode===null?'stopped':exitCode===0?'exited':'failed',observedAt:new Date().toISOString()}
+  ;(d.runtimeLogEvidence||=[]).push(log)
+  return {event,ref,log}
+ }
+ const crashed=await append(candidate,'runtime-exit',137),oldProbe=await append(candidate,'probe',null)
+ const baseline=await captureRetentionEvidence(d)
+ return {...f,d,candidate,baseline,append,crashed,oldProbe}
+}
+test('retention control selects only the new probe and container log after same-B exit and older probe',async t=>{
+ const {selectRetentionProbeEvidence,assertRetentionEvidenceRetained}=await import('./runtime-env/retention-control.mjs'),f=await retentionProbeEvidenceFixture(t)
+ const added=await f.append(f.candidate,'probe',null)
+ await f.append(f.target.build,'runtime-exit',137) // unrelated good-Build evidence is not the candidate
+ const selected=await selectRetentionProbeEvidence(f.d,f.candidate,f.baseline)
+ assert.deepEqual(selected,{eventRef:added.ref,event:added.event,log:added.log})
+ assert.equal(f.d.runtimeFailures.length,4);assert.equal(f.d.runtimeLogEvidence.length,4)
+ await assertRetentionEvidenceRetained(f.d,f.baseline)
+ for(const [file,sha256] of f.baseline.files)assert.equal(hash(await fs.readFile(file)),sha256)
+})
+test('retention control rejects missing ambiguous or misbound new probe evidence without falling back to history',async t=>{
+ const {selectRetentionProbeEvidence}=await import('./runtime-env/retention-control.mjs'),{write}=await import('./runtime-env/core.mjs')
+ async function rewrite(added,edit){edit(added.event);await write(added.ref.file,added.event);added.ref.sha256=hash(await fs.readFile(added.ref.file))}
+ const cases=[
+  ['no new event',async(f,a)=>{f.d.runtimeFailures.pop()}],
+  ['only old log',async(f,a)=>{f.d.runtimeLogEvidence.pop();await rewrite(a,e=>{e.containerId=f.oldProbe.event.containerId})}],
+  ['wrong container',async(f,a)=>{a.log.containerId='f'.repeat(64)}],
+  ['old container in new files',async(f,a)=>{await rewrite(a,e=>{e.containerId=f.oldProbe.event.containerId});a.log.containerId=f.oldProbe.event.containerId}],
+  ['two new events',async(f)=>{await f.append(f.candidate,'probe',null)}],
+  ['two new logs',async(f,a)=>{const file=join(f.d.root,'runtime',`artifact-${f.candidate.buildId}-${crypto.randomUUID()}.log`);await fs.copyFile(a.log.file,file);await fs.chmod(file,0o600);f.d.runtimeLogEvidence.push({...a.log,file})}],
+  ['duplicate reference',async(f,a)=>{f.d.runtimeFailures.push({...a.ref})}],
+  ['wrong owner',async(f,a)=>rewrite(a,e=>{e.managerId=f.d.instanceId})],
+  ['wrong instance',async(f,a)=>rewrite(a,e=>{e.instanceId=f.d.managerId})],
+  ['wrong allocation',async(f,a)=>rewrite(a,e=>{e.allocationId=f.d.managerId})],
+  ['wrong Build',async(f,a)=>rewrite(a,e=>{e.buildId=f.target.build.buildId})],
+  ['wrong source',async(f,a)=>rewrite(a,e=>{e.sourceHash='e'.repeat(64)})],
+  ['wrong commit',async(f,a)=>rewrite(a,e=>{e.sourceCommit='e'.repeat(40)})],
+  ['wrong artifact',async(f,a)=>rewrite(a,e=>{e.artifactSHA256='e'.repeat(64)})],
+  ['new exit instead of probe',async(f,a)=>rewrite(a,e=>{e.phase='runtime-exit'})],
+  ['new log was not running',async(f,a)=>{a.log.exitCode=137;a.log.outcome='failed'}],
+  ['new raw bytes changed',async(f,a)=>{await fs.writeFile(a.event.rawLog,'changed') }],
+  ['new log bytes changed',async(f,a)=>{await fs.writeFile(a.log.file,'changed')}],
+ ]
+ for(const [name,edit] of cases){
+  const f=await retentionProbeEvidenceFixture(t),added=await f.append(f.candidate,'probe',null)
+  await edit(f,added)
+  await assert.rejects(selectRetentionProbeEvidence(f.d,f.candidate,f.baseline),undefined,name)
+ }
+ for(const [where,fields] of [['event',['format','managerId','instanceId','allocationId','buildId','sourceHash','sourceCommit','artifactSHA256','containerId','phase','failedAt','rawLog','rawSHA256']],['ref',['file','sha256','buildId','failedAt']],['log',['file','sha256','containerId','buildId','exitCode','outcome','observedAt']]]){
+  for(const field of fields){
+   const f=await retentionProbeEvidenceFixture(t),added=await f.append(f.candidate,'probe',null)
+   if(where==='event')await rewrite(added,e=>{delete e[field]});else delete added[where][field]
+   await assert.rejects(selectRetentionProbeEvidence(f.d,f.candidate,f.baseline),undefined,where+'.'+field)
+  }
+ }
+})
+test('retention control preserves every prior evidence reference and bytes even when new probe is valid',async t=>{
+ const {selectRetentionProbeEvidence}=await import('./runtime-env/retention-control.mjs'),{write}=await import('./runtime-env/core.mjs')
+ const cases=[
+  async f=>{f.d.runtimeFailures.shift()},
+  async f=>{f.d.runtimeLogEvidence.shift()},
+  async f=>{f.crashed.ref.failedAt=new Date(0).toISOString()},
+  async f=>{f.crashed.log.exitCode=null;f.crashed.log.outcome='stopped'},
+  async f=>{await fs.writeFile(f.crashed.event.rawLog,'changed historical raw')},
+  async f=>{await fs.writeFile(f.crashed.log.file,'changed historical log')},
+  async f=>{f.crashed.event.phase='probe';await write(f.crashed.ref.file,f.crashed.event);f.crashed.ref.sha256=hash(await fs.readFile(f.crashed.ref.file))},
+  async f=>{const bytes='coherently changed historical log';await fs.writeFile(f.crashed.log.file,bytes);f.crashed.log.sha256=hash(bytes)},
+ ]
+ for(const edit of cases){const f=await retentionProbeEvidenceFixture(t);await f.append(f.candidate,'probe',null);await edit(f);await assert.rejects(selectRetentionProbeEvidence(f.d,f.candidate,f.baseline))}
+})
+
+function retentionRouteFixture(){
+ const ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333','44444444-4444-4444-8444-444444444444','55555555-5555-4555-8555-555555555555']
+ const source={commit:'a'.repeat(40),sourceHash:'b'.repeat(64),dirty:false},good={buildId:ids[0],source,artifactSHA256:'c'.repeat(64)},candidate={buildId:ids[1],source,artifactSHA256:'d'.repeat(64)}
+ const target={instanceId:ids[2],allocationId:ids[3],managerId:ids[4],mode:'test',targetKind:'artifact',state:'ready',readiness:{local:'ready'},slot:31601,origins:{local:'http://127.0.0.1:31601'},build:good,activeBuildId:good.buildId}
+ const peer={...target,instanceId:ids[3],allocationId:ids[2],slot:31602,origins:{local:'http://127.0.0.1:31602'}}
+ const calls=[]
+ class RecordingProbe {async probe(d,b){calls.push({instance:d.instanceId,allocation:d.allocationId,origin:d.origins.local,build:b.buildId});return 'unit-only-ready'}}
+ return {manager:new RecordingProbe(),target,peer,candidate,calls}
+}
+test('retention control routes only the exact target candidate through the original probe and restores its method',async()=>{
+ const {withOwnedPeerProbe}=await import('./runtime-env/retention-control.mjs'),f=retentionRouteFixture(),original=f.manager.probe
+ const other={...f.target,instanceId:f.peer.instanceId,allocationId:f.peer.allocationId}
+ const another={...f.candidate,buildId:f.target.instanceId}
+ const proof=await withOwnedPeerProbe(f.manager,f.target,f.candidate,f.peer,async()=>{
+  await f.manager.probe(f.target,f.candidate)
+  await f.manager.probe(f.target,f.target.build)
+  await f.manager.probe(other,f.candidate)
+  await f.manager.probe(f.target,another)
+ })
+ assert.deepEqual(proof,{candidateProbes:1,rollbackProbes:1,methodRestored:true})
+ assert.deepEqual(f.calls.map(c=>c.origin),[f.peer.origins.local,f.peer.origins.local,f.target.origins.local,f.target.origins.local,f.target.origins.local])
+ assert.equal(f.calls[1].instance,f.target.instanceId);assert.equal(f.calls[1].allocation,f.target.allocationId)
+ assert.equal(f.calls[1].build,f.candidate.buildId);assert.equal(f.manager.probe,original);assert.equal(Object.hasOwn(f.manager,'probe'),false)
+ await f.manager.probe(f.target,f.candidate);assert.equal(f.calls.at(-1).origin,f.target.origins.local)
+})
+test('retention control rejects unowned or unavailable peer and restores after every operation failure',async()=>{
+ const {withOwnedPeerProbe}=await import('./runtime-env/retention-control.mjs')
+ for(const edit of [f=>{f.peer.managerId=f.peer.instanceId},f=>{f.peer.instanceId=f.target.instanceId},f=>{f.peer.allocationId=f.target.allocationId},f=>{f.peer.origins.local='http://outside.example'},f=>{f.peer.origins.local+='?context=forged'},f=>{f.peer.state='stopped'},f=>{f.peer.readiness.local='failed'},f=>{f.peer.build={...f.peer.build,source:{...f.peer.build.source,sourceHash:'e'.repeat(64)}}},f=>{f.candidate.buildId=f.target.build.buildId}]){
+  const f=retentionRouteFixture(),original=f.manager.probe;edit(f)
+  await assert.rejects(withOwnedPeerProbe(f.manager,f.target,f.candidate,f.peer,async()=>assert.fail('must not run')))
+  assert.equal(f.manager.probe,original);assert.equal(Object.hasOwn(f.manager,'probe'),false);assert.equal(f.calls.length,0)
+ }
+ for(const routeFirst of [false,true]){
+  const f=retentionRouteFixture(),original=f.manager.probe,error=Error('unit operation failure, never runtime proof')
+  await assert.rejects(withOwnedPeerProbe(f.manager,f.target,f.candidate,f.peer,async()=>{if(routeFirst)await f.manager.probe(f.target,f.candidate);throw error}),e=>e===error)
+  assert.equal(f.manager.probe,original);assert.equal(Object.hasOwn(f.manager,'probe'),false)
+ }
+ for(const mode of ['no-probe','no-rollback']){
+  const f=retentionRouteFixture(),original=f.manager.probe
+  await assert.rejects(withOwnedPeerProbe(f.manager,f.target,f.candidate,f.peer,async()=>{if(mode==='no-rollback')await f.manager.probe(f.target,f.candidate)}),/probe was not reached|rollback did not use/)
+  assert.equal(f.manager.probe,original);assert.equal(Object.hasOwn(f.manager,'probe'),false)
+ }
+ {
+  const f=retentionRouteFixture(),error=Error('unit peer availability failure')
+  class UnavailablePeer {async probe(){throw error}}
+  f.manager=new UnavailablePeer();const original=f.manager.probe
+  await assert.rejects(withOwnedPeerProbe(f.manager,f.target,f.candidate,f.peer,async()=>assert.fail('unavailable peer')),e=>e===error)
+  assert.equal(f.manager.probe,original);assert.equal(Object.hasOwn(f.manager,'probe'),false)
+ }
+ const f=retentionRouteFixture(),original=f.manager.probe
+ await assert.rejects(withOwnedPeerProbe(f.manager,f.target,f.candidate,f.peer,async()=>{
+  await assert.rejects(withOwnedPeerProbe(f.manager,f.target,f.candidate,f.peer,async()=>assert.fail('nested injection must not run')),/override already present/)
+  for(let i=0;i<121;i++)await f.manager.probe(f.target,f.candidate)
+ }),/finite candidate probe budget/)
+ assert.equal(f.manager.probe,original);assert.equal(Object.hasOwn(f.manager,'probe'),false)
 })

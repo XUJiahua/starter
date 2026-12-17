@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/httpinput"
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/transportevent"
 	"github.com/gorilla/websocket"
 )
@@ -50,10 +51,20 @@ func LoadConfig(path string) (Config, error) {
 	if e != nil || len(b) > 32768 {
 		return cfg, ErrAgentConfig
 	}
+	return ParseConfig(b)
+}
+
+// ParseConfig lets delivery validate the same immutable input bytes it writes,
+// without reopening a caller path after validation.
+func ParseConfig(b []byte) (Config, error) {
+	var cfg Config
+	if len(b) > 32768 {
+		return cfg, ErrAgentConfig
+	}
 	if httpinput.Decode(b, &cfg) != nil {
 		return cfg, ErrAgentConfig
 	}
-	if _, _, e = cfg.validate(); e != nil {
+	if _, _, e := cfg.validate(); e != nil {
 		return Config{}, e
 	}
 	return cfg, nil
@@ -262,11 +273,14 @@ func Run(ctx context.Context, cfg Config, event func(string)) error {
 // RunObserved adds a timestamp and finite close class on the same caller, without
 // another worker, socket, raw error log or protocol change.
 func RunObserved(ctx context.Context, cfg Config, event func(StatusEvent)) error {
-	u, policy, e := cfg.validate()
-	if e != nil {
-		return e
-	}
-	pool, e := roots(cfg.CAFile)
+	return RunObservedWithBuild(ctx, cfg, agentmeta.Current(), event)
+}
+
+// RunObservedWithBuild is the construction seam for an explicitly supplied
+// immutable build identity. It never changes credentials, ACL or admission.
+// The command uses Current's compiled metadata; tests supply their fixed build.
+func RunObservedWithBuild(ctx context.Context, cfg Config, build agentmeta.Info, event func(StatusEvent)) error {
+	u, policy, pool, hello, e := runtimeMetadata(cfg, build)
 	if e != nil {
 		return e
 	}
@@ -301,7 +315,7 @@ func RunObserved(ctx context.Context, cfg Config, event func(StatusEvent)) error
 	for ctx.Err() == nil {
 		attempt++
 		connected := false
-		e = connectTunnel(ctx, u.String(), http.Header{"Authorization": []string{"Bearer " + credential.Secret}}, dialer, policy.DialContext, func() { connected = true; emit("connected", nil) })
+		e = connectTunnelWithHello(ctx, u.String(), http.Header{"Authorization": []string{"Bearer " + credential.Secret}}, dialer, policy.DialContext, func() { connected = true; emit("connected", nil) }, &hello)
 		if ctx.Err() != nil {
 			emit("stopped", ctx.Err())
 			return nil

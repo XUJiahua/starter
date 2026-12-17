@@ -6,8 +6,8 @@ export function absentInspect(error,selector,kind='container'){
  return names.some(name=>[...(kind==='image'?['image']:['object','container'])].some(type=>['error: ','error response from daemon: '].some(prefix=>message.slice(0,(prefix+'no such '+type+': ').length).toLowerCase()===prefix+'no such '+type+': '&&message.slice((prefix+'no such '+type+': ').length)===name)))
 }
 // All container mutations re-check full ID + independent manager/allocation labels.
-export async function inspectOwned(resource,{allowAbsent=false}={}) {
- let raw;try{raw=await run('docker',['inspect',resource.id||resource.name])}catch(e){if(allowAbsent&&absentInspect(e,resource.id||resource.name))return null;throw e}
+export async function inspectOwned(resource,{allowAbsent=false,signal}={}) {
+ let raw;try{raw=await run('docker',['inspect',resource.id||resource.name],{signal})}catch(e){if(allowAbsent&&absentInspect(e,resource.id||resource.name))return null;throw e}
  const c=JSON.parse(raw)[0]
  if(!resource.id){if(c.Name!=='/'+resource.name)fail('container allocation intent mismatch');resource.id=c.Id}
  if(c.Id!==resource.id||c.Config.Labels['starter.allocation']!==resource.allocationId||c.Config.Labels['starter.manager']!==resource.managerId)fail('owned container identity mismatch')

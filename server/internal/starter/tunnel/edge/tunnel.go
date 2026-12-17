@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
 	"github.com/gorilla/websocket"
 	"github.com/rancher/remotedialer"
 )
@@ -21,11 +22,22 @@ func (e *handshakeFailure) Unwrap() error { return e.cause }
 // Session.Close before its Serve goroutine has necessarily initialized pings,
 // racing pingCancel/WaitGroup when cancellation follows a successful handshake.
 func connectTunnel(ctx context.Context, target string, headers http.Header, dialer *websocket.Dialer, localDialer remotedialer.Dialer, onConnected func()) error {
+	return connectTunnelWithHello(ctx, target, headers, dialer, localDialer, onConnected, nil)
+}
+
+func connectTunnelWithHello(ctx context.Context, target string, headers http.Header, dialer *websocket.Dialer, localDialer remotedialer.Dialer, onConnected func(), hello *agentmeta.Hello) error {
 	headers = headers.Clone()
 	if headers == nil {
 		headers = make(http.Header)
 	}
 	headers.Set(remotedialer.ProtocolHeader, remotedialer.ProtocolVersion)
+	if hello != nil {
+		value, err := hello.HeaderValue()
+		if err != nil {
+			return err
+		}
+		headers.Set(agentmeta.HelloHeader, value)
+	}
 	ws, response, err := dialer.DialContext(ctx, target, headers)
 	if response != nil && response.Body != nil {
 		response.Body.Close()
@@ -39,6 +51,12 @@ func connectTunnel(ctx context.Context, target string, headers http.Header, dial
 	if response == nil || len(response.Header.Values(remotedialer.ProtocolHeader)) != 1 || response.Header.Get(remotedialer.ProtocolHeader) != remotedialer.ProtocolVersion {
 		ws.Close()
 		return remotedialer.ErrProtocol
+	}
+	if hello != nil {
+		if _, err := agentmeta.ReadAck(response.Header, *hello); err != nil {
+			ws.Close()
+			return err
+		}
 	}
 	serveCtx, cancel := context.WithCancel(ctx)
 	session := remotedialer.NewClientSessionWithDialer(func(proto, address string) bool { return proto == "tcp" || proto == "tcp4" || proto == "tcp6" }, ws, localDialer)

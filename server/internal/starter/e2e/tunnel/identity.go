@@ -123,8 +123,11 @@ func identityFixture(c configuration) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"providerId": provider.ID, "checkMode": provider.SessionCheckMode})
 	case "persona", "local-persona":
-		if !map[string]bool{"alice": true, "reader": true, "manager": true, "connector": true, "foreignowner": true, "operator": true, "governor": true, "nomember": true, "unbound": true}[in.Name] {
+		if !map[string]bool{"alice": true, "reader": true, "manager": true, "connector": true, "foreignowner": true, "operator": true, "governor": true, "nomember": true, "unbound": true, "preparer": true, "registrar": true}[in.Name] {
 			return errors.New("finite persona required")
+		}
+		if (in.Name == "preparer" || in.Name == "registrar") && in.Component != "control" {
+			return errors.New("handoff persona requires control component")
 		}
 		var accountID string
 		if in.Action == "local-persona" {
@@ -220,7 +223,18 @@ func identityFixture(c configuration) error {
 					read = "tenant"
 				}
 				write := in.Name != "reader" && in.Name != "connector"
-				if in.Component == "control" {
+				if in.Component == "control" && (in.Name == "preparer" || in.Name == "registrar") {
+					// Explicit complementary personas: shared read only, no implicit owner,
+					// CRUD, probe, connect or verify. Materials and download remain separate.
+					for _, resource := range []string{"sites", "agents", "applications"} {
+						grants["tunnel."+resource+".read"] = "tenant"
+					}
+					if in.Name == "preparer" {
+						grants["tunnel.agents.artifact"] = "tenant"
+					} else {
+						grants["tunnel.agents.credential"] = "tenant"
+					}
+				} else if in.Component == "control" {
 					for _, resource := range []string{"sites", "agents", "applications"} {
 						grants["tunnel."+resource+".read"] = read
 						if write {
@@ -235,7 +249,12 @@ func identityFixture(c configuration) error {
 					}
 					if write {
 						grants["tunnel.agents.credential"] = read
+						grants["tunnel.agents.artifact"] = read
+						grants["tunnel.agents.verify"] = read
 						grants["tunnel.applications.probe"] = read
+					}
+					if write || in.Name == "reader" {
+						grants["tunnel.applications.diagnostics"] = read
 					}
 					if in.Name != "reader" && in.Name != "manager" {
 						grants["tunnel.applications.connect"] = read

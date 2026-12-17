@@ -47,7 +47,7 @@ func minTime(a, b time.Time) time.Time {
 	return b
 }
 func authorizedApplication(ctx context.Context, db *gorm.DB, tenant, id, action string, lock bool) (Application, access.Decision, error) {
-	if action != "connect" && action != "probe" {
+	if action != "connect" && action != "probe" && action != "diagnostics" {
 		return Application{}, access.Decision{}, ErrInvalid
 	}
 	d, e := permission(ctx, db, tenant, "applications", action)
@@ -74,6 +74,9 @@ func authorizedApplication(ctx context.Context, db *gorm.DB, tenant, id, action 
 		if e = scopedResource(db, d, "sites").Where("id = ? AND enabled = ?", row.SiteID, true).Take(&site).Error; e != nil {
 			return row, d, notFound(e)
 		}
+	}
+	if e = entryAdmitted(db, row); e != nil {
+		return row, d, e
 	}
 	return row, d, nil
 }
@@ -117,7 +120,7 @@ func (s *Service) Launch(ctx context.Context, tenant, id string, version int64, 
 		}
 		now := time.Now().UTC()
 		expiry := minTime(now.Add(30*time.Second), ref.ExpiresAt)
-		row := ticket{TokenHash: tokenHash("entry", token), TenantID: tenant, OwnerID: d.Principal().Subject, ApplicationID: id, ApplicationVersion: app.Version, PublicHost: app.PublicHost, SessionKind: ref.Kind, SessionReference: ref.Reference, SessionCipher: ref.Cipher, SessionExpiresAt: ref.ExpiresAt, ExpiresAt: expiry, CreatedAt: now}
+		row := ticket{TokenHash: tokenHash("entry", token), TenantID: tenant, OwnerID: d.Principal().Subject, ApplicationID: id, ApplicationVersion: app.RoutingRevision, PublicHost: app.PublicHost, SessionKind: ref.Kind, SessionReference: ref.Reference, SessionCipher: ref.Cipher, SessionExpiresAt: ref.ExpiresAt, ExpiresAt: expiry, CreatedAt: now}
 		if e = tx.Create(&row).Error; e != nil {
 			return e
 		}
@@ -184,7 +187,7 @@ func (s *Service) ConsumeEntry(ctx context.Context, token, host string) (string,
 		if e != nil {
 			return e
 		}
-		if app.PublicHost != host || app.Version != row.ApplicationVersion {
+		if app.PublicHost != host || app.RoutingRevision != row.ApplicationVersion {
 			return ErrGatewayAuthentication
 		}
 		if e = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("token_hash = ? AND consumed = ? AND expires_at > ?", row.TokenHash, false, time.Now().UTC()).Take(&row).Error; e != nil {
@@ -243,7 +246,7 @@ func (s *Service) AuthorizeGateway(ctx context.Context, token, host string) (Gat
 	if e != nil {
 		return GatewayGrant{}, e
 	}
-	if app.PublicHost != host || app.Version != row.ApplicationVersion {
+	if app.PublicHost != host || app.RoutingRevision != row.ApplicationVersion {
 		return GatewayGrant{}, ErrGatewayAuthentication
 	}
 	if _, e = s.applicationTarget(ApplicationInput{PublicHost: app.PublicHost, TargetURL: app.TargetURL}); e != nil {
