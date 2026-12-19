@@ -11,6 +11,7 @@
               <el-button native-type="button" :loading="recoveryBusy" :disabled="recoveryBusy" aria-describedby="login-auth-recovery-hint" @click="retryEndSession">{{ t('login.endSession') }}</el-button>
             </div>
             <p v-if="recoveryMessage" role="status" class="mb-6">{{ recoveryMessage }}</p>
+            <p v-if="logoutMessage" role="status" class="mb-6">{{ logoutMessage }}</p>
             <el-form
               v-if="allowLocal" ref="loginForm"
               label-position="top"
@@ -114,6 +115,7 @@ import StarterViewport from '@/components/starter/StarterViewport.vue'
   const allowLocal = ref(false)
   const recoveryBusy = ref(false)
   const recoveryMessage = ref('')
+  const logoutMessage = computed(() => router.currentRoute.value.query.loggedOut === '1' ? t('login.unifiedLoggedOut') : router.currentRoute.value.query.logout === 'failed' ? t('login.unifiedLogoutFailed') : '')
   const loginLocked = computed(() => recoveryBusy.value || ['auth-unknown', 'redirecting'].includes(epochs.status))
   const retryEndSession = async () => {
     if (recoveryBusy.value || epochs.status !== 'auth-unknown') return

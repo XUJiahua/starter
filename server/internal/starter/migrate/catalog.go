@@ -24,6 +24,7 @@ func checkCatalog(db *gorm.DB) error {
 		"starter_external_identities":   {"id", "account_id", "provider_id", "issuer", "external_subject", "link_state", "version"},
 		"starter_sessions":              {"token_hash", "account_id", "kind", "auth_profile", "provider_id", "refresh_cipher", "expires_at", "absolute_expires_at", "version"},
 		"starter_oidc_flows":            {"state_hash", "auth_profile", "provider_id", "purpose", "initiator_session_hash", "expires_at"},
+		"starter_oidc_logout_states":    {"state_hash", "auth_profile", "provider_id", "provider_auth_revision", "account_id", "session_hash", "created_at", "expires_at", "completed_at", "outcome", "audit_event_id"},
 		"starter_identity_audit_events": {"id", "actor", "tenant_id", "action", "source", "before_json", "after_json"},
 		"starter_projects":              {"id", "tenant_id", "owner_id", "title", "version"},
 		"starter_workorders":            {"id", "tenant_id", "owner_id", "title", "version"},

@@ -12,7 +12,7 @@
         <IconAction :icon="appStore.isDark ? Sunny : Moon" :label="appStore.isDark ? t('shell.light') : t('shell.dark')" @click="appStore.toggleTheme(!appStore.isDark)" />
         <AboutLicense />
       </div>
-      <AccountMenu v-if="application.context" :name="accountName" :busy="authBusy" @logout="logout"><router-link :to="{ path: '/starter/account', query: route.query }">我的账号</router-link><LanguagePicker /></AccountMenu>
+      <AccountMenu v-if="application.context" :name="accountName" :busy="authBusy" :unified-logout-available="Boolean(application.context.externalSession?.unifiedLogoutAvailable)" @logout="logout" @unified-logout="unifiedLogout"><router-link :to="{ path: '/starter/account', query: route.query }">我的账号</router-link><LanguagePicker /></AccountMenu>
       </div>
     </HeaderFrame>
     </template>
@@ -61,7 +61,7 @@ import { pageStatus, requestNavigation, closeApplicationTab, cancelNavigationCon
 import { navigationPages, navigationLocation } from '@/starter/modules/registry'
 import { pages } from '@/starter/modules'
 import { epochs, session } from '@/starter/session'
-import { endStarterSession } from '@/api/starter/auth'
+import { endStarterSession, beginUnifiedLogout } from '@/api/starter/auth'
 import { confirmAction } from '@/starter/page'
 const appStore = useAppStore()
 const route = useRoute(); const router = useRouter()
@@ -99,6 +99,20 @@ async function logout() {
     clearContext(); await router.replace('/login')
   } catch { error.value = 'shell.logoutUnknown' }
   finally { authBusy.value = false }
+}
+async function unifiedLogout() {
+  if (application.dirty) { try { await confirmAction(t('shell.unifiedLogoutConfirm'), t('shell.unifiedLogout')) } catch { return } }
+  authBusy.value = true; error.value = ''
+  try {
+    const result = await beginUnifiedLogout()
+    const target = result?.data?.redirectUrl
+    if (typeof target !== 'string' || !target) throw new Error('统一退出去向缺失')
+    window.location.assign(target)
+  } catch (err) {
+    authBusy.value = false
+    if (err?.response?.status === 401) { clearContext(); await router.replace('/login'); return }
+    error.value = err?.response?.data?.identityCode === 'unified_logout_unsupported' ? 'shell.unifiedLogoutUnsupported' : 'shell.unifiedLogoutUnknown'
+  }
 }
 watch(() => epochs.status, (status) => { if (status === 'expired') { cancelNavigationConfirmation(); clearContext(); router.replace('/login') } })
 watch(() => epochs.viewEpoch, cancelNavigationConfirmation)

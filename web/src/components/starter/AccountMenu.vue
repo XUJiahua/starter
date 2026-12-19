@@ -4,7 +4,10 @@
     <div ref="panel" :id="id" class="account-panel" :popover="nativePopover ? 'auto' : undefined" :hidden="!nativePopover && !opened" :style="{ positionAnchor: anchor, '--account-top': top, '--account-end': end }" @beforetoggle="beforeToggle" @toggle="onToggle">
       <p>{{ t('shell.account') }}<strong>{{ name }}</strong></p>
       <div v-if="$slots.default" class="account-settings"><slot /></div>
-      <el-button :disabled="busy" :loading="busy" @click="signOut">{{ t('shell.logout') }}</el-button>
+      <div class="account-actions">
+        <el-button :disabled="busy" :loading="busy" @click="signOut">{{ t('shell.logout') }}</el-button>
+        <el-button v-if="unifiedLogoutAvailable" :disabled="busy" plain @click="unifiedSignOut">{{ t('shell.unifiedLogout') }}</el-button>
+      </div>
     </div>
   </div>
 </template>
@@ -14,8 +17,8 @@ import { User } from '@element-plus/icons-vue'
 import { dismissActionHints } from './IconAction.vue'
 import { t } from '@/starter/locale'
 import { useModalPause } from '@/starter/presentation'
-defineProps({ name: { type: String, required: true }, busy: Boolean })
-const emit = defineEmits(['logout'])
+defineProps({ name: { type: String, required: true }, busy: Boolean, unifiedLogoutAvailable: Boolean })
+const emit = defineEmits(['logout', 'unified-logout'])
 const id = useId(), anchor = '--account-' + id.replace(/[^a-zA-Z0-9_-]/g, '')
 const root = ref(), trigger = ref(), panel = ref(), opened = ref(false), top = ref('4rem'), end = ref('.5rem')
 const nativePopover = typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover')
@@ -39,6 +42,7 @@ function onFocusout(event) { if (event.relatedTarget && !root.value?.contains(ev
 function dismiss(event) { if (!root.value?.contains(event.target)) hide() }
 function fallbackKey(event) { if (opened.value && event.key === 'Escape') { event.preventDefault(); hide(); trigger.value?.focus() } }
 function signOut() { hide(); trigger.value?.focus(); emit('logout') }
+function unifiedSignOut() { hide(); trigger.value?.focus(); emit('unified-logout') }
 onMounted(() => {
   window.addEventListener('resize', place)
   window.addEventListener('scroll', place, { capture: true, passive: true })
@@ -56,6 +60,10 @@ onUnmounted(() => {
 .account-panel p { margin: 0 0 .75rem; overflow-wrap: anywhere; }
 .account-panel strong { display: block; }
 .account-settings { border-block: 1px solid var(--starter-border); padding-block: .75rem; margin-block-end: .75rem; }
+.account-settings :slotted(a) { display: flex; align-items: center; min-block-size: max(44px, 2.75rem); overflow-wrap: anywhere; }
+.account-actions { display: grid; gap: .5rem; }
+.account-actions .el-button { margin-inline-start: 0; white-space: normal; overflow-wrap: anywhere; height: auto; min-height: max(44px, 2.75rem); padding-block: .5rem; line-height: 1.35; }
+.account-actions .el-button > span { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 @supports (position-area: block-end) {
   .account-panel[popover] { inset: auto; position-area: block-end span-inline-start; position-try-fallbacks: flip-block, flip-inline; margin-block-start: .5rem; }
 }

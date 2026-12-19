@@ -107,7 +107,7 @@ func (a *isolatedRealm) permits(id string, c oidcclient.Connection) bool {
 }
 
 func validIsolatedMetadata(m oidcclient.Metadata) bool {
-	return m.Issuer == isolatedIssuer && m.AuthorizationEndpoint == protocol+"auth" && m.JWKSURI == protocol+"certs" && m.TokenEndpoint == protocol+"token" && m.IntrospectionEndpoint == protocol+"token/introspect"
+	return m.Issuer == isolatedIssuer && m.AuthorizationEndpoint == protocol+"auth" && m.JWKSURI == protocol+"certs" && m.TokenEndpoint == protocol+"token" && m.IntrospectionEndpoint == protocol+"token/introspect" && (m.EndSessionEndpoint == "" || m.EndSessionEndpoint == protocol+"logout")
 }
 
 func (a *isolatedRealm) client() *http.Client {
@@ -119,8 +119,13 @@ func (a *isolatedRealm) discover(ctx context.Context, id string, c oidcclient.Co
 		return oidcclient.Metadata{}, "", oidcclient.ErrConnection
 	}
 	m, keys, err := oidcclient.Discover(ctx, c, a.client(), func(ctx context.Context, raw string) error {
+		// Discovery validates browser-navigation metadata (authorization and
+		// RP-initiated logout) only for the fixed isolated realm. Actual
+		// backchannel RoundTrip admission below remains limited to discovery,
+		// JWKS and the fixed introspection operation: metadata validation does
+		// not grant the Agent a logout or other new operation.
 		switch raw {
-		case isolatedIssuer, protocol + "auth", protocol + "certs", protocol + "token", protocol + "token/introspect":
+		case isolatedIssuer, protocol + "auth", protocol + "certs", protocol + "token", protocol + "token/introspect", protocol + "logout":
 			return ctx.Err()
 		}
 		return oidchttp.ErrTarget

@@ -25,6 +25,7 @@ var schemaColumns = map[string][]string{
 	"starter_tunnel_enrollments":        {"token_hash", "tenant_id", "owner_id", "site_id", "agent_id", "generation", "consumed", "expires_at", "created_at"},
 	"starter_tunnel_tickets":            {"token_hash", "tenant_id", "owner_id", "application_id", "application_version", "public_host", "session_kind", "session_reference", "session_cipher", "session_expires_at", "consumed", "expires_at", "created_at"},
 	"starter_tunnel_sessions":           {"token_hash", "tenant_id", "owner_id", "application_id", "application_version", "public_host", "session_kind", "session_reference", "session_cipher", "session_expires_at", "expires_at", "created_at"},
+	"starter_tunnel_logout_pending":     {"state_hash", "gateway_session_hash", "application_id", "application_version", "public_host", "tenant_id", "owner_id", "created_at", "issued_at", "expires_at", "consumed_at", "consumed_token"},
 }
 
 type indexExpectation struct {
@@ -47,6 +48,8 @@ var schemaIndexes = map[string]indexExpectation{
 	"starter_tunnel_active_agent":             {"starter_tunnel_agents", "site_id", "deleted=false", true},
 	"starter_tunnel_public_hostname":          {"starter_tunnel_applications", "public_hostname", "deleted=false", true},
 	"starter_tunnel_credential":               {"starter_tunnel_agents", "credential_hash", "credential_hash<>''anddeleted=false", true},
+	"starter_tunnel_logout_pending_expiry":    {"starter_tunnel_logout_pending", "expires_at", "", false},
+	"starter_tunnel_logout_pending_gateway":   {"starter_tunnel_logout_pending", "gateway_session_hash,application_id,public_host", "consumed_atisnull", true},
 }
 
 // CheckSchema is read-only and called only by explicit enabled-module wiring.
@@ -75,7 +78,7 @@ func CheckSchema(ctx context.Context, db *gorm.DB) error {
 				}
 			case "starter_tunnel_health_samples":
 				privileges = []string{"SELECT", "INSERT", "DELETE"}
-			case "starter_tunnel_enrollments", "starter_tunnel_tickets", "starter_tunnel_sessions":
+			case "starter_tunnel_enrollments", "starter_tunnel_tickets", "starter_tunnel_sessions", "starter_tunnel_logout_pending":
 				privileges = append(privileges, "DELETE")
 			}
 			// PostgreSQL comma privilege lists mean ANY privilege, not ALL. Check each.

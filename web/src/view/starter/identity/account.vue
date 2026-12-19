@@ -14,7 +14,7 @@
           <li v-for="item in me.identities" :key="item.id"><div class="identity-row"><strong>{{ providerName(item.providerId) }}</strong><StatusBadge label="已关联" tone="success" /></div><dl class="identity-fields"><dt>Issuer</dt><dd class="identity-mono">{{ item.issuer }}</dd><dt>来源显示名</dt><dd>{{ item.displayName || '未提供' }}</dd><dt>来源邮箱</dt><dd>{{ item.email || '未提供' }} <StatusBadge v-if="item.email && item.emailVerified !== true" label="未验证" tone="warning" /></dd><dt>快照时间</dt><dd><RecordTime :value="item.profileSeenAt" /></dd></dl></li>
         </ul>
         <p v-if="!me.identities.length" class="identity-hint">尚未关联外部登录方式。</p>
-        <p v-if="me.externalSession" class="identity-hint">本次外部会话{{ me.externalSession.checkMode === 'introspection' ? '每次请求向提供方核验' : '依赖短会话续期' }}，到期时间 <RecordTime class="identity-inline-time" :value="me.externalSession.expiresAt" />。</p>
+        <p v-if="me.externalSession" class="identity-hint">本次外部会话{{ me.externalSession.checkMode === 'introspection' ? '每次请求向提供方核验' : '依赖短会话续期' }}，到期时间 <RecordTime class="identity-inline-time" :value="me.externalSession.expiresAt" />。<template v-if="me.externalSession.unifiedLogoutAvailable">右上角账号菜单提供“统一退出（退出身份提供方）”：它会在身份提供方原生页面结束该 Realm 的单点登录，其他应用按各自核验/到期失效，不提供反向退出。</template><template v-else>当前身份提供方未提供可用的统一退出端点，只能本地退出；本地退出不会结束身份提供方的全局登录。</template></p>
       </IdentitySection>
 
       <IdentitySection title="所属租户与角色" description="授权只来自租户成员资格与角色分配；平台角色不授予任何租户的业务访问。">
@@ -27,7 +27,7 @@
         <div class="identity-actions-grid">
           <form v-if="canChangePassword" class="identity-form" @submit.prevent="changePassword"><h3>修改密码</h3><p class="identity-hint">新密码为 {{ passwordHint }}，不能与当前密码相同。修改后需要重新登录。</p><label class="starter-control-label">当前密码<PasswordField v-model="currentPassword" label="当前密码" required autocomplete="current-password" /></label><label class="starter-control-label">新密码<PasswordField v-model="newPassword" label="新密码" required /></label><div class="identity-buttons"><el-button native-type="submit" type="primary" :loading="busy">修改密码并重新登录</el-button></div></form>
           <form v-if="canLink" class="identity-form" @submit.prevent="link"><h3>添加外部登录</h3><p class="identity-hint">先重新验证本地密码，再前往所选提供方登录。关联后，你的显示名和邮箱将改为该外部登录提供的资料，租户成员列表中显示的名字也会随之变化。</p><label class="starter-control-label" :for="providerSelectId">身份提供方</label><select :id="providerSelectId" v-model="providerId" class="starter-native-field" required><option value="" disabled>请选择</option><option v-for="provider in providers" :key="provider.id" :value="provider.id">{{ provider.name }}</option></select><label class="starter-control-label">当前本地密码<PasswordField v-model="linkPassword" label="当前本地密码" required autocomplete="current-password" /></label><div class="identity-buttons"><el-button native-type="submit" :loading="busy" :disabled="!providers.length">添加外部登录</el-button></div><p v-if="!providers.length" class="identity-hint">当前没有启用的身份提供方。</p></form>
-          <div class="identity-form"><h3>退出登录</h3><p class="identity-hint">退出只结束 Starter 会话，不会退出身份提供方的全局登录。请从右上角账号菜单退出。</p></div>
+          <div class="identity-form"><h3>退出登录</h3><p class="identity-hint">本地退出只结束 Starter 当前会话，不会退出身份提供方的全局登录。统一退出会前往身份提供方原生页面结束该 Realm 的单点登录，且不会同步撤销其他应用的既有会话；请从右上角账号菜单选择。</p></div>
         </div>
       </IdentitySection>
     </div>

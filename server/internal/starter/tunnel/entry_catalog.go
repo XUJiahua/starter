@@ -176,7 +176,7 @@ func ApplyEntries(ctx context.Context, db *gorm.DB, input EntryCatalog, expected
 	var out EntryPlan
 	e := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if tx.Dialector.Name() == "postgres" {
-			if e := tx.Exec("LOCK TABLE starter_tunnel_entries, starter_tunnel_sites, starter_tunnel_agents, starter_tunnel_applications, starter_tunnel_setups, starter_tunnel_tickets, starter_tunnel_sessions IN ACCESS EXCLUSIVE MODE").Error; e != nil {
+			if e := tx.Exec("LOCK TABLE starter_tunnel_entries, starter_tunnel_sites, starter_tunnel_agents, starter_tunnel_applications, starter_tunnel_setups, starter_tunnel_tickets, starter_tunnel_logout_pending, starter_tunnel_sessions IN ACCESS EXCLUSIVE MODE").Error; e != nil {
 				return e
 			}
 		}

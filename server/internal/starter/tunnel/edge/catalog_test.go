@@ -207,8 +207,12 @@ func TestReadCatalogCancellationDeadlineAndTLSFailureRetainCauseWithoutDetails(t
 				if kind == "deadline" {
 					want = context.DeadlineExceeded
 				}
-				if !errors.Is(err, ErrCatalogRead) || !errors.Is(err, want) || err.Error() != ErrCatalogRead.Error() {
-					t.Fatal("original cancellation lost or raw error leaked")
+				readSentinel := errors.Is(err, ErrCatalogRead)
+				cancel := errors.Is(err, context.Canceled)
+				deadline := errors.Is(err, context.DeadlineExceeded)
+				fixedMessage := err != nil && err.Error() == ErrCatalogRead.Error()
+				if !readSentinel || !errors.Is(err, want) || !fixedMessage {
+					t.Fatalf("original cancellation lost or raw error leaked: readSentinel=%v cancel=%v deadline=%v fixedMessage=%v", readSentinel, cancel, deadline, fixedMessage)
 				}
 			case <-time.After(3 * time.Second):
 				t.Fatal("catalog read exceeded original two-second bound")

@@ -27,6 +27,7 @@ function verifyRegisteredClient({status,body},client){
     body.protocol!=='openid-connect'||body.publicClient!==false||!body.standardFlowEnabled||
     body.directAccessGrantsEnabled||body.implicitFlowEnabled||body.serviceAccountsEnabled||
     body.attributes?.['pkce.code.challenge.method']!=='S256'||
+    body.attributes?.['post.logout.redirect.uris']!==client.origin+'/api/starter/auth/logout/callback'||
     JSON.stringify(body.redirectUris)!==JSON.stringify([callback])||
     JSON.stringify(body.webOrigins)!==JSON.stringify([client.origin])||
     mapper?.protocolMapper!=='oidc-audience-mapper'||mapper.config['included.client.audience']!==client.clientId||
@@ -100,6 +101,7 @@ export async function startTunnel(manager,d,request){
   clients:Object.values(clients).map(client=>({
    ...clientTemplate,id:client.id,clientId:client.clientId,secret:client.secret,
    redirectUris:[client.origin+'/api/starter/auth/oidc/'+client.providerId+'/callback'],webOrigins:[client.origin],
+   attributes:{...(clientTemplate.attributes||{}),'post.logout.redirect.uris':client.origin+'/api/starter/auth/logout/callback'},
    protocolMappers:clientTemplate.protocolMappers.map(mapper=>({...mapper,config:{...mapper.config,'included.client.audience':client.clientId}}))
   })),
   users:Object.entries(people).map(([name,p])=>({
@@ -215,7 +217,7 @@ exec setpriv --reuid=${owner.uid} --regid=${owner.gid} --clear-groups --bounding
  if(actualRealm.status!==200||actualRealm.body.id!==realmId||actualRealm.body.loginTheme!=='keycloak.v2')fail('fresh owned realm identity mismatch')
  for(const client of Object.values(clients)){
   const r=await tunnelIdPRequest(resources,issuer,'/admin/realms/'+realm+'/clients?clientId='+encodeURIComponent(client.clientId),{headers:authHeaders}),actual=r.body?.[0]
-  if(r.status!==200||r.body.length!==1||actual.id!==client.id||actual.publicClient||actual.directAccessGrantsEnabled||JSON.stringify(actual.redirectUris)!==JSON.stringify([client.origin+'/api/starter/auth/oidc/'+client.providerId+'/callback'])||JSON.stringify(actual.webOrigins)!==JSON.stringify([client.origin]))fail('independent client identity/callback/Origin mismatch')
+  if(r.status!==200||r.body.length!==1||actual.id!==client.id||actual.publicClient||actual.directAccessGrantsEnabled||actual.attributes?.['pkce.code.challenge.method']!=='S256'||actual.attributes?.['post.logout.redirect.uris']!==client.origin+'/api/starter/auth/logout/callback'||JSON.stringify(actual.redirectUris)!==JSON.stringify([client.origin+'/api/starter/auth/oidc/'+client.providerId+'/callback'])||JSON.stringify(actual.webOrigins)!==JSON.stringify([client.origin]))fail('independent client identity/callback/Origin mismatch')
  }
  d.tunnel.identityProof={realmId,clients:Object.fromEntries(Object.entries(clients).map(([k,v])=>[k,{id:v.id,clientId:v.clientId,origin:v.origin}])),issuer}
  }else{

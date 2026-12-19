@@ -139,6 +139,10 @@ func TestPostgresRequiredDMLGrants(t *testing.T) {
 		{name: "enrollment delete missing", table: "starter_tunnel_enrollments", missing: "DELETE"},
 		{name: "ticket delete missing", table: "starter_tunnel_tickets", missing: "DELETE"},
 		{name: "session delete missing", table: "starter_tunnel_sessions", missing: "DELETE"},
+		{name: "pending select missing", table: "starter_tunnel_logout_pending", missing: "SELECT"},
+		{name: "pending insert missing", table: "starter_tunnel_logout_pending", missing: "INSERT"},
+		{name: "pending update missing", table: "starter_tunnel_logout_pending", missing: "UPDATE"},
+		{name: "pending delete missing", table: "starter_tunnel_logout_pending", missing: "DELETE"},
 		{name: "health profile update missing", table: "starter_tunnel_health_profiles", missing: "UPDATE"},
 		{name: "health delegation insert missing", table: "starter_tunnel_health_delegations", missing: "INSERT"},
 		{name: "health history delete missing", table: "starter_tunnel_health_samples", missing: "DELETE"},
@@ -159,7 +163,7 @@ func TestPostgresRequiredDMLGrants(t *testing.T) {
 						privileges = append(privileges, "UPDATE(id)")
 					case "starter_tunnel_health_samples":
 						privileges = append(privileges, "INSERT", "DELETE")
-					case "starter_tunnel_enrollments", "starter_tunnel_tickets", "starter_tunnel_sessions":
+					case "starter_tunnel_enrollments", "starter_tunnel_tickets", "starter_tunnel_sessions", "starter_tunnel_logout_pending":
 						privileges = append(privileges, "INSERT", "UPDATE", "DELETE")
 					default:
 						privileges = append(privileges, "INSERT", "UPDATE")
@@ -189,6 +193,12 @@ func TestPostgresRequiredDMLGrants(t *testing.T) {
 			if c.table == "" && !c.readOnly && !c.missingFunction {
 				if err != nil {
 					t.Fatal("exact minimum grants refused")
+				}
+				for _, privilege := range []string{"SELECT", "INSERT", "UPDATE", "DELETE"} {
+					var allowed bool
+					if e := app.WithContext(ctx).Raw("SELECT has_table_privilege(current_user,CAST(? AS regclass),?)", "starter_tunnel_logout_pending", privilege).Scan(&allowed).Error; e != nil || !allowed {
+						t.Fatal("pending logout minimum privilege missing")
+					}
 				}
 				for _, privilege := range []string{"INSERT", "UPDATE", "DELETE"} {
 					var allowed bool
