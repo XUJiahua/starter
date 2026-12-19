@@ -14,7 +14,7 @@ import {verifyHistoricalSourceMaterial,retirementStagedPublicMode} from './runti
 import {Environment} from './runtime-env/environment.mjs'
 import {tunnelRoutes} from './runtime-env/tunnel-lifecycle.mjs'
 import {referencedBuilds} from './runtime-env/retention.mjs'
-import {retirementPath,readRetirementJournal,retirementGuard,retirementEffectiveState,retireStopTunnel,stopContainerWithoutEscalation,retirementSummary} from './runtime-env/tunnel-retirement.mjs'
+import {retirementPath,readRetirementJournal,retirementGuard,retirementEffectiveState,retireStopTunnel,stopContainerWithoutEscalation,retirementSummary,verifyEndpointIdentity} from './runtime-env/tunnel-retirement.mjs'
 import {previewTunnel} from './preview-tunnel.mjs'
 
 const components=['browser','starter-control','starter-a','starter-b','pg-control','pg-a','pg-b','agent-a','agent-b','front','edge-tls-a','edge-tls-b','echo-a','echo-b']
@@ -43,10 +43,13 @@ async function retirementFixture(t,{registrations=true,sourceMode=0o644,sealAgen
  })
  const credentialPins={};for(const key of ['agent-a','agent-b']){const agentId=uuid(),generation=key==='agent-a'?3:2;const credentialHash=hex64('cred-'+key);credentialPins[key]={agentId,generation,sha256:hex64('sha-'+key),credentialHash,device:1,inode:key==='agent-a'?11:12};const cdir=join(dataRoot,key);await fs.writeFile(join(cdir,'credential.json'),JSON.stringify({agentId,generation,secret:'A'.repeat(43)}),{mode:0o600});await fs.chmod(join(cdir,'credential.json'),0o600)}
  const network={key:'control',id:hex64('network-control'),name:'net-control',subnet:'172.20.0.0/24'}
+ const network2={key:'egress-b',id:hex64('network-egress-b'),name:'net-egress-b',subnet:'172.21.0.0/24'}
  const refIp=index=>'172.20.0.'+(index+2)
+ const ref2Ip=index=>'172.21.0.'+(index+2)
  const containers=components.map((component,index)=>{
-  const id=hex64('container-'+component)
-  return {key:component,id,containerId:id,name:'starter-tn-'+component,phase:'started',task:'starter-retirement-task',managerId,allocationId,buildId,sourceHash,expectedNetworks:[network.id],networkAddresses:{[network.id]:refIp(index)},recipe:{commandSHA256:hex64('cmd-'+component),bindingsSHA256:hex64('bind-'+component),environment:{}}}
+  const id=hex64('container-'+component),nets=component==='agent-b'?[network,network2]:[network]
+  const addresses=Object.fromEntries(nets.map(net=>[net.id,net===network2?ref2Ip(index):refIp(index)]))
+  return {key:component,id,containerId:id,name:'starter-tn-'+component,phase:'started',task:'starter-retirement-task',managerId,allocationId,buildId,sourceHash,expectedNetworks:nets.map(net=>net.id),networkAddresses:addresses,recipe:{commandSHA256:hex64('cmd-'+component),bindingsSHA256:hex64('bind-'+component),environment:{}}}
  })
  const componentBuilds=Object.fromEntries(components.map(key=>[key,{buildId,artifactSHA256:artifactSHA,source:{commit:sourceCommit,sourceHash},releaseDirectory:join(root,'release')}]))
  const build={buildId,artifactSHA256:artifactSHA,source:{commit:sourceCommit,sourceHash,dirty:false,files:[sourceManifest]},releaseDirectory:join(root,'release'),manifest:{files:{},migrations:{}}}
@@ -65,11 +68,13 @@ async function retirementFixture(t,{registrations=true,sourceMode=0o644,sealAgen
  await writePrivate('materials.json',{format:'starter-tunnel-material-provenance/v1',instanceId,allocationId,materials:[],secretResources:[],plans:[]})
  await writePrivate('runtime-sources.json',{format:'starter-tunnel-runtime-sources/v1',instanceId,allocationId,secrets:[],environments:[]})
  if(registrations){const commands=[];for(const key of ['agent-a','agent-b'])commands.push({id:uuid(),component:key,containerId:containers.find(c=>c.key===key).id,command:callArgs,environmentKeys:[],inputSHA256:null,exit:0,outputSHA256:hex64('register-'+key),milliseconds:10});await writePrivate('commands.json',commands)}
- const d={format:'starter-environment/v1',instanceId,allocationId,managerId,task:'starter-retirement-task',root,worktree,slot:31601,mode:'preview',targetKind:'tunnel-topology',state:'ready',fixture:'tunnel-local/v1',source:{commit:sourceCommit,sourceHash,dirty:false},build,readiness:{local:'ready',public:'not-configured'},dataset:{datasetId},tunnel:{authentication:'local',runtimeOwner:fixtureOwner(),origins:{control:'https://control.example.test',a:'https://a.example.test',b:'https://b.example.test'},containers,networks:[network],preflights,componentBuilds,fixtureBuild:componentBuilds.browser,lifecycleSHA256:hash(lifecycleRaw),operatorConfigSHA256:hash(await readTunnelPrivate(join(tunnelDir,'config.json'))),materialsSHA256:hash(await readTunnelPrivate(join(tunnelDir,'materials.json'))),runtimeSourcesSHA256:hash(await readTunnelPrivate(join(tunnelDir,'runtime-sources.json'))),readiness:{url:'configured',processes:'ready',static:'not-checked',smoke:'not-run'}}}
+ const d={format:'starter-environment/v1',instanceId,allocationId,managerId,task:'starter-retirement-task',root,worktree,slot:31601,mode:'preview',targetKind:'tunnel-topology',state:'ready',fixture:'tunnel-local/v1',source:{commit:sourceCommit,sourceHash,dirty:false},build,readiness:{local:'ready',public:'not-configured'},dataset:{datasetId},tunnel:{authentication:'local',runtimeOwner:fixtureOwner(),origins:{control:'https://control.example.test',a:'https://a.example.test',b:'https://b.example.test'},containers,networks:[network,network2],preflights,componentBuilds,fixtureBuild:componentBuilds.browser,lifecycleSHA256:hash(lifecycleRaw),operatorConfigSHA256:hash(await readTunnelPrivate(join(tunnelDir,'config.json'))),materialsSHA256:hash(await readTunnelPrivate(join(tunnelDir,'materials.json'))),runtimeSourcesSHA256:hash(await readTunnelPrivate(join(tunnelDir,'runtime-sources.json'))),readiness:{url:'configured',processes:'ready',static:'not-checked',smoke:'not-run'}}}
  if(registrations){d.tunnel.registrations=Object.fromEntries(['agent-a','agent-b'].map(key=>[key,{instanceId,allocationId,component:key,containerId:containers.find(c=>c.key===key).id,credential:credentialPins[key]}]));d.tunnel.startedAgents=Object.fromEntries(['agent-a','agent-b'].map(key=>[key,{agentId:credentialPins[key].agentId,generation:credentialPins[key].generation}]))}
  const states=new Map(components.map((component,index)=>{
-  const ip=refIp(index)
-  const actual={Id:hex64('container-'+component),State:{Running:true,Pid:4000+index,StartedAt:'2026-01-01T00:00:00Z',FinishedAt:''},Config:{Labels:{task:d.task,purpose:'tunnel-acceptance','starter.manager':managerId,'starter.allocation':allocationId,'starter.instance':instanceId},Image:artifactSHA,User:'1000:1000'},Image:artifactSHA,Mounts:[],NetworkSettings:{Networks:{[network.id]:{NetworkID:network.id,IPAddress:ip,GlobalIPv6Address:'',IPv6Gateway:'',IPAMConfig:{IPv4Address:ip}}}}}
+  const actualNets=component==='agent-b'?[network2,network]:[network]
+  const Networks={}
+  for(const net of actualNets){const ip=net===network2?ref2Ip(index):refIp(index);Networks[net.name]={NetworkID:net.id,IPAddress:ip,GlobalIPv6Address:'',IPv6Gateway:'',IPAMConfig:{IPv4Address:ip}}}
+  const actual={Id:hex64('container-'+component),State:{Running:true,Pid:4000+index,StartedAt:'2026-01-01T00:00:00Z',FinishedAt:''},Config:{Labels:{task:d.task,purpose:'tunnel-acceptance','starter.manager':managerId,'starter.allocation':allocationId,'starter.instance':instanceId},Image:artifactSHA,User:'1000:1000'},Image:artifactSHA,Mounts:[],NetworkSettings:{Networks}}
   return [component,{actual,identity:{component,phase:component==='browser'?'ready':'started',pid:actual.State.Pid,startedAt:actual.State.StartedAt,hostOwner:fixtureOwner()}}]
  }))
  const markStopped=state=>{state.actual.State.Running=false;state.actual.State.Pid=0;state.actual.State.FinishedAt='2026-01-01T00:01:00Z';for(const net of Object.values(state.actual.NetworkSettings.Networks))net.IPAddress=''}
@@ -99,7 +104,7 @@ async function retirementFixture(t,{registrations=true,sourceMode=0o644,sealAgen
  await fs.writeFile(join(root,'private/control.json'),JSON.stringify(d,null,2)+'\n',{mode:0o600});await fs.chmod(join(root,'private/control.json'),0o600)
  await fs.writeFile(join(root,'environment.json'),JSON.stringify(d,null,2)+'\n',{mode:0o600});await fs.chmod(join(root,'environment.json'),0o600)
  await fs.writeFile(join(managerRoot,'registry.json'),JSON.stringify({format:'starter-registry/v1',managerId,task:d.task,slots:[d.slot],instances:[{instanceId,allocationId,worktree:d.worktree,slot:d.slot,mode:'preview'}]},null,2)+'\n',{mode:0o600});await fs.chmod(join(managerRoot,'registry.json'),0o600)
- return {managerRoot,root,worktree,d,deps,manager,states,ops,credentialPins,lifecycleRaw,preflights,network,components,markStopped}
+ return {managerRoot,root,worktree,d,deps,manager,states,ops,credentialPins,lifecycleRaw,preflights,network,network2,components,markStopped}
 }
 
 test('F1 initial journal write with descriptor projection failure leaves ready descriptor but journal is single truth and resumable; explicit operation required',async t=>{
@@ -342,26 +347,42 @@ test('F3 StopSignal/recipe drift is rejected before any stop; pending state is e
 })
 
 
-test('B post-stop endpoint proof uses real TunnelResources.endpoints semantics for running active IP vs stopped empty active IP with fixed IPAM address',async t=>{
+test('B post-stop endpoint proof uses real TunnelResources.endpoints semantics with real Docker name-keyed Networks and independent IDs for a two-network Agent',async t=>{
  const f=await retirementFixture(t)
- // Initial source of truth really has running active IP and fixed IPAM address.
- const initial=f.states.get('front').actual.NetworkSettings.Networks[f.network.id]
- assert.equal(initial.IPAddress,initial.IPAMConfig.IPv4Address)
+ // Initial source of truth really has running active IP and fixed IPAM address; keys are names, not IDs.
+ for(const [component,state] of f.states){
+  const ref=f.d.tunnel.containers.find(item=>item.key===component)
+  const actualNetworks=Object.values(state.actual.NetworkSettings.Networks)
+  assert.equal(actualNetworks.length,ref.expectedNetworks.length)
+  for(const [networkId,fixed] of Object.entries(ref.networkAddresses)){
+   const matches=actualNetworks.filter(item=>item.NetworkID===networkId)
+   assert.equal(matches.length,1)
+   assert.equal(matches[0].IPAddress,fixed)
+   assert.equal(matches[0].IPAMConfig.IPv4Address,fixed)
+   assert.ok(!Object.hasOwn(state.actual.NetworkSettings.Networks,networkId),'Docker Networks map is keyed by network name, not network ID')
+  }
+ }
+ const agentBNetworks=Object.keys(f.states.get('agent-b').actual.NetworkSettings.Networks)
+ assert.deepEqual(agentBNetworks,[f.network2.name,f.network.name],'two networks can appear in a different order from journal/ref order')
  const result=await retireStopTunnel(f.manager,f.d,{deps:f.deps})
  assert.equal(result.status,'retired-stopped')
  for(const [component,state] of f.states){
-  const net=state.actual.NetworkSettings.Networks[f.network.id]
   const ref=f.d.tunnel.containers.find(item=>item.key===component)
+  const actualNetworks=Object.values(state.actual.NetworkSettings.Networks)
   assert.equal(state.actual.State.Running,false)
-  assert.equal(net.IPAddress,'','Docker stopped active IP is empty')
-  assert.equal(net.IPAMConfig.IPv4Address,ref.networkAddresses[f.network.id],'fixed IPAM address identity remains exact')
+  for(const [networkId,fixed] of Object.entries(ref.networkAddresses)){
+   const matches=actualNetworks.filter(item=>item.NetworkID===networkId)
+   assert.equal(matches.length,1)
+   assert.equal(matches[0].IPAddress,'','Docker stopped active IP is empty')
+   assert.equal(matches[0].IPAMConfig.IPv4Address,fixed,'fixed IPAM address identity remains exact')
+  }
  }
  // Negative: changing fixed IPAM address or adding IPv6/foreign network on resume rejects before stop.
  for(const [name,mutate,pattern] of [
-  ['fixed-address',g=>{const state=g.states.get('front');g.markStopped(state);state.actual.NetworkSettings.Networks[g.network.id].IPAMConfig.IPv4Address='172.20.0.250'},/interface\/network/],
-  ['active-ip-stopped-nonempty',g=>{const state=g.states.get('front');g.markStopped(state);state.actual.NetworkSettings.Networks[g.network.id].IPAddress='172.20.0.251'},/interface\/network/],
-  ['ipv6',g=>{g.states.get('front').actual.NetworkSettings.Networks[g.network.id].GlobalIPv6Address='2001:db8::1'},/interface\/network/],
-  ['extra-network',g=>{g.states.get('front').actual.NetworkSettings.Networks.extra={NetworkID:hex64('extra'),IPAddress:'172.20.0.252',GlobalIPv6Address:'',IPv6Gateway:'',IPAMConfig:{IPv4Address:'172.20.0.252'}}},/interface\/network/]
+  ['fixed-address',g=>{const state=g.states.get('front');g.markStopped(state);state.actual.NetworkSettings.Networks[g.network.name].IPAMConfig.IPv4Address='172.20.0.250'},/interface\/network|fixed endpoint/],
+  ['active-ip-stopped-nonempty',g=>{const state=g.states.get('front');g.markStopped(state);state.actual.NetworkSettings.Networks[g.network.name].IPAddress='172.20.0.251'},/interface\/network|endpoints changed/],
+  ['ipv6',g=>{g.states.get('front').actual.NetworkSettings.Networks[g.network.name].GlobalIPv6Address='2001:db8::1'},/interface\/network/],
+  ['extra-network',g=>{g.states.get('front').actual.NetworkSettings.Networks['net-extra']={NetworkID:hex64('extra'),IPAddress:'172.20.0.252',GlobalIPv6Address:'',IPv6Gateway:'',IPAMConfig:{IPv4Address:'172.20.0.252'}}},/interface\/network/]
  ])await t.test(name,async t=>{
   const g=await retirementFixture(t)
   g.ops.failSaveOn.add(1)
@@ -465,4 +486,22 @@ test('C explicit StopSignal then omission is recipe drift; omitted default survi
  delete f.states.get('front').actual.Config.StopSignal
  await assert.rejects(()=>retireStopTunnel(f.manager,f.d,{operation:operationId,deps:f.deps}),/StopSignal\/image changed/)
  assert.equal(f.ops.stopCalls,0)
+})
+
+
+test('B verifyEndpointIdentity requires exactly one NetworkID match and rejects missing/multiple/fixed-address drift',()=>{
+ const networkId=hex64('network-direct'),fixed='10.0.0.5'
+ const ref={expectedNetworks:[networkId],networkAddresses:{[networkId]:fixed}}
+ const entry={endpoints:[{networkId,ipv4:fixed,ipv6:null}]}
+ const endpoints=[{networkId,ipv4:'',ipv6:null}]
+ const actual=Networks=>({State:{Running:false},NetworkSettings:{Networks}})
+ verifyEndpointIdentity(entry,ref,actual({'net-edge':{NetworkID:networkId,IPAMConfig:{IPv4Address:fixed}}}),endpoints)
+ for(const [name,Networks,pattern] of [
+  ['missing NetworkID value',{'net-edge':{IPAMConfig:{IPv4Address:fixed}}},/fixed endpoint changed/],
+  ['key equals ID but value network differs',{[networkId]:{NetworkID:hex64('other'),IPAMConfig:{IPv4Address:fixed}}},/fixed endpoint changed/],
+  ['missing exact ID',{'net-edge':{NetworkID:hex64('other'),IPAMConfig:{IPv4Address:fixed}}},/fixed endpoint changed/],
+  ['multiple exact ID matches',{'edge':{NetworkID:networkId,IPAMConfig:{IPv4Address:fixed}},'egress':{NetworkID:networkId,IPAMConfig:{IPv4Address:fixed}}},/fixed endpoint changed/],
+  ['fixed address drift',{'net-edge':{NetworkID:networkId,IPAMConfig:{IPv4Address:'10.0.0.6'}}},/fixed endpoint changed/],
+  ['missing IPAM fixed address',{'net-edge':{NetworkID:networkId}},/fixed endpoint changed/]
+ ])assert.throws(()=>verifyEndpointIdentity(entry,ref,actual(Networks),endpoints),pattern,name)
 })

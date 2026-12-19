@@ -226,7 +226,7 @@ function storedStopSignal(entry) {
   return { raw, effective, explicit }
 }
 
-function verifyEndpointIdentity(entry, ref, actual, endpoints) {
+export function verifyEndpointIdentity(entry, ref, actual, endpoints) {
   const expected = entry.endpoints || []
   const current = Array.isArray(endpoints) ? endpoints : []
   if (current.length !== expected.length || current.length !== (ref.expectedNetworks || []).length) fail('owned component endpoints changed')
@@ -239,7 +239,12 @@ function verifyEndpointIdentity(entry, ref, actual, endpoints) {
     if (actual.State?.Running) {
       if (found.ipv4 !== item.ipv4) fail('owned component endpoints changed')
     } else {
-      const configured = actual.NetworkSettings?.Networks?.[item.networkId]?.IPAMConfig?.IPv4Address
+      // Docker keys NetworkSettings.Networks by network name, not network ID;
+      // locate the exact configured network by its independent NetworkID value
+      // and require exactly one match (never fall back to keys or guessed IPs).
+      const matches = Object.values(actual.NetworkSettings?.Networks || {}).filter(network => network?.NetworkID === item.networkId)
+      if (matches.length !== 1) fail('owned component fixed endpoint changed')
+      const configured = matches[0]?.IPAMConfig?.IPv4Address
       if (configured !== item.ipv4) fail('owned component fixed endpoint changed')
       if (found.ipv4 !== '' && found.ipv4 !== item.ipv4) fail('owned component endpoints changed')
     }
