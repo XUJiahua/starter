@@ -42,6 +42,13 @@ var unifiedLogoutTestHook func(context.Context)
 // transaction acquires the lock rather than from a stale pre-lock timestamp.
 var unifiedLogoutClock = identitystore.Now
 
+// Protocol/DB timestamp canonical precision for RP-Initiated Logout metadata.
+// PostgreSQL TIMESTAMP stores microseconds; truncating UTC toward the past is
+// idempotent for persisted values and never widens the 5-minute TTL.
+const logoutTimestampPrecision = time.Microsecond
+
+func canonicalLogoutTime(t time.Time) time.Time { return t.UTC().Truncate(logoutTimestampPrecision) }
+
 // LogoutTarget is returned only in memory to the HTTP boundary. The cookie
 // carries the random state only; all binding, expiry, integrity and single-use
 // decisions are validated against starter_oidc_logout_states on return.
@@ -108,9 +115,9 @@ func (s *Service) BeginUnifiedLogout(ctx context.Context, raw string) (LogoutTar
 		unifiedLogoutTestHook(ctx)
 	}
 	e = identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
-		now := unifiedLogoutClock()
-		issued = now
-		expires = now.Add(unifiedLogoutStateTTL)
+		now := unifiedLogoutClock().UTC()
+		issued = canonicalLogoutTime(now)
+		expires = issued.Add(unifiedLogoutStateTTL)
 		cleanupLogoutStates(tx, now)
 		var live identitystore.Session
 		e := tx.Where("auth_profile=? AND token_hash=? AND kind='oidc' AND account_id=? AND provider_id=? AND provider_auth_revision=? AND expires_at>? AND absolute_expires_at>?", s.profile, row.TokenHash, row.AccountID, *row.ProviderID, *row.ProviderAuthRevision, now, now).Take(&live).Error
@@ -138,7 +145,7 @@ func (s *Service) BeginUnifiedLogout(ctx context.Context, raw string) (LogoutTar
 		if e := tx.Where("auth_profile=? AND session_hash=? AND completed_at IS NULL", s.profile, live.TokenHash).Delete(&identitystore.LogoutState{}).Error; e != nil {
 			return ErrUnavailable
 		}
-		created := identitystore.LogoutState{StateHash: passwordauth.Hash(state), AuthProfile: s.profile, ProviderID: provider.ID, ProviderAuthRevision: provider.AuthRevision, AccountID: live.AccountID, SessionHash: live.TokenHash, CreatedAt: now, ExpiresAt: expires}
+		created := identitystore.LogoutState{StateHash: passwordauth.Hash(state), AuthProfile: s.profile, ProviderID: provider.ID, ProviderAuthRevision: provider.AuthRevision, AccountID: live.AccountID, SessionHash: live.TokenHash, CreatedAt: issued, ExpiresAt: expires}
 		if e := tx.Create(&created).Error; e != nil {
 			return ErrUnavailable
 		}

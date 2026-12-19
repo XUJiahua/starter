@@ -109,7 +109,7 @@ def replace_once(text, old, new):
     return text.replace(old, new, 1)
 
 
-SUPPORTED_WIRING = {'server/internal/starter/modules/registry.go': 'bc065bf59edef84c90d1d27c7c56144da5de8639f08c7712fc84d1484b08d12e', 'server/config/starter.go': '25ac872e7b2262cbca1ee650a15bb2f25ed2b75ec6dd58f3edb433995c8f1680', 'server/cmd/starterd/config.go': '7b2140fb35d6d5987fdddef73a39538435e4c4382acb81abf451dbc39e899925', 'web/src/starter/modules/index.js': '3d1c544a6e80a49be6d769d663ce914770a2cf27e009fd92744f5959d433a985', 'deploy/starter/runtime-grants.sql': '0114902a91a9c49963e1ad33302f9e6a2339c982e43385929b25073f5e37b584'}
+SUPPORTED_WIRING = {'server/internal/starter/modules/registry.go': 'bc065bf59edef84c90d1d27c7c56144da5de8639f08c7712fc84d1484b08d12e', 'server/config/starter.go': '25ac872e7b2262cbca1ee650a15bb2f25ed2b75ec6dd58f3edb433995c8f1680', 'server/cmd/starterd/config.go': '7b2140fb35d6d5987fdddef73a39538435e4c4382acb81abf451dbc39e899925', 'web/src/starter/modules/index.js': '3d1c544a6e80a49be6d769d663ce914770a2cf27e009fd92744f5959d433a985', 'deploy/starter/runtime-grants.sql': 'eac98e30f5e25b8616bef0eea5b936f861c65507d67aae53d2c671a6cad88a2b'}
 
 
 def wiring(repo, name, base=None):

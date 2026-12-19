@@ -157,3 +157,11 @@ func TestGatewayLogoutPendingPostgresLockWaitExpiry(t *testing.T) {
 		})
 	}
 }
+
+func TestPGGatewayLogoutPendingIssuedAtCanonicalMicroseconds(t *testing.T) {
+	if os.Getenv("STARTER_TEST_POSTGRES_DSN") == "" {
+		t.Skip("STARTER_TEST_POSTGRES_DSN required for PG canonical issuedAt feedback")
+	}
+	f := setupService(t)
+	assertGatewayLogoutPendingCanonicalOrdering(t, f)
+}

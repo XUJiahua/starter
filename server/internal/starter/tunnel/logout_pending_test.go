@@ -369,3 +369,8 @@ func TestGatewayLogoutPendingTimeInsideLockAndFreshConsumeRecheck(t *testing.T) 
 		t.Fatalf("stale-time consume mutated pending: %+v %v", state5Row, err)
 	}
 }
+
+func TestGatewayLogoutPendingIssuedAtCanonicalMicrosecondsSQLite(t *testing.T) {
+	f := setupService(t)
+	assertGatewayLogoutPendingCanonicalOrdering(t, f)
+}
