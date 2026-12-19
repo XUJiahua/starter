@@ -141,3 +141,37 @@ func TestGatewayExpiryAuditRollbackAndStrictEntryQuery(t *testing.T) {
 		t.Fatal("unaudited launch persisted")
 	}
 }
+
+func TestLogoutCallbackApplicationIsNarrowAndDoesNotNeedPrincipal(t *testing.T) {
+	f := setupService(t)
+	site := createSite(t, f, f.alice, "alpha")
+	app := createApp(t, f, f.alice, site, "edge.example")
+	// No principal is required: the fixed callback route validates its own
+	// server-issued state/session binding; only this enabled/approved app host
+	// can be resolved. Other hosts and disabled resources fail closed.
+	got, e := f.s.LogoutCallbackApplication(context.Background(), "edge.example")
+	if e != nil || got.ID != app.ID || got.PublicHost != "edge.example" {
+		t.Fatalf("enabled host did not resolve for fixed logout callback: %+v %v", got, e)
+	}
+	if _, e = f.s.LogoutCallbackApplication(context.Background(), "other.example"); !errors.Is(e, ErrGatewayAuthentication) {
+		t.Fatalf("other host resolved: %v", e)
+	}
+	if _, e = f.s.LogoutCallbackApplication(context.Background(), ""); !errors.Is(e, ErrGatewayAuthentication) {
+		t.Fatalf("empty host resolved: %v", e)
+	}
+	if err := f.db.Model(&Application{}).Where("id=?", app.ID).Update("enabled", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, e = f.s.LogoutCallbackApplication(context.Background(), "edge.example"); !errors.Is(e, ErrGatewayAuthentication) {
+		t.Fatalf("disabled app resolved: %v", e)
+	}
+	if err := f.db.Model(&Application{}).Where("id=?", app.ID).Update("enabled", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Model(&Site{}).Where("id=?", site.ID).Update("enabled", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, e = f.s.LogoutCallbackApplication(context.Background(), "edge.example"); !errors.Is(e, ErrGatewayAuthentication) {
+		t.Fatalf("disabled site resolved: %v", e)
+	}
+}

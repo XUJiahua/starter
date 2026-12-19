@@ -142,6 +142,16 @@ state 或“Cookie 清掉即单次”的草稿方案。
        已消费而再次报 success/loggedOut=1**。
      * 若当前 session Cookie 摘要与 state.session_hash 不符（切换会话/旧 state 附着新登录），
        在任何 DB 变更前失败，保留新登录会话与旧 state（至过期清理）。
+   - **隧道网关窄接缝（真实三 RP 发现）**：edge 应用经既有隧道网关访问；统一退出后
+     IdP 会话已结束，网关逐请求 OIDC introspection 会 inactive，若仍先走普通 gateway 认证，
+     回跳会在到达 app 前被拒而无法完成本地清理。`tunnel.Module.gateway` 仅对精确
+     `GET /api/starter/auth/logout/callback`（RawQuery ≤2048）跳过 gateway cookie/principal
+     OIDC Verify 与 connect 权限决策；仍强制 enabled app/site、website-independent entry
+     准入、approved agent/device connection、watch/fence、target 校验与 socket 准入，再转发到
+     同一 app 自己的公开 callback；app 仍执行严格单一 state query/Cookie/服务端 state/过期/
+     绑定校验并只返回固定页面，不恢复身份/授权。其他任何路径/方法仍需原 gateway 认证；
+     禁用 app/site/未批准设备拒绝。该窄接缝不新增网络中转/同源页面/授权，仅让已存在的
+     公开本地清理回跳在 IdP 已退出后可达；真实 KC 三 RP 测试覆盖 inactive introspection。
    - 回跳不依赖 IdP 二次网络；不恢复身份/授权；不复活 provider/account/session/flow；
      state 行与审计元数据均不进入普通 artifact/日志。
 

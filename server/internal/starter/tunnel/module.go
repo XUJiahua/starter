@@ -519,6 +519,17 @@ func (m *Module) authenticateGateway(ctx context.Context, token, host string) (c
 	}
 	return authenticated, grant, e
 }
+
+// A fixed GET RP-Initiated Logout callback is the app's own public completion
+// path. After the IdP ends SSO, per-request introspection for the browser's
+// gateway session is expected to be inactive; only this exact path may resolve
+// its enabled/approved application without principal authentication. All
+// admission/device/connection/target guards still run, and the app callback
+// validates its server state and session cookie itself.
+func logoutCallbackRequest(r *http.Request) bool {
+	return r.Method == http.MethodGet && r.URL.Path == "/api/starter/auth/logout/callback" && len(r.URL.RawQuery) <= 2048
+}
+
 func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 	admissionDeadline := time.Now().Add(admissionWindow)
 	defer ownGatewayBody(w, r)()
@@ -558,10 +569,14 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 		m.entry(admission, w, r)
 		return
 	}
-	token, e := gatewayCookie(r)
-	if e != nil {
-		m.gatewayReject(w, e, "gateway_cookie")
-		return
+	cleanup := logoutCallbackRequest(r)
+	token := ""
+	if !cleanup {
+		token, e = gatewayCookie(r)
+		if e != nil {
+			m.gatewayReject(w, e, "gateway_cookie")
+			return
+		}
 	}
 	var grant GatewayGrant
 	var pinned connectionSnapshot
@@ -573,6 +588,21 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 			var cancel context.CancelFunc
 			check, cancel = context.WithDeadline(check, admissionDeadline)
 			defer cancel()
+		}
+		if cleanup {
+			current, e := m.service.LogoutCallbackApplication(check, r.Host)
+			if e != nil {
+				return e
+			}
+			currentBinding, bindingError := m.approvedConnection(check, current)
+			if bindingError != nil {
+				return bindingError
+			}
+			initial.Do(func() { grant = GatewayGrant{Application: current}; pinned = currentBinding })
+			if currentBinding != pinned {
+				return ErrAdmissionChanged
+			}
+			return nil
 		}
 		_, current, e := m.authenticateGateway(check, token, r.Host)
 		if e == nil {
@@ -618,14 +648,26 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 	// watcher registration. The registered old-version watcher covers later commits.
 	fenceContext, cancelFence := context.WithDeadline(lease.Context(), admissionDeadline)
 	defer cancelFence()
-	_, fenced, e := m.authenticateGateway(fenceContext, token, r.Host)
-	if e != nil {
-		m.gatewayReject(w, e, "fence_authorization")
-		return
-	}
-	if fenced.Application.ID != app.ID || fenced.Application.RoutingRevision != app.RoutingRevision {
-		m.gatewayReject(w, ErrGatewayAuthentication, "application_version")
-		return
+	if cleanup {
+		fencedApp, e := m.service.LogoutCallbackApplication(fenceContext, r.Host)
+		if e != nil {
+			m.gatewayReject(w, e, "fence_authorization")
+			return
+		}
+		if fencedApp.ID != app.ID || fencedApp.RoutingRevision != app.RoutingRevision {
+			m.gatewayReject(w, ErrGatewayAuthentication, "application_version")
+			return
+		}
+	} else {
+		_, fenced, e := m.authenticateGateway(fenceContext, token, r.Host)
+		if e != nil {
+			m.gatewayReject(w, e, "fence_authorization")
+			return
+		}
+		if fenced.Application.ID != app.ID || fenced.Application.RoutingRevision != app.RoutingRevision {
+			m.gatewayReject(w, ErrGatewayAuthentication, "application_version")
+			return
+		}
 	}
 	current, e := m.approvedConnection(fenceContext, app)
 	if e != nil || current != pinned {
