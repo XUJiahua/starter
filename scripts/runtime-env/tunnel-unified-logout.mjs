@@ -151,7 +151,7 @@ export async function unifiedLogoutThreeRP(h) {
         const notice = [...document.querySelectorAll('main p[role="status"]')].some(p => /统一退出|本地会话/.test(p.textContent || ''))
         if (notice) return 'app-login-notice'
         const body = document.body?.innerText || ''
-        if (body.includes('sign in through control console')) return 'gateway-401'
+        if (body.includes('sign in through the control console')) return 'gateway-401'
         if (body.includes('application unavailable')) return 'gateway-unavailable'
         return false
       }, null, { timeout: 10000 })
