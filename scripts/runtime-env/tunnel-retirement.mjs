@@ -9,6 +9,7 @@ import { TunnelResources } from './tunnel-resources.mjs'
 import { TunnelMaterials, readTunnelPrivate, validateRetainedCertificateValidity } from './tunnel-materials.mjs'
 import { tunnelFixtureProfile } from './tunnel-profile.mjs'
 import { liveTunnelDatabases, credentialSeal, directorySeal } from './tunnel-lifecycle.mjs'
+import { isDeepStrictEqual } from 'node:util'
 import { requireFixtureOwner } from './tunnel-identity.mjs'
 
 export const retirementFormat = 'starter-tunnel-retirement/v1'
@@ -16,6 +17,17 @@ export const retirementOperation = 'retire-stop'
 const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 const componentKeys = new Set(['browser','idp','starter-control','starter-a','starter-b','pg-control','pg-a','pg-b','agent-a','agent-b','front','edge-tls-a','edge-tls-b','echo-a','echo-b'])
 const exact = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+const plainMap = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+// JSON object maps are key-set collections; compare every key by content while
+// keeping nested array order and strict value semantics. Use only for maps whose
+// values are JSON-persisted or fixed-field records; do not replace exact() on
+// records with optional/undefined fields (for example refSnapshot).
+function compareMap(actual, expected, message, compare = exact) {
+  if (!plainMap(actual) || !plainMap(expected)) fail(message)
+  const actualKeys = Object.keys(actual).sort(), expectedKeys = Object.keys(expected).sort()
+  if (actualKeys.length !== expectedKeys.length || actualKeys.some((key, index) => key !== expectedKeys[index])) fail(message)
+  for (const key of actualKeys) if (!compare(actual[key], expected[key])) fail(message)
+}
 const clone = value => structuredClone(value)
 const isUuid = value => typeof value === 'string' && idPattern.test(value) && value !== '00000000-0000-0000-0000-000000000000'
 export const retirementPath = d => join(d.root, 'private/tunnel/retirement.json')
@@ -73,8 +85,9 @@ function validateJournalShape(journal, d) {
   if (!journal || typeof journal !== 'object' || Array.isArray(journal) || journal.format !== retirementFormat) fail('retirement-journal-invalid')
   if (journal.instanceId !== d.instanceId || journal.allocationId !== d.allocationId || journal.root !== d.root) fail('retirement-journal-owner-mismatch')
   if (!isUuid(journal.operationId) || !['stopping','blocked','completed'].includes(journal.state)) fail('retirement-journal-invalid')
-  if (!journal.source || typeof journal.source !== 'object' || !journal.buildId || !Array.isArray(journal.containers) || !Array.isArray(journal.networks) || !journal.preflights || typeof journal.preflights !== 'object' || !journal.sourcePins || typeof journal.sourcePins !== 'object') fail('retirement-journal-invalid')
-  if (!journal.originalHashes || !journal.artifactPins || !journal.databases || !journal.agents || !journal.directories || !Array.isArray(journal.referencedBuildIds) || !journal.progress || typeof journal.progress !== 'object') fail('retirement-journal-invalid')
+  if (!journal.source || typeof journal.source !== 'object' || Array.isArray(journal.source) || !journal.buildId || !Array.isArray(journal.containers) || !Array.isArray(journal.networks)) fail('retirement-journal-invalid')
+  for (const key of ['preflights','sourcePins','originalHashes','artifactPins','agents','directories','databases','progress']) if (!plainMap(journal[key])) fail('retirement-journal-invalid')
+  if (!Array.isArray(journal.referencedBuildIds)) fail('retirement-journal-invalid')
   if (journal.containers.some(entry => !entry || !componentKeys.has(entry.key) || !/^[a-f0-9]{64}$/.test(entry.containerId || '') || !entry.preflight || !entry.ref)) fail('retirement-journal-invalid')
   if (journal.networks.some(net => !net || !net.key || !/^[a-f0-9]{64}$/.test(net.id || ''))) fail('retirement-journal-invalid')
 }
@@ -146,7 +159,6 @@ async function loadOriginalArtifacts(d, expectedPins, deps) {
   const pins = {}, builds = {}
   const current = await deps.loadArtifactImpl(releasePath(d.build, 'manifest.json'))
   if (current.buildId !== d.build.buildId || current.artifactSHA256 !== d.build.artifactSHA256 || current.source.sourceHash !== d.build.source.sourceHash) fail('retained build artifact changed')
-  if (expectedPins && !exact(expectedPins.current, { buildId: current.buildId, artifactSHA256: current.artifactSHA256, sourceHash: current.source.sourceHash })) fail('original artifact pin changed')
   pins.current = { buildId: current.buildId, artifactSHA256: current.artifactSHA256, sourceHash: current.source.sourceHash }
   if (!d.tunnel?.componentBuilds || typeof d.tunnel.componentBuilds !== 'object') fail('missing retained component builds')
   for (const [key, expected] of Object.entries(d.tunnel.componentBuilds)) {
@@ -154,9 +166,9 @@ async function loadOriginalArtifacts(d, expectedPins, deps) {
     const artifact = await deps.loadArtifactImpl(releasePath(expected, 'manifest.json'))
     if (artifact.buildId !== expected.buildId || artifact.artifactSHA256 !== expected.artifactSHA256 || artifact.source.sourceHash !== expected.source.sourceHash || artifact.source.commit !== expected.source.commit) fail('retained component artifact changed')
     const pin = { buildId: artifact.buildId, artifactSHA256: artifact.artifactSHA256, sourceHash: artifact.source.sourceHash }
-    if (expectedPins && !exact(expectedPins[key], pin)) fail('original artifact pin changed')
     pins[key] = pin; builds[key] = artifact
   }
+  if (expectedPins) compareMap(pins, expectedPins, 'original artifact pin changed')
   const browser = builds.browser || current
   return { pins, builds, current, sourceFiles: browser.source.files }
 }
@@ -202,7 +214,7 @@ async function verifyAgentProvenance(d, resources, seal, deps, { initial, stored
     if (prior && !exact(prior, pin)) fail('original agent registration proof changed')
     agents[key] = pin
   }
-  if (stored && !exact(stored, agents)) fail('original agent registration proof inventory changed')
+  if (stored) compareMap(agents, stored, 'original agent registration proof inventory changed')
   return agents
 }
 
@@ -297,7 +309,7 @@ async function verifyInspectContainer(resources, d, entry, materials, { allowSto
 
 async function validateRetirement(d, journal, deps, { initial }) {
   const { seal, config, hashes } = await originalConfiguration(d)
-  if (journal && !exact(hashes, journal.originalHashes)) fail('original retained receipts changed after retirement intent')
+  if (journal) compareMap(hashes, journal.originalHashes, 'original retained receipts changed after retirement intent')
   if (journal && (d.tunnel?.lifecycleSHA256 !== journal.originalHashes.lifecycleSHA256 || d.tunnel?.materialsSHA256 !== journal.originalHashes.materialsSHA256 || d.tunnel?.runtimeSourcesSHA256 !== journal.originalHashes.runtimeSourcesSHA256 || d.tunnel?.operatorConfigSHA256 !== journal.originalHashes.operatorConfigSHA256)) fail('retained hash projection changed')
   const artifacts = await loadOriginalArtifacts(d, journal?.artifactPins || null, deps)
   const proofList = journal ? Object.values(journal.preflights) : d.tunnel.preflights
@@ -310,7 +322,14 @@ async function validateRetirement(d, journal, deps, { initial }) {
     if (matches.length !== 1) fail('original preflight proof missing or duplicated')
     proofs[component] = clone(matches[0])
   }
-  if (journal && !exact(proofs, journal.preflights)) fail('original preflight proof changed after retirement intent')
+  if (journal) {
+    compareMap(proofs, journal.preflights, 'original preflight proof changed after retirement intent', isDeepStrictEqual)
+    for (const component of profile.components) {
+      const entries = journal.containers.filter(entry => entry.key === component)
+      if (entries.length !== 1) fail('retained component inventory invalid')
+      if (!isDeepStrictEqual(entries[0].preflight, proofs[component])) fail('original preflight proof changed after retirement intent')
+    }
+  }
   let collectedPins
   const materials = await deps.materialsFactory(d).restore({
     historicalSource: true,
@@ -320,7 +339,7 @@ async function validateRetirement(d, journal, deps, { initial }) {
     onSourcePins: pins => { collectedPins = pins }
   })
   if (!collectedPins || typeof collectedPins !== 'object' || !Object.keys(collectedPins).length) fail('original source material proof missing')
-  if (journal && !exact(collectedPins, journal.sourcePins)) fail('original source material proof changed after retirement intent')
+  if (journal) compareMap(collectedPins, journal.sourcePins, 'original source material proof changed after retirement intent')
   const resources = deps.resourcesFactory(d.manager, d)
   resources.materials = materials
   const networks = []
@@ -338,7 +357,7 @@ async function validateRetirement(d, journal, deps, { initial }) {
     if (!exact(actual, pin)) fail('retained mutable directory replaced')
     if (journal && !exact(actual, journal.directories[component])) fail('retained directory proof changed after retirement intent')
   }
-  if (journal && !exact(seal.directories, journal.directories)) fail('original directory seal changed')
+  if (journal) compareMap(seal.directories, journal.directories, 'original directory seal changed')
   const agents = await verifyAgentProvenance(d, resources, seal, deps, { initial, stored: journal?.agents || null })
   const entries = []
   const actuals = {}
