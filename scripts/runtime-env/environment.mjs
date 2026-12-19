@@ -26,6 +26,7 @@ import { createDataset, checkDataset, destroyDataset, reconcileDataset,prepareDa
 import { destroyDevIdP,stopIdP,configureOwnedProvider } from './idp.mjs'
 import { startDev, probeDev } from './dev-fixture.mjs'
 import { probe } from './probe.mjs'
+import {assertTunnelCertificateValidityHours} from './tunnel-materials.mjs'
 
 async function portFree(port) {
  await new Promise((yes,no)=> {const s=createServer();s.once('error',()=>no(new Error('occupied port; no service reused')));s.listen(port,'127.0.0.1',()=>s.close(yes))})
@@ -57,6 +58,11 @@ export class Environment {
  }
  async operation(id,fn){if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id))fail('invalid instance UUID');return lock(join(this.root,'locks',id+'.lock'),async()=>fn(await this.select(id)))}
  async up(request){
+  if(request&&Object.hasOwn(request,'certificateValidityHours')){
+   if(request.certificateValidityHours===undefined)fail('certificate validity hours must be a strict integer between 1 and 168')
+   assertTunnelCertificateValidityHours(request.certificateValidityHours)
+   if(request.targetKind!=='tunnel-topology'&&!isTunnelSuite(request.suite))fail('certificate validity option requires a tunnel preview allocation')
+  }
   if(request.fixture==='tunnel-restore'&&(request.mode!=='test'||request.prepareOnly!==true||!request.build||(request.targetKind!==undefined&&request.targetKind!=='artifact')||request.tls||request.reuseDataset||request.restoreBackup))fail('recovery fixture requires a supplied artifact and isolated prepare-only test Dataset')
   if((request.fixture==='readme'||request.targetKind==='readme-dev')&&(request.fixture!=='readme'||request.targetKind!=='readme-dev'))fail('README replay requires its explicit readme fixture')
   if((request.fixture?.startsWith('dev:')||request.targetKind==='dev-fixture')&&(request.fixture!=='dev:'+request.suite||request.targetKind!=='dev-fixture'||suites[request.suite]?.kind!=='dev-fixture'))fail('explicit suite-owned development fixture required')
@@ -87,6 +93,7 @@ export class Environment {
   })
   return this.operation(descriptor.instanceId,async d=>{
    if(d.cleanupJournal)fail('allocation cleanup is pending; finish exact destroy before any up')
+   if(request&&Object.hasOwn(request,'certificateValidityHours')&&d.tunnel)fail('certificate validity is creation-only; existing allocation unchanged')
    if(d.state!=='allocated'&&request.tls!==undefined&&Boolean(request.tls)!==Boolean(d.tls))fail('existing TLS shape differs; up never silently changes identity configuration')
    if(d.state!=='allocated'&&request.build&&d.build&&(request.build.buildId!==d.build.buildId||request.build.artifactSHA256!==d.build.artifactSHA256))fail('existing Build differs; use explicit refresh')
    if(request.fixture&&request.fixture!==d.fixture)fail('needs-fixture-action: existing Dataset is never implicitly reset')
@@ -243,6 +250,7 @@ export class Environment {
   catch(e){d.state='recovery-required';d.error=e.message;d.migrationJournal.state='failed';await this.save(d);throw e}
  })}
  async refresh(id,request={}){
+  if(request&&Object.hasOwn(request,'certificateValidityHours'))fail('certificate validity is creation-only; refresh cannot change CA or expiry')
   return this.operation(id,async d=>{
    if(d.cleanupJournal)fail('cleanup in progress')
    if(!['ready','stopped'].includes(d.state))fail('refresh requires ready or stopped owned environment')

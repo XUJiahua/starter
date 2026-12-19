@@ -47,6 +47,34 @@ export function requireNativePlatformEvidence(report,native,binding){
  if(report.changeIntent!==change||report.changed!==change||report.restoreState!==(change?'restored':'not-needed'))fail()
  return true
 }
+const nativeCleanupValues=Object.freeze(['success','failed','unconfirmed','not-created','not-requested'])
+export function summarizeNativeCleanupEvidence({native={},platform={},upgrade={}}={}){
+ const summarize=(entry,missingStatus)=>{
+  const bytes=entry?.bytes
+  if(bytes===null||bytes===undefined)return {status:missingStatus,sha256:null}
+  const buffer=Buffer.isBuffer(bytes)?bytes:Buffer.from(bytes)
+  const sha256=hash(buffer)
+  let observed=null
+  try{
+   const parsed=JSON.parse(buffer.toString('utf8'))
+   const value=parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed[entry.field]:null
+   if(typeof value==='string'&&nativeCleanupValues.includes(value))observed=value
+  }catch{}
+  if(typeof entry.verifiedSHA256!=='string')return {status:observed&&observed!=='success'?observed:'unconfirmed',sha256}
+  if(entry.verifiedSHA256!==sha256)return {status:'mismatch',sha256}
+  if(observed)return {status:observed,sha256}
+  return {status:'unknown',sha256}
+ }
+ return {
+  native:summarize(native,'missing'),
+  platform:summarize(platform,'missing'),
+  upgrade:summarize(upgrade,upgrade?.requested===false?'not-requested':'missing')
+ }
+}
+export function nativeCleanupSucceeded(summary,{upgrade=true}={}){
+ return !!summary&&summary.native?.status==='success'&&summary.platform?.status==='success'&&(!upgrade||summary.upgrade?.status==='success')
+}
+
 async function main(){
  installCancellation()
  const {values}=parseArgs({options:{artifact:{type:'string'},upgrade:{type:'boolean'}}})
@@ -63,13 +91,16 @@ async function main(){
  const reportPath=join(attempt,'native.json'),rawPath=join(attempt,'raw-go.json'),platformPath=join(attempt,'native-platform.json')
  await write(join(attempt,'intent.json'),{...result,task:owner.task})
  let raw=Buffer.alloc(0)
+ let nativeVerifiedSHA=null,platformVerifiedSHA=null,upgradeVerifiedSHA=null,cleanupBlocked=false
  try{
   const osRelease=await fs.readFile('/etc/os-release','utf8'),pid1=(await fs.readFile('/proc/1/comm','utf8')).trim()
   if(process.platform!=='linux'||process.arch!=='x64'||pid1!=='systemd'||!/^ID="?ubuntu"?$/m.test(osRelease)||!/^VERSION_ID="?24\.04"?$/m.test(osRelease)) {result.status='environment-failed';result.caseCount=0;result.cleanup='not-created';throw Error('native runner platform precondition unavailable')}
   const env={...process.env,STARTER_NATIVE_SERVICE_JOB:'starter-edge-native/v1',STARTER_NATIVE_SERVICE_ARTIFACT:artifact.releaseDirectory,STARTER_NATIVE_SERVICE_REPORT:reportPath,STARTER_NATIVE_SERVICE_ALLOCATION:allocationId,STARTER_NATIVE_SERVICE_MANAGER:owner.managerId,STARTER_NATIVE_SERVICE_REVISION:expected,STARTER_NATIVE_SERVICE_SOURCE_HASH:artifact.source.sourceHash,STARTER_NATIVE_SERVICE_BUILD_ID:artifact.buildId}
   try{raw=await run('go',['test','-mod=readonly','-race','-json','-count=1','-run','^'+testName+'$','-timeout=150s','./internal/starter/tunnel'],{cwd:resolve('server'),env,privateFiles:true})}catch(error){raw=error.stdout||raw;throw error}
-  const report=await json(reportPath);requireNativeEvidence(report,raw,binding)
-  requireNativePlatformEvidence(await json(platformPath),report,binding)
+  const nativeBytes=await fs.readFile(reportPath),report=JSON.parse(nativeBytes.toString('utf8'))
+  requireNativeEvidence(report,raw,binding);nativeVerifiedSHA=hash(nativeBytes)
+  const platformBytes=await fs.readFile(platformPath),platformReport=JSON.parse(platformBytes.toString('utf8'))
+  requireNativePlatformEvidence(platformReport,report,binding);platformVerifiedSHA=hash(platformBytes)
   if(values.upgrade){
    let primaryError
    try{
@@ -78,9 +109,9 @@ async function main(){
    }catch(error){primaryError=error;throw error}
    finally{
     try{
-     const file=join(attempt,'upgrade/result.json'),upgrade=await json(file)
+     const file=join(attempt,'upgrade/result.json'),upgradeBytes=await fs.readFile(file),upgrade=JSON.parse(upgradeBytes.toString('utf8'))
      applyNativeUpgradeExecution(result,upgrade)
-     result.upgradeResultSHA256=hash(await fs.readFile(file))
+     result.upgradeResultSHA256=hash(upgradeBytes);upgradeVerifiedSHA=hash(upgradeBytes)
     }catch(error){
      result.originalCaseCount=1;result.caseCount=null;result.caseCountState='invalid'
      if(!primaryError)throw error
@@ -90,10 +121,22 @@ async function main(){
   result.status='passed';result.cleanup='success'
  }finally{
   await fs.writeFile(rawPath,raw,{mode:0o600});result.rawSHA256=hash(raw)
-  if(await fs.lstat(reportPath).then(()=>true,()=>false)){result.nativeReportSHA256=hash(await fs.readFile(reportPath));if(result.status!=='passed')result.cleanup='unconfirmed'}
-  if(await fs.lstat(platformPath).then(()=>true,()=>false))result.platformReportSHA256=hash(await fs.readFile(platformPath))
+  const readReceipt=async path=>{try{return await fs.readFile(path)}catch{return null}}
+  const nativeReceipt=await readReceipt(reportPath),platformReceipt=await readReceipt(platformPath),upgradeReceipt=await readReceipt(join(attempt,'upgrade/result.json'))
+  if(nativeReceipt!==null){result.nativeReportSHA256=hash(nativeReceipt);if(result.status!=='passed')result.cleanup='unconfirmed'}
+  if(platformReceipt!==null)result.platformReportSHA256=hash(platformReceipt)
+  const cleanupEvidence=summarizeNativeCleanupEvidence({
+   native:{bytes:nativeReceipt,field:'cleanup',verifiedSHA256:nativeVerifiedSHA},
+   platform:{bytes:platformReceipt,field:'nativeCleanup',verifiedSHA256:platformVerifiedSHA},
+   upgrade:{bytes:upgradeReceipt,field:'cleanup',verifiedSHA256:upgradeVerifiedSHA,requested:Boolean(values.upgrade)}
+  })
+  result.cleanupEvidence=cleanupEvidence
+  if(result.status==='passed'&&!nativeCleanupSucceeded(cleanupEvidence,{upgrade:Boolean(values.upgrade)})){
+   result.status='failed';result.cleanup='unconfirmed';cleanupBlocked=true
+  }
   await write(join(attempt,'result.json'),result);await secureEvidence(attempt)
   console.log(JSON.stringify({format:result.format,status:result.status,sourceCommit:expected,buildId:artifact.buildId,allocationId,cleanup:result.cleanup}))
  }
+ if(cleanupBlocked)throw Error('native cleanup evidence missing or mismatched')
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href)main().catch(()=>{console.error('native service specialist failed; inspect private owned evidence');process.exitCode=1})

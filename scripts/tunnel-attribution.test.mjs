@@ -465,7 +465,8 @@ async function proxyFixture(t){
  await fs.mkdir(dir,{recursive:true,mode:0o700})
  const event={level:'info',caller:'runtime/runtime.go:125',msg:'tunnel_event',kind:'gateway_proxy_failed',reason:'transport_failure',
   request_id:uuid(),proxy_error_class:'cancelled',request_context:'active',root_context:'active',lease_state:'active',lease_reason:'unknown',
-  transport_operation:'stream_read',session_context:'active',stream_context:'cancelled',connection_error_class:'eof'}
+  transport_operation:'stream_read',session_context:'active',stream_context:'cancelled',connection_error_class:'eof',
+  upstream_dial_state:'connected',upstream_first_read_error_class:'eof',upstream_first_write_error_class:'none',upstream_first_io_operation:'read',upstream_local_close_state:'not_started'}
  async function write(rows){
   const bytes=Buffer.from(rows.map(row=>'2026-12-16T13:34:08.604123456Z '+JSON.stringify(row)+'\n').join(''))
   await fs.writeFile(path,bytes,{mode:0o600})
@@ -482,10 +483,12 @@ test('gateway projection keeps only the controller ID and finite ModuleEvent fie
  const prior=structuredClone(result)
  const secret='private-canary'
  await write([{...event,kind:'other',request_id:uuid()},{...event,message:secret,stack:secret,url:'https://private.invalid/?q='+secret,
-  token:secret,cookie:secret,password:secret,dsn:secret,extension:{nested:secret},stream_context:[secret],lease_reason:secret}])
+  token:secret,cookie:secret,password:secret,dsn:secret,extension:{nested:secret},stream_context:[secret],lease_reason:secret,
+  upstream_dial_state:secret,upstream_first_read_error_class:secret,upstream_first_write_error_class:secret,upstream_first_io_operation:secret,upstream_local_close_state:secret}])
  assert.deepEqual(await project(),{status:'available',events:[{requestID:event.request_id,proxyErrorClass:'cancelled',
   requestContext:'active',rootContext:'active',leaseState:'active',leaseReason:'unknown',transportOperation:'stream_read',
-  sessionContext:'active',streamContext:'unknown',connectionErrorClass:'eof'}]})
+  sessionContext:'active',streamContext:'unknown',connectionErrorClass:'eof',upstreamDialState:'unknown',
+  upstreamFirstReadErrorClass:'unknown',upstreamFirstWriteErrorClass:'unknown',upstreamFirstIOOperation:'unknown',upstreamLocalCloseState:'unknown'}]})
  assert.deepEqual(result,prior)
 })
 
@@ -542,6 +545,27 @@ test('gateway projection never infers a match from a header, unrelated row, abse
  assert.equal((await project()).reason,'ambiguous')
 })
 
+test('gateway projection preserves only whitelisted upstream finite fields and rejects ASCII canaries',async t=>{
+ const {project,event,write}=await proxyFixture(t)
+ const canary='PRIVATE_ASCII_CANARY'
+ await write([{...event,upstream_dial_state:'in_flight',upstream_first_read_error_class:'credit',upstream_first_write_error_class:'cancelled',upstream_first_io_operation:'write',upstream_local_close_state:'started',unknown_extension:canary}])
+ const r=await project()
+ assert.equal(r.status,'available')
+ assert.equal(r.events[0].upstreamDialState,'in_flight')
+ assert.equal(r.events[0].upstreamFirstReadErrorClass,'credit')
+ assert.equal(r.events[0].upstreamFirstWriteErrorClass,'cancelled')
+ assert.equal(r.events[0].upstreamFirstIOOperation,'write')
+ assert.equal(r.events[0].upstreamLocalCloseState,'started')
+ assert.ok(!JSON.stringify(r).includes(canary))
+ const bad=''
+ await write([{...event,upstream_dial_state:canary,upstream_first_read_error_class:canary,upstream_first_write_error_class:canary,upstream_first_io_operation:canary,upstream_local_close_state:canary}])
+ const rejected=await project()
+ assert.deepEqual([rejected.events[0].upstreamDialState,rejected.events[0].upstreamFirstReadErrorClass,rejected.events[0].upstreamFirstWriteErrorClass,rejected.events[0].upstreamFirstIOOperation,rejected.events[0].upstreamLocalCloseState],['unknown','unknown','unknown','unknown','unknown'])
+ assert.ok(!JSON.stringify(rejected).includes(canary))
+ await write([{...event,upstream_dial_state:bad,upstream_first_read_error_class:bad,upstream_first_write_error_class:bad,upstream_first_io_operation:bad,upstream_local_close_state:bad}])
+ const missing=await project()
+ assert.deepEqual([missing.events[0].upstreamDialState,missing.events[0].upstreamFirstReadErrorClass,missing.events[0].upstreamFirstWriteErrorClass,missing.events[0].upstreamFirstIOOperation,missing.events[0].upstreamLocalCloseState],['unknown','unknown','unknown','unknown','unknown'])
+})
 test('gateway projection refuses excess input and output without reporting a partial match',async t=>{
  const {project,event,write,ref}=await proxyFixture(t)
  ref.bytes=4*1024*1024+1

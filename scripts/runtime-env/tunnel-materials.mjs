@@ -2,10 +2,42 @@
 // every bind; staging copies retain their original resource identity and owner.
 import * as fs from 'node:fs/promises'
 import {constants} from 'node:fs'
+import {X509Certificate} from 'node:crypto'
+import {isIP} from 'node:net'
 import {join} from 'node:path'
 import {run,write,hash,fail} from './core.mjs'
 import {tunnelFixtureProfile} from './tunnel-profile.mjs'
 import {TunnelMounts,componentFilePolicy} from './tunnel-mounts.mjs'
+
+export const defaultTunnelCertificateValidityHours=12
+export const maxTunnelCertificateValidityHours=168
+export function parseTunnelCertificateValidityHours(value){
+ if(value===undefined)return undefined
+ if(typeof value!=='string'||!/^[1-9][0-9]{0,2}$/.test(value))fail('certificate validity hours must be a strict integer between 1 and 168')
+ const hours=Number(value)
+ if(!Number.isSafeInteger(hours)||hours<1||hours>maxTunnelCertificateValidityHours)fail('certificate validity hours must be a strict integer between 1 and 168')
+ return hours
+}
+export function assertTunnelCertificateValidityHours(value){
+ if(value===undefined)return defaultTunnelCertificateValidityHours
+ if(!Number.isSafeInteger(value)||value<1||value>maxTunnelCertificateValidityHours)fail('certificate validity hours must be a strict integer between 1 and 168')
+ return value
+}
+export function tunnelCertificateFixtureConfig(directory,names,validityHours){
+ const hours=assertTunnelCertificateValidityHours(validityHours)
+ if(typeof directory!=='string'||!Array.isArray(names))fail('invalid certificate fixture configuration')
+ return {mode:'certificates',directory,names,validityHours:hours}
+}
+export function validateRetainedCertificateValidity({descriptor,config,seal}={}){
+ const hours=[descriptor?.certificateValidityHours,config?.certificateValidityHours,seal?.certificateValidityHours]
+ const expiry=[descriptor?.certificateNotAfter,config?.certificateNotAfter,seal?.certificateNotAfter]
+ const presentHours=hours.filter(value=>value!==undefined),presentExpiry=expiry.filter(value=>value!==undefined)
+ if(!presentHours.length&&!presentExpiry.length)return {certificateValidityHours:defaultTunnelCertificateValidityHours,certificateNotAfter:null,legacy:true}
+ if(hours.some(value=>value===undefined)||expiry.some(value=>value===undefined))fail('retained certificate validity seal mismatch')
+ if(!hours.every(value=>Number.isSafeInteger(value)&&value===hours[0]&&value>=1&&value<=maxTunnelCertificateValidityHours))fail('retained certificate validity seal mismatch')
+ if(!expiry.every(value=>typeof value==='string'&&value===expiry[0])||!Number.isFinite(Date.parse(expiry[0])))fail('retained certificate validity expiry seal mismatch')
+ return {certificateValidityHours:hours[0],certificateNotAfter:expiry[0],legacy:false}
+}
 
 // Fixed private lifecycle inputs must retain their original inode while read.
 // The caller supplies only paths derived from its already-owned instance root.
@@ -23,13 +55,14 @@ export async function readTunnelPrivate(path,limit=32*1024**2){
 
 export class TunnelMaterials {
  constructor(d){this.d=d;this.operator=join(d.root,'private/tunnel/operator');this.boundary=new TunnelMounts(d,this.operator,join(d.root,'private/tunnel-components'))}
- async initialize(names){
+ async initialize(names,{certificateValidityHours}={}){
+  const validityHours=assertTunnelCertificateValidityHours(certificateValidityHours)
   await fs.mkdir(this.operator,{recursive:true,mode:0o700})
   const oidc=tunnelFixtureProfile(this.d.fixture||'tunnel/v1').authentication==='oidc'
   for(const component of tunnelFixtureProfile(this.d.fixture||'tunnel/v1').components)await fs.mkdir(this.directory(component),{recursive:true,mode:0o700})
   for(const [key,dns]of Object.entries(names)){
    const directory=join(this.operator,'certificates',key),configuration=join(this.operator,'certificate-'+key+'.json')
-   await write(configuration,{mode:'certificates',directory,names:dns})
+   await write(configuration,tunnelCertificateFixtureConfig(directory,dns,validityHours))
    await run(join(this.d.build.releaseDirectory,'tunnel-fixture'),[configuration])
    const owner=['front','idp'].includes(key)?key:key.startsWith('pg-')?key:'edge-tls-'+key.slice('edge-'.length)
    await this.boundary.origin('operator:signer-'+key,'operator','operator',join(directory,'ca.key'))
@@ -55,6 +88,28 @@ export class TunnelMaterials {
    await this.stage(component,'tls/server.crt','leaf:'+key);await this.stage(component,'tls/server.key','leaf-key:'+key)
   }
   for(const key of ['a','b'])await this.stage('agent-'+key,'tls/ca.crt','ca:front')
+  return await this.certificateValidity(names,validityHours)
+ }
+ async certificateValidity(names,validityHours){
+  const now=Date.now(),expectedMs=validityHours*3600*1000,certificates={}
+  let earliestNotAfter=null,latestNotBefore=null
+  for(const [key,dns] of Object.entries(names)){
+   const directory=join(this.operator,'certificates',key)
+   const caRaw=await fs.readFile(join(directory,'ca.crt')),leafRaw=await fs.readFile(join(directory,'server.crt'))
+   const ca=new X509Certificate(caRaw),leaf=new X509Certificate(leafRaw)
+   if(!ca.ca||leaf.ca)fail('generated certificate class mismatch')
+   if(!leaf.checkIssued(ca)||!leaf.verify(ca.publicKey))fail('generated certificate chain mismatch')
+   if(ca.validFrom!==leaf.validFrom||ca.validTo!==leaf.validTo||leaf.validTo>ca.validTo)fail('generated CA/leaf validity mismatch')
+   const validFrom=Date.parse(ca.validFrom),validTo=Date.parse(ca.validTo)
+   if(!Number.isFinite(validFrom)||!Number.isFinite(validTo)||validTo-validFrom!==expectedMs)fail('generated certificate validity hours mismatch')
+   if(validFrom>now||validTo<=now)fail('generated certificate not currently valid')
+   for(const name of dns){const matched=isIP(name)?leaf.checkIP(name):leaf.checkHost(name);if(!matched)fail('generated certificate SAN mismatch')}
+   certificates[key]={caSHA256:hash(caRaw),validFrom:ca.validFrom,validTo:ca.validTo,names:dns}
+   earliestNotAfter=earliestNotAfter===null?validTo:Math.min(earliestNotAfter,validTo)
+   latestNotBefore=latestNotBefore===null?validFrom:Math.max(latestNotBefore,validFrom)
+  }
+  if(earliestNotAfter===null)fail('generated certificate inventory missing')
+  return {certificateValidityHours:validityHours,certificateNotAfter:new Date(earliestNotAfter).toISOString(),certificates}
  }
  directory(component){return this.boundary.directory(component)}
  stage(component,path,id){return this.boundary.stage(component,path,id)}

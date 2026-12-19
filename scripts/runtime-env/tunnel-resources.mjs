@@ -163,8 +163,8 @@ export class TunnelResources {
   if(actualNetwork.Driver!=='bridge'||actualNetwork.Internal!==true||actualNetwork.EnableIPv6!==false||actualNetwork.IPAM?.Config?.length!==1||actualNetwork.IPAM.Config[0].Subnet!==network.subnet)fail('execution metadata network isolation mismatch')
   const address=ref.networkAddresses?.[network.id],listen=this.materials?.boundary.plans.get(key)?.environment.values.STARTER_LISTEN
   if(!isIPv4(address)||address!==this.ip(network,3)||listen!==address+':8080'||!ref.expectedNetworks.includes(network.id))fail('fixed owned execution endpoint required')
-  const name=key.slice('starter-'.length),origin=this.materials.boundary.plans.get(key)?.environment.values.STARTER_PUBLIC_URL,expectedOrigin='https://'+(name==='control'?'control':'edge-'+name)+'.tunnel.test:8443'
-  if(origin!==expectedOrigin||d.tunnel.origins?.[name]!==origin)fail('fixed execution public origin required')
+  const name=key.slice('starter-'.length),origin=this.materials.boundary.plans.get(key)?.environment.values.STARTER_PUBLIC_URL,expectedOrigin=d.tunnel.origins?.[name]
+  if(typeof expectedOrigin!=='string'||expectedOrigin!==new URL(expectedOrigin).origin||origin!==expectedOrigin||d.tunnel.origins?.[name]!==origin)fail('fixed execution public origin required')
   const authority=new URL(origin).host
   const actual=await this.inspectContainer(ref,{signal}),identity=await this.identity(ref,'started',{record:false,signal}),endpoints=await this.endpoints(ref,{signal}),last=await this.inspectContainer(ref,{signal})
   if(actual.Id!==ref.id||last.Id!==ref.id||!actual.State.Running||!last.State.Running||!Number.isSafeInteger(actual.State.Pid)||actual.State.Pid<1||identity.pid!==actual.State.Pid||last.State.Pid!==actual.State.Pid||!actual.State.StartedAt||identity.startedAt!==actual.State.StartedAt||last.State.StartedAt!==actual.State.StartedAt||actual.Image!==last.Image||!isDeepStrictEqual(identity.hostOwner,this.owner)||!endpoints.some(e=>e.networkId===network.id&&e.ipv4===address&&!e.ipv6))fail('execution metadata process/endpoint identity mismatch')

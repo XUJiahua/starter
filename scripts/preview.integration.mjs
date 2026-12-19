@@ -17,9 +17,10 @@ import { sql,inspectDataset,destroyDataset } from './runtime-env/dataset.mjs'
 import { fingerprint,checkoutSource } from './runtime-env/source.mjs'
 import { probe } from './runtime-env/probe.mjs'
 const {installCancellation}=await import('./runtime-env/core.mjs');installCancellation()
-const {values}=parseArgs({options:{artifact:{type:'string'},tunnel:{type:'boolean'},'candidate-artifact':{type:'string'}}})
+const {values}=parseArgs({options:{artifact:{type:'string'},tunnel:{type:'boolean'},'candidate-artifact':{type:'string'},'origins-file':{type:'string'}}})
 if(values['candidate-artifact']&&!values.tunnel)fail('candidate-artifact requires the finite tunnel integration branch')
-if(values.tunnel){await (await import('./runtime-env/tunnel-integration.mjs')).verifyTunnelLifecycle(values.artifact,values['candidate-artifact'])}else{
+if(values['origins-file']&&!values.tunnel)fail('origins-file requires the finite tunnel integration branch')
+if(values.tunnel){await (await import('./runtime-env/tunnel-integration.mjs')).verifyTunnelLifecycle(values.artifact,values['candidate-artifact'],values['origins-file'])}else{
 const build=await loadArtifact(values.artifact),manager=new Environment();await manager.init()
 const runId=uuid(),root=join(manager.root,'integration',runId);await fs.mkdir(root,{recursive:true,mode:0o700})
 const worktrees=[join(root,'worktree-a'),join(root,'worktree-b')],allocated=[],checks=[]

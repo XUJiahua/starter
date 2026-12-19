@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {bindNativeUpgrade,nativeUpgradeInvocation,requireNativeUpgradeEvidence,upgradeStages,upgradeTestName} from './verify-agent-native-upgrade.mjs'
+import {bindNativeUpgrade,nativeUpgradeInvocation,requireNativeUpgradeEvidence,upgradeStages,upgradeTestName,previousBuildStages,previousBuildErrorClass} from './verify-agent-native-upgrade.mjs'
 const ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333','44444444-4444-4444-8444-444444444444','55555555-5555-4555-8555-555555555555','66666666-6666-4666-8666-666666666666','77777777-7777-4777-8777-777777777777','88888888-8888-4888-8888-888888888888']
 const artifact=(n)=>({source:{commit:'a'.repeat(40),sourceHash:'b'.repeat(64),dirty:false},buildId:ids[n],manifest:{files:{starteredge:String(n).repeat(64)},toolchain:{go:'go1.27.2',node:'v24',pnpm:'10.34.8'}},releaseDirectory:'/private/release-'+n})
 const a=artifact(0),b=artifact(1),binding={managerId:ids[2],allocationId:ids[3],...bindNativeUpgrade(a,b,a.source.commit)}
@@ -49,11 +49,58 @@ test('native managed producer failure writes a nonempty zero-case finite report 
  const file=join(attempt,'upgrade/result.json'),text=await fs.readFile(file,'utf8'),result=JSON.parse(text)
  assert.ok(text.length>0);assert.equal((await fs.stat(file)).mode&0o777,0o600)
  assert.equal(result.status,'failed');assert.equal(result.caseCount,0);assert.equal(result.phase,'previous-build');assert.equal(result.cleanup,'not-created');assert.equal(result.buildId,b.buildId);assert.equal(result.sourceHash,b.source.sourceHash)
+ assert.equal(result.previousBuildStage,'produce');assert.equal(result.errorClass,'build')
  assert.equal(result.releaseEvidence.phase,'release-script');assert.equal(result.releaseEvidence.exitCode,17);assert.equal(result.releaseEvidence.cleanup,'removed');assert.equal(result.releaseEvidence.buildId,a.buildId)
  for(const value of ['private-marker','https://','token='])assert.equal(text.includes(value),false)
  assert.equal((await fs.readFile(join(attempt,'upgrade/raw-go.json'))).length,0)
 })
 
+test('previous-build failures report only finite stage and errorClass while preserving original rejection',async t=>{
+ const fs=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path')
+ const {runNativeUpgrade}=await import('./verify-agent-native-upgrade.mjs')
+ assert.deepEqual([...previousBuildStages],['produce','load','bind','write-intent'])
+ assert.equal(previousBuildErrorClass({code:'ENOENT'}),'missing')
+ assert.equal(previousBuildErrorClass({code:'EACCES'}),'permission')
+ assert.equal(previousBuildErrorClass({code:'EEXIST'}),'exists')
+ assert.equal(previousBuildErrorClass({code:'ENOSPC'}),'storage')
+ assert.equal(previousBuildErrorClass({code:'EIO'}),'io')
+ assert.equal(previousBuildErrorClass({code:'ERR_INVALID_ARG_TYPE'}),'invalid')
+ assert.equal(previousBuildErrorClass(Error('private URL https://secret.invalid/?token=private-marker')),'unknown')
+ const cases=[
+  {stage:'produce',code:'ENOSPC',expected:'storage',label:'private-produce-canary'},
+  {stage:'load',code:'ENOENT',expected:'missing',label:'private-load-canary'},
+  {stage:'bind',code:'ERR_INVALID_ARG_TYPE',expected:'invalid',label:'private-bind-canary'},
+  {stage:'write-intent',code:'EIO',expected:'io',label:'private-write-intent-canary'},
+  {stage:'produce',plain:true,expected:'unknown',label:'private-unknown-canary'},
+ ]
+ for(const item of cases){
+  const directory=await fs.mkdtemp(join(tmpdir(),'starter-native-prev-unit-'));t.after(()=>fs.rm(directory,{recursive:true,force:true}))
+  const root=join(directory,'manager'),attempt=join(directory,'attempt'),aDir=join(directory,'release-a'),bDir=join(directory,'release-b')
+  await fs.mkdir(root,{mode:0o700});await fs.mkdir(attempt,{mode:0o700});await fs.mkdir(aDir,{mode:0o700});await fs.mkdir(bDir,{mode:0o700})
+  await fs.writeFile(join(aDir,'manifest.json'),'{"stub":"a"}\n');await fs.writeFile(join(bDir,'manifest.json'),'{"stub":"b"}\n')
+  const artifactA={...structuredClone(a),releaseDirectory:aDir},artifactB={...structuredClone(b),releaseDirectory:bDir}
+  const primary=Error('private original error https://secret.invalid/?token='+item.label+' '+item.label)
+  if(!item.plain)primary.code=item.code
+  primary.stack='Error: '+item.label+'\n    at /private/path/'+item.label
+  primary.path='/private/path/'+item.label;primary.url='https://secret.invalid/?token='+item.label;primary.dsn='postgres://starter:'+item.label+'@private/db'
+  let calls=0
+  const producer=async()=>{calls++;if(item.plain)throw primary;if(item.stage==='produce')throw primary;return {releaseDirectory:aDir}}
+  const deps={
+   loadArtifact:item.stage==='load'?async()=>{throw primary}:async()=>artifactA,
+   bindNativeUpgrade:item.stage==='bind'?()=>{throw primary}:bindNativeUpgrade,
+   ...(item.stage==='write-intent'?{write:async()=>{throw primary}}:{}),
+  }
+  await assert.rejects(runNativeUpgrade({manager:{root},owner:{managerId:binding.managerId},artifact:artifactB,expected:artifactB.source.commit,attempt,env:{STARTER_NATIVE_SERVICE_ALLOCATION:binding.allocationId},checkPlatform:()=>assert.fail('native case must not run after previous-build failure')},producer,deps),e=>e===primary)
+  assert.equal(calls,1)
+  const file=join(attempt,'upgrade/result.json'),text=await fs.readFile(file,'utf8'),result=JSON.parse(text)
+  assert.equal(result.status,'failed');assert.equal(result.phase,'previous-build');assert.equal(result.cleanup,'not-created')
+  assert.equal(result.caseCount,0);assert.equal(result.caseCountState,'not-run')
+  assert.equal(result.previousBuildStage,item.stage);assert.equal(result.errorClass,item.expected)
+  assert.equal((await fs.stat(file)).mode&0o777,0o600)
+  assert.equal((await fs.readFile(join(attempt,'upgrade/raw-go.json'))).length,0)
+  for(const value of [item.label,'https://','token=','postgres://','/private/'])assert.equal(text.includes(value),false,item.stage)
+ }
+})
 test('native command preparation failures do not count an unobserved case; original stdout error and ordinary parent count are preserved',async t=>{
  const {captureNativeUpgradeRun,publishNativeUpgradeResult,applyNativeUpgradeExecution}=await import('./verify-agent-native-upgrade.mjs')
  const fs=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path'),{createHash}=await import('node:crypto')

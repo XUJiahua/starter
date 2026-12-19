@@ -5,20 +5,34 @@ from pathlib import Path
 VERIFY_STAGES=frozenset(['environment','backend-format','ci-wiring-tests','verification-tests',
     'preview-tests','module-install','frontend-install','test-state','lint-starter',
     'browser-check','backend','build','tunnel-components','e2e-dev-suites','generated'])
-
 def summary(directory, code):
     with (directory/'stage.log').open('rb') as log:
         log.seek(0, 2)
         size=log.tell()
-        log.seek(max(0,size-256*1024))
-        tail=log.read(256*1024).decode('utf-8',errors='replace')
+        tail_limit=256*1024
+        if size<=tail_limit:
+            log.seek(0)
+            scan=log.read(size).decode('utf-8',errors='replace')
+        else:
+            log.seek(0)
+            head=log.read(tail_limit).decode('utf-8',errors='replace')
+            log.seek(max(0,size-tail_limit))
+            tail=log.read(tail_limit).decode('utf-8',errors='replace')
+            # Keep the first failure/panic and the final result within bounded memory.
+            scan=head+'\n'+tail
+        tail=scan[-tail_limit:]
     classes=[name for name, pattern in [
+        ('go-race',r'WARNING: DATA RACE|race detected during execution of test'),
+        ('go-timeout',r'panic: test timed out after|timeout: test timed out|test timed out'),
+        ('go-panic',r'^panic:'),
+        ('go-test-fail',r'^--- FAIL:|^FAIL[ \t]|"Action"\s*:\s*"fail"'),
+        ('go-build-fail',r'^# [A-Za-z0-9_./-]+\n[^\n]*\.go:\d+:\d+:|^FAIL[ \t][^\n]*\[build failed\]|^build failed'),
         ('assertion',r'AssertionError|ERR_ASSERTION|expect\('),
         ('timeout',r'TimeoutError|timed out|timeout exceeded'),
         ('missing-dependency',r'command not found|ModuleNotFoundError|ERR_MODULE_NOT_FOUND'),
         ('permission',r'Permission denied|EACCES'),
         ('syntax',r'SyntaxError|syntax error'),
-    ] if re.search(pattern,tail)] if code else []
+    ] if re.search(pattern,scan,re.M)] if code else []
     location={}
     marker=directory/'failure.tsv'
     if marker.exists():
@@ -36,9 +50,10 @@ def summary(directory, code):
                 and type(event.get('exitCode')) is int and event['exitCode']!=0
                 and isinstance(event.get('stage'),str) and event['stage'] in VERIFY_STAGES):
                 failed_stage={'failedStage':event['stage']}
-    return {'format':'starter-ci-stage/v1','status':'failed' if code else 'passed','exitCode':code,
+    result={'format':'starter-ci-stage/v1','status':'failed' if code else 'passed','exitCode':code,
             **location,**failed_stage,'errorClasses':classes or (['unclassified'] if code else []),
             'tapCounts':counts,'logTailTruncated':size>256*1024}
+    return result
 
 if __name__=='__main__':
     result=summary(Path(sys.argv[1]),int(sys.argv[2]))

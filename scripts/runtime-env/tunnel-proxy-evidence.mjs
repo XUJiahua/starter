@@ -21,7 +21,12 @@ function project(row){
   leaseReason:finite(row.lease_reason,['lease_expired','authorization_failed','authorization_deadline','parent_cancelled','resource_changed','closed']),
   transportOperation:finite(row.transport_operation,['connect_submit','stream_write','stream_read']),
   sessionContext:context(row.session_context),streamContext:context(row.stream_context),
-  connectionErrorClass:finite(row.connection_error_class,['none','eof','sync_removed','closed_pipe','connection_closed','cancelled','deadline','frame_limit','buffer_limit','queue_limit','stream_limit','protocol','credit'])
+  connectionErrorClass:finite(row.connection_error_class,['none','eof','sync_removed','closed_pipe','connection_closed','cancelled','deadline','frame_limit','buffer_limit','queue_limit','stream_limit','protocol','credit']),
+  upstreamDialState:finite(row.upstream_dial_state,['not_started','in_flight','failed','connected','unknown']),
+  upstreamFirstReadErrorClass:finite(row.upstream_first_read_error_class,['none','eof','cancelled','deadline','connection_closed','closed_pipe','stream_limit','frame_limit','buffer_limit','queue_limit','protocol','credit','websocket_closed','tls_verification','timeout','unknown']),
+  upstreamFirstWriteErrorClass:finite(row.upstream_first_write_error_class,['none','eof','cancelled','deadline','connection_closed','closed_pipe','stream_limit','frame_limit','buffer_limit','queue_limit','protocol','credit','websocket_closed','tls_verification','timeout','unknown']),
+  upstreamFirstIOOperation:finite(row.upstream_first_io_operation,['none','read','write','unknown']),
+  upstreamLocalCloseState:finite(row.upstream_local_close_state,['not_started','started','unknown'])
  }
 }
 

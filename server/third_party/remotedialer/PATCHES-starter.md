@@ -25,11 +25,16 @@ Queues are bounded; saturation/invalid frames close the stream/session explicitl
 One writer owns Gorilla deadline changes under the original writer mutex. It
 does not spawn a writer per call. Queued cancellation clears payload references;
 expired queued work cannot send later. Claimed jobs canceled before handing a
-frame to Gorilla skip without aborting sibling streams. Once a frame starts,
-normal stream cancellation lets its owned immutable bytes finish within the
-minimum parent/explicit/5s socket deadline. A failed/partial frame aborts the WS;
-control queue overflow/undelivered hard-deadline controls are explicit session
-failures. Cancellation never pretends an interrupted frame can be reused.
+frame to Gorilla skip without aborting sibling streams. Once a frame enters the
+shared socket write, its actual socket outcome is final: a completed physical
+write returns success even if a stream context is later canceled, and a real
+socket write error is preserved rather than replaced by stream cancellation.
+Callers wait for that actual frame outcome within the original minimum
+parent/explicit/5s socket deadline and session-close bound; queued/claimed
+cancellation still returns cancellation without writing. A failed/partial frame
+aborts the WS; control queue overflow/undelivered hard-deadline controls are
+explicit session failures. Cancellation never pretends an interrupted frame can
+be reused, and no frame is retried automatically.
 Pong replies coalesce per RFC6455. A generation-checked frame timer terminates
 incomplete frames without imposing a5s idle connection timeout. Read deadlines
 are protected and wake waiters. Local cancellation discards buffered data;

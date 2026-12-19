@@ -58,7 +58,7 @@ export async function readTunnelBusiness(h,sites){
  return snapshot
 }
 
-export async function verifyTunnelLifecycle(artifact,candidateArtifact){
+export async function verifyTunnelLifecycle(artifact,candidateArtifact,originsFile){
  if(!artifact||!candidateArtifact)fail('tunnel integration requires two complete immutable artifacts')
  const build=await loadArtifact(artifact),candidate=await loadArtifact(candidateArtifact)
  assert.notEqual(build.buildId,candidate.buildId,'independent actual Build identities required')
@@ -67,12 +67,12 @@ export async function verifyTunnelLifecycle(artifact,candidateArtifact){
  const runId=uuid(),root=join(manager.root,'integration',runId),worktree=join(root,'tunnel-source'),checks=[]
  await fs.mkdir(root,{recursive:true,mode:0o700})
  let d,source,h,primary,started=false
- const result={format:'starter-preview-integration/v1',profile:'tunnel',runId,source:build.source.commit,sourceHash:build.source.sourceHash,buildId:build.buildId,candidate:{buildId:candidate.buildId,sourceHash:candidate.source.sourceHash},status:'failed',checks}
+ const result={format:'starter-preview-integration/v1',profile:'tunnel',runId,source:build.source.commit,sourceHash:build.source.sourceHash,buildId:build.buildId,candidate:{buildId:candidate.buildId,sourceHash:candidate.source.sourceHash},publicOriginsConfigured:Boolean(originsFile),status:'failed',checks}
  try{
   await checkoutSource(process.cwd(),worktree,build.source.commit,build.source);started=true
-  d=await manager.prepareRun(build,'tunnel-local/v1',{worktree,clean:true,build,suite:'tunnel',targetKind:'tunnel-topology',runId})
+  d=await manager.prepareRun(build,'tunnel-local/v1',{worktree,clean:true,build,suite:'tunnel',targetKind:'tunnel-topology',runId,...(originsFile?{originsFile}:{})})
   const first=await manager.select(d.instanceId)
-  assert.equal(first.tunnel.readiness.static,'ready');assert.equal(first.tunnel.readiness.smoke,'not-run');assert.equal((await manager.routes(d.instanceId)).public.status,'not-configured')
+  assert.equal(first.tunnel.readiness.static,'ready');assert.equal(first.tunnel.readiness.smoke,'not-run');assert.equal((await manager.routes(d.instanceId)).public.status,originsFile?'configured':'not-configured');if(originsFile)assert.equal((await manager.routes(d.instanceId)).public.url,first.tunnel.origins.control)
   source=await prepareBrowserSource(manager,worktree,build.source,runId)
   const {chromium}=createRequire(join(source.directory,'source/web/package.json'))('@playwright/test')
   const connect=async()=>{const dir=join(root,'browser-'+uuid());await fs.mkdir(dir,{mode:0o700});return TunnelBrowser.connect(await manager.select(d.instanceId),chromium,dir)}
