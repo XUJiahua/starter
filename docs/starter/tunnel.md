@@ -583,6 +583,10 @@ OIDC 三端/独立 client/权限/退出边界。**不包含 P4 共享业务入�
    重登；分别记录本地退出、远端 disable 与新增 RP-Initiated 统一退出边界：各端登记固定
    `<PublicBaseURL>/api/starter/auth/logout/callback`，统一退出经 IdP 原生确认页清除
    Keycloak 用户 session、返回固定登录页，并实测其他 RP 下一次请求/剩余有效期与重登；
-   不提供 front/backchannel 联动，**不声称同入口 SSO**。
+   不提供 front/backchannel 联动，**不声称同入口 SSO**。edge 应用经隧道网关时，网关只在
+   已正常授权的统一退出发起响应上记录一次性 pending 上下文（追加
+   `0023_tunnel_logout_pending.sql`，绑定 gateway session/app/routing/host/state 并限定
+   ≤5min），回跳须带原 gateway cookie 且网关在 broker 拨号前校验并原子消费该 pending
+   （不重跑 IdP introspection）；缺失/过期/重放/跨目标均拨号前拒绝，其他路径不获豁免。
 6. 记录实际命令/退出码、精确 Source/Build、清理状态与未覆盖项；体验结论与技术验收分开
    记录，root/独立 reviewer 复核后再决定是否安排新的人验预览，旧预览仅在确认后退役。

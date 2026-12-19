@@ -142,16 +142,47 @@ state 或“Cookie 清掉即单次”的草稿方案。
        已消费而再次报 success/loggedOut=1**。
      * 若当前 session Cookie 摘要与 state.session_hash 不符（切换会话/旧 state 附着新登录），
        在任何 DB 变更前失败，保留新登录会话与旧 state（至过期清理）。
-   - **隧道网关窄接缝（真实三 RP 发现）**：edge 应用经既有隧道网关访问；统一退出后
-     IdP 会话已结束，网关逐请求 OIDC introspection 会 inactive，若仍先走普通 gateway 认证，
-     回跳会在到达 app 前被拒而无法完成本地清理。`tunnel.Module.gateway` 仅对精确
-     `GET /api/starter/auth/logout/callback`（RawQuery ≤2048）跳过 gateway cookie/principal
-     OIDC Verify 与 connect 权限决策；仍强制 enabled app/site、website-independent entry
-     准入、approved agent/device connection、watch/fence、target 校验与 socket 准入，再转发到
-     同一 app 自己的公开 callback；app 仍执行严格单一 state query/Cookie/服务端 state/过期/
-     绑定校验并只返回固定页面，不恢复身份/授权。其他任何路径/方法仍需原 gateway 认证；
-     禁用 app/site/未批准设备拒绝。该窄接缝不新增网络中转/同源页面/授权，仅让已存在的
-     公开本地清理回跳在 IdP 已退出后可达；真实 KC 三 RP 测试覆盖 inactive introspection。
+   - **隧道网关真实跨 gateway/RP 的退出完成上下文（修订，取代匿名路径草稿）**：真实三 RP
+     发现 edge 应用经既有控制面隧道网关访问；IdP 退出后逐请求 introspection inactive，普通
+     gateway Verify 会先于 app 拒绝回跳。**不采用固定 URL 匿名放行**（不按 Host 对任意
+     enabled app 开放同一路径），而由网关与 RP 建立一次性待完成上下文：
+     * **产生/存哪**：仅当网关已经按原有 gateway cookie/principal/connect/device/fence 正常
+       授权并把精确 `POST /api/starter/auth/logout/unified` 转发到已绑定 app 后，网关观察该
+       可信 broker-bound app 的 200 JSON 响应 `{data:{redirectUrl,expiresAt}}`；严格校验
+       redirectUrl 的 `client_id`、`post_logout_redirect_uri` 必须逐字等于当前
+       `https://<request host>/api/starter/auth/logout/callback`、43 字符 opaque `state`、
+       `expiresAt` 在未来且不超过 5 分钟；在控制面 tunnel DB 的追加迁移 0023 表
+       `starter_tunnel_logout_pending` 写入一次性上下文：`state_hash`（SHA-256，主键）、
+       `gateway_session_hash`（既有 `__Host-starter_gateway` token 的既有 hash 函数）、
+       `application_id`、`application_version`(routing revision)、`public_host`、`tenant_id`、
+       `owner_id`、`created_at`、`expires_at=min(RP expiresAt, gateway session expires_at,
+       session_expires_at, now+5m)`、`consumed_at/consumed_token`。同 gateway session/app/host
+       新发起事务内删除旧 unconsumed pending 再插入；partial unique index
+       `(gateway_session_hash,application_id,public_host) WHERE consumed_at IS NULL` 防双 pending。
+       该记录由网关在可信上游响应上产生，不信任浏览器/应用自填的 header/body 声明；仅精确
+       POST unified 和实际绑定的 app/gateway session 能产生，普通响应不产生。
+     * **谁验证/失效**：精确 `GET /api/starter/auth/logout/callback` 必须携带恰好一个有效
+       `__Host-starter_gateway` cookie（不再匿名），封闭 query 仅允许恰好一个 43 字符 `state`
+       （重复/未知/超限/非法在拨号前拒绝）；网关不重跑 OIDC introspection，但必须按
+       gateway token hash+host 查到未过期 gateway session，核 app enabled/deleted、site
+       enabled/deleted、routing_version 等于 session.ApplicationVersion、website-independent
+       entry 准入、受信 target、approved agent/device connection、watch/fence；再按
+       `state_hash + gateway_session_hash + application_id/version + public_host + owner/tenant`
+       查到未过期且未消费 pending（过期/缺失/重放/跨 app/host/session/state 在 broker 拨号前
+       拒绝）。所有 lease/fence 通过后、真正 proxy/broker 拨号前，原子条件 UPDATE
+       `consumed_at=now, consumed_token=本次请求随机64hex WHERE ... AND consumed_at IS NULL
+       AND expires_at>now` 且 RowsAffected=1；若为0拒绝不拨号；本请求 lease 续验只接受同一
+       consumed_token，其他请求和新请求不能复用；消费后上游 callback 仍必须通过 app 自己的
+       RP 服务端 state/TTL/session 绑定与严格输入校验，只返回固定页面。任何 gateway 侧
+       缺失/过期/重放/跨目标错误都在 dial 前拒绝，不依赖上游 HTTP 403 兜底，不放宽 fence，
+       不加通用 anonymous-path 配置，不由 app 请求声明可信 RP。
+     * **清理/恢复**：pending 表追加在 0023（不改历史 migration/不碰 0012 flow）；expiry 索引；
+       Record/消费/清理触发有界过期删除（最多100，无后台服务）；`tunnel-grants.sql` 与 fixture
+       副本增加最小 SELECT/INSERT/UPDATE/DELETE；tunnel schema check、verify-delivery、
+       restore/evolution 表清单、offline `ResetGatewaySessions` 在既有表锁顺序中清除
+       pending/sessions/tickets 并报告，恢复/重置后旧 pending 不复活。该接缝属于既有
+       main tunnel gateway 的退出清理扩展，不是 P4 #61 共享入口/受限浏览器前通道；若 root
+       判定触及其 blocked 范围即停止此路径，仅保留独立 RP 直达部分。
    - 回跳不依赖 IdP 二次网络；不恢复身份/授权；不复活 provider/account/session/flow；
      state 行与审计元数据均不进入普通 artifact/日志。
 
@@ -256,6 +287,12 @@ state 或“Cookie 清掉即单次”的草稿方案。
   * `starter_oidc_providers.discovery_json` 复用既有 JSON 字段保存可选
     `end_session_endpoint`（无新列/backfill）；旧 provider 行缺该字段时安全退化为
     unsupported，operator 重新测试/保存后获得能力；不静默改旧记录。
+- **追加迁移 `0023_tunnel_logout_pending.sql`**（控制面 tunnel DB；不改历史 SQL/grants）：
+  表 `starter_tunnel_logout_pending(state_hash PK, gateway_session_hash, application_id,
+  application_version, public_host, tenant_id, owner_id, created_at, expires_at,
+  consumed_at, consumed_token)`，CHECK 固定长度/过期/消费 both-or-none 确定性（`consumed_at
+  IS NULL AND consumed_token IS NULL` OR both non-null 且 token=64hex），expiry index +
+  partial unique pending index；最小 tunnel grants；schema/catalog/delivery/restore/reset 消费者同步。
 - `/starter/me.externalSession` 增加派生只读布尔 `unifiedLogoutAvailable`（由 provider
   discovery/端点计算）；不改会话数据结构/存储。
 - 若某 IdP 明确要求 `id_token_hint` 或不能在无 hint 下安全 logout，本切片不存 token 绕过：

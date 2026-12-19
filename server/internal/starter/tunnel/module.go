@@ -520,16 +520,6 @@ func (m *Module) authenticateGateway(ctx context.Context, token, host string) (c
 	return authenticated, grant, e
 }
 
-// A fixed GET RP-Initiated Logout callback is the app's own public completion
-// path. After the IdP ends SSO, per-request introspection for the browser's
-// gateway session is expected to be inactive; only this exact path may resolve
-// its enabled/approved application without principal authentication. All
-// admission/device/connection/target guards still run, and the app callback
-// validates its server state and session cookie itself.
-func logoutCallbackRequest(r *http.Request) bool {
-	return r.Method == http.MethodGet && r.URL.Path == "/api/starter/auth/logout/callback" && len(r.URL.RawQuery) <= 2048
-}
-
 func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 	admissionDeadline := time.Now().Add(admissionWindow)
 	defer ownGatewayBody(w, r)()
@@ -569,14 +559,41 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 		m.entry(admission, w, r)
 		return
 	}
-	cleanup := logoutCallbackRequest(r)
-	token := ""
-	if !cleanup {
-		token, e = gatewayCookie(r)
-		if e != nil {
-			m.gatewayReject(w, e, "gateway_cookie")
+	logoutCallback := r.Method == http.MethodGet && r.URL.Path == logoutCallbackPath
+	logoutState := ""
+	if logoutCallback {
+		var stateErr error
+		logoutState, stateErr = parseLogoutCallbackState(r)
+		if stateErr != nil {
+			noStore(w)
+			http.Error(w, "invalid logout callback", 400)
 			return
 		}
+	}
+	token, e := gatewayCookie(r)
+	if e != nil {
+		m.gatewayReject(w, e, "gateway_cookie")
+		return
+	}
+	logoutConsumeToken := ""
+	var consumeMu sync.Mutex
+	consumedBy := ""
+	if logoutCallback {
+		logoutConsumeToken, e = randomLogoutConsumeToken()
+		if e != nil {
+			m.gatewayReject(w, ErrCapacity, "logout_context")
+			return
+		}
+	}
+	getConsumedBy := func() string {
+		consumeMu.Lock()
+		defer consumeMu.Unlock()
+		return consumedBy
+	}
+	setConsumedBy := func(value string) {
+		consumeMu.Lock()
+		consumedBy = value
+		consumeMu.Unlock()
 	}
 	var grant GatewayGrant
 	var pinned connectionSnapshot
@@ -589,8 +606,8 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 			check, cancel = context.WithDeadline(check, admissionDeadline)
 			defer cancel()
 		}
-		if cleanup {
-			current, e := m.service.LogoutCallbackApplication(check, r.Host)
+		if logoutCallback {
+			current, e := m.service.VerifyGatewayLogoutPending(check, token, r.Host, logoutState, getConsumedBy())
 			if e != nil {
 				return e
 			}
@@ -648,8 +665,8 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 	// watcher registration. The registered old-version watcher covers later commits.
 	fenceContext, cancelFence := context.WithDeadline(lease.Context(), admissionDeadline)
 	defer cancelFence()
-	if cleanup {
-		fencedApp, e := m.service.LogoutCallbackApplication(fenceContext, r.Host)
+	if logoutCallback {
+		fencedApp, e := m.service.VerifyGatewayLogoutPending(fenceContext, token, r.Host, logoutState, getConsumedBy())
 		if e != nil {
 			m.gatewayReject(w, e, "fence_authorization")
 			return
@@ -679,7 +696,18 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 		m.gatewayReject(w, e, "target_configuration")
 		return
 	}
-	proxy, e := newApplicationProxy(target, m.broker.Dialer(pinned.Binding.brokerKey()), m.options.UpstreamRoots, m.proxyFailureObserver(requestID, r.Context(), lease))
+	if logoutCallback {
+		setConsumedBy(logoutConsumeToken)
+		if e := m.service.ConsumeGatewayLogoutPending(fenceContext, token, r.Host, logoutState, logoutConsumeToken); e != nil {
+			m.gatewayReject(w, e, "logout_consume")
+			return
+		}
+	}
+	var observers []func(*http.Response) error
+	if r.Method == http.MethodPost && r.URL.Path == "/api/starter/auth/logout/unified" {
+		observers = append(observers, m.observeUnifiedLogoutResponse(r.Context(), token, r.Host, app))
+	}
+	proxy, e := newApplicationProxy(target, m.broker.Dialer(pinned.Binding.brokerKey()), m.options.UpstreamRoots, m.proxyFailureObserver(requestID, r.Context(), lease), observers...)
 	if e != nil {
 		m.gatewayReject(w, e, "proxy_configuration")
 		return

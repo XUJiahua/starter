@@ -59,6 +59,12 @@ C1只交存储/CLI并拒非零启动；C2静态装配必须与完整opaque目录
 恢复/切profile仍必须原显式trust reset清旧批准/nonce，不能从备份复制当前连接证明。
 
 `0022_oidc_logout_states.sql` 追加服务端单次 RP-Initiated Logout state 表与 pending/expiry 索引；
+`0023_tunnel_logout_pending.sql`（tunnel 控制面追加，基于 0022）增加一次性 gateway/RP 退出完成上下文
+`starter_tunnel_logout_pending`（state_hash PK、gateway_session_hash、application_id/version、host、
+tenant/owner、created_at/expires_at、consumed_at/consumed_token 确定性 CHECK、expiry 索引与 partial
+unique pending index）；由 `tunnel.Module.gateway` 在受信统一退出发起响应上写入、回跳拨号前原子消费；
+`tunnel-grants.sql` 最小 DML、tunnel schema catalog、verify-delivery/restore/evolution 表清单和
+offline `ResetGatewaySessions` 清除消费者同步，不改变历史 0001–0022。
 绑定 auth_profile/provider/provider_auth_revision/account/session_hash、服务端 TTL，completed/session-absent
 与 audit_event_id 只在同事务条件更新后成立（不设 session cascade；不修改 0012 flows purpose/约束）。
 `runtime-grants.sql` 最小增补该表 SELECT/INSERT/UPDATE/DELETE；reset 锁并清除旧 pending/consumed，

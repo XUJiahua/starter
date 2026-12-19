@@ -12,7 +12,7 @@ GRANT SELECT,INSERT,DELETE ON starter_tunnel_health_samples TO :"app_role";
 GRANT SELECT ON starter_tunnel_health_capacity TO :"app_role";
 GRANT UPDATE(id) ON starter_tunnel_health_capacity TO :"app_role";
 GRANT SELECT,INSERT,UPDATE ON starter_tunnel_sites,starter_tunnel_agents,starter_tunnel_applications TO :"app_role";
-GRANT SELECT,INSERT,UPDATE,DELETE ON starter_tunnel_enrollments,starter_tunnel_tickets,starter_tunnel_sessions TO :"app_role";
+GRANT SELECT,INSERT,UPDATE,DELETE ON starter_tunnel_enrollments,starter_tunnel_tickets,starter_tunnel_sessions,starter_tunnel_logout_pending TO :"app_role";
 COMMIT;
 -- Disabling the module retains data; reapplying runtime-grants.sql removes
 -- these optional grants. Keep HTTP processes stopped during grant/profile changes.

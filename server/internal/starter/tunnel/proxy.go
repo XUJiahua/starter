@@ -161,7 +161,7 @@ func (l *upstreamLifecycle) close(closeTransportIdle func()) {
 
 // No runtime route is registered here. The trusted gateway adapter must resolve
 // its session, authorize the app and bind a live Lease before invoking this handler.
-func newApplicationProxy(target Target, dial func(context.Context, string, string) (net.Conn, error), roots *x509.CertPool, onFailure func(string, error, proxyUpstreamDiagnostic)) (http.Handler, error) {
+func newApplicationProxy(target Target, dial func(context.Context, string, string) (net.Conn, error), roots *x509.CertPool, onFailure func(string, error, proxyUpstreamDiagnostic), observers ...func(*http.Response) error) (http.Handler, error) {
 	if target.PublicHost() == "" || dial == nil {
 		return nil, ErrTarget
 	}
@@ -243,6 +243,13 @@ func newApplicationProxy(target Target, dial func(context.Context, string, strin
 					}
 				}
 				response.Header.Set("Referrer-Policy", "same-origin")
+				for _, observe := range observers {
+					if observe != nil {
+						if e := observe(response); e != nil {
+							return e
+						}
+					}
+				}
 				return nil
 			},
 			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {

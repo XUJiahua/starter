@@ -255,36 +255,6 @@ func (s *Service) AuthorizeGateway(ctx context.Context, token, host string) (Gat
 	return GatewayGrant{Application: app, Reference: referenceFromSession(row), OwnerID: row.OwnerID, ExpiresAt: row.ExpiresAt}, nil
 }
 
-// LogoutCallbackApplication resolves only the enabled website-independent
-// application bound to host for the exact RP-Initiated Logout fixed callback.
-// It never authenticates a principal or authorizes connect; the fixed callback
-// handler on the app validates its own server-issued state/session binding and
-// returns only fixed redirects. This narrow grant lets that callback complete
-// local session cleanup after the IdP session/introspection is already inactive.
-func (s *Service) LogoutCallbackApplication(ctx context.Context, host string) (Application, error) {
-	var app Application
-	if host == "" || len(host) > 255 {
-		return app, ErrGatewayAuthentication
-	}
-	if e := s.db.WithContext(ctx).Where("public_host = ? AND enabled = TRUE AND deleted = FALSE", host).Take(&app).Error; e != nil {
-		return app, ErrGatewayAuthentication
-	}
-	if app.PublicHost != host {
-		return app, ErrGatewayAuthentication
-	}
-	var site Site
-	if e := s.db.WithContext(ctx).Where("id = ? AND enabled = TRUE AND deleted = FALSE", app.SiteID).Take(&site).Error; e != nil {
-		return app, ErrGatewayAuthentication
-	}
-	if e := entryAdmitted(s.db.WithContext(ctx), app); e != nil {
-		return app, ErrGatewayAuthentication
-	}
-	if _, e := s.applicationTarget(ApplicationInput{PublicHost: app.PublicHost, TargetURL: app.TargetURL}); e != nil {
-		return app, ErrGatewayAuthentication
-	}
-	return app, nil
-}
-
 // The only query-string secret supported by this module is a one-time entry.
 // Device registration/runtime credentials and gateway cookies never enter URLs.
 func EntryToken(rawURL string) (string, error) {

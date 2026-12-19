@@ -111,3 +111,17 @@ type gatewaySession struct {
 }
 
 func (gatewaySession) TableName() string { return "starter_tunnel_sessions" }
+
+type gatewayLogoutPending struct {
+	StateHash            string `gorm:"primaryKey"`
+	GatewaySessionHash   string
+	ApplicationID        string
+	ApplicationVersion   int64
+	PublicHost           string
+	TenantID, OwnerID    string
+	CreatedAt, ExpiresAt time.Time
+	ConsumedAt           *time.Time
+	ConsumedToken        *string
+}
+
+func (gatewayLogoutPending) TableName() string { return "starter_tunnel_logout_pending" }
