@@ -139,6 +139,8 @@ export async function unifiedLogoutThreeRP(h) {
     if (!finalUrl.hash.includes('loggedOut=1')) {
       throw new Error('unified logout returned failure: hash=' + finalUrl.hash + ' callbacks=' + JSON.stringify(log.summary().callbacks))
     }
+    const noticeLocator = pages.a.locator('main p[role="status"]').filter({ hasText: /统一退出|本地会话/ })
+    await noticeLocator.first().waitFor({ state: 'visible', timeout: 10000 })
     const notice = await pages.a.locator('main p[role="status"]').allTextContents()
     assert.ok(notice.some(text => text.includes('统一退出') || text.includes('本地会话')), 'fixed unified logout return notice')
     assert.equal((await humanRequest(pages.a, '/api/starter/me')).status, 401)
