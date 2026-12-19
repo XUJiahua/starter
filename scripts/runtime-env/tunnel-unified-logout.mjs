@@ -185,11 +185,15 @@ export async function unifiedLogoutThreeRP(h) {
     // Re-entry requires fresh native Keycloak authentication for all three RPs.
     // Edge origins are reached through the control gateway, so obtain fresh
     // control login and explicit new entry tickets before each native login.
-    await h.checkpoint('unified-relogin')
+    await h.checkpoint('unified-relogin-control')
     await h.login()
+    await h.checkpoint('unified-relogin-control-ready')
     for (const key of ['a', 'b']) {
+      await h.checkpoint('unified-relogin-' + key + '-launch')
       pages[key] = await h.launch(key, false)
+      await h.checkpoint('unified-relogin-' + key + '-signin')
       await freshSignIn(h, key, pages[key])
+      await h.checkpoint('unified-relogin-' + key + '-ready')
     }
     assert.equal((await humanRequest(pages.a, projects, 'POST', { title: 'Unified A after relogin' })).status, 200)
     assert.equal((await humanRequest(pages.b, projects, 'POST', { title: 'Unified B rejected after relogin' })).status, 403)
