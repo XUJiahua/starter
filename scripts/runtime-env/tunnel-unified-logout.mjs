@@ -67,7 +67,7 @@ async function openUnifiedLogout(page, key, expectedClientId, origins) {
   assert.ok(!q.has('id_token_hint'))
   assert.equal(q.size, 3)
   // The OP must serve its native logout confirmation page, not a Starter relay.
-  const confirm = page.locator('#kc-logout, form#kc-logout-form button[type="submit"], form[action*="/logout"] button[type="submit"]').first()
+  const confirm = page.locator('form[action*="logout-confirm"] button[type="submit"], #kc-logout, form[action*="/logout"] button[type="submit"]').first()
   await confirm.waitFor()
   return { url: url.href, state: q.get('state') }
 }
@@ -113,9 +113,32 @@ export async function unifiedLogoutThreeRP(h) {
     await h.checkpoint('unified-logout-start-confirm')
     const second = await openUnifiedLogout(pages.a, 'a', h.c.clients.a.clientId, origins)
     assert.notEqual(first.state, second.state)
-    await pages.a.locator('#kc-logout, form#kc-logout-form button[type="submit"], form[action*="/logout"] button[type="submit"]').first().click()
+    await pages.a.locator('form[action*="logout-confirm"] button[type="submit"], #kc-logout, form[action*="/logout"] button[type="submit"]').first().click()
     await h.checkpoint('unified-logout-return')
-    await pages.a.waitForURL(u => u.origin === new URL(origins.a).origin && u.hash.startsWith('#/login') && u.hash.includes('loggedOut=1'))
+    let step
+    try {
+      step = await pages.a.waitForFunction(() => {
+        const u = new URL(location.href)
+        if (u.hash.startsWith('#/login') && u.hash.includes('loggedOut=1')) return 'done'
+        if (u.hash.startsWith('#/login') && u.hash.includes('logout=failed')) return 'failed'
+        const link = [...document.querySelectorAll('a[href]')].find(a => a.href.includes('/api/starter/auth/logout/callback'))
+        if (link) return 'continue'
+        return false
+      }, null, { timeout: 30000 })
+    } catch (error) {
+      const u = new URL(pages.a.url())
+      throw new Error('unified logout did not return: origin=' + u.origin + ' path=' + u.pathname + ' queryKeys=' + [...u.searchParams.keys()].join(',') + ' hash=' + u.hash + ' callbacks=' + JSON.stringify(log.summary().callbacks))
+    }
+    const state = await step.jsonValue()
+    if (state === 'continue') {
+      // Keycloak's native post-logout info page may require its explicit continue link.
+      for (const p of [pages.a]) await p.locator('a[href*="/api/starter/auth/logout/callback"]').first().click()
+      await pages.a.waitForURL(u => u.origin === new URL(origins.a).origin && u.hash.startsWith('#/login') && (u.hash.includes('loggedOut=1') || u.hash.includes('logout=failed')), { timeout: 30000 })
+    }
+    const finalUrl = new URL(pages.a.url())
+    if (!finalUrl.hash.includes('loggedOut=1')) {
+      throw new Error('unified logout returned failure: hash=' + finalUrl.hash + ' callbacks=' + JSON.stringify(log.summary().callbacks))
+    }
     const notice = await pages.a.locator('main p[role="status"]').allTextContents()
     assert.ok(notice.some(text => text.includes('统一退出') || text.includes('本地会话')), 'fixed unified logout return notice')
     assert.equal((await humanRequest(pages.a, '/api/starter/me')).status, 401)
