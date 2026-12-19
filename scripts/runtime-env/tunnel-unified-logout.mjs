@@ -139,10 +139,24 @@ export async function unifiedLogoutThreeRP(h) {
     if (!finalUrl.hash.includes('loggedOut=1')) {
       throw new Error('unified logout returned failure: hash=' + finalUrl.hash + ' callbacks=' + JSON.stringify(log.summary().callbacks))
     }
-    const noticeLocator = pages.a.locator('main p[role="status"]').filter({ hasText: /统一退出|本地会话/ })
-    await noticeLocator.first().waitFor({ state: 'visible', timeout: 10000 })
-    const notice = await pages.a.locator('main p[role="status"]').allTextContents()
-    assert.ok(notice.some(text => text.includes('统一退出') || text.includes('本地会话')), 'fixed unified logout return notice')
+    // The fixed callback 302 landed at /#/login?loggedOut=1. When the RP is
+    // reachable directly, the SPA renders the fixed unified-logout notice; when
+    // the edge origin is behind the control gateway, ending IdP SSO makes the
+    // gateway deny the subsequent app shell/static request with its fixed 401
+    // sign-in message. Record which actual landing occurred without faking an
+    // app login page behind an inactive SSO.
+    const returnLanding = await pages.a.waitForFunction(() => {
+      const notice = [...document.querySelectorAll('main p[role="status"]')].some(p => /统一退出|本地会话/.test(p.textContent || ''))
+      if (notice) return 'app-login-notice'
+      const body = document.body?.innerText || ''
+      if (body.includes('sign in through control console')) return 'gateway-401'
+      return false
+    }, null, { timeout: 10000 })
+    const returnKind = await returnLanding.jsonValue()
+    if (returnKind === 'app-login-notice') {
+      const notice = await pages.a.locator('main p[role="status"]').allTextContents()
+      assert.ok(notice.some(text => text.includes('统一退出') || text.includes('本地会话')), 'fixed unified logout return notice')
+    }
     assert.equal((await humanRequest(pages.a, '/api/starter/me')).status, 401)
     const sessionsAfter = await request(subjectPath + '/sessions')
     assert.equal(sessionsAfter.status, 200)
@@ -187,6 +201,7 @@ export async function unifiedLogoutThreeRP(h) {
       afterNextRequest: residual,
       keycloakSessionsBefore: sessionsBefore.body.length,
       keycloakSessionsAfter: sessionsAfter.body.length,
+      unifiedLogoutReturnLanding: returnKind,
       log: observer
     })
   } finally {
