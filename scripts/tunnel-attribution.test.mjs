@@ -677,3 +677,16 @@ test('actual three-RP residual acceptance gate rejects negative observations and
  assert.equal(remainingMs({body:{data:{externalSession:{expiresAt:null}}}}),null)
  assert.equal(remainingMs({body:{data:{externalSession:{expiresAt:new Date(Date.now()+5000).toISOString()}}}})>=0,true)
 })
+
+test('actual unifiedLogoutThreeRP entry creates and closes observer and preserves login sentinel error',async()=>{
+ const {unifiedLogoutThreeRP}=await import('./runtime-env/tunnel-unified-logout.mjs')
+ const context=new EventEmitter()
+ const origins={idp:'https://idp.example.test',control:'https://control.example.test',a:'https://a.example.test',b:'https://b.example.test'}
+ const sentinel=Error('synthetic login sentinel')
+ let loginCalls=0,attached=0
+ const h={context,c:{issuer:'https://idp.example.test/realms/business',origins},async login(){loginCalls++;attached=context.listenerCount('request');assert.equal(attached,1,'observer attached before login');throw sentinel}}
+ await assert.rejects(()=>unifiedLogoutThreeRP(h),error=>{assert.equal(error,sentinel,'original login error preserved');return true})
+ assert.equal(loginCalls,1)
+ assert.equal(attached,1)
+ assert.equal(context.listenerCount('request'),0,'observer listener closed in finally')
+})

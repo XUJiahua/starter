@@ -173,7 +173,7 @@ async function openUnifiedLogout(page, key, expectedClientId, origins) {
 
 export async function unifiedLogoutThreeRP(h) {
   const origins = h.c.origins
-  const log = observe(h.context, h.c.issuer)
+  const log = createLogoutObserver(h.context, h.c.issuer, origins)
   const pages = {}
   try {
     await h.login()
