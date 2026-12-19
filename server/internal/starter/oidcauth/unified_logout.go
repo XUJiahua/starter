@@ -209,7 +209,7 @@ func (s *Service) CompleteUnifiedLogout(ctx context.Context, raw, state, stateCo
 		if upd.RowsAffected != 1 {
 			return ErrLogoutStateConsumed
 		}
-		del := tx.Where("auth_profile=? AND token_hash=? AND kind='oidc' AND account_id=? AND provider_id=? AND provider_auth_revision=?", s.profile, st.SessionHash, st.AccountID, st.ProviderID, st.ProviderAuthRevision).Delete(&identitystore.Session{})
+		del := tx.Where("auth_profile=? AND token_hash=? AND kind='oidc' AND account_id=? AND provider_id=? AND provider_auth_revision=? AND expires_at>? AND absolute_expires_at>?", s.profile, st.SessionHash, st.AccountID, st.ProviderID, st.ProviderAuthRevision, now, now).Delete(&identitystore.Session{})
 		if del.Error != nil {
 			return ErrUnavailable
 		}

@@ -256,6 +256,8 @@ func TestUnifiedLogoutHTTPRoutesClosedInputAndAtomicCallback(t *testing.T) {
 		{"callback-wrong-method", "POST", "/api/starter/auth/logout/callback?state=" + stateCookie.Value, bothCookies, 404},
 		{"callback-extra-query", "GET", "/api/starter/auth/logout/callback?state=" + stateCookie.Value + "&redirect_uri=https://evil.example", bothCookies, 302},
 		{"callback-duplicate-state", "GET", "/api/starter/auth/logout/callback?state=" + stateCookie.Value + "&state=" + stateCookie.Value, bothCookies, 302},
+		{"callback-malformed-extra-query", "GET", "/api/starter/auth/logout/callback?state=" + stateCookie.Value + "&bad=%zz", bothCookies, 302},
+		{"callback-malformed-extra-semicolon", "GET", "/api/starter/auth/logout/callback?state=" + stateCookie.Value + "&bad=1;evil=2", bothCookies, 302},
 		{"callback-missing-state", "GET", "/api/starter/auth/logout/callback", bothCookies, 302},
 		{"callback-oversize-state", "GET", "/api/starter/auth/logout/callback?state=" + strings.Repeat("a", 65), bothCookies, 302},
 		{"callback-duplicate-state-cookie", "GET", "/api/starter/auth/logout/callback?state=" + stateCookie.Value, bothCookies + "; " + statePair, 302},
@@ -279,6 +281,10 @@ func TestUnifiedLogoutHTTPRoutesClosedInputAndAtomicCallback(t *testing.T) {
 	var still identitystore.LogoutState
 	if err := f.db.Where("state_hash=?", passwordauth.Hash(stateCookie.Value)).Take(&still).Error; err != nil || still.CompletedAt != nil {
 		t.Fatalf("invalid callback consumed state: %+v %v", still, err)
+	}
+	var invalidAudits int64
+	if err := f.db.Table("starter_identity_audit_events").Where("action='session.logout'").Count(&invalidAudits).Error; err != nil || invalidAudits != 0 {
+		t.Fatalf("invalid callback wrote success audit: %d %v", invalidAudits, err)
 	}
 
 	// Valid callback atomically completes and uses exact fixed success URL.
@@ -396,5 +402,68 @@ func TestUnifiedLogoutHTTPRevokedSessionClearsStaleCookieWithoutSuccess(t *testi
 	replay := f.request("GET", "/api/starter/auth/logout/callback?state="+state, sessionCookie+"; "+stateCookie, "", "")
 	if replay.Code != 302 || replay.Header().Get("Location") != "https://starter.example/#/login?logout=failed" {
 		t.Fatalf("revoked-session replay: %d %s", replay.Code, replay.Header().Get("Location"))
+	}
+}
+
+func TestUnifiedLogoutHTTPExpiredBoundSessionIsSafeFailureAndClearsCookies(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		updates func(time.Time) map[string]any
+	}{
+		{"idle-expiry", func(now time.Time) map[string]any {
+			return map[string]any{"created_at": now.Add(-3 * time.Hour), "expires_at": now.Add(-time.Hour)}
+		}},
+		{"absolute-expiry", func(now time.Time) map[string]any {
+			return map[string]any{"created_at": now.Add(-4 * time.Hour), "expires_at": now.Add(-3 * time.Hour), "absolute_expires_at": now.Add(-2 * time.Hour)}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLogoutHTTPFixture(t)
+			token := f.login()
+			sessionCookie := identitystore.SecureCookiePrefix + identitystore.OIDCCookieName + "=" + token
+			started := f.request("POST", "/api/starter/auth/logout/unified", sessionCookie, "https://starter.example", "")
+			if started.Code != 200 {
+				t.Fatalf("start failed: %d %s", started.Code, started.Body.String())
+			}
+			var payload struct {
+				Data struct {
+					RedirectURL string `json:"redirectUrl"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal(started.Body.Bytes(), &payload); err != nil {
+				t.Fatal(err)
+			}
+			u, _ := url.Parse(payload.Data.RedirectURL)
+			state := u.Query().Get("state")
+			stateCookie := identitystore.SecureCookiePrefix + identitystore.OIDCLogoutStateCookieName + "=" + state
+			if err := f.db.Model(&identitystore.Session{}).Where("token_hash=?", passwordauth.Hash(token)).Updates(tc.updates(time.Now().UTC())).Error; err != nil {
+				t.Fatal(err)
+			}
+			got := f.request("GET", "/api/starter/auth/logout/callback?state="+state, sessionCookie+"; "+stateCookie, "", "")
+			if got.Code != 302 || got.Header().Get("Location") != "https://starter.example/#/login?logout=failed" {
+				t.Fatalf("expired-session callback: %d %s", got.Code, got.Header().Get("Location"))
+			}
+			cleared := map[string]bool{}
+			for _, c := range got.Result().Cookies() {
+				if c.Name == identitystore.SecureCookiePrefix+identitystore.OIDCCookieName || c.Name == identitystore.SecureCookiePrefix+identitystore.OIDCLogoutStateCookieName {
+					cleared[c.Name] = c.MaxAge < 0 || c.Expires.Before(time.Unix(1, 0).Add(time.Second))
+				}
+			}
+			if !cleared[identitystore.SecureCookiePrefix+identitystore.OIDCCookieName] || !cleared[identitystore.SecureCookiePrefix+identitystore.OIDCLogoutStateCookieName] {
+				t.Fatalf("expired-session callback did not safely clear session/logout cookies: %+v", got.Result().Cookies())
+			}
+			var st identitystore.LogoutState
+			if err := f.db.Where("state_hash=?", passwordauth.Hash(state)).Take(&st).Error; err != nil || st.CompletedAt == nil || st.Outcome == nil || *st.Outcome != "session-absent" || st.AuditEventID != nil {
+				t.Fatalf("expired-session state: %+v %v", st, err)
+			}
+			var audits int64
+			if err := f.db.Table("starter_identity_audit_events").Where("action='session.logout'").Count(&audits).Error; err != nil || audits != 0 {
+				t.Fatalf("expired-session callback wrote success audit: %d %v", audits, err)
+			}
+			var sessions int64
+			if err := f.db.Model(&identitystore.Session{}).Where("token_hash=?", passwordauth.Hash(token)).Count(&sessions).Error; err != nil || sessions != 1 {
+				t.Fatalf("expired-session callback deleted expired bound row: %d %v", sessions, err)
+			}
+		})
 	}
 }

@@ -5,10 +5,15 @@ import {realmOperator} from './tunnel-keycloak-actions.mjs'
 import {acceptJITPersona} from './tunnel-personas.mjs'
 import {waitForTunnelControlCallback} from './tunnel-login.mjs'
 import {humanRequest} from './tunnel-local.mjs'
+import {operatorRPRequest} from './tunnel-rp-operator.mjs'
 
 const projects = '/api/starter/tenants/alpha/projects'
 
-function observe(context, issuer) {
+export function createLogoutObserver(context, issuer, origins = {}) {
+  const issuerOrigin = new URL(issuer).origin
+  const originKeys = Object.fromEntries(Object.entries(origins).map(([key, value]) => [key, new URL(value).origin]))
+  const expectedCallbacks = new Set(Object.entries(originKeys).filter(([key]) => key !== 'idp').map(([, origin]) => origin + '/api/starter/auth/logout/callback'))
+  const originKey = origin => Object.entries(originKeys).find(([, value]) => value === origin)?.[0] || 'other'
   let passwordPosts = 0, otpPosts = 0
   const logoutNavigations = [], callbacks = []
   function listener(r) {
@@ -18,16 +23,46 @@ function observe(context, issuer) {
       if (form.has('password')) passwordPosts++
       if (form.has('otp')) otpPosts++
     }
-    if (r.isNavigationRequest() && u.origin === new URL(issuer).origin && u.pathname.endsWith('/protocol/openid-connect/logout')) {
-      logoutNavigations.push({ url: u.href, params: Object.fromEntries(u.searchParams.entries()) })
+    if (r.isNavigationRequest() && u.origin === issuerOrigin && u.pathname.endsWith('/protocol/openid-connect/logout')) {
+      const q = u.searchParams
+      logoutNavigations.push({
+        origin: originKey(u.origin),
+        path: 'protocol/openid-connect/logout',
+        hasClientId: q.has('client_id'),
+        hasState: q.has('state'),
+        stateLength: (q.get('state') || '').length,
+        hasIdTokenHint: q.has('id_token_hint'),
+        hasPostLogoutRedirectUri: q.has('post_logout_redirect_uri'),
+        postLogoutRedirectUriMatches: expectedCallbacks.has(q.get('post_logout_redirect_uri') || ''),
+        queryParamCount: [...q.keys()].length,
+        unknownParamCount: [...q.keys()].filter(k => !['client_id', 'post_logout_redirect_uri', 'state'].includes(k)).length
+      })
     }
     if (r.isNavigationRequest() && u.pathname === '/api/starter/auth/logout/callback') {
-      callbacks.push({ origin: u.origin, state: u.searchParams.get('state') || '', query: [...u.searchParams.keys()] })
+      const q = u.searchParams
+      const unknown = [...q.keys()].filter(k => k !== 'state')
+      callbacks.push({
+        origin: originKey(u.origin),
+        path: 'logout-callback',
+        hasState: q.has('state'),
+        stateLength: (q.get('state') || '').length,
+        hasIdTokenHint: q.has('id_token_hint'),
+        queryKeys: [...q.keys()].filter(k => k === 'state'),
+        queryParamCount: [...q.keys()].length,
+        unknownQueryCount: unknown.length
+      })
     }
   }
   context.on('request', listener)
   return {
-    summary() { return { passwordPosts, otpPosts, logoutNavigations: logoutNavigations.map(v => ({ host: new URL(v.url).host, path: new URL(v.url).pathname, clientId: v.params.client_id || null, hasState: Boolean(v.params.state), hasIdTokenHint: Object.hasOwn(v.params, 'id_token_hint'), postLogoutRedirectUri: v.params.post_logout_redirect_uri || null, unknownParams: Object.keys(v.params).filter(k => !['client_id', 'post_logout_redirect_uri', 'state'].includes(k)) })), callbacks } },
+    summary() {
+      return {
+        passwordPosts,
+        otpPosts,
+        logoutNavigations: logoutNavigations.map(v => ({ ...v })),
+        callbacks: callbacks.map(v => ({ ...v, queryKeys: [...v.queryKeys] }))
+      }
+    },
     close() { context.off('request', listener) }
   }
 }
@@ -66,8 +101,12 @@ async function openUnifiedLogout(page, key, expectedClientId, origins) {
   await page.locator('.account-trigger').click()
   const unified = page.getByRole('button', { name: '统一退出（退出身份提供方）', exact: true })
   await unified.waitFor()
-  await unified.click()
-  await page.waitForURL(u => u.origin === new URL(origins.idp).origin && u.pathname.endsWith('/protocol/openid-connect/logout'))
+  try { await unified.click() } catch { throw new Error('unified logout initiation did not navigate') }
+  try {
+    await page.waitForURL(u => u.origin === new URL(origins.idp).origin && u.pathname.endsWith('/protocol/openid-connect/logout'))
+  } catch {
+    throw new Error('unified logout did not reach native IdP confirmation')
+  }
   const url = new URL(page.url())
   const q = url.searchParams
   assert.equal(q.get('client_id'), expectedClientId)
@@ -78,7 +117,7 @@ async function openUnifiedLogout(page, key, expectedClientId, origins) {
   // The OP must serve its native logout confirmation page, not a Starter relay.
   const confirm = page.locator('form[action*="logout-confirm"] button[type="submit"], #kc-logout, form[action*="/logout"] button[type="submit"]').first()
   await confirm.waitFor()
-  return { url: url.href, state: q.get('state') }
+  return { state: q.get('state') }
 }
 
 export async function unifiedLogoutThreeRP(h) {
@@ -121,7 +160,7 @@ export async function unifiedLogoutThreeRP(h) {
     // Restart unified logout: new state supersedes old; confirm native KC logout.
     await h.checkpoint('unified-logout-start-confirm')
     const second = await openUnifiedLogout(pages.a, 'a', h.c.clients.a.clientId, origins)
-    assert.notEqual(first.state, second.state)
+    assert.equal(first.state === second.state, false, 'reinitiated logout state differs')
     await pages.a.locator('form[action*="logout-confirm"] button[type="submit"], #kc-logout, form[action*="/logout"] button[type="submit"]').first().click()
     await h.checkpoint('unified-logout-return')
     let step
@@ -135,18 +174,21 @@ export async function unifiedLogoutThreeRP(h) {
         return false
       }, null, { timeout: 30000 })
     } catch (error) {
-      const u = new URL(pages.a.url())
-      throw new Error('unified logout did not return: origin=' + u.origin + ' path=' + u.pathname + ' queryKeys=' + [...u.searchParams.keys()].join(',') + ' hash=' + u.hash + ' callbacks=' + JSON.stringify(log.summary().callbacks))
+      throw new Error('unified logout did not return; callbacks=' + JSON.stringify(log.summary().callbacks))
     }
     const state = await step.jsonValue()
     if (state === 'continue') {
       // Keycloak's native post-logout info page may require its explicit continue link.
       for (const p of [pages.a]) await p.locator('a[href*="/api/starter/auth/logout/callback"]').first().click()
-      await pages.a.waitForURL(u => u.origin === new URL(origins.a).origin && u.hash.startsWith('#/login') && (u.hash.includes('loggedOut=1') || u.hash.includes('logout=failed')), { timeout: 30000 })
+      try {
+        await pages.a.waitForURL(u => u.origin === new URL(origins.a).origin && u.hash.startsWith('#/login') && (u.hash.includes('loggedOut=1') || u.hash.includes('logout=failed')), { timeout: 30000 })
+      } catch {
+        throw new Error('unified logout callback did not return fixed login route')
+      }
     }
     const finalUrl = new URL(pages.a.url())
     if (!finalUrl.hash.includes('loggedOut=1')) {
-      throw new Error('unified logout returned failure: hash=' + finalUrl.hash + ' callbacks=' + JSON.stringify(log.summary().callbacks))
+      throw new Error('unified logout returned failure; callbacks=' + JSON.stringify(log.summary().callbacks))
     }
     // The fixed callback 302 landed at /#/login?loggedOut=1. When the RP is
     // reachable directly, the SPA renders the fixed unified-logout notice; when
@@ -165,31 +207,50 @@ export async function unifiedLogoutThreeRP(h) {
         return false
       }, null, { timeout: 10000 })
     } catch (error) {
-      const body = await pages.a.locator('body').innerText().catch(() => '')
-      throw new Error('unified logout landing unrecognized: url=' + pages.a.url() + ' body=' + JSON.stringify(body.slice(0, 300)))
+      throw new Error('unified logout landing unrecognized; callbacks=' + JSON.stringify(log.summary().callbacks))
     }
     const returnKind = await returnLanding.jsonValue()
     if (returnKind === 'app-login-notice') {
       const notice = await pages.a.locator('main p[role="status"]').allTextContents()
       assert.ok(notice.some(text => text.includes('统一退出') || text.includes('本地会话')), 'fixed unified logout return notice')
     }
-    assert.equal((await humanRequest(pages.a, '/api/starter/me')).status, 401)
+    const aAfter = await humanRequest(pages.a, '/api/starter/me')
+    assert.equal(aAfter.status, 401)
     const sessionsAfter = await request(subjectPath + '/sessions')
     assert.equal(sessionsAfter.status, 200)
     assert.equal(sessionsAfter.body.length, 0, 'Keycloak user sessions after unified logout')
 
-    // Other RP existing sessions: record actual next-request result/remaining
-    // validity (no backchannel push exists; local logout is a separate action).
-    const bAfter = await humanRequest(pages.b, '/api/starter/me')
+    // Residual observation before h.login clears cookies. The edge B request
+    // through the control gateway can be rejected before B RP; record that
+    // separately from the direct owned-RP TLS request (CA/SNI/Host/real service)
+    // and from the console RP direct request. Raw B cookie stays in memory only.
+    const bGatewayAfter = await humanRequest(pages.b, '/api/starter/me')
     const controlAfter = await humanRequest(h.page, '/api/starter/me')
-    const residual = {
-      b: { status: bAfter.status, remainingMs: bAfter.status === 200 ? remainingMs(bAfter) : 0 },
-      control: { status: controlAfter.status, remainingMs: controlAfter.status === 200 ? remainingMs(controlAfter) : 0 }
+    const bCookies = await h.context.cookies(origins.b)
+    const bSession = bCookies.find(cookie => cookie.name === '__Host-starter_oidc')
+    let bDirect
+    if (!bSession) {
+      bDirect = { reachedRp: false, status: null, remainingMs: null, error: 'rp-cookie-absent' }
+    } else {
+      const direct = await operatorRPRequest(h.resources, { key: 'b', path: '/api/starter/me', cookie: '__Host-starter_oidc=' + bSession.value, origins })
+      const directRemaining = direct.reachedRp && direct.status === 200 ? remainingMs({ body: direct.body }) : null
+      bDirect = {
+        reachedRp: direct.reachedRp,
+        status: direct.reachedRp ? direct.status : null,
+        remainingMs: directRemaining,
+        error: direct.reachedRp ? (direct.status === 200 ? null : direct.status === 401 ? 'rp-unauthenticated' : 'rp-unexpected-status') : (direct.error || 'rp-unobserved'),
+        ...(direct.reachedRp && direct.status === 200 ? { unifiedLogoutAvailable: Boolean(direct.body?.data?.externalSession?.unifiedLogoutAvailable) } : {})
+      }
     }
-    assert.ok([401, 200].includes(bAfter.status) && [401, 200].includes(controlAfter.status))
-    // Explicit local logout of any still-live other RP sessions is a separate action.
-    if (bAfter.status === 200) assert.equal((await humanRequest(pages.b, '/api/starter/auth/logout', 'POST')).status, 200)
-    if (controlAfter.status === 200) assert.equal((await humanRequest(h.page, '/api/starter/auth/logout', 'POST')).status, 200)
+    const gatewayRejected = body => body.status === 401 && typeof body.body?.text === 'string' && body.body.text.includes('sign in through the control console')
+    const residual = {
+      aGateway: { requestPath: 'control-gateway', reachedRp: false, gatewayRejected: gatewayRejected(aAfter), status: aAfter.status, remainingMs: null, error: aAfter.status === 200 ? 'gateway-forwarded' : 'gateway-rejected' },
+      bGateway: { requestPath: 'control-gateway', reachedRp: false, gatewayRejected: gatewayRejected(bGatewayAfter), status: bGatewayAfter.status, remainingMs: null, error: bGatewayAfter.status === 200 ? 'gateway-forwarded' : 'gateway-rejected' },
+      bDirect: { requestPath: 'owned-rp-direct-tls-ca-sni-host', ...bDirect },
+      control: { requestPath: 'console-rp-direct', reachedRp: [200, 401].includes(controlAfter.status), status: controlAfter.status, remainingMs: controlAfter.status === 200 ? remainingMs(controlAfter) : null, error: controlAfter.status === 200 ? null : 'rp-unauthenticated' },
+      residualUnobserved: bDirect.reachedRp !== true
+    }
+    assert.ok([401, 200].includes(aAfter.status) && [401, 200].includes(bGatewayAfter.status) && [401, 200].includes(controlAfter.status))
 
     // Re-entry requires fresh native Keycloak authentication for all three RPs.
     // Edge origins are reached through the control gateway, so obtain fresh
@@ -211,14 +272,15 @@ export async function unifiedLogoutThreeRP(h) {
     }
     const observer = log.summary()
     assert.ok(observer.logoutNavigations.length >= 2)
-    assert.ok(observer.logoutNavigations.every(v => v.unknownParams.length === 0 && !v.hasIdTokenHint && v.hasState))
-    assert.ok(observer.callbacks.length >= 1 && observer.callbacks.every(v => v.query.length === 1 && v.query[0] === 'state'))
+    assert.ok(observer.logoutNavigations.every(v => v.unknownParamCount === 0 && !v.hasIdTokenHint && v.hasState && v.hasClientId && v.postLogoutRedirectUriMatches))
+    assert.ok(observer.callbacks.length >= 1 && observer.callbacks.every(v => v.hasState && v.stateLength === 43 && v.queryKeys.length === 1 && v.queryKeys[0] === 'state' && v.unknownQueryCount === 0))
     assert.ok(observer.passwordPosts >= 2)
     h.steps.push({
-      step: 'three-RP RP-initiated unified logout: native KC confirm, abandoned start keeps local session, reinitiated old state superseded, KC user sessions 0, other RP residual validity observed, fresh native control auth then realm SSO A/B and permissions preserved',
+      step: 'three-RP RP-initiated unified logout: native KC confirm, abandoned start keeps local session, reinitiated old state superseded, KC user sessions 0, other RP residual observed directly/gateway-separately or marked unobserved, fresh native control auth then realm SSO A/B and permissions preserved',
       passed: true,
       beforeRemainingMs: beforeRemaining,
       afterNextRequest: residual,
+      residualUnobserved: residual.residualUnobserved,
       keycloakSessionsBefore: sessionsBefore.body.length,
       keycloakSessionsAfter: sessionsAfter.body.length,
       unifiedLogoutReturnLanding: returnKind,

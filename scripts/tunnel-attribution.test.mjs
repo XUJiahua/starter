@@ -577,3 +577,64 @@ test('gateway projection refuses excess input and output without reporting a par
  await write(Array.from({length:33},()=>({...event,request_id:uuid()})))
  assert.deepEqual(await project(),{status:'unavailable',reason:'limit'})
 })
+
+test('unified logout observer projects fixed fields and never publishes raw state or URL canaries',async t=>{
+ const {createLogoutObserver}=await import('./runtime-env/tunnel-unified-logout.mjs')
+ const root=await fs.mkdtemp(join(tmpdir(),'starter-unified-logout-canary-'));t.after(()=>fs.rm(root,{recursive:true,force:true}))
+ const origins={control:'https://control.canary.test:8443',a:'https://a.canary.test:8443',b:'https://b.canary.test:8443',idp:'https://idp.canary.test:8443'}
+ const issuer=origins.idp+'/realms/canary'
+ const canaryState='CANARY_RAW_STATE_ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+ const canaryNonce='CANARY_NONCE_PRIVATE_VALUE_123456789'
+ assert.equal(canaryState.length,43,'synthetic canary state length')
+ const context=new EventEmitter()
+ const observer=createLogoutObserver(context,issuer,origins)
+ const request=({method='GET',url,postData,isNavigationRequest=true})=>({method:()=>method,url:()=>url,postData:()=>postData,isNavigationRequest:()=>isNavigationRequest})
+ context.emit('request',request({method:'POST',url:issuer+'/login-actions/authenticate?execution=1',postData:'password=synthetic-password'}))
+ context.emit('request',request({url:issuer+'/protocol/openid-connect/logout?client_id=starter-tunnel-a&post_logout_redirect_uri='+encodeURIComponent(origins.a+'/api/starter/auth/logout/callback')+'&state='+canaryState+'&nonce='+canaryNonce}))
+ context.emit('request',request({url:origins.a+'/api/starter/auth/logout/callback?state='+canaryState}))
+ context.emit('request',request({url:origins.a+'/api/starter/auth/logout/callback?state='+canaryState+'&nonce='+canaryNonce}))
+ const summary=observer.summary()
+ observer.close()
+ assert.equal(summary.passwordPosts,1)
+ assert.equal(summary.logoutNavigations.length,1)
+ assert.equal(summary.logoutNavigations[0].origin,'idp')
+ assert.equal(summary.logoutNavigations[0].path,'protocol/openid-connect/logout')
+ assert.equal(summary.logoutNavigations[0].hasClientId,true)
+ assert.equal(summary.logoutNavigations[0].hasState,true)
+ assert.equal(summary.logoutNavigations[0].stateLength,43)
+ assert.equal(summary.logoutNavigations[0].hasIdTokenHint,false)
+ assert.equal(summary.logoutNavigations[0].postLogoutRedirectUriMatches,true)
+ assert.equal(summary.logoutNavigations[0].unknownParamCount,1)
+ assert.equal(summary.callbacks.length,2)
+ for(const callback of summary.callbacks){
+  assert.equal(callback.origin,'a');assert.equal(callback.path,'logout-callback');assert.equal(callback.hasState,true);assert.equal(callback.stateLength,43);assert.equal(callback.queryKeys.length,1);assert.equal(callback.queryKeys[0],'state')
+ }
+ assert.equal(summary.callbacks[0].unknownQueryCount,0);assert.equal(summary.callbacks[1].unknownQueryCount,1)
+ const serialized=JSON.stringify(summary)
+ assert.equal(serialized.includes(canaryState),false);assert.equal(serialized.includes(canaryNonce),false);assert.equal(serialized.includes('synthetic-password'),false)
+ const successError='unified logout failed '+JSON.stringify(summary.callbacks)
+ assert.equal(successError.includes(canaryState),false);assert.equal(successError.includes(canaryNonce),false)
+ const safe=finiteBrowserError(Error('page.waitForURL: https://edge-a.tunnel.test:8443/#/login?state='+canaryState+'&nonce='+canaryNonce))
+ assert.doesNotMatch(JSON.stringify(safe),new RegExp(canaryState+'|'+canaryNonce))
+ for(const fault of ['success','failure']){
+  const evidence=join(root,fault);await fs.mkdir(evidence,{mode:0o700})
+  const h=Object.assign(new TunnelBrowser(),{evidence,caseKey:'unified-logout',c:{authentication:'oidc'},d:{tunnel:{containers:[]},source:{commit:'05a80f9a',sourceHash:'canaryhash',dirty:false},build:{buildId:'canary',artifactSHA256:'canary'},instanceId:'canary',dataset:{datasetId:'canary'}},steps:[{step:'synthetic canary',passed:true,log:summary}],events:[],attribution:[],coldObservations:[],privateFailures:[]})
+  h.close=async()=>{}
+  if(fault==='success')await h.runReportedCase(async()=>{})
+  else await assert.rejects(h.runReportedCase(async()=>{throw new Error('unified logout returned failure; callbacks='+JSON.stringify(summary.callbacks))}),/unified logout returned failure/)
+  for(const name of ['tunnel-browser.json','tunnel-browser-private-errors.json']){
+   const raw=await fs.readFile(join(evidence,name),'utf8')
+   assert.equal(raw.includes(canaryState),false,name);assert.equal(raw.includes(canaryNonce),false,name);assert.equal(raw.includes('synthetic-password'),false,name)
+   assert.equal(raw.includes('state='+canaryState),false,name)
+  }
+  const ordinary=JSON.parse(await fs.readFile(join(evidence,'tunnel-browser.json'),'utf8'))
+  assert.equal(ordinary.status,fault==='success'?'passed':'failed')
+  assert.equal(JSON.stringify(ordinary.steps).includes(canaryState),false)
+ }
+ const {operatorRPRequest}=await import('./runtime-env/tunnel-rp-operator.mjs')
+ const rejected=await operatorRPRequest({d:{tunnel:{containers:[],networks:[]}}},{key:'b',path:'/api/starter/me',cookie:'__Host-starter_oidc='+canaryState,origins})
+ assert.equal(rejected.reachedRp,false);assert.equal(JSON.stringify(rejected).includes(canaryState),false)
+ const unreviewed=await operatorRPRequest({d:{tunnel:{containers:[],networks:[]}}},{key:'b',path:'/other',cookie:'__Host-starter_oidc='+canaryState,origins})
+ assert.equal(unreviewed.reachedRp,false)
+ assert.equal(JSON.stringify(unreviewed).includes(canaryState),false)
+})

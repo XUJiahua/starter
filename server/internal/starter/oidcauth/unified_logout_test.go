@@ -373,3 +373,52 @@ func TestUnifiedLogoutResetClearsStatesAndOldMaterialCannotComplete(t *testing.T
 	}
 	_ = f.row(fresh.Token)
 }
+
+func TestUnifiedLogoutExpiredBoundSessionIsSafeSessionAbsent(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		updates func(time.Time) map[string]any
+	}{
+		{"idle-expiry", func(now time.Time) map[string]any {
+			return map[string]any{"created_at": now.Add(-3 * time.Hour), "expires_at": now.Add(-time.Hour)}
+		}},
+		{"absolute-expiry", func(now time.Time) map[string]any {
+			return map[string]any{"created_at": now.Add(-4 * time.Hour), "expires_at": now.Add(-3 * time.Hour), "absolute_expires_at": now.Add(-2 * time.Hour)}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := setup(t, false)
+			first := f.login(0)
+			other := f.login(0)
+			if first.Token == other.Token {
+				t.Fatal("fixture did not create distinct sessions")
+			}
+			target, e := f.auth.BeginUnifiedLogout(context.Background(), first.Token)
+			must(t, e)
+			now := identitystore.Now()
+			if e := f.db.Model(&identitystore.Session{}).Where("token_hash=?", passwordauth.Hash(first.Token)).Updates(tc.updates(now)).Error; e != nil {
+				t.Fatal(e)
+			}
+			beforeAudits := int64(0)
+			must(t, f.db.Table("starter_identity_audit_events").Where("action='session.logout'").Count(&beforeAudits).Error)
+			if e := f.auth.CompleteUnifiedLogout(context.Background(), first.Token, target.State, target.State); !errors.Is(e, ErrLogoutSessionAbsent) {
+				t.Fatalf("expired bound session did not map to safe session-absent: %v", e)
+			}
+			var st identitystore.LogoutState
+			must(t, f.db.Where("state_hash=?", passwordauth.Hash(target.State)).Take(&st).Error)
+			if st.CompletedAt == nil || st.Outcome == nil || *st.Outcome != "session-absent" || st.AuditEventID != nil {
+				t.Fatalf("expired bound session state: %+v", st)
+			}
+			var afterAudits, firstRows, otherRows int64
+			must(t, f.db.Table("starter_identity_audit_events").Where("action='session.logout'").Count(&afterAudits).Error)
+			must(t, f.db.Model(&identitystore.Session{}).Where("token_hash=?", passwordauth.Hash(first.Token)).Count(&firstRows).Error)
+			must(t, f.db.Model(&identitystore.Session{}).Where("token_hash=?", passwordauth.Hash(other.Token)).Count(&otherRows).Error)
+			if afterAudits != beforeAudits || firstRows != 1 || otherRows != 1 {
+				t.Fatalf("expired session mutation: audits %d->%d firstRows=%d otherRows=%d", beforeAudits, afterAudits, firstRows, otherRows)
+			}
+			if e := f.auth.CompleteUnifiedLogout(context.Background(), first.Token, target.State, target.State); !errors.Is(e, ErrLogoutStateConsumed) {
+				t.Fatalf("consumed expired-session state replay accepted: %v", e)
+			}
+		})
+	}
+}

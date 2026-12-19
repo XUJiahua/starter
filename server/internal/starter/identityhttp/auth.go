@@ -385,8 +385,8 @@ func (a *Auth) Register(root *gin.RouterGroup) {
 			failed()
 			return
 		}
-		query := c.Request.URL.Query()
-		if len(query) != 1 || len(query["state"]) != 1 {
+		query, err := url.ParseQuery(c.Request.URL.RawQuery)
+		if err != nil || len(query) != 1 || len(query["state"]) != 1 {
 			failed()
 			return
 		}
