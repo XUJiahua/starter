@@ -22,13 +22,14 @@ export const retirementPath = d => join(d.root, 'private/tunnel/retirement.json'
 
 export function retirementSummary(journal) {
   const state = journal.state === 'completed' ? 'retired-stopped' : journal.state === 'blocked' ? 'retirement-blocked' : 'retiring'
+  const nextAction = state === 'retired-stopped' ? 'retained retired-stopped; no normal lifecycle actions through retire-stop'
+    : state === 'retirement-blocked' ? 'review retirement blocked journal; no automatic retry'
+    : `retire-stop --instance ${journal.instanceId} --allocation ${journal.allocationId} --operation ${journal.operationId}`
   return {
-    format: retirementFormat, operationId: journal.operationId, state,
+    format: retirementFormat, operationId: journal.operationId, state, phase: journal.state,
     source: journal.source, buildId: journal.buildId,
     realmProof: 'not-observed', postStopLogicalRestoreVerified: false,
-    nextAction: state === 'retired-stopped' ? 'retain-data-only; no normal recover/destroy through this action'
-      : state === 'retirement-blocked' ? 'review exact finite failure; no automatic retry'
-      : `explicit same-operation resume required: retire-stop --operation ${journal.operationId}`,
+    nextAction,
     progress: journal.progress || {},
     pending: journal.pending || null
   }
@@ -210,6 +211,42 @@ function containerLabels(actual) {
   return { task: labels.task, purpose: labels.purpose, 'starter.manager': labels['starter.manager'], 'starter.allocation': labels['starter.allocation'], 'starter.instance': labels['starter.instance'] }
 }
 
+function stopSignalRecipe(actual) {
+  const raw = actual?.Config?.StopSignal
+  if (raw === undefined || raw === null || raw === '') return { raw: '', effective: 'SIGTERM', explicit: false }
+  if (typeof raw !== 'string' || raw.length > 64 || /\s/.test(raw)) fail('actual StopSignal recipe invalid')
+  return { raw, effective: raw, explicit: true }
+}
+
+function storedStopSignal(entry) {
+  if (entry.stopSignalRecipe) return entry.stopSignalRecipe
+  const raw = typeof entry.stopSignalRaw === 'string' ? entry.stopSignalRaw : ''
+  const effective = typeof entry.stopSignal === 'string' && entry.stopSignal ? entry.stopSignal : raw || 'SIGTERM'
+  const explicit = typeof entry.stopSignalExplicit === 'boolean' ? entry.stopSignalExplicit : Boolean(raw)
+  return { raw, effective, explicit }
+}
+
+function verifyEndpointIdentity(entry, ref, actual, endpoints) {
+  const expected = entry.endpoints || []
+  const current = Array.isArray(endpoints) ? endpoints : []
+  if (current.length !== expected.length || current.length !== (ref.expectedNetworks || []).length) fail('owned component endpoints changed')
+  const expectedIds = expected.map(item => item.networkId)
+  if (new Set(expectedIds).size !== expectedIds.length || expectedIds.some(id => !(ref.expectedNetworks || []).includes(id))) fail('owned component endpoints changed')
+  for (const item of expected) {
+    const found = current.find(value => value.networkId === item.networkId)
+    if (!found || found.ipv6 !== null || item.ipv6 !== null) fail('owned component endpoints changed')
+    if (ref.networkAddresses?.[item.networkId] !== item.ipv4) fail('owned component fixed endpoint changed')
+    if (actual.State?.Running) {
+      if (found.ipv4 !== item.ipv4) fail('owned component endpoints changed')
+    } else {
+      const configured = actual.NetworkSettings?.Networks?.[item.networkId]?.IPAMConfig?.IPv4Address
+      if (configured !== item.ipv4) fail('owned component fixed endpoint changed')
+      if (found.ipv4 !== '' && found.ipv4 !== item.ipv4) fail('owned component endpoints changed')
+    }
+  }
+  if (current.some(item => !expectedIds.includes(item.networkId))) fail('owned component endpoints changed')
+}
+
 function refSnapshot(ref) {
   return {
     key: ref.key, id: ref.id, name: ref.name, task: ref.task, managerId: ref.managerId, allocationId: ref.allocationId,
@@ -237,7 +274,7 @@ async function verifyInspectContainer(resources, d, entry, materials, { allowSto
   if (!actual) fail('owned component container missing; fail closed')
   if (actual.Id !== entry.containerId) fail('owned component full ID changed')
   if (!exact(containerLabels(actual), entry.labels)) fail('owned component labels changed')
-  if (actual.Config?.StopSignal !== entry.stopSignalRaw || actual.Image !== entry.image || actual.Config?.Image !== entry.configImage) fail('owned component StopSignal/image changed')
+  if (!exact(stopSignalRecipe(actual), storedStopSignal(entry)) || actual.Image !== entry.image || actual.Config?.Image !== entry.configImage) fail('owned component StopSignal/image changed')
   if (!actual.State || actual.State.StartedAt !== entry.startedAt) fail('owned component start identity changed')
   if (!actual.State.Running) {
     if (!allowStopped) fail('retained component not running')
@@ -248,7 +285,7 @@ async function verifyInspectContainer(resources, d, entry, materials, { allowSto
     if (!exact(identity, entry.identity)) fail('running owned component live identity changed')
   }
   const endpoints = await resources.endpoints(ref, { allowStopped: true })
-  if (!exact(endpoints, entry.endpoints)) fail('owned component endpoints changed')
+  verifyEndpointIdentity(entry, ref, actual, endpoints)
   await materials.boundary.retained(entry.key, actual, entry.preflight)
   return { ref, actual }
 }
@@ -312,16 +349,15 @@ async function validateRetirement(d, journal, deps, { initial }) {
     } else {
       actual = await resources.inspectContainer(ref)
       if (!actual || !actual.State?.Running) fail('retained component not running at initial preflight')
-      const endpoints = await resources.endpoints(ref, { allowStopped: false })
+      const endpoints = (await resources.endpoints(ref, { allowStopped: false })).map(value => clone(value)).sort((a, b) => a.networkId.localeCompare(b.networkId))
       const identityPhase = ref.key === 'browser' ? 'ready' : 'started'
       const identity = await resources.identity(ref, identityPhase, { record: false })
       await materials.boundary.retained(ref.key, actual, proofs[ref.key])
-      const stopSignalRaw = actual.Config?.StopSignal ?? ''
-      if (typeof stopSignalRaw !== 'string' || stopSignalRaw.length > 64 || /\s/.test(stopSignalRaw)) fail('actual StopSignal recipe invalid')
+      const signal = stopSignalRecipe(actual)
       entry = {
         key: ref.key, containerId: actual.Id, ref: refSnapshot(ref), labels: containerLabels(actual),
         startedAt: actual.State.StartedAt, pid: actual.State.Pid,
-        stopSignalRaw, stopSignal: stopSignalRaw || 'SIGTERM',
+        stopSignalRaw: signal.raw, stopSignal: signal.effective, stopSignalExplicit: signal.explicit, stopSignalRecipe: signal,
         image: actual.Image, configImage: actual.Config?.Image,
         identityPhase, identity, endpoints, preflight: clone(proofs[ref.key])
       }
@@ -345,7 +381,7 @@ async function validateRetirement(d, journal, deps, { initial }) {
 }
 
 function pendingResult(journal) {
-  return { format: retirementFormat, status: 'retirement-pending', operationId: journal.operationId, state: 'retiring', nextAction: `explicit same-operation resume required: retire-stop --operation ${journal.operationId}`, pending: clone(journal.pending) }
+  return { format: retirementFormat, status: 'retirement-pending', operationId: journal.operationId, state: 'retiring', nextAction: retirementSummary(journal).nextAction, pending: clone(journal.pending) }
 }
 
 function completedResult(journal) {
@@ -353,7 +389,7 @@ function completedResult(journal) {
     format: retirementFormat, status: 'retired-stopped', operationId: journal.operationId, state: 'retired-stopped',
     source: journal.source, buildId: journal.buildId, exactContainerIds: journal.containers.map(entry => entry.containerId),
     realmProof: 'not-observed', postStopLogicalRestoreVerified: false,
-    nextAction: 'retain exact data/materials; normal recover/destroy through this action unsupported'
+    nextAction: 'retained retired-stopped; no normal lifecycle actions through retire-stop'
   }
 }
 
@@ -491,8 +527,7 @@ export async function stopContainerWithoutEscalation(resources, ref, { waitMs = 
   const before = await resources.inspectContainer(ref, { allowAbsent: true })
   if (!before) fail('owned component container missing before stop')
   if (!before.State?.Running) return { status: 'stopped', alreadyStopped: true, cancelled: false, signalsSent: [] }
-  const rawSignal = before.Config?.StopSignal ?? ''
-  if (typeof rawSignal !== 'string' || rawSignal.length > 64 || /\s/.test(rawSignal)) fail('actual StopSignal recipe invalid')
+  const signal = stopSignalRecipe(before)
   if (!Number.isSafeInteger(waitMs) || waitMs < 1 || waitMs > 300000 || !Number.isSafeInteger(cancelGraceMs) || cancelGraceMs < 1 || cancelGraceMs > 5000) fail('retirement stop wait bounds invalid')
   let child
   try {

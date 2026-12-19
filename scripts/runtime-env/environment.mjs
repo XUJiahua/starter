@@ -292,9 +292,13 @@ export class Environment {
  async tunnelStatus(d){
   const journal=await readRetirementJournal(d,{optional:true})
   if(journal){
-   d.observedState=retirementSummary(journal).state
+   const summary=retirementSummary(journal)
+   // Read-only journal projection for status/routes consumers; never save the
+   // descriptor and never fabricate process/static/smoke proof from stale state.
+   d.state=summary.state
+   d.observedState=summary.state
    d.readiness={...d.readiness,local:'not-ready'}
-   d.tunnel={...d.tunnel,retirement:retirementSummary(journal),readiness:{...d.tunnel.readiness,url:'configured',processes:journal.state==='completed'?'stopped':'stopping',static:'not-checked',smoke:'not-run'}}
+   d.tunnel={...d.tunnel,retirement:summary,readiness:{...d.tunnel.readiness,url:'configured',processes:journal.state==='completed'?'stopped':journal.state==='blocked'?'blocked':'stopping',static:'not-checked',smoke:'not-run'}}
    return d
   }
   if(['retiring','retirement-blocked','retired-stopped'].includes(d.state)||d.tunnel?.retirement){d.observedState='blocked';d.observedError='retirement-journal-missing';d.readiness.local='failed';return d}

@@ -169,4 +169,7 @@ mutator、slot 复用与 build GC。部分停止/重复 resume 对账已停止�
 或 journal 写入失败不会被当成成功。旧 `oldaf37` 类 role-specific helper 仅接受原 source manifest/
 原 material receipt/原 preflight/staged recipe 的严格 path/owner/bytes/mode 绑定（原始 source mode 或
 公开 staged 0644），任何缺失/漂移/挂载替换均拒绝。退役后 allocation 仍占用原 slot 并保留数据；正常接口
-的后续恢复不支持，新 allocation 不得复用旧 slot 或收养旧数据。
+的后续恢复不支持，新 allocation 不得复用旧 slot 或收养旧数据。`status|routes` 对存在 journal 的
+allocation 只读投影 journal 的顶层 state/status/readiness/nextAction/operation（不写 descriptor、不
+伪造 readiness/smoke 证明）：未完成时给出可直接执行的同 instance/allocation/operation 显式 resume
+命令，完成时给出 retained `retired-stopped` 状态，不回退到旧 `ready`/smoke 建议。

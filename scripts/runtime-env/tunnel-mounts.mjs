@@ -122,6 +122,7 @@ export class TunnelMounts {
    if(!blocks?.length||blocks.join('').replace(/\s/g,'')!==text.replace(/\s/g,''))fail('public trust contains non-certificate material')
    for(const block of blocks){const cert=new X509Certificate(block);if(cert.ca===id.startsWith('leaf:'))fail('wrong certificate class')}
   }
+  let historicalMaterial=null
   if(kind==='source'){
    if(options.historicalSource){
     const receipt=options.materialReceipt
@@ -129,13 +130,15 @@ export class TunnelMounts {
     const expected=(options.sourceFiles||[]).find(file=>file.path===sourceMaterialSpec(id).path)
     if(!expected||receipt.sha256!==expected.sha256||receipt.bytes!==expected.size||receipt.mode!==expected.mode)fail('historical source material receipt does not match original manifest')
     const checked=await verifyHistoricalSourceMaterial(this.d,{id,owner,kind,path,bytes,mode:s.mode,sourceFiles:options.sourceFiles,preflights:options.preflights,target:{sourcePins:options.sourcePins,collected:options.collectedSourcePins}})
-    return checked.material
+    // Preserve the original receipt material identity/mode for restore and
+    // policy checks; the live/staged files are verified separately above.
+    historicalMaterial=checked.material
    }else{
     const sourcePath={'source:fetch-trusted':'scripts/runtime-env/fetch-trusted.mjs','source:browser-apt-verify':'scripts/runtime-env/browser-apt-verify.cjs'}[id],expected=(this.d.tunnel.fixtureBuild||this.d.build).source.files.find(file=>file.path===sourcePath)
     if(!sourcePath||path!==join(this.d.worktree,sourcePath)||!expected||(s.mode&0o777)!==expected.mode||hash(bytes)!==expected.sha256)fail('browser helper is not pinned source')
    }
   }
-  const material={id,owner,kind,path,sha256:hash(bytes),bytes:bytes.length,mode:s.mode&0o777}
+  const material=historicalMaterial||{id,owner,kind,path,sha256:hash(bytes),bytes:bytes.length,mode:s.mode&0o777}
   if(privateKinds.has(kind))for(const other of this.materials.values())if(privateKinds.has(other.kind)&&other.sha256===material.sha256&&other.owner!==owner)fail('private material reused across owners')
   this.materials.set(id,material);return material
  }

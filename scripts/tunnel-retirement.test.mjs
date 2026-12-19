@@ -5,9 +5,11 @@ import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {EventEmitter} from 'node:events'
 import {hash,uuid} from './runtime-env/core.mjs'
+import {execFileSync} from 'node:child_process'
 import {fixtureOwner} from './runtime-env/tunnel-identity.mjs'
 import {directorySeal} from './runtime-env/tunnel-lifecycle.mjs'
-import {readTunnelPrivate} from './runtime-env/tunnel-materials.mjs'
+import {TunnelMaterials,readTunnelPrivate} from './runtime-env/tunnel-materials.mjs'
+import {TunnelResources} from './runtime-env/tunnel-resources.mjs'
 import {verifyHistoricalSourceMaterial,retirementStagedPublicMode} from './runtime-env/tunnel-mounts.mjs'
 import {Environment} from './runtime-env/environment.mjs'
 import {tunnelRoutes} from './runtime-env/tunnel-lifecycle.mjs'
@@ -41,9 +43,10 @@ async function retirementFixture(t,{registrations=true,sourceMode=0o644,sealAgen
  })
  const credentialPins={};for(const key of ['agent-a','agent-b']){const agentId=uuid(),generation=key==='agent-a'?3:2;const credentialHash=hex64('cred-'+key);credentialPins[key]={agentId,generation,sha256:hex64('sha-'+key),credentialHash,device:1,inode:key==='agent-a'?11:12};const cdir=join(dataRoot,key);await fs.writeFile(join(cdir,'credential.json'),JSON.stringify({agentId,generation,secret:'A'.repeat(43)}),{mode:0o600});await fs.chmod(join(cdir,'credential.json'),0o600)}
  const network={key:'control',id:hex64('network-control'),name:'net-control',subnet:'172.20.0.0/24'}
- const containers=components.map(component=>{
+ const refIp=index=>'172.20.0.'+(index+2)
+ const containers=components.map((component,index)=>{
   const id=hex64('container-'+component)
-  return {key:component,id,containerId:id,name:'starter-tn-'+component,phase:'started',task:'starter-retirement-task',managerId,allocationId,buildId,sourceHash,expectedNetworks:[network.id],networkAddresses:{[network.id]:'172.20.0.'+(components.indexOf(component)+2)},recipe:{commandSHA256:hex64('cmd-'+component),bindingsSHA256:hex64('bind-'+component),environment:{}}}
+  return {key:component,id,containerId:id,name:'starter-tn-'+component,phase:'started',task:'starter-retirement-task',managerId,allocationId,buildId,sourceHash,expectedNetworks:[network.id],networkAddresses:{[network.id]:refIp(index)},recipe:{commandSHA256:hex64('cmd-'+component),bindingsSHA256:hex64('bind-'+component),environment:{}}}
  })
  const componentBuilds=Object.fromEntries(components.map(key=>[key,{buildId,artifactSHA256:artifactSHA,source:{commit:sourceCommit,sourceHash},releaseDirectory:join(root,'release')}]))
  const build={buildId,artifactSHA256:artifactSHA,source:{commit:sourceCommit,sourceHash,dirty:false,files:[sourceManifest]},releaseDirectory:join(root,'release'),manifest:{files:{},migrations:{}}}
@@ -64,14 +67,20 @@ async function retirementFixture(t,{registrations=true,sourceMode=0o644,sealAgen
  if(registrations){const commands=[];for(const key of ['agent-a','agent-b'])commands.push({id:uuid(),component:key,containerId:containers.find(c=>c.key===key).id,command:callArgs,environmentKeys:[],inputSHA256:null,exit:0,outputSHA256:hex64('register-'+key),milliseconds:10});await writePrivate('commands.json',commands)}
  const d={format:'starter-environment/v1',instanceId,allocationId,managerId,task:'starter-retirement-task',root,worktree,slot:31601,mode:'preview',targetKind:'tunnel-topology',state:'ready',fixture:'tunnel-local/v1',source:{commit:sourceCommit,sourceHash,dirty:false},build,readiness:{local:'ready',public:'not-configured'},dataset:{datasetId},tunnel:{authentication:'local',runtimeOwner:fixtureOwner(),origins:{control:'https://control.example.test',a:'https://a.example.test',b:'https://b.example.test'},containers,networks:[network],preflights,componentBuilds,fixtureBuild:componentBuilds.browser,lifecycleSHA256:hash(lifecycleRaw),operatorConfigSHA256:hash(await readTunnelPrivate(join(tunnelDir,'config.json'))),materialsSHA256:hash(await readTunnelPrivate(join(tunnelDir,'materials.json'))),runtimeSourcesSHA256:hash(await readTunnelPrivate(join(tunnelDir,'runtime-sources.json'))),readiness:{url:'configured',processes:'ready',static:'not-checked',smoke:'not-run'}}}
  if(registrations){d.tunnel.registrations=Object.fromEntries(['agent-a','agent-b'].map(key=>[key,{instanceId,allocationId,component:key,containerId:containers.find(c=>c.key===key).id,credential:credentialPins[key]}]));d.tunnel.startedAgents=Object.fromEntries(['agent-a','agent-b'].map(key=>[key,{agentId:credentialPins[key].agentId,generation:credentialPins[key].generation}]))}
- const refIp=index=>'172.21.0.'+(index+2)
- const states=new Map(components.map((component,index)=>{const actual={Id:hex64('container-'+component),State:{Running:true,Pid:4000+index,StartedAt:'2026-01-01T00:00:00Z',FinishedAt:''},Config:{Labels:{task:d.task,purpose:'tunnel-acceptance','starter.manager':managerId,'starter.allocation':allocationId,'starter.instance':instanceId},StopSignal:'',Image:artifactSHA,User:'1000:1000'},Image:artifactSHA,Mounts:[],NetworkSettings:{}};return [component,{actual,identity:{component,phase:component==='browser'?'ready':'started',pid:actual.State.Pid,startedAt:actual.State.StartedAt,hostOwner:fixtureOwner()},endpoints:[{networkId:network.id,ipv4:refIp(index),ipv6:null}]}]}))
+ const states=new Map(components.map((component,index)=>{
+  const ip=refIp(index)
+  const actual={Id:hex64('container-'+component),State:{Running:true,Pid:4000+index,StartedAt:'2026-01-01T00:00:00Z',FinishedAt:''},Config:{Labels:{task:d.task,purpose:'tunnel-acceptance','starter.manager':managerId,'starter.allocation':allocationId,'starter.instance':instanceId},Image:artifactSHA,User:'1000:1000'},Image:artifactSHA,Mounts:[],NetworkSettings:{Networks:{[network.id]:{NetworkID:network.id,IPAddress:ip,GlobalIPv6Address:'',IPv6Gateway:'',IPAMConfig:{IPv4Address:ip}}}}}
+  return [component,{actual,identity:{component,phase:component==='browser'?'ready':'started',pid:actual.State.Pid,startedAt:actual.State.StartedAt,hostOwner:fixtureOwner()}}]
+ }))
+ const markStopped=state=>{state.actual.State.Running=false;state.actual.State.Pid=0;state.actual.State.FinishedAt='2026-01-01T00:01:00Z';for(const net of Object.values(state.actual.NetworkSettings.Networks))net.IPAddress=''}
  const ops={restoreCalls:0,liveDatabaseCalls:0,stopCalls:0,saveCalls:0,execCalls:0,failSaveOn:new Set(),failSaveAfter:null,stopHook:null}
  const materials={boundary:{retained:async()=>{}}}
+ const endpointAdapter=Object.create(TunnelResources.prototype)
+ endpointAdapter.inspectContainer=async ref=>structuredClone(states.get(ref.key).actual)
  const fakeResources={
   inspectNetwork:async net=>{if(!net.id)throw Error('bad network');return {Id:net.id,Name:net.name,Driver:'bridge',Internal:true,IPAM:{Config:[{Subnet:net.subnet}]}}},
   inspectContainer:async ref=>structuredClone(states.get(ref.key).actual),
-  endpoints:async ref=>structuredClone(states.get(ref.key).endpoints),
+  endpoints:async (ref,options)=>endpointAdapter.endpoints(ref,options),
   identity:async (ref,phase)=>{ops.execCalls++;return structuredClone({...states.get(ref.key).identity,phase})},
   published:async()=>{},
   exec:async(ref,args,{input}={})=>{ops.execCalls++;if(args[0]==='test')return Buffer.alloc(0);if(args[0]==='psql'){const m=String(input).match(/a\.id='([0-9a-f-]{36})'/);if(m){const key=Object.keys(credentialPins).find(k=>credentialPins[k].agentId===m[1]);if(key)return Buffer.from(String(credentialPins[key].generation)+':'+credentialPins[key].credentialHash)}throw Error('unexpected psql')}throw Error('unexpected exec')}
@@ -82,7 +91,7 @@ async function retirementFixture(t,{registrations=true,sourceMode=0o644,sealAgen
   resourcesFactory:()=>fakeResources,
   liveDatabases:async()=>{ops.liveDatabaseCalls++;return structuredClone(lifecycle.databases)},
   credentialSealImpl:async (x,key)=>structuredClone(credentialPins[key]),
-  stopContainer:async (resources,ref)=>{ops.stopCalls++;const state=states.get(ref.key);if(ops.stopHook){const result=await ops.stopHook({component:ref.key,ref,state,resources,ops});if(result)return result}state.actual.State.Running=false;state.actual.State.Pid=0;state.actual.State.FinishedAt='2026-01-01T00:01:00Z';return {status:'stopped',cancelled:false,signalsSent:[]}},
+  stopContainer:async (resources,ref)=>{ops.stopCalls++;const state=states.get(ref.key);if(ops.stopHook){const result=await ops.stopHook({component:ref.key,ref,state,resources,ops});if(result)return result}markStopped(state);return {status:'stopped',cancelled:false,signalsSent:[]}},
   waitMs:50,cancelGraceMs:10
  }
  const manager={saved:[],save:async value=>{ops.saveCalls++;if(ops.failSaveOn.has(ops.saveCalls))throw Error('projection-save-failed');if(ops.failSaveAfter!==null&&ops.saveCalls>ops.failSaveAfter)throw Error('projection-save-failed');manager.saved.push(structuredClone(value))}}
@@ -90,7 +99,7 @@ async function retirementFixture(t,{registrations=true,sourceMode=0o644,sealAgen
  await fs.writeFile(join(root,'private/control.json'),JSON.stringify(d,null,2)+'\n',{mode:0o600});await fs.chmod(join(root,'private/control.json'),0o600)
  await fs.writeFile(join(root,'environment.json'),JSON.stringify(d,null,2)+'\n',{mode:0o600});await fs.chmod(join(root,'environment.json'),0o600)
  await fs.writeFile(join(managerRoot,'registry.json'),JSON.stringify({format:'starter-registry/v1',managerId,task:d.task,slots:[d.slot],instances:[{instanceId,allocationId,worktree:d.worktree,slot:d.slot,mode:'preview'}]},null,2)+'\n',{mode:0o600});await fs.chmod(join(managerRoot,'registry.json'),0o600)
- return {managerRoot,root,worktree,d,deps,manager,states,ops,credentialPins,lifecycleRaw,preflights,network,components}
+ return {managerRoot,root,worktree,d,deps,manager,states,ops,credentialPins,lifecycleRaw,preflights,network,components,markStopped}
 }
 
 test('F1 initial journal write with descriptor projection failure leaves ready descriptor but journal is single truth and resumable; explicit operation required',async t=>{
@@ -113,7 +122,7 @@ test('F1 stopped container before progress and all-stopped before final projecti
  const f=await retirementFixture(t)
  // First stop physically stops one component and throws before progress can be written.
  let failed=false,reconciledKey=null
- f.ops.stopHook=async ({component,state})=>{if(!failed){failed=true;reconciledKey=component;state.actual.State.Running=false;state.actual.State.Pid=0;state.actual.State.FinishedAt='2026-01-01T00:02:00Z';throw Error('stop-return-lost')}return null}
+ f.ops.stopHook=async ({component,state})=>{if(!failed){failed=true;reconciledKey=component;f.markStopped(state);throw Error('stop-return-lost')}return null}
  await assert.rejects(()=>retireStopTunnel(f.manager,f.d,{deps:f.deps}),/stop-return-lost/)
  const journal=await readRetirementJournal(f.d)
  assert.equal(journal.progress[reconciledKey],undefined)
@@ -147,7 +156,7 @@ test('F1 final descriptor projection failure remains journal-complete and idempo
 test('F1 journal write failure after stop is never silent success and resumes safely',async t=>{
  const f=await retirementFixture(t),dir=join(f.root,'private/tunnel')
  let locked=false
- f.ops.stopHook=async ({state})=>{state.actual.State.Running=false;state.actual.State.Pid=0;state.actual.State.FinishedAt='2026-01-01T00:03:00Z';if(!locked){locked=true;await fs.chmod(dir,0o500)}return {status:'stopped',cancelled:false,signalsSent:[]}}
+ f.ops.stopHook=async ({state})=>{f.markStopped(state);if(!locked){locked=true;await fs.chmod(dir,0o500)}return {status:'stopped',cancelled:false,signalsSent:[]}}
  await assert.rejects(()=>retireStopTunnel(f.manager,f.d,{deps:f.deps}),/EACCES|permission/i)
  await fs.chmod(dir,0o700)
  const journal=await readRetirementJournal(f.d)
@@ -160,7 +169,7 @@ test('F1 journal write failure after stop is never silent success and resumes sa
 test('F3 non-escalating stop helper uses docker stop --time -1 with bounded joined client wait and never fallback-kills container',async t=>{
  const make=(onKill)=>{const calls=[];const child=new EventEmitter();child.kill=signal=>{calls.push(signal);onKill?.(signal,child)};return {child,calls,spawn:(cmd,args,opts)=>{child.args=args;child.cmd=cmd;child.opts=opts;return child}}}
  let running=true
- const resources={inspectContainer:async()=>running?{Id:'a'.repeat(64),State:{Running:true,Pid:123,StartedAt:'t'},Config:{StopSignal:''}}:{Id:'a'.repeat(64),State:{Running:false,Pid:0,StartedAt:'t',FinishedAt:'u'},Config:{StopSignal:''}}}
+ const resources={inspectContainer:async()=>running?{Id:'a'.repeat(64),State:{Running:true,Pid:123,StartedAt:'t'},Config:{}}:{Id:'a'.repeat(64),State:{Running:false,Pid:0,StartedAt:'t',FinishedAt:'u'},Config:{}}}
  const result=await stopContainerWithoutEscalation(resources,{id:'a'.repeat(64)},{waitMs:100,cancelGraceMs:10,spawnImpl:(cmd,args,opts)=>{running=true;const m=make((signal,child)=>{running=false;process.nextTick(()=>child.emit('close',0,null))});m.spawn(cmd,args,opts);process.nextTick(()=>{running=false;m.child.emit('close',0,null)});return m.child}})
  assert.equal(result.status,'stopped');assert.deepEqual(result.signalsSent,[])
  // Deadline path: child closes on SIGINT; state still running => pending, no SIGKILL.
@@ -180,7 +189,7 @@ test('F3 non-escalating stop helper uses docker stop --time -1 with bounded join
 test('F3 pending stop records journal and requires explicit same-operation resume, then completes without silent success',async t=>{
  const f=await retirementFixture(t)
  let pendingOnce=true
- f.deps.stopContainer=async (resources,ref)=>{f.ops.stopCalls++;if(pendingOnce){pendingOnce=false;return {status:'pending',cancelled:true,signalsSent:['SIGINT'],timedOut:true}}const s=f.states.get(ref.key);s.actual.State.Running=false;s.actual.State.Pid=0;s.actual.State.FinishedAt='2026-01-01T00:05:00Z';return {status:'stopped',cancelled:false,signalsSent:[]}}
+ f.deps.stopContainer=async (resources,ref)=>{f.ops.stopCalls++;if(pendingOnce){pendingOnce=false;return {status:'pending',cancelled:true,signalsSent:['SIGINT'],timedOut:true}}const s=f.states.get(ref.key);f.markStopped(s);return {status:'stopped',cancelled:false,signalsSent:[]}}
  const pending=await retireStopTunnel(f.manager,f.d,{deps:f.deps})
  assert.equal(pending.status,'retirement-pending');assert.ok(pending.pending);assert.equal(pending.state,'retiring')
  const journal=await readRetirementJournal(f.d)
@@ -316,13 +325,144 @@ test('F3 StopSignal/recipe drift is rejected before any stop; pending state is e
  let operationId
  await assert.rejects(()=>retireStopTunnel(f.manager,f.d,{deps:f.deps}),error=>{operationId=error.retirementOperation;return error.message==='projection-save-failed'})
  const before=await readRetirementJournal(f.d)
+ assert.equal('StopSignal' in f.states.get('front').actual.Config,false)
  f.states.get('front').actual.Config.StopSignal='SIGTERM'
  await assert.rejects(()=>retireStopTunnel(f.manager,f.d,{operation:operationId,deps:f.deps}),/StopSignal\/image changed/)
  assert.equal(f.ops.stopCalls,0)
  const after=await readRetirementJournal(f.d)
  assert.deepEqual(after,before)
- f.states.get('front').actual.Config.StopSignal=''
+ delete f.states.get('front').actual.Config.StopSignal
+ f.states.get('front').actual.Config.StopSignal='SIG TERM'
+ await assert.rejects(()=>retireStopTunnel(f.manager,f.d,{operation:operationId,deps:f.deps}),/StopSignal recipe invalid/)
+ assert.equal(f.ops.stopCalls,0)
+ delete f.states.get('front').actual.Config.StopSignal
  f.states.get('front').actual.Config.Labels.purpose='foreign-purpose'
  await assert.rejects(()=>retireStopTunnel(f.manager,f.d,{operation:operationId,deps:f.deps}),/labels changed/)
+ assert.equal(f.ops.stopCalls,0)
+})
+
+
+test('B post-stop endpoint proof uses real TunnelResources.endpoints semantics for running active IP vs stopped empty active IP with fixed IPAM address',async t=>{
+ const f=await retirementFixture(t)
+ // Initial source of truth really has running active IP and fixed IPAM address.
+ const initial=f.states.get('front').actual.NetworkSettings.Networks[f.network.id]
+ assert.equal(initial.IPAddress,initial.IPAMConfig.IPv4Address)
+ const result=await retireStopTunnel(f.manager,f.d,{deps:f.deps})
+ assert.equal(result.status,'retired-stopped')
+ for(const [component,state] of f.states){
+  const net=state.actual.NetworkSettings.Networks[f.network.id]
+  const ref=f.d.tunnel.containers.find(item=>item.key===component)
+  assert.equal(state.actual.State.Running,false)
+  assert.equal(net.IPAddress,'','Docker stopped active IP is empty')
+  assert.equal(net.IPAMConfig.IPv4Address,ref.networkAddresses[f.network.id],'fixed IPAM address identity remains exact')
+ }
+ // Negative: changing fixed IPAM address or adding IPv6/foreign network on resume rejects before stop.
+ for(const [name,mutate,pattern] of [
+  ['fixed-address',g=>{const state=g.states.get('front');g.markStopped(state);state.actual.NetworkSettings.Networks[g.network.id].IPAMConfig.IPv4Address='172.20.0.250'},/interface\/network/],
+  ['active-ip-stopped-nonempty',g=>{const state=g.states.get('front');g.markStopped(state);state.actual.NetworkSettings.Networks[g.network.id].IPAddress='172.20.0.251'},/interface\/network/],
+  ['ipv6',g=>{g.states.get('front').actual.NetworkSettings.Networks[g.network.id].GlobalIPv6Address='2001:db8::1'},/interface\/network/],
+  ['extra-network',g=>{g.states.get('front').actual.NetworkSettings.Networks.extra={NetworkID:hex64('extra'),IPAddress:'172.20.0.252',GlobalIPv6Address:'',IPv6Gateway:'',IPAMConfig:{IPv4Address:'172.20.0.252'}}},/interface\/network/]
+ ])await t.test(name,async t=>{
+  const g=await retirementFixture(t)
+  g.ops.failSaveOn.add(1)
+  let operationId
+  await assert.rejects(()=>retireStopTunnel(g.manager,g.d,{deps:g.deps}),e=>{operationId=e.retirementOperation;return e.message==='projection-save-failed'})
+  mutate(g)
+  await assert.rejects(()=>retireStopTunnel(g.manager,g.d,{operation:operationId,deps:g.deps}),pattern)
+  assert.equal(g.ops.stopCalls,0)
+ })
+})
+
+test('D actual Environment.routes/status read journal truth in descriptor-projection-failure and completed states without writing descriptor',async t=>{
+ const f=await retirementFixture(t)
+ f.ops.failSaveOn.add(1)
+ let operationId
+ await assert.rejects(()=>retireStopTunnel(f.manager,f.d,{deps:f.deps}),e=>{operationId=e.retirementOperation;return e.message==='projection-save-failed'})
+ const controlPath=join(f.root,'private/control.json'),environmentPath=join(f.root,'environment.json')
+ const beforeControl=hash(await fs.readFile(controlPath)),beforeEnvironment=hash(await fs.readFile(environmentPath))
+ const env=new Environment(f.managerRoot)
+ const expectedResume=`retire-stop --instance ${f.d.instanceId} --allocation ${f.d.allocationId} --operation ${operationId}`
+ const routes=await env.routes(f.d.instanceId)
+ assert.equal(routes.state,'retiring');assert.equal(routes.status,'retiring')
+ assert.equal(routes.readiness.processes,'stopping');assert.equal(routes.readiness.static,'not-checked');assert.equal(routes.readiness.smoke,'not-run')
+ assert.equal(routes.nextAction,expectedResume);assert.equal(routes.operation.id,operationId);assert.equal(routes.operation.action,'retire-stop');assert.equal(routes.retirement.operationId,operationId)
+ const statuses=await env.status(f.d.instanceId),observed=statuses[0]
+ assert.equal(observed.state,'retiring');assert.equal(observed.observedState,'retiring');assert.equal(observed.readiness.local,'not-ready');assert.equal(observed.tunnel.readiness.processes,'stopping');assert.equal(observed.tunnel.readiness.static,'not-checked');assert.equal(observed.tunnel.readiness.smoke,'not-run')
+ assert.equal(observed.tunnel.retirement.operationId,operationId);assert.equal(observed.tunnel.retirement.nextAction,expectedResume)
+ const cliStatus=await previewTunnel(['status','--instance',f.d.instanceId,'--allocation',f.d.allocationId],env)
+ assert.equal(cliStatus.state,'retiring');assert.equal(cliStatus.status,'retiring');assert.equal(cliStatus.nextAction,expectedResume);assert.equal(cliStatus.operation.id,operationId)
+ assert.equal(hash(await fs.readFile(controlPath)),beforeControl);assert.equal(hash(await fs.readFile(environmentPath)),beforeEnvironment)
+ // Complete in journal only; descriptor files still retain the stale ready bytes.
+ const result=await retireStopTunnel(f.manager,f.d,{operation:operationId,deps:f.deps})
+ assert.equal(result.status,'retired-stopped')
+ const done=await env.routes(f.d.instanceId)
+ assert.equal(done.state,'retired-stopped');assert.equal(done.status,'retired-stopped')
+ assert.equal(done.readiness.processes,'stopped');assert.equal(done.readiness.static,'not-checked');assert.equal(done.readiness.smoke,'not-run')
+ assert.match(done.nextAction,/^retained retired-stopped/);assert.doesNotMatch(done.nextAction,/smoke|recover/)
+ assert.equal(done.operation.id,operationId);assert.equal(done.operation.action,'retire-stop')
+ const doneStatus=(await env.status(f.d.instanceId))[0]
+ assert.equal(doneStatus.state,'retired-stopped');assert.equal(doneStatus.tunnel.readiness.processes,'stopped')
+ assert.equal(doneStatus.tunnel.retirement.operationId,operationId)
+ const doneCliStatus=await previewTunnel(['status','--instance',f.d.instanceId,'--allocation',f.d.allocationId],env)
+ assert.equal(doneCliStatus.state,'retired-stopped');assert.equal(doneCliStatus.status,'retired-stopped');assert.equal(doneCliStatus.readiness.processes,'stopped');assert.equal(doneCliStatus.nextAction,done.nextAction);assert.equal(doneCliStatus.operation.id,operationId)
+ const doneCliRoutes=await previewTunnel(['routes','--instance',f.d.instanceId,'--allocation',f.d.allocationId],env)
+ assert.equal(doneCliRoutes.state,'retired-stopped');assert.equal(doneCliRoutes.status,'retired-stopped');assert.equal(doneCliRoutes.readiness.smoke,'not-run');assert.equal(doneCliRoutes.nextAction,done.nextAction)
+ assert.equal(hash(await fs.readFile(controlPath)),beforeControl);assert.equal(hash(await fs.readFile(environmentPath)),beforeEnvironment)
+})
+
+test('A real TunnelMaterials.restore historical mode completes origin->materials->plans->boundary chain with original receipt mode and strict/negative unchanged',async t=>{
+ const root=await fs.mkdtemp(join(tmpdir(),'starter-retirement-real-material-'));await fs.chmod(root,0o700);t.after(()=>fs.rm(root,{recursive:true,force:true}))
+ const worktree=join(root,'worktree'),release=join(root,'release'),publicAPT=join(root,'public-apt');await fs.mkdir(worktree,{recursive:true,mode:0o700});await fs.mkdir(release,{mode:0o700});await fs.mkdir(publicAPT,{mode:0o700})
+ const helper='/* immutable historical helper */',apt='/* source-owned finite public package verifier */'
+ const helperPath=join(worktree,'scripts/runtime-env/fetch-trusted.mjs'),aptPath=join(worktree,'scripts/runtime-env/browser-apt-verify.cjs')
+ await fs.mkdir(join(worktree,'scripts/runtime-env'),{recursive:true,mode:0o700});await fs.chmod(join(worktree,'scripts'),0o700);await fs.chmod(join(worktree,'scripts/runtime-env'),0o700)
+ await fs.writeFile(helperPath,helper,{mode:0o664});await fs.chmod(helperPath,0o664);await fs.writeFile(aptPath,apt,{mode:0o664});await fs.chmod(aptPath,0o664)
+ const fixtureBytes='fixture executable';await fs.writeFile(join(release,'tunnel-fixture'),fixtureBytes,{mode:0o755});await fs.chmod(join(release,'tunnel-fixture'),0o755)
+ const sourceFiles=[{path:'scripts/runtime-env/fetch-trusted.mjs',mode:0o664,size:Buffer.byteLength(helper),sha256:hash(helper)},{path:'scripts/runtime-env/browser-apt-verify.cjs',mode:0o664,size:Buffer.byteLength(apt),sha256:hash(apt)}]
+ const d={root,instanceId:uuid(),allocationId:uuid(),worktree,slot:31601,fixture:'tunnel-local/v1',build:{releaseDirectory:release,directory:root,manifest:{files:{'tunnel-fixture':hash(fixtureBytes)}},source:{files:sourceFiles}},tunnel:{authentication:'local',runtimeOwner:fixtureOwner(),publicAPT:{directory:publicAPT},origins:{control:'https://control.example.test'}}}
+ const m=new TunnelMaterials(d);await fs.mkdir(m.operator,{recursive:true,mode:0o700})
+ for(const name of ['front']){
+  const key=join(m.operator,name+'.key'),cert=join(m.operator,name+'.crt')
+  execFileSync('openssl',['req','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:prime256v1','-nodes','-days','1','-subj','/CN=task-test-'+name,'-keyout',key,'-out',cert],{stdio:'ignore'})
+  await m.boundary.origin('operator:signer-'+name,'operator','operator',key);await m.boundary.origin('ca:'+name,'public','public',cert)
+ }
+ const bundle=join(m.operator,'bundle.crt');await fs.writeFile(bundle,await fs.readFile(join(m.operator,'front.crt')),{mode:0o644});await m.boundary.origin('bundle:browser','public','public',bundle)
+ await m.boundary.origin('source:fetch-trusted','public','source',helperPath);await m.boundary.origin('source:browser-apt-verify','public','source',aptPath)
+ const cdp=join(m.operator,'cdp.json');await fs.writeFile(cdp,JSON.stringify({mode:'cdp',listen:'0.0.0.0:9223',hosts:['127.0.0.1:32160']}),{mode:0o600});await fs.chmod(cdp,0o600)
+ await m.boundary.origin('config:browser-cdp','browser','config',cdp)
+ for(const [name,id]of [['tls/front-ca.crt','ca:front'],['tls/ca.crt','bundle:browser'],['fetch-trusted.mjs','source:fetch-trusted'],['browser-apt-verify.cjs','source:browser-apt-verify'],['cdp.json','config:browser-cdp']])await m.stage('browser',name,id)
+ await fs.mkdir(join(root,'browser-artifacts'),{mode:0o700})
+ const environment=m.environment('browser',{NO_PROXY:'*'}),bindings=[{type:'bind',source:m.directory('browser'),target:'/fixture',rw:false},{type:'bind',source:join(release,'tunnel-fixture'),target:'/release/tunnel-fixture',rw:false},{type:'bind',source:join(root,'browser-artifacts'),target:join(root,'browser-artifacts'),rw:true}]
+ m.boundary.plan('browser',bindings,environment)
+ const actual={Id:'a'.repeat(64),State:{Running:false},Config:{User:'0:0',Env:['NO_PROXY=*']},Mounts:bindings.map(b=>({Type:b.type,Source:b.source,Destination:b.target,RW:b.rw}))}
+ const proof=await m.boundary.assert('browser',actual);proof.environmentSHA256=hash(JSON.stringify(actual.Config.Env));d.tunnel.preflights=[proof]
+ await m.receipt();d.tunnel.materialsSHA256=hash(await readTunnelPrivate(join(root,'private/tunnel/materials.json')));d.tunnel.runtimeSourcesSHA256=hash(await readTunnelPrivate(join(root,'private/tunnel/runtime-sources.json')))
+ // Original source manifest/receipt retain 0664; live worktree and staged recipe are reviewed 0644 (oldaf37 shape).
+ await fs.chmod(helperPath,0o644);await fs.chmod(aptPath,0o644)
+ let pins
+ const restored=await new TunnelMaterials(d).restore({historicalSource:true,preflights:[proof],sourceFiles,onSourcePins:value=>{pins=value}})
+ assert.equal(restored.boundary.materials.get('source:fetch-trusted').mode,0o664)
+ assert.equal(restored.boundary.materials.get('source:fetch-trusted').path,helperPath)
+ assert.equal(restored.boundary.materials.get('source:browser-apt-verify').mode,0o664)
+ assert.equal(pins['source:fetch-trusted'].classification,'staged-mode-normalized');assert.equal(pins['source:browser-apt-verify'].classification,'staged-mode-normalized')
+ assert.ok(restored.boundary.plans.has('browser'));assert.ok(restored.boundary.staged.has(join(restored.directory('browser'),'fetch-trusted.mjs')))
+ await restored.boundary.retained('browser',actual,proof)
+ // Normal strict restore on this historical normalized worktree still rejects; historical negative also fails closed.
+ await assert.rejects(()=>new TunnelMaterials(d).restore(),/browser helper is not pinned source/)
+ await fs.appendFile(helperPath,'changed')
+ await assert.rejects(()=>new TunnelMaterials(d).restore({historicalSource:true,preflights:[proof],sourceFiles}),/source material bytes drift/)
+})
+
+test('C explicit StopSignal then omission is recipe drift; omitted default survives stop and resume',async t=>{
+ const f=await retirementFixture(t)
+ f.states.get('front').actual.Config.StopSignal='SIGTERM'
+ f.ops.failSaveOn.add(1)
+ let operationId
+ await assert.rejects(()=>retireStopTunnel(f.manager,f.d,{deps:f.deps}),e=>{operationId=e.retirementOperation;return e.message==='projection-save-failed'})
+ const journal=await readRetirementJournal(f.d)
+ assert.equal(journal.containers.find(entry=>entry.key==='front').stopSignal,'SIGTERM')
+ assert.equal(journal.containers.find(entry=>entry.key==='front').stopSignalExplicit,true)
+ delete f.states.get('front').actual.Config.StopSignal
+ await assert.rejects(()=>retireStopTunnel(f.manager,f.d,{operation:operationId,deps:f.deps}),/StopSignal\/image changed/)
  assert.equal(f.ops.stopCalls,0)
 })
