@@ -60,8 +60,10 @@ onUnmounted(() => {
 .account-panel p { margin: 0 0 .75rem; overflow-wrap: anywhere; }
 .account-panel strong { display: block; }
 .account-settings { border-block: 1px solid var(--starter-border); padding-block: .75rem; margin-block-end: .75rem; }
+.account-settings :slotted(a) { display: flex; align-items: center; min-block-size: max(44px, 2.75rem); overflow-wrap: anywhere; }
 .account-actions { display: grid; gap: .5rem; }
-.account-actions .el-button { margin-inline-start: 0; white-space: normal; height: auto; min-height: 2rem; padding-block: .35rem; }
+.account-actions .el-button { margin-inline-start: 0; white-space: normal; overflow-wrap: anywhere; height: auto; min-height: max(44px, 2.75rem); padding-block: .5rem; line-height: 1.35; }
+.account-actions .el-button > span { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 @supports (position-area: block-end) {
   .account-panel[popover] { inset: auto; position-area: block-end span-inline-start; position-try-fallbacks: flip-block, flip-inline; margin-block-start: .5rem; }
 }
