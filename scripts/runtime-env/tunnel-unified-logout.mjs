@@ -145,13 +145,20 @@ export async function unifiedLogoutThreeRP(h) {
     // gateway deny the subsequent app shell/static request with its fixed 401
     // sign-in message. Record which actual landing occurred without faking an
     // app login page behind an inactive SSO.
-    const returnLanding = await pages.a.waitForFunction(() => {
-      const notice = [...document.querySelectorAll('main p[role="status"]')].some(p => /统一退出|本地会话/.test(p.textContent || ''))
-      if (notice) return 'app-login-notice'
-      const body = document.body?.innerText || ''
-      if (body.includes('sign in through control console')) return 'gateway-401'
-      return false
-    }, null, { timeout: 10000 })
+    let returnLanding
+    try {
+      returnLanding = await pages.a.waitForFunction(() => {
+        const notice = [...document.querySelectorAll('main p[role="status"]')].some(p => /统一退出|本地会话/.test(p.textContent || ''))
+        if (notice) return 'app-login-notice'
+        const body = document.body?.innerText || ''
+        if (body.includes('sign in through control console')) return 'gateway-401'
+        if (body.includes('application unavailable')) return 'gateway-unavailable'
+        return false
+      }, null, { timeout: 10000 })
+    } catch (error) {
+      const body = await pages.a.locator('body').innerText().catch(() => '')
+      throw new Error('unified logout landing unrecognized: url=' + pages.a.url() + ' body=' + JSON.stringify(body.slice(0, 300)))
+    }
     const returnKind = await returnLanding.jsonValue()
     if (returnKind === 'app-login-notice') {
       const notice = await pages.a.locator('main p[role="status"]').allTextContents()
