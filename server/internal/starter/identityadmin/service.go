@@ -193,6 +193,13 @@ func (auditEvent) TableName() string { return "starter_identity_audit_events" }
 // Audit accepts explicit scrubbed summaries ONLY, never request DTOs, credentials
 // or provider/session models. A failed insert aborts the caller's transaction.
 func Audit(ctx context.Context, tx *gorm.DB, tenant, action, resource, source, reason string, before, after any) error {
+	return AuditEventWithID(ctx, tx, "", tenant, action, resource, source, reason, before, after)
+}
+
+// AuditEventWithID is Audit with a caller-selected ID so a transactional row
+// (such as a consumed logout state) can bind exactly to the audit event it
+// committed with. An empty id allocates a fresh UUID.
+func AuditEventWithID(ctx context.Context, tx *gorm.DB, id, tenant, action, resource, source, reason string, before, after any) error {
 	p, err := identity.FromContext(ctx)
 	actor := "operator"
 	if err == nil {
@@ -215,7 +222,10 @@ func Audit(ctx context.Context, tx *gorm.DB, tenant, action, resource, source, r
 	if tenant != "" {
 		tid = &tenant
 	}
-	return tx.Create(&auditEvent{ID: uuid.NewString(), TenantID: tid, Actor: actor, AuthMethod: method, Action: action, ResourceID: resource, Source: source, Reason: reason, BeforeJSON: string(b), AfterJSON: string(a), RequestID: ids.RequestID, TraceID: ids.TraceID, SpanID: ids.SpanID, CreatedAt: identitystore.Now()}).Error
+	if id == "" {
+		id = uuid.NewString()
+	}
+	return tx.Create(&auditEvent{ID: id, TenantID: tid, Actor: actor, AuthMethod: method, Action: action, ResourceID: resource, Source: source, Reason: reason, BeforeJSON: string(b), AfterJSON: string(a), RequestID: ids.RequestID, TraceID: ids.TraceID, SpanID: ids.SpanID, CreatedAt: identitystore.Now()}).Error
 }
 
 var usernamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{4,63}$`)

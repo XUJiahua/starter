@@ -48,3 +48,13 @@ test('standard HTTPS OIDC client and signing key rotation and logout boundaries'
  try{await oidcLifecycle(harness);status='passed'}
  finally{try{await harness.report(status)}finally{await harness.close()}}
 })
+
+
+test('standard HTTPS OIDC RP-initiated unified logout three RP native KC journey',async({playwright})=>{
+ const {unifiedLogoutThreeRP}=await import('../../scripts/runtime-env/tunnel-unified-logout.mjs')
+ const harness=await TunnelBrowser.connect(target,playwright.chromium,dirname(process.env.STARTER_E2E_TARGET))
+ harness.caseKey='unified-logout'
+ let status='failed'
+ try{await unifiedLogoutThreeRP(harness);status='passed'}
+ finally{try{await harness.report(status)}finally{await harness.close()}}
+})

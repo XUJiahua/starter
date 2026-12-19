@@ -109,6 +109,7 @@ type Provider struct {
 	Users                            *Users
 	Handler                          http.Handler
 	NoIntrospection                  bool
+	NoEndSession                     bool
 	IntrospectionCalls, RefreshCalls atomic.Int64
 	Unavailable                      atomic.Bool
 	OmitRefreshIDToken               atomic.Bool
@@ -121,7 +122,11 @@ func (p *Provider) SetCallback(value string) { p.mu.Lock(); defer p.mu.Unlock();
 
 func (p *Provider) SetBeforeRefresh(f func()) { p.mu.Lock(); defer p.mu.Unlock(); p.BeforeRefresh = f }
 func New(issuer, clientID, secret, callback string, users *Users, noIntrospection bool) (*Provider, error) {
-	p := &Provider{Users: users, NoIntrospection: noIntrospection, callback: callback}
+	return NewWithOptions(issuer, clientID, secret, callback, users, noIntrospection, false)
+}
+
+func NewWithOptions(issuer, clientID, secret, callback string, users *Users, noIntrospection, noEndSession bool) (*Provider, error) {
+	p := &Provider{Users: users, NoIntrospection: noIntrospection, NoEndSession: noEndSession, callback: callback}
 	s := &Store{Storage: storage.NewStorageWithClients(users, map[string]*storage.Client{clientID: storage.WebClient(clientID, secret, callback)}), users: users, Provider: p}
 	p.Store = s
 	var key [32]byte
@@ -167,14 +172,19 @@ func New(issuer, clientID, secret, callback string, users *Users, noIntrospectio
 		}
 		discovery := strings.HasSuffix(r.URL.Path, "/.well-known/openid-configuration")
 		filterToken := p.OmitRefreshIDToken.Load() && r.Method == http.MethodPost && r.URL.Path == "/oauth/token" && r.ParseForm() == nil && r.PostForm.Get("grant_type") == "refresh_token"
-		if discovery && p.NoIntrospection || filterToken {
+		if discovery && (p.NoIntrospection || p.NoEndSession) || filterToken {
 			recorder := httptest.NewRecorder()
 			mux.ServeHTTP(recorder, r)
 			data := map[string]json.RawMessage{}
 			if recorder.Code == http.StatusOK && json.Unmarshal(recorder.Body.Bytes(), &data) == nil {
 				if discovery {
-					delete(data, "introspection_endpoint")
-					delete(data, "introspection_endpoint_auth_methods_supported")
+					if p.NoIntrospection {
+						delete(data, "introspection_endpoint")
+						delete(data, "introspection_endpoint_auth_methods_supported")
+					}
+					if p.NoEndSession {
+						delete(data, "end_session_endpoint")
+					}
 				} else {
 					delete(data, "id_token")
 				}

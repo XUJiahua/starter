@@ -57,3 +57,10 @@ profile与target routing修订分别保存，改健康path/status不改变业务
 C1只交存储/CLI并拒非零启动；C2静态装配必须与完整opaque目录/DB修订/当前control精确匹配，
 所有实际版本校验共用私有pin。未配置或错配仍拒非零启动；原生双Build升级验收仍独立。
 恢复/切profile仍必须原显式trust reset清旧批准/nonce，不能从备份复制当前连接证明。
+
+`0022_oidc_logout_states.sql` 追加服务端单次 RP-Initiated Logout state 表与 pending/expiry 索引；
+绑定 auth_profile/provider/provider_auth_revision/account/session_hash、服务端 TTL，completed/session-absent
+与 audit_event_id 只在同事务条件更新后成立（不设 session cascade；不修改 0012 flows purpose/约束）。
+`runtime-grants.sql` 最小增补该表 SELECT/INSERT/UPDATE/DELETE；reset 锁并清除旧 pending/consumed，
+恢复后材料不能复活；catalog/delivery/restore 表清单同步。DDL/约束组合与 PG/PG 并发 barrier 测试见
+[AC60 设计](../../plans/012-AC60-UNIFIED-LOGOUT.md)。

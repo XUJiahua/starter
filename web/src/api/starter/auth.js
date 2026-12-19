@@ -2,6 +2,7 @@ import request from '@/api/starter/client'
 import { session } from '@/starter/session'
 export const getStarterProviders = () => request({ url: '/starter/auth/providers', method: 'get', publicRequest: true, sessionOnly: true })
 export const endStarterSession = () => request({ url: '/starter/auth/logout', method: 'post', sessionOnly: true, publicRequest: true })
+export const beginUnifiedLogout = () => request({ url: '/starter/auth/logout/unified', method: 'post', sessionOnly: true, publicRequest: true })
 export const passwordLogin = (data) => session.authenticate(async ({ logoutConfirmed }) => {
   await endStarterSession()
   logoutConfirmed()

@@ -231,3 +231,19 @@ type Flow struct {
 }
 
 func (Flow) TableName() string { return "starter_oidc_flows" }
+
+type LogoutState struct {
+	StateHash            string `gorm:"primaryKey"`
+	AuthProfile          string `gorm:"default:standard"`
+	ProviderID           string
+	ProviderAuthRevision int64
+	AccountID            string
+	SessionHash          string
+	CreatedAt            time.Time
+	ExpiresAt            time.Time
+	CompletedAt          *time.Time
+	Outcome              *string
+	AuditEventID         *string
+}
+
+func (LogoutState) TableName() string { return "starter_oidc_logout_states" }
