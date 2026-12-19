@@ -144,6 +144,15 @@ descriptor、私有 operator config、lifecycle seal 以及 `routes`/`status` �
 `certificateNotAfter` 供 owner 核对到期时间。该选项只在创建前选择一次；recover/refresh/status/stop/destroy
 不接受该选项，也不修改既有 CA、材料、期限或 seal；无该字段的历史 allocation 仍按兼容的 12h 解释且不重写旧记录。
 **7天是固定证书有效期，不是自动续期**：到期后不会隐式换 CA/材料；需另行明确审阅续留/新 allocation 决策。
+平台→身份提供方的标准 HTTPS OIDC 连接如需“统一退出”（RP-Initiated Logout），除连接测试/save
+取得 discovery `end_session_endpoint` 外，operator 还必须在 IdP client 显式登记固定 post logout
+redirect URI `<STARTER_PUBLIC_BASE_URL>/api/starter/auth/logout/callback`（Keycloak 属性
+`post.logout.redirect.uris`，逐端精确 origin，无通配/跨端）；Starter 不调用 IdP 管理 API 自动登记。
+旧 provider 缺该端点时统一退出明确 unsupported、保留本地退出；需要 `id_token_hint` 的 provider 不在当前
+支持承诺内，不存 ID token 绕过。统一退出只清当前 RP 本地会话并导航 IdP 原生页面，不提供
+front/backchannel 同步撤销，其他 RP 剩余有效期取决于逐请求 introspection/本地到期。迁移
+`0022_oidc_logout_states.sql` 及其 runtime-grants/reset/restore/catalog 消费者须随版本成组升级；
+恢复后旧 pending/consumed logout state 不得复活。
 
 `status|routes|stop|recover|smoke|destroy --instance <id> --allocation <id>` 复用同一 manager；
 `refresh` 还需 `--source <commit> --artifact <manifest>`，只兼容替换五个 execution 组件。
