@@ -201,7 +201,7 @@ state 或“Cookie 清掉即单次”的草稿方案。
 | AC60-U9 | 不支持/拒绝：无 `end_session_endpoint`（或端点因策略不合法保存时拒绝）时统一退出明确 unsupported，不降级本地冒充；错误 Origin/方法/query/body/无 Cookie/foreign profile/local header/过期/inactive/state 篡改/跨 profile/旧 state/重放按上表拒绝；无 token/state/密码进日志或普通证据 | 单元/HTTP/真实 fixture |
 | AC60-U10 | 远端边界分开声明与回归：Keycloak 管理员 logout/disable、Realm 全局退出、provider 停用/解绑仍沿独立既有语义/测试；统一退出不提供 front/backchannel，其他 RP 会话剩余有效期按下一请求 introspection/本地到期实测；无 ≤10 秒远端保证；用户模拟 TOTP 验收边界保持；禁用账号/provider 后回调只清理本人绑定会话，不恢复身份/权限 | 既有 lifecycle + 新增 AC60 旅程 |
 | AC60-U11 | UI/运维：账号菜单独立本地退出与统一退出动作（仅 discovery 支持时展示统一动作；不支持时说明边界，保留本地退出）；保留原本地退出交互/脏草稿确认；operator 文档写明在 IdP client 登记固定 `<PublicBaseURL>/starter/auth/logout/callback`；不改部署 Host/Forwarded/TLS/信任 | 真浏览器 + docs + 可访问断言 |
-| AC60-U12 | 兼容/权限/schema：旧 provider 无 `end_session_endpoint` 不报错且统一退出 unsupported，重新测试/保存后获得能力；无权限提升（仅本人当前 live 会话退出；无管理员代退/IdP API）；追加迁移 0022 仅新表/最小 grants/恢复/重置消费者同步更新，历史 SQL 字节不改；`/me.externalSession` 仅增加布尔可用性，不泄露 token/密文/原始 state | Go/PG/迁移/恢复/兼容检查 |
+| AC60-U12 | 兼容/权限/schema：旧 provider 无 `end_session_endpoint` 不报错且统一退出 unsupported，重新测试/保存后获得能力；无权限提升（仅本人当前 live 会话退出；无管理员代退/IdP API）；追加迁移 0022（RP state）与 0023（仅在已授权 gateway POST unified 受信响应上绑定 gateway session/app/routing/host/state 的一次性 pending）仅新表/最小 grants/恢复/重置/交付消费者同步更新，历史 SQL 字节不改；网关回跳仍强制原 gateway cookie/pending 且所有错误拨号前拒绝；`/me.externalSession` 仅增加布尔可用性，不泄露 token/密文/原始 state | Go/PG/迁移/恢复/兼容/gateway 合成检查 |
 | AC60-U13 | 精确同 HEAD 完整本地+ownedPG/适用 OIDC/真实三 RP 专项+完整 CI/starter-gate+独立 review；无旧 source 证据挪用；不改主预览/P1/unknown/旧失败；不自动合并/部署；源码 clean/Draft 直到 root/用户合并授权 | 最终固定 SHA 证据与 PR |
 
 ## 5. 权限矩阵与 schema 影响（修订）

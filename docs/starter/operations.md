@@ -152,7 +152,9 @@ redirect URI `<STARTER_PUBLIC_BASE_URL>/api/starter/auth/logout/callback`（Keyc
 支持承诺内，不存 ID token 绕过。统一退出只清当前 RP 本地会话并导航 IdP 原生页面，不提供
 front/backchannel 同步撤销，其他 RP 剩余有效期取决于逐请求 introspection/本地到期。迁移
 `0022_oidc_logout_states.sql` 及其 runtime-grants/reset/restore/catalog 消费者须随版本成组升级；
-恢复后旧 pending/consumed logout state 不得复活。
+控制面 tunnel 的 `0023_tunnel_logout_pending.sql` 一次性 gateway/RP pending 上下文及其
+tunnel-grants/schema/verify-delivery/restore/offline-reset 消费者也须同批升级（不改变历史
+0001–0022）；恢复/重置后旧 pending/consumed logout state 与旧 gateway pending 均不得复活。
 
 `status|routes|stop|recover|smoke|destroy --instance <id> --allocation <id>` 复用同一 manager；
 `refresh` 还需 `--source <commit> --artifact <manifest>`，只兼容替换五个 execution 组件。
