@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {bindNativeUpgrade,nativeUpgradeInvocation,requireNativeUpgradeEvidence,upgradeStages,upgradeTestName,previousBuildStages,previousBuildErrorClass} from './verify-agent-native-upgrade.mjs'
+import {bindNativeUpgrade,nativeBindingFailureReason,nativeUpgradeInvocation,requireNativeUpgradeEvidence,upgradeStages,upgradeTestName,previousBuildStages,previousBuildErrorClass} from './verify-agent-native-upgrade.mjs'
 const ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333','44444444-4444-4444-8444-444444444444','55555555-5555-4555-8555-555555555555','66666666-6666-4666-8666-666666666666','77777777-7777-4777-8777-777777777777','88888888-8888-4888-8888-888888888888']
 const artifact=(n)=>({source:{commit:'a'.repeat(40),sourceHash:'b'.repeat(64),dirty:false},buildId:ids[n],manifest:{files:{starteredge:String(n).repeat(64)},toolchain:{go:'go1.27.2',node:'v24',pnpm:'10.34.8'}},releaseDirectory:'/private/release-'+n})
 const a=artifact(0),b=artifact(1),binding={managerId:ids[2],allocationId:ids[3],...bindNativeUpgrade(a,b,a.source.commit)}
@@ -234,4 +234,32 @@ test('native bind failures preserve fixed rejection semantics while projecting o
  for(const secret of ['manifest.json','/private','postgres://'])assert.equal(ioText.includes(secret),false)
  // Passed upgrade report stays compatible with the unchanged strict receipt oracle.
  assert.equal(requireNativeUpgradeEvidence(report(),raw(),binding),true)
+})
+
+test('native producer setup pins identical exact toolchain metadata and rejects actual node difference without widening',async()=>{
+ const fs=await import('node:fs/promises')
+ const workflow=await fs.readFile(new URL('../.github/workflows/ci.yaml',import.meta.url),'utf8')
+ const block=name=>{
+  const lines=workflow.split('\n'),start=lines.findIndex(line=>line===`  ${name}:`)
+  assert.ok(start>=0,'missing job '+name)
+  let end=lines.findIndex((line,i)=>i>start&&/^  [a-z][a-z0-9-]*:$/.test(line))
+  if(end<0)end=lines.length
+  return lines.slice(start,end).join('\n')
+ }
+ const setup=name=>{
+  const b=block(name),match=b.match(/uses:\s*actions\/setup-node@v4[\s\S]*?node-version:\s*['"]([^'"]+)['"]/)
+  assert.ok(match,'missing setup-node pin in '+name)
+  return {node:match[1],goFile:/go-version-file:\s*server\/go\.mod/.test(b),pnpmPackage:/package_json_file:\s*web\/package\.json/.test(b)}
+ }
+ const release=setup('release'),native=setup('agent-native')
+ assert.match(release.node,/^\d+\.\d+\.\d+$/,'release node version must be exact pinned')
+ assert.equal(native.node,release.node,'native and release producers must use identical exact Node version')
+ assert.equal(release.goFile,true);assert.equal(native.goFile,true)
+ assert.equal(release.pnpmPackage,true);assert.equal(native.pnpmPackage,true)
+ const releaseArtifact={...structuredClone(a),manifest:{...structuredClone(a.manifest),toolchain:{go:'go version go1.27.2 linux/amd64',node:'v24.24.0',pnpm:'10.34.8'}}}
+ const nativeArtifact={...structuredClone(b),manifest:{...structuredClone(b.manifest),toolchain:{go:'go version go1.27.2 linux/amd64',node:'v24.22.3',pnpm:'10.34.8'}}}
+ assert.throws(()=>bindNativeUpgrade(nativeArtifact,releaseArtifact,releaseArtifact.source.commit),error=>{assert.equal(error.message,'native upgrade requires two complete same reviewed source toolchain distinct real builds');assert.equal(nativeBindingFailureReason(error),'toolchain');return true})
+ const sameToolchain={...structuredClone(nativeArtifact),manifest:{...structuredClone(nativeArtifact.manifest),toolchain:{go:'go version go1.27.2 linux/amd64',node:'v24.24.0',pnpm:'10.34.8'}}}
+ const bound=bindNativeUpgrade(sameToolchain,releaseArtifact,releaseArtifact.source.commit)
+ assert.equal(bound.sourceHash,releaseArtifact.source.sourceHash);assert.equal(bound.buildId,releaseArtifact.buildId);assert.equal(bound.previousBuildId,sameToolchain.buildId)
 })
