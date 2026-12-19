@@ -37,6 +37,11 @@ const unifiedLogoutStateTTL = 5 * time.Minute
 // calls. It never changes state or bypasses validation.
 var unifiedLogoutTestHook func(context.Context)
 
+// Test clock seam only; production uses the same UTC source as identitystore.
+// Tests use it with the pre-lock barrier to prove expiry is evaluated after a
+// transaction acquires the lock rather than from a stale pre-lock timestamp.
+var unifiedLogoutClock = identitystore.Now
+
 // LogoutTarget is returned only in memory to the HTTP boundary. The cookie
 // carries the random state only; all binding, expiry, integrity and single-use
 // decisions are validated against starter_oidc_logout_states on return.
@@ -97,15 +102,16 @@ func (s *Service) BeginUnifiedLogout(ctx context.Context, raw string) (LogoutTar
 		}
 		return out, ErrUnavailable
 	}
-	now := identitystore.Now()
-	expires := now.Add(unifiedLogoutStateTTL)
+	var expires time.Time
 	if unifiedLogoutTestHook != nil {
 		unifiedLogoutTestHook(ctx)
 	}
 	e = identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
+		now := unifiedLogoutClock()
+		expires = now.Add(unifiedLogoutStateTTL)
 		cleanupLogoutStates(tx, now)
 		var live identitystore.Session
-		e := tx.Where("auth_profile=? AND token_hash=? AND kind='oidc' AND account_id=? AND provider_id=? AND provider_auth_revision=?", s.profile, row.TokenHash, row.AccountID, *row.ProviderID, *row.ProviderAuthRevision).Take(&live).Error
+		e := tx.Where("auth_profile=? AND token_hash=? AND kind='oidc' AND account_id=? AND provider_id=? AND provider_auth_revision=? AND expires_at>? AND absolute_expires_at>?", s.profile, row.TokenHash, row.AccountID, *row.ProviderID, *row.ProviderAuthRevision, now, now).Take(&live).Error
 		if errors.Is(e, gorm.ErrRecordNotFound) {
 			return ErrUnauthenticated
 		}
@@ -158,12 +164,12 @@ func (s *Service) CompleteUnifiedLogout(ctx context.Context, raw, state, stateCo
 		return ErrLogoutStateUnavailable
 	}
 	hash := passwordauth.Hash(state)
-	now := identitystore.Now()
 	absentCommitted := false
 	if unifiedLogoutTestHook != nil {
 		unifiedLogoutTestHook(ctx)
 	}
 	e := identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
+		now := unifiedLogoutClock()
 		cleanupLogoutStates(tx, now)
 		var st identitystore.LogoutState
 		e := tx.Where("state_hash=? AND auth_profile=?", hash, s.profile).Take(&st).Error
@@ -215,7 +221,12 @@ func (s *Service) CompleteUnifiedLogout(ctx context.Context, raw, state, stateCo
 		return nil
 	})
 	if errors.Is(e, errLogoutSessionAbsent) {
+		if unifiedLogoutTestHook != nil {
+			unifiedLogoutTestHook(ctx)
+		}
 		e = identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
+			now := unifiedLogoutClock()
+			cleanupLogoutStates(tx, now)
 			var st identitystore.LogoutState
 			if err := tx.Where("state_hash=? AND auth_profile=?", hash, s.profile).Take(&st).Error; err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {

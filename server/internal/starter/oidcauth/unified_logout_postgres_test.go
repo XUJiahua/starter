@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -295,5 +296,101 @@ func TestPGUnifiedLogoutTwoCompletesAndAuditRollbackBarrier(t *testing.T) {
 	must(t, db.Table("starter_identity_audit_events").Where("action='session.logout'").Count(&audits2).Error)
 	if survives != 0 || audits2 != audits+1 {
 		t.Fatalf("retry after audit rollback failed: sessions=%d audits=%d", survives, audits2)
+	}
+}
+
+func TestPGUnifiedLogoutLockWaitCrossExpiryAndBeginLiveRecheck(t *testing.T) {
+	f, db := pgLogoutFixture(t)
+	base := identitystore.Now()
+	var clockMu sync.Mutex
+	current := base
+	unifiedLogoutClock = func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return current
+	}
+	defer func() { unifiedLogoutClock = identitystore.Now }()
+	advance := func(d time.Duration) {
+		clockMu.Lock()
+		current = current.Add(d)
+		clockMu.Unlock()
+	}
+
+	// Complete blocked before taking the lock: the clock crosses the 5-minute
+	// server state TTL while waiting; after lock acquisition it must reject with
+	// no session deletion and no success audit.
+	login := f.login(0)
+	target, err := f.auth.BeginUnifiedLogout(context.Background(), login.Token)
+	must(t, err)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	unifiedLogoutTestHook = func(context.Context) {
+		close(entered)
+		<-release
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- f.auth.CompleteUnifiedLogout(context.Background(), login.Token, target.State, target.State)
+	}()
+	<-entered
+	advance(6 * time.Minute)
+	close(release)
+	err = <-errCh
+	unifiedLogoutTestHook = nil
+	if !errors.Is(err, ErrLogoutStateUnavailable) && !errors.Is(err, ErrLogoutStateConsumed) {
+		t.Fatalf("expiry crossed while waiting for lock was accepted: %v", err)
+	}
+	var sessions, audits int64
+	must(t, db.Model(&identitystore.Session{}).Where("token_hash=?", passwordauth.Hash(login.Token)).Count(&sessions).Error)
+	must(t, db.Table("starter_identity_audit_events").Where("action='session.logout'").Count(&audits).Error)
+	if sessions != 1 || audits != 0 {
+		t.Fatalf("expired wait mutated session/audit: sessions=%d audits=%d", sessions, audits)
+	}
+
+	// Begin rechecks live session expiry inside the lock: wait-crossing session
+	// expiry must reject without creating a logout state.
+	login2 := f.login(0)
+	unifiedLogoutTestHook = func(context.Context) { advance(24 * time.Hour) }
+	if _, err := f.auth.BeginUnifiedLogout(context.Background(), login2.Token); !errors.Is(err, ErrUnauthenticated) {
+		t.Fatalf("expired session accepted after lock wait: %v", err)
+	}
+	unifiedLogoutTestHook = nil
+	var states int64
+	must(t, db.Model(&identitystore.LogoutState{}).Where("session_hash=?", passwordauth.Hash(login2.Token)).Count(&states).Error)
+	if states != 0 {
+		t.Fatalf("expired live recheck created state for session: %d", states)
+	}
+
+	// Second session-absent transaction uses fresh time too: session disappears
+	// before callback; clock crosses pending expiry when the fallback transaction
+	// is entered; it must reject, not record session-absent success/consume.
+	clockMu.Lock()
+	current = base
+	clockMu.Unlock()
+	login3 := f.login(0)
+	target3, err := f.auth.BeginUnifiedLogout(context.Background(), login3.Token)
+	must(t, err)
+	if err := db.Where("token_hash=?", passwordauth.Hash(login3.Token)).Delete(&identitystore.Session{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	unifiedLogoutTestHook = func(context.Context) {
+		if calls.Add(1) == 2 {
+			advance(6 * time.Minute)
+		}
+	}
+	err = f.auth.CompleteUnifiedLogout(context.Background(), login3.Token, target3.State, target3.State)
+	unifiedLogoutTestHook = nil
+	if errors.Is(err, ErrLogoutSessionAbsent) || err == nil {
+		t.Fatalf("second session-absent transaction accepted expired state: %v", err)
+	}
+	var state3 identitystore.LogoutState
+	if err := db.Where("state_hash=?", passwordauth.Hash(target3.State)).Take(&state3).Error; err == nil && state3.CompletedAt != nil {
+		t.Fatal("expired second session-absent transaction completed state")
+	}
+	var audits3 int64
+	must(t, db.Table("starter_identity_audit_events").Where("action='session.logout'").Count(&audits3).Error)
+	if audits3 != audits {
+		t.Fatalf("expired second transaction wrote success audit: %d", audits3)
 	}
 }
