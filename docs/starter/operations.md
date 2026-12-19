@@ -145,6 +145,22 @@ descriptor、私有 operator config、lifecycle seal 以及 `routes`/`status` �
 不接受该选项，也不修改既有 CA、材料、期限或 seal；无该字段的历史 allocation 仍按兼容的 12h 解释且不重写旧记录。
 **7天是固定证书有效期，不是自动续期**：到期后不会隐式换 CA/材料；需另行明确审阅续留/新 allocation 决策。
 
+当前实际保留的两个 owned 人工预览（2026-12-19 运维交付快照，均按固定 168h 创建、不自动续期：
+HTTP 本地预览 18290 的保守最早到期为 `2026-12-24T21:45:30Z`；公网 OIDC 预览的保守最早到期为
+`2026-12-24T21:47:35Z`，逐组 CA/leaf 同窗口且链/SAN 已核验）分别绑定 PR #70 已合并的候选源
+`faa6b45f523b0077b9c348e505e2531ba8b0369e`（其与 main merge commit `feebbe14...` 的 tree 相同，
+运行环境 Source/Build 身份仍如实报告候选 `faa`/sourceHash/build，不把 merge commit 当作构建源或重跑 CI）。
+公网预览已经真实公网 DNS/TLS 三 RP/KC 旅程验收，HTTP 预览已真实本地核心旅程验收；这些证据不把旧入口
+当作健康回退，也不替代新的完整发布/生产部署验收。私有的 owner、停止/同新目标重启脚本、合成账号/OTP
+与本地回执留在任务私有目录，不进入 tracked 或 PR；不得在文档/日志中公开。
+
+旧入口的专用 connector/adapter 已先退役；其被替代的旧 allocation 数据、数据库/卷、CA/材料、日志和
+原始 receipt 仍保留。随后对这 old 18290、old af37 与未发布 e4 临时 allocation 按各自 owner 触发官方
+`preview-tunnel.mjs stop` 时，旧版/既有官方 guard 分别因原注册凭证 provenance 缺失、owner worktree 与
+allocation source 的 browser helper pin 不一致、以及过期 fixture IdP 的 operator TLS 校验失败而拒绝；
+因此没有强停容器、手工删除 labels 或 destroy/reset/rm 数据，三个 allocation 仍为 running/ready，待 root
+决定。遇到官方 guard 拒绝时只能记录确切边界并保留数据/证据，不能用改 labels、关闭 TLS 或手工强停绕过。
+
 `status|routes|stop|recover|smoke|destroy --instance <id> --allocation <id>` 复用同一 manager；
 `refresh` 还需 `--source <commit> --artifact <manifest>`，只兼容替换五个 execution 组件。
 停止保留数据/凭据/CA/端口，恢复不 seed/轮换；pending refresh 只能显式
