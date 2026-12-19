@@ -500,11 +500,12 @@ RSS与最终PG/fullgate验收，native升级/slot journal仍后续独立范围�
 
 ## 首期可交付范围的责任人与人工验收
 
-本节只覆盖当前集成候选已经交付并可独立验收的 P1–P3 本地核心流程，以及标准 HTTPS
-OIDC 三端/独立 client/权限/退出边界。**不包含 P4 共享业务入口、P6 受限网络真实浏览器
-登录/前通道、完整 P5 SSO 或 P7 公网交付**；这些仍按
-[012 验收矩阵](../../plans/012-ACCEPTANCE.md) 台账保持未完成，不能由本节清单推断通过。
-实际部署前仍须核对精确候选 SHA 的完整 CI、本地门禁、独立源码 review 与体验 review。
+本节覆盖已合并的 P1–P3 本地核心流程、标准 HTTPS OIDC 三端/独立 client/权限/退出边界，
+以及已经实际验证并保留运行的 owned HTTP/公网人工预览。**不包含 P4 共享业务入口、P6 受限网络
+真实浏览器登录/前通道、完整同入口 SSO**；这些仍按 [012 验收矩阵](../../plans/012-ACCEPTANCE.md)
+保持 blocked/未完成，不能由本节清单或旧 `plans/012-INTEGRATION-DELIVERY.md` 的 b885 历史 OPEN 表
+推断通过。统一 RP 发起/反向 logout 仍按 AC60 记录为部分（见下）；实际生产部署前仍须核对部署版本
+精确 SHA 的完整门禁、独立源码 review 与适用运维前置。
 
 ### 责任分工
 
@@ -526,9 +527,65 @@ OIDC 三端/独立 client/权限/退出边界。**不包含 P4 共享业务入�
 | 控制面 + `starteredge` 构建 | 同一发布批次 Source/Build；Linux/amd64 产物、protocol/capability/大小/SHA 目录校验后下载；可信目录可显式登记 current + 已审 previous | 不同批/未知平台/旧 Release 同名文件不能冒充；协议号相同不等于兼容；macOS/Windows/arm64 仅交叉构建未实机支持 |
 | Schema / 升级 | 新库离线 install；已有当前库只追加 0017–0021 迁移、校验 ledger/checksum；最小 `tunnel-grants.sql` 单独重授 | 不接管旧身份 schema（0012 之外的旧库）、无自动 down/删表、无启动 AutoMigrate/seed |
 | 本地核心身份 | 主线本地账号/opaque 会话、实时授权与租约；核心不启动 Keycloak、无需 issuer/IdP secret | 远端 IdP 撤权时效不能等同本地 10 秒；OIDC 提供方必须按其 introspection/refresh 能力核对 |
-| 标准 HTTPS OIDC | 独立 client code flow、精确 issuer/sub、锁定/改密/TOTP 合成、逐请求 introspection（有端点时）、受控 refresh/CAS、client 换密/签名键轮换、本地退出与远端 disable 分别核对的边界 | 同入口一次认证 SSO（AC61）、无手机/无安装 OTP 真实用户来源、统一 RP 发起/反向退出、任意主题/任意 required action 均未支持或未证明；其他 Keycloak patch 未验证，当前固定 26.8.3/keycloak.v2 |
-| 受管本地预览 | 同 manager/Environment/Dataset/Process、固定 Source/Build/instance/allocation 核验、URL/processes-ready/完整 ready/smoke 分立、失败保留旧服务、精确 cleanup | 公网一层域名/DNS/证书需 operator 另行提供并验证；localhost/Host 直连不能冒充公网；不得接管现有 human allocation |
+| 标准 HTTPS OIDC | 独立 client code flow、精确 issuer/sub、锁定/改密/TOTP 合成、逐请求 introspection（有端点时）、受控 refresh/CAS、client 换密/签名键轮换、本地退出与远端 disable 分别核对的边界；当前用户约定以模拟 TOTP 验收，不再把真实手机/组织 OTP 渠道列为当前必须补交项，未来生产仍需明确渠道边界 | 同入口一次认证 SSO（AC61）、统一 RP 发起/反向退出（AC60 部分）、任意主题/任意 required action 均未支持或未证明；其他 Keycloak patch 未验证，当前固定 26.8.3/keycloak.v2 |
+| 受管预览（本地/owned 公网） | 同 manager/Environment/Dataset/Process、固定 Source/Build/instance/allocation 核验、URL/processes-ready/完整 ready/smoke 分立、失败保留旧服务、精确 cleanup；当前 owned 公网预览已按真实公网 DNS/TLS、source identity、四端状态、管理面 403 及三 RP/KC 旅程验收；证书 168h 固定、不自动续期，到期时刻由 owner/descriptor/seal 的保守最早值给出 | 公网一层域名/DNS/证书仍须 operator 显式提供和验证，不自动更新 DNS/信任；localhost/Host 直连不能冒充公网；不得接管现有 human allocation；旧入口退役不等于旧 allocation 数据删除；官方 stop guard 拒绝不得手工绕过 |
 | 共享业务入口 / 受限内网 HTTP | 未交付。共享入口 P4 已被排除；受限浏览器到 KC 的前通道受平台安全限制未实现 | 不提供同源 A/B page context/jar/relay、统一 SSO 或凭据中转；不把后通道/introspection 证据当作真实浏览器登录 |
+
+### 合并后交付台账（PR #70 实际合并与 owned 人工预览）
+
+**基线与源身份**：PR #70 已合并到 main，merge commit 为 `feebbe14c96404ed66fa755617995ad24428be50`，
+其 tree 与候选 head `faa6b45f523b0077b9c348e505e2531ba8b0369e` 的 tree 相同
+（`4a9a98ab60e2fac9f0d5be6f30502ecbb3647f40`）。合并后的 owned 人工预览/构建仍诚实绑定候选源
+`faa6b45f...`、sourceHash `24f7314497d4ccfa1f410c9ecf96c72eb74163233390388abed2464e9cd8d76f`、
+Build `f55ea997-2caf-4af9-95a3-16c3f2415e5e`；main merge commit 不是已构建 artifact 的 source，
+未为新 merge commit 重跑 CI/构建。旧 b885/af37/e4 证据与其 OPEN 表只作历史，不再代表当前交付状态。
+`plans/012-INTEGRATION-DELIVERY.md` 的旧 b885 OPEN 表是本轮之前的集成草稿，不应被引用为 P4/P6
+完成证据；当前事实以本表、`plans/012-ACCEPTANCE.md` 及对应 PR/门禁记录为准。
+
+**实际保留预览（均固定 168h、非自动续期）**：
+- HTTP 本地 18290 replacement：新 owned allocation（instance `e0b4fee5-239b-48dd-8424-59eda1dd0514`，
+  allocation `342e8819-45e8-4376-87a1-cc73c63f9a2f`），source/Build 同上，6 组 CA/leaf 全部 168h、
+  链/SAN/descriptor/config/seal/routes 一致，保守最早到期 **`2026-12-24T21:45:30Z`**；真实 13-step
+  本地旅程（governor/alice 登录、中文内网演示应用/目标 200/1024 bytes、健康配置/检查/历史、草稿返回、
+  原权限与 Agent 指定准入/目标探测）通过，wrongHost 421；旧 18290 adapter/旧入口退役，旧 14 容器数据保留。
+- 公网 OIDC 7天预览：新 owned allocation（instance `da8d9970-9595-44e3-93f3-118621c467ba`，
+  allocation `74edef92-b5d9-4512-9fb2-161ec91bbc3f`），新 Realm/idp 10.203.109.7，source/Build 同上，
+  7 组 CA/leaf 全部 168h、链/SAN/descriptor/config/seal/routes 一致，保守最早到期
+  **`2026-12-24T21:47:35Z`**；真实公网正常浏览器 profile/DNS/TLS（无 resolver/Host/fixtureCA/skipTLS）
+  四端 control 200/a 401/b 401/idp 403，identity/health、allowed realm discovery 200，`/admin`、
+  `/realms/master`、其它 realm 403，三 RP + 原生 Keycloak 模拟 TOTP 旅程（1 次密码、6 个独立 flow、
+  A 写 200/B 403、本地 logout/SSO return/RP reentry）通过；证据为私有 receipt/owner，不把 localhost
+  smoke 冒充公网。旧 af37 connector/旧入口退役，旧 15 容器/DNS 4 记录/tunnel/数据保留。切换时旧目标
+  freshTLS 尚余 8615s 但采用 root 审阅的 retained-new-target-restartable 恢复策略，不将旧目标称持久
+  fallback；同新目标精确重启 guard/停止步骤与私有合成账号/OTP 仅在任务私有 owner/helper（0600），不进库。
+
+**编号验收状态（合并后真实状态；P4/P6 整体均未完成）**：
+
+| AC | 当前状态 | 证据/边界 |
+| --- | --- | --- |
+| AC01–AC20（P1 接入/权限/事务/向导） | 已合并且固定 faa 门禁通过；真实预览旅程通过 | PR #70 合并；旧 b885 OPEN 表不再作为状态 |
+| AC21、AC23–AC30、AC35（安装材料/诊断/本机配置） | 已合并并固定门禁通过；适用专项/真实预览验证 | 原生 systemd 另见 AC22/36 |
+| AC22、AC36（原生 systemd 安装/人工升级回退） | 部分/待原生目标证据 | 未在 host /etc 安装；需隔离 VM/runner 原生验收 |
+| AC31–AC34、AC38–AC40（维护/健康/历史/升级） | 已合并并固定门禁通过；适用预览验证 | 健康/历史/权限/草稿等不自动等同 SLA |
+| AC37（整库恢复/信任隔离） | 已合并并固定门禁通过 | 沿用 delivery/restore/evolution 专项证据 |
+| AC41–AC50（P4 共享业务入口/WSS 页面隔离） | **blocked，未交付** | #61 排除；未提供同源 context/jar/relay |
+| AC51、AC52、AC55、AC56（标准 HTTPS OIDC/绑定/锁定/改密/TOTP 合成） | 已合并并固定门禁通过；真实公网三 RP 旅程通过 | 当前 TOTP 以模拟合成验收；未来生产真实渠道边界另行明确 |
+| AC53、AC54（P6 受限网络真实浏览器/前通道） | **blocked/未完成** | 平台安全限制；不绕过、不改名重试；不把后通道当浏览器登录 |
+| AC57–AC59（连接器授权/flow 生命周期/断路） | 已合入范围固定门禁通过 | 受限真实浏览器前通道仍为 blocked；不扩大承诺 |
+| AC60（统一退出/远端撤销语义） | **部分** | 本地退出、来源/远端 disable、逐请求 introspection、refresh/CAS/轮换、client 停用/密钥轮换已有边界与验证；统一 RP-initiated logout 尚未实现（独立 AC60 切片另行审阅/验证）；未提供 backchannel 时明确 unsupported/实际剩余期，不把本地退出当全局 SSO 退出 |
+| AC61（同入口 SSO 一次认证） | **blocked/未完成** | 依赖 P4 共享入口与受限前通道；不把三次登录当完成 |
+| AC62（KC 版本/主题/升级/轮换） | 部分 | KC 26.8.3/keycloak.v2/client 换密/签名键轮换已验证；任意主题/required action 未支持需拒绝 |
+| AC63–AC65、AC67、AC68（受管预览生命周期/身份/清理） | 已合并固定门禁通过；当前两 owned 预览运行验证 | 精确 stop/同新目标 restart 与私有证据保留；旧 allocation 数据保留 |
+| AC66（公网固定 route/Source 身份） | 当前 owned 公网预览已完成真实验证 | 不替代通用生产部署/其它 route/DNS 操作 |
+| AC69–AC70（最终门禁/构建身份/核心与 OIDC 专项） | faa 固定门禁与 PR #70 合并完成 | 合并 commit 与候选源差别如上；未为 merge commit 重跑 |
+| AC71–AC72（完整旅程/最终交付与 review） | 部分/受 P4/P6 阻断 | PR #70 仅合并已无阻断切片；不把文档/预览操作补记成 P4/P6 完成 |
+
+**旧 allocation 官方 stop 边界（保留数据）**：被替代的 old 18290、old af37 和未发布 e4 临时 allocation
+已由对应 owner 精确绑定（单实例/单 allocation/manager/容器/卷/数据清单）后调用各自工作树的官方
+`preview-tunnel.mjs stop`；官方 guard 分别因凭证 provenance 缺失、browser helper 与 allocation source
+pin 不一致、过期 fixture IdP 的 operator TLS 请求失败而拒绝，未停止任何容器，未手工 kill/删 labels/
+destroy/reset/rm；旧容器仍 running、数据清单未丢失，旧根目录/日志保留。精确失败/前后清单与数据保留
+receipt 在任务私有交接目录，待 root 决定后续；不得绕过 guard。
 
 ### 升级、回退与备份恢复步骤
 
