@@ -160,7 +160,14 @@ state 或“Cookie 清掉即单次”的草稿方案。
        新发起事务内删除旧 unconsumed pending 再插入；partial unique index
        `(gateway_session_hash,application_id,public_host) WHERE consumed_at IS NULL` 防双 pending。
        该记录由网关在可信上游响应上产生，不信任浏览器/应用自填的 header/body 声明；仅精确
-       POST unified 和实际绑定的 app/gateway session 能产生，普通响应不产生。
+       POST unified 和实际绑定的 app/gateway session 能产生，普通响应不产生。RP 响应携带
+       服务端 `issuedAt/expiresAt`；只有严格更新 `issuedAt` 的受信响应才 supersede 当前
+       unconsumed pending，反序/同序旧响应返回 sentinel 并保留现有 pending（旧响应 fail-closed）；
+       Record/Verify/Consume 使用既有 `identitystore.Locked` namespace 写锁，事务取得锁后读
+       当前时间并在 Consume 条件 UPDATE 前再次重校时间/session 期限；Db 约束错误保留原错且
+       不隐式重试。observer 仅接受 application/json，受 request/lease cancellation 与有限等待
+       （2s/16KiB）约束，超限/坏 JSON/错 contenttype/读取中断保留原 body 字节/Close 语义并
+       不写 pending；URL query 用 `url.ParseQuery` 严格检查错误。
      * **谁验证/失效**：精确 `GET /api/starter/auth/logout/callback` 必须携带恰好一个有效
        `__Host-starter_gateway` cookie（不再匿名），封闭 query 仅允许恰好一个 43 字符 `state`
        （重复/未知/超限/非法在拨号前拒绝）；网关不重跑 OIDC introspection，但必须按

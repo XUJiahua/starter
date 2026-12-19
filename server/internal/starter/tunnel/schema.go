@@ -25,7 +25,7 @@ var schemaColumns = map[string][]string{
 	"starter_tunnel_enrollments":        {"token_hash", "tenant_id", "owner_id", "site_id", "agent_id", "generation", "consumed", "expires_at", "created_at"},
 	"starter_tunnel_tickets":            {"token_hash", "tenant_id", "owner_id", "application_id", "application_version", "public_host", "session_kind", "session_reference", "session_cipher", "session_expires_at", "consumed", "expires_at", "created_at"},
 	"starter_tunnel_sessions":           {"token_hash", "tenant_id", "owner_id", "application_id", "application_version", "public_host", "session_kind", "session_reference", "session_cipher", "session_expires_at", "expires_at", "created_at"},
-	"starter_tunnel_logout_pending":     {"state_hash", "gateway_session_hash", "application_id", "application_version", "public_host", "tenant_id", "owner_id", "created_at", "expires_at", "consumed_at", "consumed_token"},
+	"starter_tunnel_logout_pending":     {"state_hash", "gateway_session_hash", "application_id", "application_version", "public_host", "tenant_id", "owner_id", "created_at", "issued_at", "expires_at", "consumed_at", "consumed_token"},
 }
 
 type indexExpectation struct {

@@ -705,7 +705,7 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 	}
 	var observers []func(*http.Response) error
 	if r.Method == http.MethodPost && r.URL.Path == "/api/starter/auth/logout/unified" {
-		observers = append(observers, m.observeUnifiedLogoutResponse(r.Context(), token, r.Host, app))
+		observers = append(observers, m.observeUnifiedLogoutResponse(lease.Context(), token, r.Host, app))
 	}
 	proxy, e := newApplicationProxy(target, m.broker.Dialer(pinned.Binding.brokerKey()), m.options.UpstreamRoots, m.proxyFailureObserver(requestID, r.Context(), lease), observers...)
 	if e != nil {

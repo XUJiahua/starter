@@ -373,7 +373,7 @@ func (a *Auth) Register(root *gin.RouterGroup) {
 			return
 		}
 		a.setCookie(c, a.logoutCookie, target.State, target.ExpiresAt)
-		respond(c, gin.H{"redirectUrl": target.RedirectURL, "expiresAt": target.ExpiresAt}, nil)
+		respond(c, gin.H{"redirectUrl": target.RedirectURL, "issuedAt": target.IssuedAt, "expiresAt": target.ExpiresAt}, nil)
 	})
 	root.GET("/starter/auth/logout/callback", func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")

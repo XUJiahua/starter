@@ -10,6 +10,7 @@ CREATE TABLE starter_tunnel_logout_pending (
  tenant_id VARCHAR(100) NOT NULL,
  owner_id VARCHAR(200) NOT NULL,
  created_at TIMESTAMP NOT NULL,
+ issued_at TIMESTAMP NOT NULL,
  expires_at TIMESTAMP NOT NULL,
  consumed_at TIMESTAMP,
  consumed_token VARCHAR(64),
@@ -19,6 +20,7 @@ CREATE TABLE starter_tunnel_logout_pending (
  CHECK (length(tenant_id)>0),
  CHECK (length(owner_id)>0),
  CHECK (expires_at>created_at),
+ CHECK (issued_at<=expires_at),
  CHECK (
    (consumed_at IS NULL AND consumed_token IS NULL)
    OR (consumed_at IS NOT NULL AND consumed_token IS NOT NULL AND length(consumed_token)=64)

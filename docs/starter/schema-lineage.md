@@ -61,7 +61,7 @@ C1只交存储/CLI并拒非零启动；C2静态装配必须与完整opaque目录
 `0022_oidc_logout_states.sql` 追加服务端单次 RP-Initiated Logout state 表与 pending/expiry 索引；
 `0023_tunnel_logout_pending.sql`（tunnel 控制面追加，基于 0022）增加一次性 gateway/RP 退出完成上下文
 `starter_tunnel_logout_pending`（state_hash PK、gateway_session_hash、application_id/version、host、
-tenant/owner、created_at/expires_at、consumed_at/consumed_token 确定性 CHECK、expiry 索引与 partial
+tenant/owner、created_at/issued_at/expires_at、consumed_at/consumed_token 确定性 CHECK、expiry 索引与 partial
 unique pending index）；由 `tunnel.Module.gateway` 在受信统一退出发起响应上写入、回跳拨号前原子消费；
 `tunnel-grants.sql` 最小 DML、tunnel schema catalog、verify-delivery/restore/evolution 表清单和
 offline `ResetGatewaySessions` 清除消费者同步，不改变历史 0001–0022。

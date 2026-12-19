@@ -48,6 +48,7 @@ var unifiedLogoutClock = identitystore.Now
 type LogoutTarget struct {
 	RedirectURL string
 	State       string
+	IssuedAt    time.Time
 	ExpiresAt   time.Time
 }
 
@@ -102,12 +103,13 @@ func (s *Service) BeginUnifiedLogout(ctx context.Context, raw string) (LogoutTar
 		}
 		return out, ErrUnavailable
 	}
-	var expires time.Time
+	var issued, expires time.Time
 	if unifiedLogoutTestHook != nil {
 		unifiedLogoutTestHook(ctx)
 	}
 	e = identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
 		now := unifiedLogoutClock()
+		issued = now
 		expires = now.Add(unifiedLogoutStateTTL)
 		cleanupLogoutStates(tx, now)
 		var live identitystore.Session
@@ -145,7 +147,7 @@ func (s *Service) BeginUnifiedLogout(ctx context.Context, raw string) (LogoutTar
 	if e != nil {
 		return out, e
 	}
-	out = LogoutTarget{RedirectURL: redirect, State: state, ExpiresAt: expires}
+	out = LogoutTarget{RedirectURL: redirect, State: state, IssuedAt: issued, ExpiresAt: expires}
 	return out, nil
 }
 

@@ -21,7 +21,8 @@ func TestOfflineGatewayResetInvalidatesReferencesAndRetainsDevices(t *testing.T)
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = f.s.RecordGatewayLogoutPending(context.Background(), cookie, "edge.example", app, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", time.Now().UTC().Add(time.Minute)); e != nil {
+	issued := time.Now().UTC()
+	if e = f.s.RecordGatewayLogoutPending(context.Background(), cookie, "edge.example", app, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", issued, issued.Add(time.Minute)); e != nil {
 		t.Fatal(e)
 	}
 	launch, e = f.s.Launch(f.alice, "alpha", app.ID, 1, fixtureReference())
