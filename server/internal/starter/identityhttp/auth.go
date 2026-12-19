@@ -417,11 +417,19 @@ func (a *Auth) Register(root *gin.RouterGroup) {
 			return
 		}
 		a.clear(c, a.logoutCookie)
-		if a.External.CompleteUnifiedLogout(c.Request.Context(), sessionCookie, state, stateCookie) == nil {
+		e := a.External.CompleteUnifiedLogout(c.Request.Context(), sessionCookie, state, stateCookie)
+		if e == nil {
 			a.clear(c, a.cookie)
 			a.clear(c, a.flowCookie)
 			c.Redirect(http.StatusFound, a.origin+"/#/login?loggedOut=1")
 			return
+		}
+		// Only a server-validated session-absent cleanup clears a stale local
+		// session cookie; mismatch/consumed/invalid callbacks never touch a
+		// current or newly created session cookie.
+		if errors.Is(e, oidcauth.ErrLogoutSessionAbsent) {
+			a.clear(c, a.cookie)
+			a.clear(c, a.flowCookie)
 		}
 		c.Redirect(http.StatusFound, a.origin+"/#/login?logout=failed")
 	})

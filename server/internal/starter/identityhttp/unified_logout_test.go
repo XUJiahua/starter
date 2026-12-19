@@ -345,3 +345,56 @@ func TestUnifiedLogoutHTTPNoSessionCookieConsumesSessionAbsentWithoutSuccess(t *
 		t.Fatalf("session-absent callback unexpectedly touched session: %d %v", sessions, err)
 	}
 }
+
+func TestUnifiedLogoutHTTPRevokedSessionClearsStaleCookieWithoutSuccess(t *testing.T) {
+	f := newLogoutHTTPFixture(t)
+	token := f.login()
+	sessionCookie := identitystore.SecureCookiePrefix + identitystore.OIDCCookieName + "=" + token
+	started := f.request("POST", "/api/starter/auth/logout/unified", sessionCookie, "https://starter.example", "")
+	if started.Code != 200 {
+		t.Fatalf("start failed: %d %s", started.Code, started.Body.String())
+	}
+	var payload struct {
+		Data struct {
+			RedirectURL string `json:"redirectUrl"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(started.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(payload.Data.RedirectURL)
+	state := u.Query().Get("state")
+	stateCookie := identitystore.SecureCookiePrefix + identitystore.OIDCLogoutStateCookieName + "=" + state
+	// Independently revoke the local session before the IdP callback arrives.
+	if err := f.db.Where("token_hash=?", passwordauth.Hash(token)).Delete(&identitystore.Session{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	got := f.request("GET", "/api/starter/auth/logout/callback?state="+state, sessionCookie+"; "+stateCookie, "", "")
+	if got.Code != 302 || got.Header().Get("Location") != "https://starter.example/#/login?logout=failed" {
+		t.Fatalf("revoked-session callback: %d %s", got.Code, got.Header().Get("Location"))
+	}
+	cleared := map[string]bool{}
+	for _, c := range got.Result().Cookies() {
+		if c.MaxAge < 0 || !c.Expires.Before(time.Unix(1, 0).Add(time.Second)) {
+			if c.Name == identitystore.SecureCookiePrefix+identitystore.OIDCCookieName || c.Name == identitystore.SecureCookiePrefix+identitystore.OIDCLogoutStateCookieName {
+				cleared[c.Name] = true
+			}
+		}
+	}
+	if !cleared[identitystore.SecureCookiePrefix+identitystore.OIDCCookieName] || !cleared[identitystore.SecureCookiePrefix+identitystore.OIDCLogoutStateCookieName] {
+		t.Fatalf("stale local session/logout cookies not safely cleared: %+v", got.Result().Cookies())
+	}
+	var st identitystore.LogoutState
+	if err := f.db.Where("state_hash=?", passwordauth.Hash(state)).Take(&st).Error; err != nil || st.Outcome == nil || *st.Outcome != "session-absent" || st.AuditEventID != nil {
+		t.Fatalf("revoked-session state: %+v %v", st, err)
+	}
+	var audits int64
+	if err := f.db.Table("starter_identity_audit_events").Where("action='session.logout'").Count(&audits).Error; err != nil || audits != 0 {
+		t.Fatalf("revoked-session callback wrote success audit: %d %v", audits, err)
+	}
+	// Replay remains a fixed failure, never a fresh success.
+	replay := f.request("GET", "/api/starter/auth/logout/callback?state="+state, sessionCookie+"; "+stateCookie, "", "")
+	if replay.Code != 302 || replay.Header().Get("Location") != "https://starter.example/#/login?logout=failed" {
+		t.Fatalf("revoked-session replay: %d %s", replay.Code, replay.Header().Get("Location"))
+	}
+}
