@@ -31,6 +31,8 @@ make preview ARGS='up --fixture roles-basic'
 make preview ARGS='status --json'
 make preview ARGS='refresh'
 make preview ARGS='stop'
+# Narrow owned-runtime retirement is a separate preview-tunnel verb; it never runs implicitly.
+node scripts/preview-tunnel.mjs retire-stop --instance INSTANCE_UUID --allocation ALLOCATION_UUID
 make preview ARGS='routes'
 make preview ARGS='gc --dry-run'
 # Copy both UUIDs from status. Destroy checks exact allocation and owned resource identities.
@@ -74,6 +76,10 @@ seven days are rechecked under the instance lock before exact ownership cleanup.
 An unknown live listener blocks instance cleanup.
 Completed destroyed allocations remain eligible for build-payload collection;
 an incomplete or unknown retirement journal is retained for explicit diagnosis.
+A completed `retire-stop` allocation remains registered (slot/data retained, not
+destroyed) and its exact build references stay protected; only explicit review
+may decide future recovery or disposal. See operations.md for its provenance,
+non-escalating stop/pending resume and non-restore receipt contract.
 
 Offline Dataset actions print a bounded plan and require its exact SHA on execution:
 

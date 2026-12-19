@@ -144,10 +144,11 @@ export class TunnelMaterials {
   // recovery never reconstructs secret authority from Docker's observed Env.
   await write(join(this.d.root,'private/tunnel/runtime-sources.json'),{format:'starter-tunnel-runtime-sources/v1',instanceId:this.d.instanceId,allocationId:this.d.allocationId,secrets:[...this.boundary.secrets.values()],environments:[...this.boundary.plans.values()].map(p=>({component:p.component,environment:p.environment}))})
  }
- async restore(){
+ async restore(options={}){
   const d=this.d,root=join(d.root,'private/tunnel'),receiptRaw=await readTunnelPrivate(join(root,'materials.json')),sourceRaw=await readTunnelPrivate(join(root,'runtime-sources.json')),r=JSON.parse(receiptRaw),sources=JSON.parse(sourceRaw)
   if(!d.tunnel.materialsSHA256||hash(receiptRaw)!==d.tunnel.materialsSHA256||hash(sourceRaw)!==d.tunnel.runtimeSourcesSHA256||r.format!=='starter-tunnel-material-provenance/v1'||sources.format!=='starter-tunnel-runtime-sources/v1'||r.instanceId!==d.instanceId||sources.instanceId!==d.instanceId||r.allocationId!==d.allocationId||sources.allocationId!==d.allocationId)fail('retained material source identity mismatch')
-  for(const item of r.materials){const actual=await this.boundary.origin(item.id,item.owner,item.kind,item.path);if(JSON.stringify(actual)!==JSON.stringify(item))fail('retained original material changed')}
+  const historical=Boolean(options.historicalSource),preflights=options.preflights||d.tunnel.preflights||[],sourceFiles=options.sourceFiles||d.build?.source?.files||[],collected=historical?{}:null
+  for(const item of r.materials){const actual=await this.boundary.origin(item.id,item.owner,item.kind,item.path,historical?{historicalSource:true,materialReceipt:item,preflights,sourceFiles,sourcePins:options.sourcePins||null,collectedSourcePins:collected}:{});if(JSON.stringify(actual)!==JSON.stringify(item))fail('retained original material changed')}
   for(const secret of sources.secrets){const expected=r.secretResources.find(item=>item.id===secret.id);if(!expected||expected.owner!==secret.owner||expected.sha256!==hash(secret.value))fail('retained secret resource changed');this.secret(secret.id,secret.owner,secret.value)}
   if(this.boundary.secrets.size!==r.secretResources.length)fail('retained secret inventory mismatch')
   for(const plan of r.plans){
@@ -155,9 +156,13 @@ export class TunnelMaterials {
    if(!source||JSON.stringify(Object.keys(source.environment.values))!==JSON.stringify(plan.environmentKeys)||JSON.stringify(source.environment.resourceIds)!==JSON.stringify(plan.resourceIds))fail('retained receiver source missing')
    const environment=this.environment(plan.component,source.environment.values,plan.resourceIds)
    this.boundary.plan(plan.component,plan.bindings,environment)
-   const proof=d.tunnel.preflights.find(p=>p.component===plan.component)
+   const proof=preflights.find(p=>p.component===plan.component)
    if(!proof)fail('retained component lacks original preflight')
    for(const file of proof.files){if(componentFilePolicy(plan.component,file.name,d.tunnel.authentication)!==file.id||!this.boundary.materials.has(file.id))fail('retained material policy mismatch');this.boundary.staged.set(join(this.directory(plan.component),file.name),{component:plan.component,id:file.id})}
+  }
+  if(historical){
+   if(options.sourcePins)for(const id of Object.keys(options.sourcePins))if(!Object.hasOwn(collected,id))fail('original source material missing from restore')
+   if(options.onSourcePins)await options.onSourcePins(collected)
   }
   return this
  }

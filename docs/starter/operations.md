@@ -153,3 +153,20 @@ descriptor、私有 operator config、lifecycle seal 以及 `routes`/`status` �
 URL 配置、进程/静态身份与显式本地 login/context smoke 分开，均不代表 Agent 已准入或
 业务健康；OIDC smoke 沿原显式 browser suite，不降为本地登录。未批准公网 route 固定
 `not-configured`，不自动改 DNS/hosts/信任；演示凭据仅从返回的私有 config 路径显式读取。
+
+`retire-stop --instance <id> --allocation <id> [--operation <id>]` 是独立的窄退役动作，不改变
+普通 `stop|recover|refresh|destroy` 合同，也不替代 destroy/GC。它只接受本版建立、owner/全 ID/
+recipe/labels/mount/原目录与原始材料/注册 provenance 仍可核对的 exact owned 运行 topology；旧环境
+缺少原始注册或 helper 原件/recipe 时 fail closed，不补造恢复证明，不修改原 worktree 或证书/材料。
+退役动作不要求 live IdP/TLS：`realmProof` 固定 `not-observed`，不会写 realm 退场证明；初始 preflight
+保存真实数据库 cluster/OID/ledger/grants、容器/挂载/目录/文件 SHA 与原始凭据证明，完成后只声明
+exact 容器已观察停止以及网络/挂载/数据/材料/凭据/目录保留，明确不声称行级逻辑恢复。
+停止使用 Docker `stop --time -1`（负超时=不强制终结）并对本地 CLI 等待设有限边界；不会 fallback 到
+容器 kill/`docker kill`/正超时，取消只结束等待并记录 `retirement-pending`，CLI 非成功返回且必须用同一
+`--operation` 显式 resume。私有 `private/tunnel/retirement.json` 是原子写入的唯一权威事实；descriptor
+中的 retirement 只是有限投影，投影未写/停顿也由原 instance/registry lock 下的 journal 检查拒绝普通
+mutator、slot 复用与 build GC。部分停止/重复 resume 对账已停止项且不重查已停 PG 的 SQL/PID；完成 receipt
+或 journal 写入失败不会被当成成功。旧 `oldaf37` 类 role-specific helper 仅接受原 source manifest/
+原 material receipt/原 preflight/staged recipe 的严格 path/owner/bytes/mode 绑定（原始 source mode 或
+公开 staged 0644），任何缺失/漂移/挂载替换均拒绝。退役后 allocation 仍占用原 slot 并保留数据；正常接口
+的后续恢复不支持，新 allocation 不得复用旧 slot 或收养旧数据。
