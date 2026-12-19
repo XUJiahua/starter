@@ -33,17 +33,24 @@ function observe(context, issuer) {
 }
 
 async function freshSignIn(h, key, page) {
+  await h.checkpoint('fresh-' + key + '-goto')
   await page.goto(h.c.origins[key] + '/')
+  await h.checkpoint('fresh-' + key + '-button')
   const button = page.getByRole('button', { name: '使用 本任务 Keycloak 登录', exact: true })
   await button.waitFor()
+  await h.checkpoint('fresh-' + key + '-click')
   await button.click()
+  await h.checkpoint('fresh-' + key + '-idp-url')
   await page.waitForURL(u => u.origin === h.c.origins.idp && u.pathname.endsWith('/protocol/openid-connect/auth'))
   // The native IdP login page must require fresh credentials after unified logout.
+  await h.checkpoint('fresh-' + key + '-credentials')
   await page.locator('#username').waitFor()
   await page.locator('#username').fill(h.c.people.alice.username)
   await page.locator('#password').fill(h.c.people.alice.password)
   await page.locator('#kc-login').click()
+  await h.checkpoint('fresh-' + key + '-callback')
   await waitForTunnelControlCallback(page, h.c.origins[key])
+  await h.checkpoint('fresh-' + key + '-accept')
   page.markAuthenticated?.()
   return acceptJITPersona(h, key, 'alice', page, { readOnly: key === 'b' })
 }
