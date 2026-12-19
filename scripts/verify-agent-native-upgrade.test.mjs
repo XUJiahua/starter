@@ -180,3 +180,58 @@ test('native failure recovery refuses partial, simulated or cross-build observat
  }
  for(const mutate of [f=>{f.badBundleCurrentPid=101},f=>{f.badBundleCurrentNonceHash='a'.repeat(64)},f=>{f.stoppedBuildId=a.buildId},f=>{f.stoppedPid=202},f=>{f.recoveredBuildId=b.buildId},f=>{f.recoveredPid=303},f=>{f.mode='natural-crash'},f=>{f.extra='https://secret'}]){const r=report();mutate(r.failureRecovery);assert.throws(()=>requireNativeUpgradeEvidence(r,raw(),binding))}
 })
+
+test('native bind failures preserve fixed rejection semantics while projecting only closed finite reasons and unknown safely',async t=>{
+ const fs=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path')
+ const {runNativeUpgrade,nativeBindingFailureReason,nativeBindFailureReasons}=await import('./verify-agent-native-upgrade.mjs')
+ assert.deepEqual([...nativeBindFailureReasons],['source_commit','dirty_source','source_hash','same_build','same_binary','toolchain','invalid_artifact','unknown'])
+ const cases=[
+  {reason:'source_commit',mutate:x=>{x.source.commit='f'.repeat(40)},message:'native upgrade requires two complete same reviewed source toolchain distinct real builds'},
+  {reason:'dirty_source',mutate:x=>{x.source.dirty=true},message:'native upgrade requires two complete same reviewed source toolchain distinct real builds'},
+  {reason:'source_hash',mutate:x=>{x.source.sourceHash='e'.repeat(64)},message:'native upgrade requires two complete same reviewed source toolchain distinct real builds'},
+  {reason:'same_build',mutate:x=>{x.buildId=b.buildId},message:'native upgrade requires two complete same reviewed source toolchain distinct real builds'},
+  {reason:'same_binary',mutate:x=>{x.manifest.files.starteredge=b.manifest.files.starteredge},message:'native upgrade requires two complete same reviewed source toolchain distinct real builds'},
+  {reason:'toolchain',mutate:x=>{x.manifest.toolchain.go='go-private-canary'},message:'native upgrade requires two complete same reviewed source toolchain distinct real builds'},
+  {reason:'invalid_artifact',mutate:x=>{x.buildId='private?token=canary'},message:'native upgrade artifact binding rejected'},
+  {reason:'invalid_artifact',mutate:x=>{x.manifest.files.starteredge='https://secret.invalid/canary'},message:'native upgrade artifact binding rejected'},
+ ]
+ for(const item of cases){
+  const copy=structuredClone(a);item.mutate(copy)
+  assert.throws(()=>bindNativeUpgrade(copy,b,b.source.commit),error=>{assert.equal(error.message,item.message);assert.equal(nativeBindingFailureReason(error),item.reason);return true})
+  const directory=await fs.mkdtemp(join(tmpdir(),'starter-native-bind-reason-'));t.after(()=>fs.rm(directory,{recursive:true}))
+  const root=join(directory,'manager'),attempt=join(directory,'attempt'),aDir=join(directory,'release-a'),bDir=join(directory,'release-b')
+  await fs.mkdir(root,{mode:0o700});await fs.mkdir(attempt,{mode:0o700});await fs.mkdir(aDir,{mode:0o700});await fs.mkdir(bDir,{mode:0o700})
+  const artifactA={...copy,releaseDirectory:aDir},artifactB={...structuredClone(b),releaseDirectory:bDir}
+  let calls=0
+  const producer=async()=>{calls++;return {releaseDirectory:aDir}}
+  await assert.rejects(runNativeUpgrade({manager:{root},owner:{managerId:binding.managerId},artifact:artifactB,expected:artifactB.source.commit,attempt,env:{STARTER_NATIVE_SERVICE_ALLOCATION:binding.allocationId},checkPlatform:()=>assert.fail('native case must not run after bind failure')},producer,{loadArtifact:async()=>artifactA}),error=>error.message===item.message&&nativeBindingFailureReason(error)===item.reason)
+  assert.equal(calls,1)
+  const text=await fs.readFile(join(attempt,'upgrade/result.json'),'utf8'),result=JSON.parse(text)
+  assert.equal(result.phase,'previous-build');assert.equal(result.previousBuildStage,'bind');assert.equal(result.caseCount,0);assert.equal(result.caseCountState,'not-run');assert.equal(result.errorClass,'unknown');assert.equal(result.bindFailureReason,item.reason);assert.equal(result.cleanup,'not-created')
+  assert.equal(text.includes('private'),false);assert.equal(text.includes('canary'),false);assert.equal(text.includes('https://'),false);assert.equal(text.includes('go-private'),false)
+ }
+ // Unknown binding failures project unknown without changing errorClass or leaking the original error.
+ const directory=await fs.mkdtemp(join(tmpdir(),'starter-native-bind-unknown-'));t.after(()=>fs.rm(directory,{recursive:true}))
+ const root=join(directory,'manager'),attempt=join(directory,'attempt'),aDir=join(directory,'release-a')
+ await fs.mkdir(root,{mode:0o700});await fs.mkdir(attempt,{mode:0o700});await fs.mkdir(aDir,{mode:0o700})
+ const primary=Error('private unknown binding canary');primary.code='EIO';primary.url='https://secret.invalid/canary';primary.path='/private/canary';primary.dsn='postgres://secret-canary@private/db'
+ let calls=0
+ await assert.rejects(runNativeUpgrade({manager:{root},owner:{managerId:binding.managerId},artifact:b,expected:b.source.commit,attempt,env:{STARTER_NATIVE_SERVICE_ALLOCATION:binding.allocationId},checkPlatform:()=>assert.fail('native case must not run')},async()=>{calls++;return {releaseDirectory:aDir}},{loadArtifact:async()=>a,bindNativeUpgrade:()=>{throw primary}}),e=>e===primary)
+ assert.equal(calls,1)
+ const text=await fs.readFile(join(attempt,'upgrade/result.json'),'utf8'),result=JSON.parse(text)
+ assert.equal(result.previousBuildStage,'bind');assert.equal(result.errorClass,'io');assert.equal(result.bindFailureReason,'unknown')
+ for(const secret of ['unknown binding canary','secret.invalid','/private/','postgres://'])assert.equal(text.includes(secret),false)
+ // Manifest hash read IO stays in existing errorClass and is not mislabeled as a binding failure.
+ const ioDir=await fs.mkdtemp(join(tmpdir(),'starter-native-bind-io-'));t.after(()=>fs.rm(ioDir,{recursive:true}))
+ const ioRoot=join(ioDir,'manager'),ioAttempt=join(ioDir,'attempt'),ioADir=join(ioDir,'release-a'),ioBDir=join(ioDir,'release-b')
+ await fs.mkdir(ioRoot,{mode:0o700});await fs.mkdir(ioAttempt,{mode:0o700});await fs.mkdir(ioADir,{mode:0o700});await fs.mkdir(ioBDir,{mode:0o700})
+ await fs.writeFile(join(ioADir,'manifest.json'),'{"a":1}\n');await fs.writeFile(join(ioBDir,'manifest.json'),'{"b":1}\n')
+ const ioA={...structuredClone(a),releaseDirectory:ioADir},ioB={...structuredClone(b),releaseDirectory:ioBDir}
+ await fs.rm(join(ioBDir,'manifest.json'))
+ await assert.rejects(runNativeUpgrade({manager:{root:ioRoot},owner:{managerId:binding.managerId},artifact:ioB,expected:ioB.source.commit,attempt:ioAttempt,env:{STARTER_NATIVE_SERVICE_ALLOCATION:binding.allocationId},checkPlatform:()=>assert.fail('native case must not run')},async()=>({releaseDirectory:ioADir}),{loadArtifact:async()=>ioA}),error=>error.code==='ENOENT')
+ const ioText=await fs.readFile(join(ioAttempt,'upgrade/result.json'),'utf8'),ioResult=JSON.parse(ioText)
+ assert.equal(ioResult.previousBuildStage,'bind');assert.equal(ioResult.errorClass,'missing');assert.equal(Object.hasOwn(ioResult,'bindFailureReason'),false)
+ for(const secret of ['manifest.json','/private','postgres://'])assert.equal(ioText.includes(secret),false)
+ // Passed upgrade report stays compatible with the unchanged strict receipt oracle.
+ assert.equal(requireNativeUpgradeEvidence(report(),raw(),binding),true)
+})
