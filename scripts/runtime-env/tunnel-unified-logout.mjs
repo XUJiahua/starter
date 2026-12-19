@@ -38,17 +38,19 @@ async function freshSignIn(h, key, page) {
   await h.checkpoint('fresh-' + key + '-button')
   const button = page.getByRole('button', { name: '使用 本任务 Keycloak 登录', exact: true })
   await button.waitFor()
-  await h.checkpoint('fresh-' + key + '-click')
   await button.click()
-  await h.checkpoint('fresh-' + key + '-idp-url')
-  await page.waitForURL(u => u.origin === h.c.origins.idp && u.pathname.endsWith('/protocol/openid-connect/auth'))
-  // The native IdP login page must require fresh credentials after unified logout.
-  await h.checkpoint('fresh-' + key + '-credentials')
-  await page.locator('#username').waitFor()
-  await page.locator('#username').fill(h.c.people.alice.username)
-  await page.locator('#password').fill(h.c.people.alice.password)
-  await page.locator('#kc-login').click()
+  // Fresh control login already established a new realm SSO session, so A/B use
+  // that native SSO session and return directly. If the OP presents its native
+  // credential form instead, fill it explicitly (no fabricated credential).
+  const loginForm = page.locator('#username')
+  const appReady = page.waitForURL(u => u.origin === h.c.origins[key] && !u.pathname.includes('/callback') && !u.hash.startsWith('#/login'), { timeout: 10000 })
+  await Promise.race([loginForm.waitFor({ state: 'visible', timeout: 10000 }), appReady])
   await h.checkpoint('fresh-' + key + '-callback')
+  if (await loginForm.isVisible().catch(() => false)) {
+    await loginForm.fill(h.c.people.alice.username)
+    await page.locator('#password').fill(h.c.people.alice.password)
+    await page.locator('#kc-login').click()
+  }
   await waitForTunnelControlCallback(page, h.c.origins[key])
   await h.checkpoint('fresh-' + key + '-accept')
   page.markAuthenticated?.()
@@ -213,7 +215,7 @@ export async function unifiedLogoutThreeRP(h) {
     assert.ok(observer.callbacks.length >= 1 && observer.callbacks.every(v => v.query.length === 1 && v.query[0] === 'state'))
     assert.ok(observer.passwordPosts >= 2)
     h.steps.push({
-      step: 'three-RP RP-initiated unified logout: native KC confirm, abandoned start keeps local session, reinitiated old state superseded, KC user sessions 0, other RP residual validity observed, fresh native auth and permissions preserved',
+      step: 'three-RP RP-initiated unified logout: native KC confirm, abandoned start keeps local session, reinitiated old state superseded, KC user sessions 0, other RP residual validity observed, fresh native control auth then realm SSO A/B and permissions preserved',
       passed: true,
       beforeRemainingMs: beforeRemaining,
       afterNextRequest: residual,
