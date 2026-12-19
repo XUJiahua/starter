@@ -638,3 +638,42 @@ test('unified logout observer projects fixed fields and never publishes raw stat
  assert.equal(unreviewed.reachedRp,false)
  assert.equal(JSON.stringify(unreviewed).includes(canaryState),false)
 })
+
+test('actual three-RP residual acceptance gate rejects negative observations and accepts only owned RP observed 200/401',async()=>{
+ const {assertResidualComplete,remainingMs}=await import('./runtime-env/tunnel-unified-logout.mjs')
+ const base=()=>({
+  residualUnobserved:false,
+  aGateway:{requestPath:'control-gateway',reachedRp:false,gatewayRejected:true,status:401,remainingMs:null,error:'gateway-rejected'},
+  bGateway:{requestPath:'control-gateway',reachedRp:false,gatewayRejected:true,status:401,remainingMs:null,error:'gateway-rejected'},
+  bDirect:{requestPath:'owned-rp-direct-tls-ca-sni-host',reachedRp:true,ownedTlsPeer:true,status:200,remainingMs:1234,error:null},
+  control:{requestPath:'console-rp-direct',reachedRp:true,status:401,remainingMs:null,error:'rp-unauthenticated'}
+ })
+ assert.doesNotThrow(()=>assertResidualComplete(base()))
+ const authBase=base();authBase.bDirect={requestPath:'owned-rp-direct-tls-ca-sni-host',reachedRp:true,ownedTlsPeer:true,status:401,remainingMs:null,error:'rp-unauthenticated'}
+ assert.doesNotThrow(()=>assertResidualComplete(authBase))
+ const control200=base();control200.control={requestPath:'console-rp-direct',reachedRp:true,status:200,remainingMs:345,error:null}
+ assert.doesNotThrow(()=>assertResidualComplete(control200))
+ const negatives=[
+  ['unobserved',r=>{r.residualUnobserved=true}],
+  ['transport',r=>{r.bDirect.reachedRp=false;r.bDirect.ownedTlsPeer=false;r.bDirect.status=null;r.bDirect.remainingMs=null;r.bDirect.error='rp_transport_or_tls_failed'}],
+  ['no-cookie',r=>{Object.assign(r.bDirect,{reachedRp:false,ownedTlsPeer:false,status:null,remainingMs:null,error:'rp-cookie-absent'})}],
+  ['unexpected-status',r=>{r.bDirect.status=500;r.bDirect.remainingMs=null;r.bDirect.error='rp-unexpected-status'}],
+  ['missing-expiry',r=>{r.bDirect.remainingMs=null}],
+  ['nan-expiry',r=>{r.bDirect.remainingMs=NaN}],
+  ['negative-expiry',r=>{r.bDirect.remainingMs=-1}],
+  ['infinite-expiry',r=>{r.bDirect.remainingMs=Infinity}],
+  ['401-not-owned-tls',r=>{r.bDirect={requestPath:'owned-rp-direct-tls-ca-sni-host',reachedRp:true,ownedTlsPeer:false,status:401,remainingMs:null,error:'rp-unauthenticated'}}],
+  ['401-wrong-error',r=>{r.bDirect={requestPath:'owned-rp-direct-tls-ca-sni-host',reachedRp:true,ownedTlsPeer:true,status:401,remainingMs:5,error:'rp-unauthenticated'}}],
+  ['control-unobserved',r=>{r.control.reachedRp=false}],
+  ['control-unexpected',r=>{r.control.status=503;r.control.remainingMs=null}],
+  ['control200-null-expiry',r=>{r.control={requestPath:'console-rp-direct',reachedRp:true,status:200,remainingMs:null,error:null}}],
+  ['gateway-200-marked-rejected',r=>{r.bGateway.status=200;r.bGateway.gatewayRejected=true;r.bGateway.reachedRp=false}]
+ ]
+ for(const [name,mutate] of negatives){
+  const r=base();mutate(r)
+  assert.throws(()=>assertResidualComplete(r),undefined,name)
+ }
+ assert.equal(remainingMs({body:{data:{externalSession:{expiresAt:'not-a-date'}}}}),null)
+ assert.equal(remainingMs({body:{data:{externalSession:{expiresAt:null}}}}),null)
+ assert.equal(remainingMs({body:{data:{externalSession:{expiresAt:new Date(Date.now()+5000).toISOString()}}}})>=0,true)
+})

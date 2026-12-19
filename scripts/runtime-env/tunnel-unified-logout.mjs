@@ -92,9 +92,60 @@ async function freshSignIn(h, key, page) {
   return acceptJITPersona(h, key, 'alice', page, { readOnly: key === 'b' })
 }
 
-function remainingMs(me) {
+export function remainingMs(me) {
   const expiry = me?.body?.data?.externalSession?.expiresAt
-  return expiry ? Math.max(0, Date.parse(expiry) - Date.now()) : null
+  if (typeof expiry !== 'string' || !expiry) return null
+  const at = Date.parse(expiry)
+  if (!Number.isFinite(at)) return null
+  const remaining = at - Date.now()
+  return Number.isFinite(remaining) ? Math.max(0, remaining) : null
+}
+
+// Called by the real three-RP case after saving finite observations. Unknown,
+// transport, no-cookie, invalid-body, unexpected-status and invalid-expiry
+// outcomes must fail this gate instead of producing a green full case.
+export function assertResidualComplete(residual) {
+  const b = residual?.bDirect
+  assert.equal(residual?.residualUnobserved, false, 'direct B RP seam must be observed')
+  assert.equal(b?.requestPath, 'owned-rp-direct-tls-ca-sni-host')
+  assert.equal(b?.reachedRp, true, 'direct B RP must reach the owned RP')
+  assert.equal(b?.ownedTlsPeer, true, 'direct B RP must verify the owned TLS peer')
+  assert.ok(b?.status === 200 || b?.status === 401, 'direct B RP status must be observed 200 or 401')
+  if (b.status === 200) {
+    assert.equal(b.error, null, 'direct B RP 200 must not report an error')
+    assert.ok(typeof b.remainingMs === 'number' && Number.isFinite(b.remainingMs) && b.remainingMs >= 0, 'direct B RP 200 requires finite nonnegative remaining expiry')
+  } else {
+    assert.equal(b.error, 'rp-unauthenticated', 'direct B RP 401 must be the owned RP unauthenticated result')
+    assert.equal(b.remainingMs, null, 'direct B RP 401 must not invent remaining validity')
+  }
+  for (const [name, gateway] of [['aGateway', residual?.aGateway], ['bGateway', residual?.bGateway]]) {
+    assert.equal(gateway?.requestPath, 'control-gateway', name + ' path')
+    assert.ok(gateway?.status === 200 || gateway?.status === 401, name + ' status must be observed 200 or 401')
+    if (gateway.gatewayRejected) {
+      assert.equal(gateway.status, 401, name + ' gateway rejection must be 401')
+      assert.equal(gateway.reachedRp, false, name + ' gateway rejection reachedRp false')
+      assert.equal(gateway.error, 'gateway-rejected', name + ' gateway rejection error')
+      assert.equal(gateway.remainingMs, null, name + ' gateway rejection has no RP remaining')
+    } else {
+      assert.notEqual(gateway.reachedRp, false, name + ' gateway-forwarded 200 cannot be marked reachedRp false')
+      if (gateway.status === 200) {
+        assert.ok(typeof gateway.remainingMs === 'number' && Number.isFinite(gateway.remainingMs) && gateway.remainingMs >= 0, name + ' gateway-forwarded 200 requires finite nonnegative remaining')
+      } else {
+        assert.equal(gateway.remainingMs, null, name + ' gateway 401 cannot invent remaining')
+      }
+    }
+  }
+  const c = residual?.control
+  assert.equal(c?.requestPath, 'console-rp-direct')
+  assert.equal(c?.reachedRp, true, 'control RP direct request must reach the console RP')
+  assert.ok(c?.status === 200 || c?.status === 401, 'control RP direct status must be 200 or 401')
+  if (c.status === 200) {
+    assert.equal(c.error, null, 'control RP 200 must not report an error')
+    assert.ok(typeof c.remainingMs === 'number' && Number.isFinite(c.remainingMs) && c.remainingMs >= 0, 'control RP 200 requires finite nonnegative remaining expiry')
+  } else {
+    assert.equal(c.error, 'rp-unauthenticated', 'control RP 401 must be direct RP unauthenticated')
+    assert.equal(c.remainingMs, null, 'control RP 401 must not invent remaining validity')
+  }
 }
 
 async function openUnifiedLogout(page, key, expectedClientId, origins) {
@@ -230,27 +281,42 @@ export async function unifiedLogoutThreeRP(h) {
     const bSession = bCookies.find(cookie => cookie.name === '__Host-starter_oidc')
     let bDirect
     if (!bSession) {
-      bDirect = { reachedRp: false, status: null, remainingMs: null, error: 'rp-cookie-absent' }
+      bDirect = { reachedRp: false, ownedTlsPeer: false, status: null, remainingMs: null, error: 'rp-cookie-absent' }
     } else {
       const direct = await operatorRPRequest(h.resources, { key: 'b', path: '/api/starter/me', cookie: '__Host-starter_oidc=' + bSession.value, origins })
-      const directRemaining = direct.reachedRp && direct.status === 200 ? remainingMs({ body: direct.body }) : null
+      const directRemaining = direct.reachedRp && direct.ownedTlsPeer && direct.status === 200 ? remainingMs({ body: direct.body }) : null
       bDirect = {
-        reachedRp: direct.reachedRp,
+        reachedRp: direct.reachedRp === true,
+        ownedTlsPeer: direct.ownedTlsPeer === true,
         status: direct.reachedRp ? direct.status : null,
         remainingMs: directRemaining,
         error: direct.reachedRp ? (direct.status === 200 ? null : direct.status === 401 ? 'rp-unauthenticated' : 'rp-unexpected-status') : (direct.error || 'rp-unobserved'),
         ...(direct.reachedRp && direct.status === 200 ? { unifiedLogoutAvailable: Boolean(direct.body?.data?.externalSession?.unifiedLogoutAvailable) } : {})
       }
     }
-    const gatewayRejected = body => body.status === 401 && typeof body.body?.text === 'string' && body.body.text.includes('sign in through the control console')
+    const gatewayObservation = body => {
+      const rejected = body.status === 401 && typeof body.body?.text === 'string' && body.body.text.includes('sign in through the control console')
+      return { requestPath: 'control-gateway', reachedRp: rejected ? false : null, gatewayRejected: rejected, status: body.status, remainingMs: body.status === 200 ? remainingMs(body) : null, error: rejected ? 'gateway-rejected' : body.status === 200 ? 'gateway-forwarded-200' : 'gateway-status-unclassified' }
+    }
     const residual = {
-      aGateway: { requestPath: 'control-gateway', reachedRp: false, gatewayRejected: gatewayRejected(aAfter), status: aAfter.status, remainingMs: null, error: aAfter.status === 200 ? 'gateway-forwarded' : 'gateway-rejected' },
-      bGateway: { requestPath: 'control-gateway', reachedRp: false, gatewayRejected: gatewayRejected(bGatewayAfter), status: bGatewayAfter.status, remainingMs: null, error: bGatewayAfter.status === 200 ? 'gateway-forwarded' : 'gateway-rejected' },
+      aGateway: gatewayObservation(aAfter),
+      bGateway: gatewayObservation(bGatewayAfter),
       bDirect: { requestPath: 'owned-rp-direct-tls-ca-sni-host', ...bDirect },
       control: { requestPath: 'console-rp-direct', reachedRp: [200, 401].includes(controlAfter.status), status: controlAfter.status, remainingMs: controlAfter.status === 200 ? remainingMs(controlAfter) : null, error: controlAfter.status === 200 ? null : 'rp-unauthenticated' },
-      residualUnobserved: bDirect.reachedRp !== true
+      residualUnobserved: bDirect.reachedRp !== true || bDirect.ownedTlsPeer !== true
     }
     assert.ok([401, 200].includes(aAfter.status) && [401, 200].includes(bGatewayAfter.status) && [401, 200].includes(controlAfter.status))
+    h.steps.push({
+      step: 'three-RP unified logout finite residual observation (partial, pre-assertion)',
+      passed: false,
+      partial: true,
+      beforeRemainingMs: beforeRemaining,
+      afterNextRequest: residual,
+      residualUnobserved: residual.residualUnobserved,
+      keycloakSessionsBefore: sessionsBefore.body.length,
+      keycloakSessionsAfter: sessionsAfter.body.length
+    })
+    assertResidualComplete(residual)
 
     // Re-entry requires fresh native Keycloak authentication for all three RPs.
     // Edge origins are reached through the control gateway, so obtain fresh
