@@ -175,3 +175,27 @@ identityhttp` 的 `-race -count=1` 通过。新增实际 DialContext 拒绝 cano
 mapped loopback 的反馈；测试不访问公网、不使用 private-target 例外掩盖默认策略。
 原入口已按原配置 SHA 与完整 argv 恢复于新受管终端，ready200；原/new数据库
 均保留。新 SHA 的完整 local/CI 与实际 provider 红→绿尚待后续执行，不预写通过。
+
+## AC10 — Agent 显式公开根证书 bundle
+
+`a76bb190` 的 full local（17 stages/60 cases）与 full CI `50605271844`
+均通过；实际 provider test/save 3/3、公网8项入口检查通过。真实两台 Agent
+均完成正常注册（generation2），但 `run` 以固定 `invalid edge configuration`
+退出。现有 `runtimeMetadata` 要求绝对 `CAFile` 并将确切 trust bundle 哈希
+纳入 hello；注册路径接受空值，故原 exporter 的空 `caFile` 未被注册覆盖发现。
+原失败、已成功凭据及配置原字节保存在 owned root 私有报告，不重注册凑绿。
+
+本次最小范围：exporter 将 `caFile` 指向已经只读挂载、受 ordinary manifest
+校验的 `/release/ca-certificates.crt`；这是同一系统公开根证书 bundle，
+不是创建内部 CA/leaf。不修改 Agent metadata、TLS、配置哈希、ACL、准入或重试；
+不添加证书生产者、SQL、依赖或权限。权限矩阵及 Schema0 同上。
+
+新增验收 AC10：导出的 register/run 共用正确绝对公开 bundle，匹配同一只读
+release mount/SSL_CERT_FILE，不生成或依赖私有 CA。先用 exporter 回归留红再修；
+真实已有凭据保持 agentId/generation/secret 不变，经正常 run/status/verify 验证
+上线和 HTTP 目标。运行时只修正这一个已诊断配置项，更新 owner 哈希并留原值；
+最终冻结新 SHA 后仍运行完整本地/new owned PG/full CI，不挪用 a76 的绿色结果。
+
+验证命令：`node --test scripts/tunnel-http-demo.test.mjs`、相关 preview/tunnel
+Node 回归、`bash scripts/verify.sh`（新独占 PG）、同源 ordinary artifact verifier、
+真实 HTTP consumer 与 owned 公网三 RP/Agent 旅程；保留所有失败与源/driver/制品区分。

@@ -78,7 +78,11 @@ test('runtime transports are local sockets, system-root WSS and exact HTTP targe
  }
  for(const k of ['a','b']){
   const edge=JSON.parse(files['config/edge-'+k+'.json'])
-  assert.equal(edge.caFile,'');assert.equal(edge.controlURL,configuration().origins.control)
+  assert.equal(edge.caFile,'/release/ca-certificates.crt');assert.equal(edge.controlURL,configuration().origins.control)
+  for(const name of ['agent-'+k,'register-'+k]){
+   assert.equal(s[name].environment.SSL_CERT_FILE,edge.caFile)
+   assert(s[name].volumes.some(v=>v.target==='/release'&&v.read_only===true))
+  }
   assert.equal(edge.rules[0].cidr,compose.networks['site-'+k].ipam.config[0].subnet)
   assert.deepEqual(edge.rules[0].ports,[8080]);assert.equal(edge.rules[0].host,'app-'+k+'.internal')
   assert(!s['agent-'+k].ports);assert.deepEqual(s['agent-'+k].profiles,['agents'])

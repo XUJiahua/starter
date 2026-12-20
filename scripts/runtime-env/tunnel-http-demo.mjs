@@ -109,7 +109,7 @@ export function compileDemo(input,{releaseDirectory,artifact,uid,gid,output}){
  }
  for(const k of ['a','b']){
   directories.add('state/agent-'+k)
-  put('config/edge-'+k+'.json',{controlURL:origins.control,caFile:'',credentialFile:'/agent-state/credential.json',rules:[{cidr:siteSubnets[k],host:'app-'+k+'.internal',ports:[8080]}]})
+  put('config/edge-'+k+'.json',{controlURL:origins.control,caFile:'/release/ca-certificates.crt',credentialFile:'/agent-state/credential.json',rules:[{cidr:siteSubnets[k],host:'app-'+k+'.internal',ports:[8080]}]})
   const volumes=[bind(releaseDirectory,'/release'),bind('./config/edge-'+k+'.json','/config/edge.json'),bind('./state/agent-'+k,'/agent-state',false)]
   const tmpfs=[...base.tmpfs,'/var/lib/postgresql/data:rw,size=1m,mode=0700']
   add('agent-'+k,{profiles:['agents'],entrypoint:['/release/starteredge'],command:['run','-config','/config/edge.json'],environment:{SSL_CERT_FILE:'/release/ca-certificates.crt'},volumes,tmpfs,read_only:true,networks:['site-'+k],mem_limit:'128m'})
