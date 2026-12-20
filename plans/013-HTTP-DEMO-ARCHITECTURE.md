@@ -104,3 +104,8 @@ Schema0：不增加/修改 SQL 表、索引、迁移或权限 key。仅增加明
 - 当前 host 观察到 IPv4 forwarding disabled，未更改 sysctl/Docker/代理/网络配置。
   这属于 Docker 容器公网 egress 的部署前提；真实 WSS/public issuer 出网与公网切换
   仍须明确检查，不能据本机 consumer 成功推断已满足。
+- `645812f5` 首次完整 verify 在 module-install 固定 wiring pin 失败：新增 socket
+  transport 后 `server/cmd/starterd/config.go` 的新 SHA 为 `4f3b4047...259c5`，旧
+  installer/fixture 仍持 `7b2140fb...99925`。现同步受审固定 digest 和精确 fixture
+  副本，不改为动态接受；原两项 module-install 测试通过。原完整失败日志保留，
+  集中修复后重新固定 HEAD 执行完整门禁，不挪用此前已过阶段。
