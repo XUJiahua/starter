@@ -77,3 +77,30 @@ Schema0：不增加/修改 SQL 表、索引、迁移或权限 key。仅增加明
 - `git diff --check`、文档链接、exact release verify 和自动 full CI。
 
 本页随实现与实际结果更新；尚未执行的命令不得写为通过。
+
+## 开发反馈与正式验证入口
+
+- 架构与部署说明落在 `docs/starter/tunnel-http-demo.md`，版本化 SVG 同目录 images；
+  本地准备入口 `prepare-tunnel-http-demo.mjs` 不启动 Docker/DNS/connector。
+- Node 配置/隔离/机密/真实 Compose consumer 7 项通过；与原 tunnel profile、
+  mount、lifecycle、public origins 合计 128 项通过。CI/receipt/本地验证接线 87 项通过。
+  `go test -race -count=1 ./cmd/starterd` 通过，普通 TCP TLS fail-closed 测试保留。
+- 第一轮普通发布构建 `e89913c9` / build `a326b8f2-2c23-4703-8058-bd925207e39f`。
+  它仅用于开发反馈，不挪作最终候选同源验收。原失败与私有日志保存在
+  `/tmp/shd-8a37/consumer-1..6/`：缺失 RepoDigest（同 digest 正式 pull 后恢复）、
+  宿主 release 0775 与 Agent bundle 的严格目录检查、Node fetch 未实际传递 Host、
+  改密撤销旧会话、Docker internal-only bridge 未发布 loopback IdP 端口。前述失败
+  与环境/harness 分开记录；修复不放宽 bundle/TCP TLS/auth/改密语义。
+- 最后一轮开发 consumer-6 passed/cleanup success：socket/SCRAM 错密拒绝、未知
+  Host 421、嵌入 UI/真实登录改密后新登录、app Unix socket、PG 无 TCP network、
+  HTTP 目标、实际 IdP loopback publication、HTTP 后端下固定 HTTPS issuer、重启
+  cluster/account 不变。之后新增发布文件自有复制与哈希校验，最终候选需重新验证。
+- 正式 consumer：`node scripts/verify-tunnel-http-demo.mjs --artifact <exact-final-release>
+  --out <fresh-private-report>`，已接入 preview-manager CI，只有有限 result.json 上传。
+  它明确 `publicCloudflare=not-run` 与 `realThreeRPOIDC=not-run`，不得作为真实公网三 RP 通过。
+- 最终 full 预备环境：`/tmp/hdv-4c91`，task `hdv-4c91`、owned PG16 container
+  `hdvpg-4c91` / volume `hdvpgd-4c91`、端口 42400、slots `[42301,42303]`；
+  端口起点 bind-free，DSN 仅在 0600 私有文件。结束精确清理本次资源、保留 report。
+- 当前 host 观察到 IPv4 forwarding disabled，未更改 sysctl/Docker/代理/网络配置。
+  这属于 Docker 容器公网 egress 的部署前提；真实 WSS/public issuer 出网与公网切换
+  仍须明确检查，不能据本机 consumer 成功推断已满足。

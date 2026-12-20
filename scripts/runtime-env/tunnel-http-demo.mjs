@@ -71,7 +71,10 @@ export function compileDemo(input,{releaseDirectory,artifact,uid,gid,output}){
  const files={},directories=new Set(['config','env','state','enrollments','keycloak-import'])
  const subnetBase=config.idpIngressSubnet.slice(0,config.idpIngressSubnet.lastIndexOf('.')+1),subnetOffset=Number(config.idpIngressSubnet.split('.').at(-1).split('/')[0])
  const siteSubnets={a:subnetBase+(subnetOffset+8)+'/29',b:subnetBase+(subnetOffset+16)+'/29'}
- const services={},networks={'control-egress':{},'site-a':{ipam:{config:[{subnet:siteSubnets.a}]}},'site-b':{ipam:{config:[{subnet:siteSubnets.b}]}},'idp-ingress':{internal:true,ipam:{config:[{subnet:config.idpIngressSubnet,gateway:config.idpGateway}]}}}
+ // Docker internal networks do not support this host-loopback publication on
+ // current engines. Isolation is a dedicated bridge containing only IdP, a
+ // 127.0.0.1 published port, and trust restricted to its exact host gateway.
+ const services={},networks={'control-egress':{},'site-a':{ipam:{config:[{subnet:siteSubnets.a}]}},'site-b':{ipam:{config:[{subnet:siteSubnets.b}]}},'idp-ingress':{internal:false,ipam:{config:[{subnet:config.idpIngressSubnet,gateway:config.idpGateway}]}}}
  for(const n of Object.values(networks))n.labels=labels
  const credentials={format:'starter-http-demo-credentials/v1',realm,idp:{adminUsername:'demo-operator',adminPassword:secret(),username:'demo-person',password:secret()},applications:{},clients:{}}
  const base={image:pg,user:uid+':'+gid,cap_drop:['ALL'],security_opt:['no-new-privileges:true'],init:true,labels,mem_limit:'256m',pids_limit:128,tmpfs:['/tmp:rw,size=64m,mode=1777']}
@@ -142,8 +145,24 @@ export async function prepareDemo({configFile,artifactFile,output}){
  if(!artifact.source.files.some(f=>f.path===runtimeSource&&f.sha256===runtimeHash))refuse('release must contain the reviewed local socket runtime configuration')
  for(const f of ['ca-certificates.crt','starterd','starterctl','starteredge','runtime-grants.sql','tunnel-grants.sql','starteredge-artifact.json'])if(!artifact.manifest.files[f])refuse('complete verified ordinary release required')
  if(await fs.realpath(dirname(output))!==dirname(output))refuse('deployment parent must be canonical')
- const plan=compileDemo(input,{releaseDirectory:artifact.releaseDirectory,artifact,output,uid:process.getuid(),gid:process.getgid()})
+ const stagedRelease=join(output,'release')
+ const plan=compileDemo(input,{releaseDirectory:stagedRelease,artifact,output,uid:process.getuid(),gid:process.getgid()})
+ plan.owner.sourceReleaseDirectory=artifact.releaseDirectory
+ plan.files['owner.json']=json({...plan.owner,files:JSON.parse(plan.files['owner.json']).files})
  await fs.mkdir(output,{mode:0o700})
+ await fs.mkdir(stagedRelease,{mode:0o700})
+ // The demo owns a verified release copy; a manager's unreferenced artifact GC
+ // must not remove the executables/CA bundle needed for a later demo restart.
+ for(const [name,expected]of Object.entries(artifact.manifest.files)){
+  const raw=await fs.readFile(join(artifact.releaseDirectory,name))
+  if(digest(raw)!==expected)refuse('release changed during deployment copy')
+  const mode=artifact.manifest.modes?.[name]??(await fs.stat(join(artifact.releaseDirectory,name))).mode&0o777
+  await fs.writeFile(join(stagedRelease,name),raw,{mode,flag:'wx'})
+ }
+ const manifestRaw=await fs.readFile(artifactFile)
+ if(JSON.stringify(JSON.parse(manifestRaw))!==JSON.stringify(artifact.manifest))refuse('release manifest changed during deployment copy')
+ await fs.writeFile(join(stagedRelease,'manifest.json'),manifestRaw,{mode:0o644,flag:'wx'})
+ await loadArtifact(join(stagedRelease,'manifest.json'))
  for(const path of plan.directories)await fs.mkdir(join(output,path),{mode:0o700})
  for(const [path,raw]of Object.entries(plan.files))await fs.writeFile(join(output,path),raw,{mode:0o600,flag:'wx'})
  return {format:'starter-http-demo-prepared/v1',status:'prepared-not-started',project:config.project,sourceCommit:artifact.source.commit,buildId:artifact.buildId,privateDirectory:output,publicCutover:false}

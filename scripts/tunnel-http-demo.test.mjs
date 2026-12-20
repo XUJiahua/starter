@@ -73,7 +73,9 @@ test('Keycloak uses exact public issuer and isolated gateway trust; ingress expo
  const {compose,files}=getPlan(),idp=compose.services.idp,realm=JSON.parse(files['keycloak-import/realm.json']),cf=JSON.parse(files['cloudflared.json'])
  assert(idp.command.includes('--hostname='+configuration().origins.idp))
  assert(idp.command.includes('--proxy-trusted-addresses=10.245.248.1/32'))
- assert.equal(compose.networks['idp-ingress'].internal,true)
+ assert.equal(compose.networks['idp-ingress'].internal,false)
+ assert.equal(idp.ports[0].host_ip,'127.0.0.1')
+ for(const [name,s]of Object.entries(compose.services))if(name!=='idp')assert(!Object.keys(s.networks||{}).includes('idp-ingress'))
  assert(!Object.keys(compose.services['app-a'].networks).includes('idp-ingress'))
  for(const c of realm.clients){
   assert.deepEqual(c.redirectUris,[]);assert.equal(c.attributes['pkce.code.challenge.method'],'S256')
@@ -117,6 +119,8 @@ test('fresh prepare validates actual files, writes private modes and refuses ove
  const result=await prepareDemo({configFile,artifactFile,output})
  assert.equal(result.status,'prepared-not-started');assert.equal(result.publicCutover,false)
  const owner=JSON.parse(await fs.readFile(join(output,'owner.json'),'utf8'))
+ assert.equal(owner.releaseDirectory,join(output,'release'));assert.equal(owner.sourceReleaseDirectory,join(root,'release'))
+ assert.equal(await fs.readFile(join(output,'release/starterd'),'utf8'),'binary')
  assert.equal((await fs.stat(output)).mode&0o777,0o700)
  for(const [name,expected]of Object.entries(owner.files)){
   assert.equal(hash(await fs.readFile(join(output,name))),expected)
@@ -128,6 +132,7 @@ test('fresh prepare validates actual files, writes private modes and refuses ove
  await fs.appendFile(join(root,'release/starterd'),'tamper')
  await assert.rejects(prepareDemo({configFile,artifactFile,output:join(root,'tampered')}))
  assert.equal(await fs.stat(join(root,'tampered')).then(()=>true,()=>false),false)
+ assert.equal(await fs.readFile(join(output,'release/starterd'),'utf8'),'binary','source artifact mutation affected owned deployment copy')
 })
 
 test('real Compose consumer accepts generated schema and operator/Agent profiles',async t=>{

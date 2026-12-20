@@ -49,6 +49,8 @@ Compose 和已批准的专用 Cloudflare Tunnel；生成器不创建 tunnel/DNS�
    目录 0700、文件 0600；生成器拒绝覆盖、非 canonical 输出和放入源码/release 的秘密。
    `owner.json` 记录 project/source/build/artifact 与初始配置哈希；不是旧 Environment
    allocation 的 descriptor 或停止授权。stdout 只报告 prepared-not-started，不输出密码。
+   发布文件复制到新 root 的 `release/`，逐文件重验 SHA/模式后只读挂载；Demo 重启
+   不依赖测试 manager 的临时 build/cache，也不受其未引用 artifact GC 影响。
 3. 阅读私有 `owner.json`、`compose.json`、`cloudflared.json`。在输出目录执行
    `docker compose -f compose.json --profile operator --profile agents config --quiet`。
    不把非 quiet 的 Compose config、inspect 或 `credentials.json` 贴入日志/PR，

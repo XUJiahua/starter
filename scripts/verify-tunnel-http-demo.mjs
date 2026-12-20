@@ -117,6 +117,9 @@ async function verify({artifactFile,out}){
   requireThat(Number(await query("SELECT count(*) FROM pg_stat_activity WHERE usename='app' AND client_addr IS NULL;"))>0,'runtime did not connect over Unix socket')
   result.checks.runtimeUnixSocket=true
   const actual=await inspectOwned(),appA=actual.find(c=>c.Config.Labels['starter.demo.component']==='app-a')
+  const idp=actual.find(c=>c.Config.Labels['starter.demo.component']==='idp'),idpBindings=idp?.NetworkSettings.Ports?.['8080/tcp']
+  requireThat(idpBindings?.length===1&&idpBindings[0].HostIp==='127.0.0.1'&&Number(idpBindings[0].HostPort)===ports.idp,'actual IdP loopback publication missing or changed')
+  result.checks.idpLoopbackPublication=true
   requireThat(actual.filter(c=>c.Config.Labels['starter.demo.component'].startsWith('pg-')).every(c=>c.HostConfig.NetworkMode==='none'&&Object.keys(c.HostConfig.PortBindings||{}).length===0),'PG network isolation mismatch')
   result.checks.pgHasNoTCPNetwork=true
   const address=Object.values(appA.NetworkSettings.Networks)[0].IPAddress
