@@ -80,7 +80,7 @@ export function compileDemo(input,{releaseDirectory,artifact,uid,gid,output}){
  const base={image:pg,user:uid+':'+gid,cap_drop:['ALL'],security_opt:['no-new-privileges:true'],init:true,labels,mem_limit:'256m',pids_limit:128,tmpfs:['/tmp:rw,size=64m,mode=1777']}
  const add=(name,spec)=>{services[name]={...structuredClone(base),...spec,labels:{...labels,'starter.demo.component':name}}}
  const put=(path,value)=>{files[path]=typeof value==='string'?value:json(value)}
- put('config/oidc.json',{'provider-secret-key-env':'STARTER_PROVIDER_SECRET_KEY','session-key-env':'STARTER_SESSION_KEY'})
+ put('config/oidc.json',{'provider-secret-key-env':'STARTER_PROVIDER_SECRET_KEY','session-key-env':'STARTER_SESSION_KEY',ssrf:{allowedHttpsPorts:[Number(new URL(origins.idp).port||443)]}})
  put('config/tunnel.json',{enabled:true,consoleURL:origins.control,applicationHosts:[new URL(origins.a).host,new URL(origins.b).host],upstreamCAFile:'',agentBundleDirectory:'/agent-bundle'})
  put('config/entry-catalog.json',{consoleURL:origins.control,entries:['a','b'].map(k=>({id:randomUUID(),publicHost:new URL(origins[k]).host})),mappings:[]})
  for(const k of keys){

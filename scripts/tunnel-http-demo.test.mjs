@@ -17,6 +17,10 @@ const getPlan=(c=configuration())=>compileDemo(c,options)
 test('demo config has a closed canonical HTTPS and loopback contract',()=>{
  const c=configuration(),v=validateDemoConfig(c)
  assert.equal(v.idpGateway,'10.245.248.1');assert.equal(v.idpAddress,'10.245.248.2')
+ const standard=JSON.parse(getPlan(c).files['config/oidc.json'])
+ assert.deepEqual(standard.ssrf,{allowedHttpsPorts:[443]})
+ const alternate=structuredClone(c);alternate.origins.idp+=':8443'
+ assert.deepEqual(JSON.parse(getPlan(alternate).files['config/oidc.json']).ssrf,{allowedHttpsPorts:[8443]})
  for(const mutate of [
   v=>v.format='other',v=>v.project='shared',v=>v.project='starter-demo-$(id)',v=>v.noTLSVerify=true,
   v=>v.origins.a=v.origins.control,v=>v.origins.a='http://a.demo.example',v=>v.origins.a='https://a.demo.example/',
