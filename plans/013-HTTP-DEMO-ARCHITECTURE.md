@@ -377,3 +377,27 @@ Application资源owner，Record用可信当前Application校验，Verify/Consume
 cookie、固定query、服务端一次性state、设备与target/fence。Schema0/权限键0/
 依赖0；不改已有迁移字节。验证：新增delegated-owner真实服务/observer红绿，
 全部logout/pending/gateway定向race与真实PG、broad受影响Go；其余最终矩阵同前。
+
+## AC27–AC28 — 原撤权 case 的失败留痕（实施前记录）
+
+946 普通制品的真实公网三RP旅程15步通过；本地full17阶段、60开发case及三个
+生成模块全部通过。CI50665388959自然失败：backend runner在checkout时失联，
+零Go测试；tunnel-oidc为11通过/1失败，account case没有浏览器报告，原错误缺失。
+同一CI普通制品在新owned环境仅一次原account case通过（两侧先持续在线35秒，
+再按原10秒撤权要求通过、cleanup成功），不能反推旧CI原因或认领其已修复。
+
+范围仅为测试失败保留：七个原撤权case复用既有runReportedCase，保留首个错误，
+report失败仍关闭browser；原登录/seed/撤权步骤与断言不变。复用既有checkpoint
+记录固定login/seed阶段及a/b创建、注册、连接、准入、完成边界，并在原CI有限
+artifact中保留tunnel-browser-progress.json。不上报raw错误/URL/cookie/token/材料，
+不新建生产observer、通用日志框架或失败重试。不声称解决旧CI未知根因。
+
+- AC27：通过实际spec注册和case回调的回归，注入body与report/close同时失败，
+  证明原首错不被覆盖、close恰好一次；旧入口先红，复用既有runner后绿。
+- AC28：阶段记录在工作前落盘，来源/build绑定保持；worker提前终止时仅保留已
+  观察阶段，不伪造case成功或后续步骤。所有原12case/原预算/零重试保持。
+
+权限矩阵/Schema/依赖：0变化。仅新owned测试环境，主Demo与旧/共享/父dirty受保护。
+验证：node --test scripts/tunnel-attribution.test.mjs、既有CI wiring/证据测试、
+真实原account case一次同源反馈；集中review后再登记最终固定源完整local/PG/CI，
+不重跑旧失败CI、不将局部通过替换旧红。CI基础设施失败与case未知分别保留。

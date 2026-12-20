@@ -16,9 +16,12 @@ for(const mode of ['role','membership','account','logout','expiry','database','p
  test('tunnel live '+mode+' revocation ends both edge WS SSE within10s',async({playwright})=>{
   const harness=await TunnelBrowser.connect(target,playwright.chromium,dirname(process.env.STARTER_E2E_TARGET))
   const {liveRevocation}=await import('../../scripts/runtime-env/tunnel-revocation.mjs')
-  let status='failed'
-  try{await harness.login();await harness.seedEdges();await liveRevocation(harness,mode);status='passed'}
-  finally{await harness.report(status);await harness.close()}
+  harness.caseKey='live-revocation-'+mode
+  await harness.runReportedCase(async()=>{
+   await harness.checkpoint('controller-login');await harness.login()
+   await harness.checkpoint('seed-edges');await harness.seedEdges()
+   await liveRevocation(harness,mode)
+  })
  })
 }
 

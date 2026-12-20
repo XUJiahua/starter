@@ -4,6 +4,7 @@ import {join} from 'node:path'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
+import {registerHooks} from 'node:module'
 import {EventEmitter} from 'node:events'
 import * as attribution from './runtime-env/tunnel-attribution.mjs'
 import {hash,uuid} from './runtime-env/core.mjs'
@@ -274,6 +275,47 @@ test('successful case cannot pass report or close failure; publication failure n
   else await assert.rejects(h.runReportedCase(async()=>{if(fault==='publication')throw sentinel}),e=>e===sentinel)
   assert.equal(closed,1)
   if(fault!=='publication')assert.equal(JSON.parse(await fs.readFile(join(evidence,'tunnel-browser.json'),'utf8')).status,fault==='none'?'passed':'failed')
+ }
+})
+
+test('actual OIDC revocation case callbacks preserve their first error and close after report failure',async t=>{
+ const root=await fs.mkdtemp(join(tmpdir(),'starter-revocation-entry-'));t.after(()=>fs.rm(root,{recursive:true,force:true}))
+ const target=join(root,'target.json');await fs.writeFile(target,'{}',{mode:0o600})
+ const previousTarget=process.env.STARTER_E2E_TARGET,connect=TunnelBrowser.connect
+ const registration=Symbol.for('starter.acceptance.revocation-registration'),cases=[]
+ const spec=new URL('../web/tests/tunnel-oidc.spec.js',import.meta.url)
+ globalThis[registration]=(title,work)=>cases.push({title,work})
+ const hooks=registerHooks({
+  resolve(name,context,next){return name==='@playwright/test'&&context.parentURL?.startsWith(spec.href)?{url:'starter-test:revocation-registration',shortCircuit:true}:next(name,context)},
+  load(url,context,next){return url==='starter-test:revocation-registration'?{format:'module',source:"export const test=globalThis[Symbol.for('starter.acceptance.revocation-registration')]",shortCircuit:true}:next(url,context)}
+ })
+ let current
+ try{
+  process.env.STARTER_E2E_TARGET=target;TunnelBrowser.connect=async()=>current
+  await import(spec.href+'?entry-regression='+uuid())
+  const revocations=cases.filter(c=>/^tunnel live (role|membership|account|logout|expiry|database|provider) revocation /.test(c.title))
+  assert.equal(revocations.length,7)
+  for(const [index,c] of revocations.entries())for(const fault of ['report','close']){
+   const evidence=join(root,index+'-'+fault);await fs.mkdir(evidence,{mode:0o700})
+   const first=Error('page.click: original-private-canary https://private.invalid/?token=secret')
+   first.stack='Error: original-private-canary\n at /owned/scripts/runtime-env/tunnel-browser.mjs:132:7'
+   const h=Object.assign(new TunnelBrowser(),{evidence,c:{authentication:'local'},d:{tunnel:{containers:[]},source:{commit:'synthetic'},build:{buildId:'synthetic',artifactSHA256:'synthetic'},dataset:{}},steps:[],events:[]})
+   let loginCalls=0,closeCalls=0;const report=h.report.bind(h)
+   h.login=async()=>{loginCalls++;throw first}
+   h.report=async status=>{await report(status);if(fault==='report')throw Error('private reporting error')}
+   h.close=async()=>{closeCalls++;if(fault==='close')throw Error('private closing error')}
+   current=h
+   await assert.rejects(c.work({playwright:{chromium:{}}}),error=>error===first)
+   assert.equal(loginCalls,1);assert.equal(closeCalls,1)
+   const ordinary=JSON.parse(await fs.readFile(join(evidence,'tunnel-browser.json'),'utf8'))
+   assert.equal(ordinary.status,'failed');assert.ok(ordinary.attribution.some(row=>row.phase==='case-body'))
+   assert.doesNotMatch(JSON.stringify(ordinary),/original-private-canary|private\.invalid|token=secret|private reporting|private closing/)
+   const progress=JSON.parse(await fs.readFile(join(evidence,'tunnel-browser-progress.json'),'utf8'))
+   assert.equal(progress.phase,'controller-login');assert.equal(progress.buildId,'synthetic')
+  }
+ }finally{
+  hooks.deregister();delete globalThis[registration];TunnelBrowser.connect=connect
+  if(previousTarget===undefined)delete process.env.STARTER_E2E_TARGET;else process.env.STARTER_E2E_TARGET=previousTarget
  }
 })
 
