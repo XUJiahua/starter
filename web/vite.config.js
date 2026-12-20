@@ -23,6 +23,10 @@ const sharedApplicationModule = (id) => {
 const starterFeatures = readdirSync(path.resolve(import.meta.dirname, 'src/view/starter'), { withFileTypes: true })
   .filter(entry => entry.isDirectory()).map(entry => entry.name).sort()
 
+// cssCodeSplit:false is global: keep styles in one group to preserve vendor
+// defaults versus application overrides, checked by the differential build test.
+const styleModule = id => /\.(?:css|s[ac]ss)(?:$|\?)/.test(id) || /[?&]type=style(?:&|$)/.test(id)
+
 // @see https://cn.vitejs.dev/config/
 export default ({ mode }) => {
   const env = loadEnv(mode, process.cwd())
@@ -80,7 +84,7 @@ export default ({ mode }) => {
             groups: [{
               name: 'vendor',
               // The pinned compiler exposes its shared helpers as virtual IDs.
-              test: id => /[\\/]node_modules[\\/]/.test(id) || id.startsWith('\0@oxc-project+runtime@'),
+              test: id => styleModule(id) || /[\\/]node_modules[\\/]/.test(id) || id.startsWith('\0@oxc-project+runtime@'),
               includeDependenciesRecursively: false,
               priority: 30
             }, ...starterFeatures.map(name => ({

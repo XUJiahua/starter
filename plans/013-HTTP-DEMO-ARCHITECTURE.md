@@ -309,12 +309,12 @@ A callback302、固定 `#/starter` 落点及 RP Cookie 签发。随后主 JS/CSS
 D16源码及正在运行的最终门禁保留不改；该改动在其独立子worktree开发，集中
 反馈收敛前不启动下一批完整门禁。D16本地第一次完整命令在backend遇到测试环境
 DSN格式错误（初始GORM可读，但派生peer测试需要URL）；原日志保留。仅临时env改成
-文档的URL后四个最小复现通过，一次有界环境恢复完整重试在运行；不是新源码修复。
+文档的URL后四个最小复现通过，一次有界环境恢复完整重试通过16阶段后在generated固定300秒预算失败；workorders CRUD/roles与前7个query已通过、第8个query开始后被总预算终止，未证明单query死锁；保留原始事件且不扩预算、不自动重跑。不是新源码修复。
 
 新增范围仅Vite8/Rolldown发布分包：把本应用共享的启动/状态/权限/布局/组件依赖
 归为少量共享chunk，保留业务页面的动态路由切分及vendor边界。用真实production
 build的公开output图检查必需JS依赖闭包、编码大小和入口；不只测配置字符串。
-不做全局单一巨大bundle，不改变框架、代码身份、路由/权限、API调用语义或依赖版本。
+不做全局单一巨大bundle，不改变框架、代码身份、路由/权限、API调用语义或现有依赖版本。测试显式声明锁中既有PostCSS 8.5.34为devDependency，使用其公开解析API；无新增运行时依赖或版本升级。
 不新增ETag/缓存策略、IdP结果缓存、客户端认证/业务重试或网关白名单，不调整
 2秒准入/实时introspection/fence/lease、8个slot、socket/credit/队列/buffer或TLS/代理。
 
@@ -324,13 +324,20 @@ build的公开output图检查必需JS依赖闭包、编码大小和入口；不�
 - AC22：实际匿名页面加载无提前业务/租户API或业务写入；登录/空间/角色/权限/导航/
   logout状态逻辑不变。真实构建回归先在D16留红再修；state/lint/build与既有浏览器
   覆盖保持，不降低断言或增长预算。性能指导优先有限共享分组，保留懒加载的业务页。
+  f265开发检查发现分包会重排全局CSS（14个选择器序列不同），该普通开发制品保留、
+  未部署。追加同源码的真实默认分包/新分包CSS对照，原逐字节断言先留红。样式归组后
+  同一选择器/条件内的声明和值/优先级顺序已一致，独立组件块仍会重排，因此将
+  不必要的文件字节相等改为公开PostCSS AST的声明多重集、同选择器覆盖顺序及
+  at-rule定义/层声明顺序一致。它须继续拒绝原14项真实差异；跨选择器的级联
+  不能仅凭AST认领等价，另须真实production light/dark及页面几何验证。
+  CSS本已全局合并，不把样式模块当作提前加载的业务页面脚本。
 - AC23：新ordinary同源制品在原owned Demo保留全部数据/角色/provider/realm与
   generation2凭据，原时限一次focused control→A SSO验证实际峰值请求、可用工作台、
   `/me`200、必要资源完成及无对应准入/fence失败。成功后才继续真实三RP与完整
   local/new owned PG/full CI/普通制品consumer/独立源码审查。失败分类并停止，
   不把低请求数本身当作最终通过，不把D16或C33绿色挪用。
 
-权限矩阵/Schema/依赖：全部0变更；只组织原已公开固定资源，所有网关请求仍完整
+权限矩阵/Schema/生产依赖：0变更；仅测试显式声明既有锁定PostCSS。只组织原已公开固定资源，所有网关请求仍完整
 实时校验，业务仍依据原身份和DB动作。保护全部旧/共享/主人验分配与父dirty worktree。
 验证：`node --test scripts/static-request-graph.test.mjs`（web目录，真实Vite build）、
 `pnpm run test:state`、`pnpm run lint:starter`、`pnpm run build`，实际产物及匿名/原生
