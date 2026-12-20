@@ -259,3 +259,38 @@ IdP client/nonce/签名/introspection、审计与设备规则不变；Schema0/�
 由原 ACL 决定，代理可见 control authority/TLS 元数据但不能改变 TLS 身份。Schema0、
 权限键0、依赖0；默认 enrollment/diagnose/下载配置保持原合同。所有 b979 绿色与真实
 control 回调证据独立保留，不挪作后续源验收。先恢复原公网入口并保留新 Demo 数据。
+
+## AC18–AC20 — 固定前端资源的传输表示（实施前记录）
+
+C33 保持冻结，完整 local 已 exit0，独立 CI 50648516310 尚在自然收尾；新切片在
+C33 的独立子 worktree 开发，不把后续源码写入 C33 的验收。实际公网 control
+原生 callback 与 Agent A/B 正常准入已经通过，三 RP UI 首次失败于 A 的主 JS
+加载，不能认领三 RP 完成。固定 1,374,412 字节 JS 的原文路径测量有 30 秒未收齐、
+持续推进至第29.2秒1,310,720字节且前缀完全一致，以及26.1秒完整结束并全哈希匹配。
+这证明本次是明显慢传且存在完整传输，不证明公网/credit 的唯一根因。只读33次
+Linux SOCK_DIAG 观测无本地 CONNECT TCP 重传、sndbuf/rwnd-limited 累积；不外推
+代理之后的网络。原失败与每次不同观测目的、预算和制品归属独立保留。
+
+范围：仅 `webui` 已枚举、受信的固定 JS/CSS，在注册路由时由 Go 标准库预生成
+可复用 gzip 表示，按 Accept-Encoding 选择，减少公网/WSS 必须传送的静态字节。
+不改 JS/CSS 内容、构建 asset hash、HTML、认证/API/用户数据；不新增全局压缩中间件、
+secret 混合压缩、依赖、SQL、权限键、buffer/credit/队列/超时/connector 协议或网络配置。
+这是一项静态传输优化，不把它称为已定位/修复历史 WSS 流控根因。
+
+- AC18：有利的固定 JS/CSS 支持 gzip；解码后与原始受信文件逐字节一致；
+  不接受/显式禁用 gzip 的客户端收到原文；质量权重、大小写、通配符、多行和
+  重复显式禁用有测试。两种表示均不可接受时406，不发送不被接受的表示。
+- AC19：Vary: Accept-Encoding、原 MIME/CSP/cache 合同及当前枚举404边界保持；
+  Content-Length 对应所选表示，HEAD 与 GET 表示头相同且无正文。HTML/API/图片/
+  字体/文本不进入压缩；预生成表示不受 Cookie/query/身份输入影响。
+- AC20：先在实际 webui HTTP 入口留红，再验证 gzip/identity 同源字节、HEAD、
+  拒绝与隔离回归；独立源码 review。集中冻结新 SHA 后完整 local/owned PG/full CI/
+  ordinary artifact verifier + HTTP consumer；实际新 Demo 固定大资源与三 RP
+  原生浏览器仍须真实验证，不能以压缩比/单资源成功替代登录和权限验收。
+
+权限矩阵：固定静态资源仍按原公开枚举供所有客户端读取；动态业务的身份/租户/
+owner/角色/会话/introspection/设备/目标准入及审计完全不变。Schema0/权限0/依赖0。
+验证命令：`go test -race -count=1 ./internal/starter/webui`，受影响 startup/runtime
+回归、原 fixed-WSS 大正文正确性回归，`bash scripts/verify.sh`（全新 owned PG）、
+最终 exact HEAD 自动 full CI/starter-gate 与受控普通制品的真实浏览器旅程。
+标准协商依据 RFC9110 §12.5.3；只改变固定资源 HTTP 表示，不改变加密或身份边界。
