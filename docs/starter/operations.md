@@ -189,23 +189,24 @@ old af37 的 owner worktree 与 allocation source 的 browser helper pin 不一�
   完成；commands 仅 append-only 追加，原材料/配置 SHA 未变；`realmProof=not-observed`、
   `postStopLogicalRestoreVerified=false`。
 - old 18290：instance `d365337a-003a-4c83-97ef-613ef50f5592` / allocation
-  `f2014992-4f67-4a32-b32f-2d45efe684b1` 仍因缺少 original registration provenance 明确排除，未调用
-  stop/retire 尝试，也不追认当前 credential；其旧容器与数据保留。它不等于当前 HTTP 18290 replacement
+  `f2014992-4f67-4a32-b32f-2d45efe684b1` 仍因缺少 original registration provenance 明确排除，本轮未再次
+  调用 stop/retire 尝试（历史官方 stop 失败记录保留），也不追认当前 credential；其旧容器与数据保留。它不等于当前 HTTP 18290 replacement
   （faa7d 新 root / instance `e0b4fee5-239b-48dd-8424-59eda1dd0514`，见上节）。
 - 新建 retire 测试专用 allocation（14 容器/7 网络/slot `34101`）是明确有意 retained，不冒 cleanup0；
   所有 protected preview、private OIDC 与共享服务均不清理。遇到官方 guard 拒绝时仍只能记录确切边界并
   保留数据/证据，不得用手改 labels、关闭 TLS、强停或 destroy/rm 绕过。
 
-**候选与 main 状态区分**：PR #72（AC60）已合入 main，当前 main merge commit 为
+**本次集成准备时的仓库/运行版本快照**：PR #72（AC60）已合入 main，当时 main merge commit 为
 `cc27488e1de5693083071dba084b0bf127ca3e51`，tree `19fc2c56ec4d5b3061e0366ab6b5b042a2def071`
 与已审 `a806` tree 相同；原候选本地验证/CI `50541985252` 记录保留，未为 merge commit 重跑验收/构建，
-当前两个 owned 预览仍绑定候选 `faa`/Build `f55ea997...`。AC60 已合入边界为标准 HTTPS/next-request
+当时两个 owned 预览仍绑定候选 `faa`/Build `f55ea997...`。AC60 已合入边界为标准 HTTPS/next-request
 introspection，不扩大 P4/restricted P6/AC61/backchannel/≤10s。PR #71 文档 head `23e57e6a...`
-（docs CI `50566182398` 通过）已作为本集成祖先纳入；PR #73 仍为存续候选，集成已验收 retire 源
-`d3dc2489...` 与文档 23e 内容，实际新候选 HEAD/CI 另记，不能把旧 d3 绿挪用为新 HEAD。候选
-`retire-stop` 是独立窄维护动作（私有 journal 权威、历史 provenance/helper 校验、非强制停止与显式同
-operation resume、终态保留 data/material/网络/slot/build，不支持 logical restore），不改变 normal
-stop/TLS/realm；未合入前不得假定 main 提供该命令、未更新主人验，也不得写成 main 已发布。
+（docs CI `50566182398` 通过）已作为本集成祖先纳入；PR #73 在本集成准备时为存续候选，集成已验收
+retire 源 `d3dc2489...` 与文档 23e 内容，实际新候选 HEAD/CI 另记，不能把旧 d3 绿挪用为新 HEAD。
+候选 `retire-stop` 是独立窄维护动作（私有 journal 权威、历史 provenance/helper 校验、非强制停止与
+显式同 operation resume、终态保留 data/material/网络/slot/build，不支持 logical restore），不改变
+normal stop/TLS/realm；实际后续合并状态、发布源与预览身份以对应 PR、发布 manifest 及运行 Source
+身份为准，不得把本快照写成 main 已发布或已更新预览。
 
 `status|routes|stop|recover|smoke|destroy --instance <id> --allocation <id>` 复用同一 manager；
 `refresh` 还需 `--source <commit> --artifact <manifest>`，只兼容替换五个 execution 组件。

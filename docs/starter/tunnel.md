@@ -525,7 +525,7 @@ RSS与最终PG/fullgate验收，native升级/slot journal仍后续独立范围�
 | 项 / 组合 | 已支持与验证边界 | 未支持/禁止替代 |
 | --- | --- | --- |
 | 控制面 + `starteredge` 构建 | 同一发布批次 Source/Build；Linux/amd64 产物、protocol/capability/大小/SHA 目录校验后下载；可信目录可显式登记 current + 已审 previous | 不同批/未知平台/旧 Release 同名文件不能冒充；协议号相同不等于兼容；macOS/Windows/arm64 仅交叉构建未实机支持 |
-| Schema / 升级 | 新库离线 install；已有当前库只追加 0017–0021 迁移、校验 ledger/checksum；最小 `tunnel-grants.sql` 单独重授 | 不接管旧身份 schema（0012 之外的旧库）、无自动 down/删表、无启动 AutoMigrate/seed |
+| Schema / 升级 | 新库离线 install；已有当前库只按当前 catalog/官方离线计划追加 0017–0023 迁移、校验 ledger/checksum（含已合 AC60 的 `0022_oidc_logout_states.sql`、`0023_tunnel_logout_pending.sql`；历史迁移与旧 checksum 不改）；须按同源清单分别重授 `runtime-grants.sql`（含 `starter_oidc_logout_states` 等新表最小权限）与 `tunnel-grants.sql`（含 `starter_tunnel_logout_pending` 等新表最小权限），不漏迁移/漏 grant、不授多余权限 | 不接管旧身份 schema（0012 之外的旧库）、无自动 down/删表、无启动 AutoMigrate/seed |
 | 本地核心身份 | 主线本地账号/opaque 会话、实时授权与租约；核心不启动 Keycloak、无需 issuer/IdP secret | 远端 IdP 撤权时效不能等同本地 10 秒；OIDC 提供方必须按其 introspection/refresh 能力核对 |
 | 标准 HTTPS OIDC | 独立 client code flow、精确 issuer/sub、锁定/改密/TOTP 合成、逐请求 introspection（有端点时）、受控 refresh/CAS、client 换密/签名键轮换、本地退出与远端 disable 分别核对；已通过 PR #72 合入 main（merge `cc27488e...`, tree `19fc2c56...` 与已审 `a806` 完全一致）显式 RP-Initiated 统一退出（服务端单次 state、固定回跳、无 ID token hint、IdP 原生确认、事务精确清会话+审计）。当前 TOTP 以模拟合成验收，真实渠道未来生产边界另定 | 同入口一次认证 SSO（AC61）、front/backchannel 同步退出、需要 `id_token_hint` 的 provider、任意主题/任意 required action 均未支持或未证明；不扩大 P4/restricted P6/AC61/backchannel/≤10s；其他 Keycloak patch 未验证，当前固定 26.8.3/keycloak.v2 |
 | 受管预览（本地/owned 公网） | 同 manager/Environment/Dataset/Process、固定 Source/Build/instance/allocation 核验、URL/processes-ready/完整 ready/smoke 分立、失败保留旧服务、精确 cleanup；当前 owned 公网预览已按真实公网 DNS/TLS、source identity、四端状态、管理面 403 及三 RP/KC 旅程验收；证书 168h 固定、不自动续期，到期时刻由 owner/descriptor/seal 的保守最早值给出 | 公网一层域名/DNS/证书仍须 operator 显式提供和验证，不自动更新 DNS/信任；localhost/Host 直连不能冒充公网；不得接管现有 human allocation；旧入口退役不等于旧 allocation 数据删除；官方 stop guard 拒绝不得手工绕过 |
@@ -542,15 +542,16 @@ Build `f55ea997-2caf-4af9-95a3-16c3f2415e5e`；main merge commit 不是已构建
 `plans/012-INTEGRATION-DELIVERY.md` 的旧 b885 OPEN 表是本轮之前的集成草稿，不应被引用为 P4/P6
 完成证据；当前事实以本表、`plans/012-ACCEPTANCE.md` 及对应 PR/门禁记录为准。
 
-**候选与 main 状态区分**：PR #72（AC60）已合入 main，当前 main merge commit 为
+**本次集成准备时的仓库/运行版本快照**：PR #72（AC60）已合入 main，当时 main merge commit 为
 `cc27488e1de5693083071dba084b0bf127ca3e51`，其 tree `19fc2c56ec4d5b3061e0366ab6b5b042a2def071`
 与已审 `a806` tree 完全一致；原候选本地验证与 CI `50541985252` 记录保留，未为 merge commit 重跑验收/
-构建或切换主人验。当前两个 owned 预览仍绑定候选 `faa`/Build `f55ea997-2caf-4af9-95a3-16c3f2415e5e`，
+构建或切换主人验。当时两个 owned 预览仍绑定候选 `faa`/Build `f55ea997-2caf-4af9-95a3-16c3f2415e5e`，
 证书到期时间见上。AC60 已合入边界仅标准 HTTPS/next-request introspection，不扩大 P4/restricted P6/
 AC61/backchannel/≤10s。PR #71 文档 head `23e57e6a...`（docs CI `50566182398` 通过）已作为本集成
-祖先纳入；PR #73 仍为存续候选，集成已验收 retire 源 `d3dc2489...` 与文档 23e 内容，实际新候选 HEAD/
-CI 将另记，不能把旧 d3 绿挪用为新 HEAD。候选 `retire-stop` 是独立窄维护动作，不改变 normal stop/
-TLS/realm，不承诺 logical restore；新候选未合入前不得假定 main 提供该命令或写成已发布/已更新预览。
+祖先纳入；PR #73 在本集成准备时为存续候选，集成已验收 retire 源 `d3dc2489...` 与文档 23e 内容，
+实际新候选 HEAD/CI 将另记，不能把旧 d3 绿挪用为新 HEAD。候选 `retire-stop` 是独立窄维护动作，不改变
+normal stop/TLS/realm，不承诺 logical restore；实际后续合并状态、发布源与预览身份以对应 PR、发布
+manifest 及运行 Source 身份为准，不得把本快照写成 main 已发布或已更新预览。
 
 **实际保留预览（均固定 168h、非自动续期）**：
 - HTTP 本地 18290 replacement：新 owned allocation（instance `e0b4fee5-239b-48dd-8424-59eda1dd0514`，
@@ -591,7 +592,7 @@ TLS/realm，不承诺 logical restore；新候选未合入前不得假定 main �
 | AC62（KC 版本/主题/升级/轮换） | 部分 | KC 26.8.3/keycloak.v2/client 换密/签名键轮换已验证；任意主题/required action 未支持需拒绝 |
 | AC63–AC65、AC67、AC68（受管预览生命周期/身份/清理） | 已合并固定门禁通过；当前两 owned 预览运行验证（faa/Build f55，证书固定到期时间见上） | 精确 stop/同新目标 restart 与私有证据保留；旧 allocation 数据保留；old af37/e4 已由独立候选 `retire-stop` retired-stopped 并保留资源，old 18290 仍因 provenance 排除；新 retire 测试 14 容器/7 网络/slot 34101 为有意 retained，不冒清理0 |
 | AC66（公网固定 route/Source 身份） | 当前 owned 公网预览已完成真实验证 | 不替代通用生产部署/其它 route/DNS 操作 |
-| AC69–AC70（最终门禁/构建身份/核心与 OIDC 专项） | faa 固定门禁与 PR #70 合并完成；AC60 PR #72 已合入 main `cc27488e`（tree 同 `a806`）；retire PR #73 仍候选，实际新集成 HEAD/CI 另记 | 合并 commit 与候选源差别如上；未为 merge commit 重跑；旧候选通过不等于新集成 HEAD 已验收或 main 已含 retire-stop |
+| AC69–AC70（最终门禁/构建身份/核心与 OIDC 专项） | faa 固定门禁与 PR #70 合并完成；AC60 PR #72 已合入 main `cc27488e`（tree 同 `a806`）；retire PR #73 的本集成候选 HEAD/CI 另记，实际合并/发布状态以对应 PR、manifest/运行 Source 为准 | 合并 commit 与候选源差别如上；未为 merge commit 重跑；旧候选通过不等于新集成 HEAD 已验收或 main 已含 retire-stop |
 | AC71–AC72（完整旅程/最终交付与 review） | 部分/受 P4/P6 阻断 | PR #70 仅合并已无阻断切片；不把文档/预览操作补记成 P4/P6 完成 |
 
 **旧 allocation 处置（保留数据；历史失败与当前退役分列）**：被替代的 old 18290、old af37 和未发布
@@ -614,7 +615,7 @@ fixture IdP operator TLS 校验失败并留下 failed normal stop seal。没有�
   完成；commands 仅 append-only 追加，原材料/配置 SHA 未变；`realmProof=not-observed`、
   `postStopLogicalRestoreVerified=false`。
 - old 18290：instance `d365337a-003a-4c83-97ef-613ef50f5592` / allocation `f2014992-4f67-4a32-b32f-2d45efe684b1`
-  仍因缺少 original registration provenance 明确排除，未调用 stop/retire 尝试，也不追认当前 credential；
+  仍因缺少 original registration provenance 明确排除，本轮未再次调用 stop/retire 尝试（历史官方 stop 失败记录保留），也不追认当前 credential；
   其旧容器与数据保留；它不等于当前 HTTP 18290 replacement（faa7d 新 root / instance
   `e0b4fee5-239b-48dd-8424-59eda1dd0514`，见上节）。
 - 新建 retire 测试专用 allocation（14 容器/7 网络/slot `34101`）是明确有意 retained，不冒 cleanup0；
