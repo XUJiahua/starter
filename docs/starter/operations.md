@@ -134,6 +134,11 @@ README全新副本用verify-readme.py；当前下游用verify-fresh-application.
 
 ### 有限 tunnel preview 维护
 
+下述是严格 TLS 验收 fixture 的维护合同。持续人工 Demo 按
+[HTTP 内网应用部署](tunnel-http-demo.md)执行：Cloudflare 公网 HTTPS/WSS、同机
+HTTP/WS 后端与每端 PG Unix socket，不创建短期私有 CA；生成新 owned Compose
+部署包，不接管这些旧 Environment allocation，不跳过原 lifecycle guard。
+
 `node scripts/preview-tunnel.mjs up --source <commit> --artifact <manifest>` 默认本地核心；
 显式 `--suite tunnel-oidc` 沿原 OIDC fixture，不接受其它认证模式。新生命周期仅用于由本版
 入口建立并记录原材料来源的 allocation；旧人验环境不会自动补 seal 或接管。

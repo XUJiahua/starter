@@ -1,0 +1,85 @@
+<?xml version="1.0" ?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1420" height="1150" viewBox="0 0 1420 1150" role="img" aria-labelledby="http-title http-desc">
+  <title id="http-title">HTTP 内网应用的简化目标架构</title>
+  <desc id="http-desc">浏览器通过公网 HTTPS 访问 Cloudflare。Cloudflare 经加密隧道到同机 cloudflared，再通过本地 HTTP 或 WebSocket 转发到中控和 Keycloak。Agent 主动通过公网 WSS 连接 Cloudflare，使用同一隧道到中控 Broker；中控沿既有连接向 Agent 传送请求。Agent 使用 HTTP 访问内网应用。应用和中控各自通过同机 Unix socket 访问 PostgreSQL。公网证书在 Cloudflare 终止，没有部署私有 CA 的要求。此图是未实施的简化目标。</desc>
+  <style>svg{font-family:&quot;Noto Sans CJK SC&quot;,&quot;Noto Serif CJK SC&quot;,sans-serif;background:#f8fafc}text{fill:#172f40}.title{font-size:34px;font-weight:700}.subtitle{font-size:20px}.label,.node-title{font-size:22px}.node-title{font-weight:600}.small{font-size:17px;fill:#465d6b}.boundary-label{font-size:19px;fill:#465d6b}.boundary{fill:#f1f5f8;stroke:#8d9eab;stroke-width:1.5;stroke-dasharray:7 6}.node{fill:white;stroke:#657d8c;stroke-width:1.6}.tls-node{fill:#effaf6;stroke:#06705b;stroke-width:2}.edge{fill:none;stroke-width:2.5}.plain{stroke:#657d8c}.tls{stroke:#06705b}.tunnel{stroke:#275a93}.logical{stroke:#275a93;stroke-dasharray:8 6}.tls-label{font-size:18px;fill:#06705b}.tunnel-label,.logical-label{font-size:18px;fill:#275a93}.plain-label{font-size:18px;fill:#465d6b}.note-title{font-size:22px;font-weight:600}</style>
+  <defs>
+    <marker id="tls-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10Z" fill="#06705b"/>
+    </marker>
+    <marker id="tunnel-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10Z" fill="#275a93"/>
+    </marker>
+    <marker id="plain-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10Z" fill="#657d8c"/>
+    </marker>
+    <marker id="logical-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10Z" fill="#275a93"/>
+    </marker>
+  </defs>
+  <text x="40" y="55" class="title" text-anchor="start">HTTP 内网应用：简化目标架构</text>
+  <text x="40" y="94" class="subtitle" text-anchor="start">设计前提：单机合成数据 Demo；同机后端隔离；内网应用均为 HTTP。尚未改造运行环境。</text>
+  <text x="40" y="139" class="tls-label" text-anchor="start">● HTTPS / WSS：公网证书</text>
+  <text x="470" y="139" class="tunnel-label" text-anchor="start">━━ Cloudflare Tunnel：加密传输</text>
+  <text x="1010" y="139" class="plain-label" text-anchor="start">— 同机连接 / 内网 HTTP</text>
+  <rect x="700" y="218" width="650" height="393" rx="6" class="boundary"/>
+  <text x="720" y="249" class="boundary-label" text-anchor="start">中控主机 · 后端仅回环 / 受控同机连接</text>
+  <rect x="25" y="630" width="600" height="367" rx="6" class="boundary"/>
+  <text x="300" y="661" class="boundary-label" text-anchor="start">内网站点 A / B</text>
+  <path d="M220 343 H370" class="edge tls" marker-end="url(#tls-arrow)"/>
+  <text x="295" y="325" class="tls-label" text-anchor="middle">访问 HTTPS</text>
+  <path d="M570 343 H740" class="edge tunnel" marker-end="url(#tunnel-arrow)" marker-start="url(#tunnel-arrow)"/>
+  <text x="655" y="325" class="tunnel-label" text-anchor="middle">加密隧道</text>
+  <path d="M940 343 H1110" class="edge plain" marker-end="url(#plain-arrow)"/>
+  <text x="1025" y="325" class="plain-label" text-anchor="middle">转发 HTTP / WS</text>
+  <path d="M1225 300 V280 H470 V300" class="edge tls" marker-end="url(#tls-arrow)"/>
+  <text x="1020" y="272" class="tls-label" text-anchor="middle">中控调用 IdP：使用同一 HTTPS 公网 issuer</text>
+  <path d="M840 386 V490" class="edge plain" marker-end="url(#plain-arrow)"/>
+  <text x="853" y="446" class="plain-label" text-anchor="start">按 IdP 域名转发 HTTP</text>
+  <path d="M1225 386 V490" class="edge plain" marker-end="url(#plain-arrow)"/>
+  <text x="1213" y="446" class="plain-label" text-anchor="end">连接 Unix socket</text>
+  <path d="M155 700 V535 H470 V386" class="edge tls" marker-end="url(#tls-arrow)"/>
+  <text x="295" y="519" class="tls-label" text-anchor="middle">Agent 主动出站 WSS</text>
+  <text x="180" y="565" class="tls-label" text-anchor="start">校验 Cloudflare 公网证书</text>
+  <path d="M1340 343 H1380 V743 H270" class="edge logical" marker-end="url(#logical-arrow)"/>
+  <text x="950" y="724" class="logical-label" text-anchor="middle">中控 → Agent：复用已建立的 WSS 传送业务请求</text>
+  <text x="950" y="780" class="small" text-anchor="middle">虚线是逻辑路径；实际经过 Cloudflare 与 cloudflared</text>
+  <path d="M155 786 V868" class="edge plain" marker-end="url(#plain-arrow)"/>
+  <text x="170" y="835" class="plain-label" text-anchor="start">访问 HTTP</text>
+  <path d="M270 911 H360" class="edge plain" marker-end="url(#plain-arrow)"/>
+  <text x="315" y="893" class="plain-label" text-anchor="middle">连接</text>
+  <rect x="40" y="300" width="180" height="86" rx="6" class="node "/>
+  <text x="130.0" y="334" class="node-title" text-anchor="middle">浏览器</text>
+  <text x="130.0" y="363" class="small" text-anchor="middle">中控 / 应用 / 登录页</text>
+  <rect x="370" y="300" width="200" height="86" rx="6" class="node tls-node"/>
+  <text x="470.0" y="334" class="node-title" text-anchor="middle">Cloudflare</text>
+  <text x="470.0" y="363" class="small" text-anchor="middle">● 公网 TLS 终止</text>
+  <rect x="740" y="300" width="200" height="86" rx="6" class="node "/>
+  <text x="840.0" y="334" class="node-title" text-anchor="middle">cloudflared</text>
+  <text x="840.0" y="363" class="small" text-anchor="middle">专用连接器</text>
+  <rect x="1110" y="300" width="230" height="86" rx="6" class="node "/>
+  <text x="1225.0" y="334" class="node-title" text-anchor="middle">中控 Gateway</text>
+  <text x="1225.0" y="363" class="small" text-anchor="middle">鉴权 · 授权 · Broker</text>
+  <rect x="740" y="490" width="200" height="86" rx="6" class="node "/>
+  <text x="840.0" y="524" class="node-title" text-anchor="middle">Keycloak</text>
+  <text x="840.0" y="553" class="small" text-anchor="middle">本机 HTTP 后端</text>
+  <rect x="1110" y="490" width="230" height="86" rx="6" class="node "/>
+  <text x="1225.0" y="524" class="node-title" text-anchor="middle">中控 PostgreSQL</text>
+  <text x="1225.0" y="553" class="small" text-anchor="middle">同机 socket + 独立账号</text>
+  <rect x="40" y="700" width="230" height="86" rx="6" class="node "/>
+  <text x="155.0" y="734" class="node-title" text-anchor="middle">Agent A / B</text>
+  <text x="155.0" y="763" class="small" text-anchor="middle">设备凭据 + 目标准入</text>
+  <rect x="40" y="868" width="230" height="86" rx="6" class="node "/>
+  <text x="155.0" y="902" class="node-title" text-anchor="middle">内网 HTTP 应用</text>
+  <text x="155.0" y="931" class="small" text-anchor="middle">例如 http://app:8080</text>
+  <rect x="360" y="868" width="230" height="86" rx="6" class="node "/>
+  <text x="475.0" y="902" class="node-title" text-anchor="middle">应用 PostgreSQL</text>
+  <text x="475.0" y="931" class="small" text-anchor="middle">同机 Unix socket</text>
+  <text x="730" y="859" class="note-title" text-anchor="start">登录入口对浏览器和 RP 均保持 HTTPS</text>
+  <text x="730" y="895" class="small" text-anchor="start">例如 https://oidc-idp.example.com</text>
+  <text x="730" y="928" class="small" text-anchor="start">Cloudflare → 加密隧道 → cloudflared → Keycloak</text>
+  <text x="730" y="962" class="small" text-anchor="start">Keycloak 管理面不公开；代理头仅信任专用连接器。</text>
+  <text x="40" y="1044" class="subtitle" text-anchor="start">证书位置：公网证书由 Cloudflare 管理；此简化方案无需自建 front / IdP / 目标应用 / PG 私有 CA。</text>
+  <text x="40" y="1082" class="small" text-anchor="start">范围：HTTP 最后一段限定为受控内网；图中 PG 为同机 socket。跨主机数据库不套用这个简化前提。</text>
+  <text x="40" y="1113" class="small" text-anchor="start">鉴权、设备凭据、目标准入、会话校验和数据库最小权限继续保留；站点无需开放公网入站端口。</text>
+</svg>

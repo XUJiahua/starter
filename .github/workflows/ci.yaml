@@ -122,6 +122,9 @@ jobs:
           corepack pnpm exec playwright install --with-deps chromium
         working-directory: web
       - run: node --test scripts/preview.test.mjs
+      - run: node --test scripts/tunnel-http-demo.test.mjs
+      - name: Verify disposable HTTP demo with real socket PostgreSQL and Keycloak
+        run: node scripts/verify-tunnel-http-demo.mjs --artifact "$RUNNER_TEMP/shared-release/manifest.json" --out "$RUNNER_TEMP/http-demo-verification"
       - run: node scripts/preview-case-map.mjs
       - name: Prove exact pre-creation Dataset cleanup without container mutations
         run: node scripts/verify-dataset-intent-cleanup.mjs

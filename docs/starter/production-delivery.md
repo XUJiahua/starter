@@ -64,6 +64,13 @@ TLS反向代理须覆盖全站，保持Host/Origin。默认不信任转发IP；�
 
 ## 数据库与升级
 
+TCP 数据库仍须 `sslmode=verify-full`。同机部署另支持唯一封闭的 Unix socket
+形式：`postgres://app:<private-password>@/business?host=%2Frun%2Fstarter%2Fpostgresql&sslmode=disable`。
+URL authority 必须为空，host 只能是该固定绝对目录；不接受 TCP host/hostaddr、备用
+host、port、service、重复参数或 TLS 选项混用。该连接不经过 TCP/TLS，而由本端
+受保护的 socket 挂载与 SCRAM 身份验证保护；公网 origin 仍必须 HTTPS，不启用
+`STARTER_LOOPBACK_TEST`。持续人工示例见[HTTP Demo](tunnel-http-demo.md)。
+
 使用独立owner与app角色，app必须NOSUPERUSER/NOCREATEDB/NOCREATEROLE/NOINHERIT/NOBYPASSRLS，
 且不拥有数据库/schema/表、不属于owner角色。专用库public schema归owner，PUBLIC无CREATE。
 新空库用owner执行 `starterctl install`；已有当前库仅追加migrate，不接管历史产品schema。执行必要的开户与授权后，再执行：

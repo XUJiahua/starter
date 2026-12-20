@@ -1,0 +1,14 @@
+{
+  "format": "starter-http-demo/v1",
+  "project": "starter-demo-example",
+  "origins": {
+    "control": "https://control.example.com",
+    "a": "https://app-a.example.com",
+    "b": "https://app-b.example.com",
+    "idp": "https://idp.example.com"
+  },
+  "ports": { "control": 18480, "idp": 18481 },
+  "tunnelId": "11111111-2222-4333-8444-555555555555",
+  "credentialsFile": "/absolute/private/dedicated-cloudflared.json",
+  "idpIngressSubnet": "10.245.248.0/29"
+}
