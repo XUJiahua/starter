@@ -231,3 +231,31 @@ Demo 生成器通过可选 `oidcEgressProxy` 输出该策略，不复制系统�
 IdP client/nonce/签名/introspection、审计与设备规则不变；Schema0/依赖0。
 验证：Go `oidchttp/oidcclient/providers/oidcauth/identityhttp` race、真实 CONNECT/SNI/
 重绑定/脱敏、Demo Node 白名单回归；在集中修复后选择一次完整 `verify.sh` 与 full CI。
+
+## AC15–AC17 — 独立 Agent WSS 出口（实施前记录）
+
+`b9796144` 已通过同源 local17/17、E2E60/60、full CI50640177149/starter-gate，
+且实际公网原生 control 登录完成换码、Verify、introspection、会话及 `/me`200；
+未隐式获得租户。独立 Agent 准入首次在2秒返回 `target_http_unavailable`：目标
+收到真实 HEAD 并0.2ms 返回200，但请求已接近2秒窗口。Agent 本地诊断87ms/200，
+一次只读 WSS diagnostics 仍2022ms/503。原失败保留，不扩大准入时限或重复准入凑绿。
+
+新增范围仅为 Agent 运行时可选 `tunnelProxy`、Demo 可选 `agentTunnelProxy`。
+复用同一封闭本机/私网IPv4无凭据HTTP代理地址解析；不继承环境、不代理本地目标、
+不改 enrollment/本地 diagnose、ACL、凭据、WSS TLS/主机名、协议/ack 或重连预算。
+代理提供 CONNECT 到配置的 control authority；control URL 仍为 owner 的固定 HTTPS
+配置，校验及原 TLS trust 不变。此字段只控制 WSS 路由，不能授予目标权限或身份。
+不修改全局网络、connector 协议、DNS、TLS 校验、2秒准入、数据库/迁移/依赖。
+
+- AC15：缺省配置序列化与安全 digest 保持；非空代理进入真实 hello/本地 relocation
+  安全 digest。未知/非规范/公网/域名/凭据/路径代理在解析/启动前拒绝；无环境替代。
+- AC16：真实 CONNECT + TLS + WebSocket/hello/ack 验证原控制台主机及 bearer 仅在
+  TLS 内到达，代理不见 bearer；坏证书/代理拒绝/取消保持失败，既有身份和目标 ACL 不变。
+- AC17：新 ordinary artifact 在同 owned 数据/原 generation2 凭据上做一次有界 WSS
+  路径对照，分别记录 driver/source/build/config 和第一次失败；不预先声称代理改善。
+  集中源码审查、定向 race/Node、最终同 HEAD local/PG/full CI、实际三RP验收仍必须。
+
+权限矩阵：部署 owner 选择可信出口；Agent 仅对自己的既有 controlURL 连接，目标仍
+由原 ACL 决定，代理可见 control authority/TLS 元数据但不能改变 TLS 身份。Schema0、
+权限键0、依赖0；默认 enrollment/diagnose/下载配置保持原合同。所有 b979 绿色与真实
+control 回调证据独立保留，不挪作后续源验收。先恢复原公网入口并保留新 Demo 数据。

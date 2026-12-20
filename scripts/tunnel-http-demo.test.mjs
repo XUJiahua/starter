@@ -14,6 +14,19 @@ const artifact={source:{commit:'a'.repeat(40),sourceHash:'b'.repeat(64)},buildId
 const options={uid:1000,gid:1000,output:'/tmp/new-owned-demo',releaseDirectory:'/tmp/verified-release',artifact}
 const getPlan=(c=configuration())=>compileDemo(c,options)
 
+test('Agent WSS proxy is explicit and separate from OIDC and local target policy',()=>{
+ const c={...configuration(),agentTunnelProxy:'http://192.168.1.18:7890'}
+ const plan=getPlan(c)
+ for(const k of ['a','b']){
+  const edge=JSON.parse(plan.files['config/edge-'+k+'.json'])
+  assert.equal(edge.tunnelProxy,c.agentTunnelProxy)
+  assert.deepEqual(edge.rules,JSON.parse(getPlan().files['config/edge-'+k+'.json']).rules)
+ }
+ assert(!('egressProxy' in JSON.parse(plan.files['config/oidc.json']).ssrf))
+ assert(!('tunnelProxy' in JSON.parse(getPlan().files['config/edge-a.json'])))
+ for(const value of ['http://public.example:7890','http://8.8.8.8:7890','http://u:secret@127.0.0.1:7890','http://127.0.0.1:7890/','http://127.0.0.1:07890',null,7])assert.throws(()=>getPlan({...c,agentTunnelProxy:value}))
+})
+
 test('demo config has a closed canonical HTTPS and loopback contract',()=>{
  const c=configuration(),v=validateDemoConfig(c)
  assert.equal(v.idpGateway,'10.245.248.1');assert.equal(v.idpAddress,'10.245.248.2')
@@ -198,5 +211,8 @@ test('explicit proxy refuses an older otherwise-valid release before output crea
  const artifactFile=await release(root),configFile=join(root,'input.json'),output=join(root,'new-demo')
  await fs.writeFile(configFile,JSON.stringify({...configuration(),oidcEgressProxy:'http://127.0.0.1:7890'}),{mode:0o600})
  await assert.rejects(prepareDemo({configFile,artifactFile,output}),/reviewed explicit OIDC proxy transport/)
+ await assert.rejects(fs.stat(output),{code:'ENOENT'})
+ await fs.writeFile(configFile,JSON.stringify({...configuration(),agentTunnelProxy:'http://127.0.0.1:7890'}),{mode:0o600})
+ await assert.rejects(prepareDemo({configFile,artifactFile,output}),/reviewed explicit Agent tunnel proxy/)
  await assert.rejects(fs.stat(output),{code:'ENOENT'})
 })

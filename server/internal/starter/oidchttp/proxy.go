@@ -11,21 +11,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/egressproxy"
 )
 
 // Only a deployment-owned local/private endpoint may provide CONNECT. Provider
 // records and inherited environment variables cannot choose or replace it.
 func (p Policy) egressProxyURL() (*url.URL, error) {
-	if p.EgressProxy == "" {
-		return nil, nil
-	}
-	u, err := url.Parse(p.EgressProxy)
-	if err != nil || len(p.EgressProxy) > 128 || u.Scheme != "http" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" {
-		return nil, ErrTarget
-	}
-	ip, err := netip.ParseAddr(u.Hostname())
-	port, portErr := strconv.Atoi(u.Port())
-	if err != nil || !ip.Is4() || (!ip.IsPrivate() && !ip.IsLoopback()) || portErr != nil || port < 1 || port > 65535 || p.EgressProxy != "http://"+net.JoinHostPort(ip.String(), strconv.Itoa(port)) {
+	u, err := egressproxy.Parse(p.EgressProxy)
+	if err != nil {
 		return nil, ErrTarget
 	}
 	return u, nil

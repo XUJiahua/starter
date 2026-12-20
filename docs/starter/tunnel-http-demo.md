@@ -72,6 +72,16 @@ Compose 和已批准的专用 Cloudflare Tunnel；生成器不创建 tunnel/DNS�
 原 IdP 的 Host、TLS 主机名/证书、SSRF、原有超时与连接限制保持。代理不是新的 IdP，
 不修改 issuer、client、回调或外部账号绑定。私有管理 curl/API 继续明确禁用环境代理。
 
+Agent 的公网 WSS 出口是独立路径。可显式设置 `agentTunnelProxy` 为同样封闭的
+本机/私网 IPv4 HTTP CONNECT 地址，生成器只把它写入两个 Agent 配置的
+`tunnelProxy`。它仅作用于 `run` 的固定 control WSS 连接；注册、本地目标连接和
+`diagnose` 仍沿原路径，不继承系统代理。WSS 原 URL、Host/SNI、公开根证书校验、
+bearer、hello/ack 和握手预算不变；目标 ACL、2 秒准入窗口和凭据也不变。
+配置安全指纹纳入非空代理设置，变更后仍须正常验证准入，不重新注册或改写凭据。
+缺省输出字节和旧指纹保持；请求该选项时，旧制品在创建输出目录前拒绝。
+代理可见 control authority 和 TLS 元数据，不能代替控制台证书身份；路径改善需
+用实际 WSS/HTTP 目标结果验证，不能由一次浏览器或 OIDC 请求成功推断。
+
 以下命令均在新输出目录运行。只启动本次新 project 的资源；生成器不调用这些动作。
 官方 PG16、Keycloak26 镜像使用仓库批准的不可变 digest，不执行 latest/tag。
 不提供清库、销毁卷或接管旧数据的快捷操作。
