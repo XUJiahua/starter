@@ -226,8 +226,8 @@ Demo 生成器通过可选 `oidcEgressProxy` 输出该策略，不复制系统�
   ordinary consumer/full CI/独立 review，最后实际新 Demo 原生三 RP。代理成功不改写旧
   直连失败；任何诊断构建、普通制品及公网验收结果分别绑定。
 
-权限矩阵补充：仅部署 owner 选择可信的同机/私网代理；代理只能看到 CONNECT 目的 IP
-和端口，应用到 IdP 的认证与 token 数据仍在原主机名 TLS 内。应用身份、租户/owner、
+权限矩阵补充：仅部署 owner 选择可信的同机/私网代理；代理可见 CONNECT 目的 IP、
+端口及 TLS 元数据（可含 SNI），认证与 token 数据仍在原主机名 TLS 内。应用身份、租户/owner、
 IdP client/nonce/签名/introspection、审计与设备规则不变；Schema0/依赖0。
 验证：Go `oidchttp/oidcclient/providers/oidcauth/identityhttp` race、真实 CONNECT/SNI/
 重绑定/脱敏、Demo Node 白名单回归；在集中修复后选择一次完整 `verify.sh` 与 full CI。
