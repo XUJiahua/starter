@@ -180,3 +180,31 @@ test('native failure recovery refuses partial, simulated or cross-build observat
  }
  for(const mutate of [f=>{f.badBundleCurrentPid=101},f=>{f.badBundleCurrentNonceHash='a'.repeat(64)},f=>{f.stoppedBuildId=a.buildId},f=>{f.stoppedPid=202},f=>{f.recoveredBuildId=b.buildId},f=>{f.recoveredPid=303},f=>{f.mode='natural-crash'},f=>{f.extra='https://secret'}]){const r=report();mutate(r.failureRecovery);assert.throws(()=>requireNativeUpgradeEvidence(r,raw(),binding))}
 })
+
+test('native producer setup pins identical exact toolchain metadata and rejects actual node difference without widening',async()=>{
+ const fs=await import('node:fs/promises')
+ const workflow=await fs.readFile(new URL('../.github/workflows/ci.yaml',import.meta.url),'utf8')
+ const block=name=>{
+  const lines=workflow.split('\n'),start=lines.findIndex(line=>line===`  ${name}:`)
+  assert.ok(start>=0,'missing job '+name)
+  let end=lines.findIndex((line,i)=>i>start&&/^  [a-z][a-z0-9-]*:$/.test(line))
+  if(end<0)end=lines.length
+  return lines.slice(start,end).join('\n')
+ }
+ const setup=name=>{
+  const b=block(name),match=b.match(/uses:\s*actions\/setup-node@v4[\s\S]*?node-version:\s*['"]([^'"]+)['"]/)
+  assert.ok(match,'missing setup-node pin in '+name)
+  return {node:match[1],goFile:/go-version-file:\s*server\/go\.mod/.test(b),pnpmPackage:/package_json_file:\s*web\/package\.json/.test(b)}
+ }
+ const release=setup('release'),native=setup('agent-native')
+ assert.match(release.node,/^\d+\.\d+\.\d+$/,'release node version must be exact pinned')
+ assert.equal(native.node,release.node,'native and release producers must use identical exact Node version')
+ assert.equal(release.goFile,true);assert.equal(native.goFile,true)
+ assert.equal(release.pnpmPackage,true);assert.equal(native.pnpmPackage,true)
+ const releaseArtifact={...structuredClone(a),manifest:{...structuredClone(a.manifest),toolchain:{go:'go version go1.27.2 linux/amd64',node:'v24.24.0',pnpm:'10.34.8'}}}
+ const nativeArtifact={...structuredClone(b),manifest:{...structuredClone(b.manifest),toolchain:{go:'go version go1.27.2 linux/amd64',node:'v24.22.3',pnpm:'10.34.8'}}}
+ assert.throws(()=>bindNativeUpgrade(nativeArtifact,releaseArtifact,releaseArtifact.source.commit),error=>{assert.equal(error.message,'native upgrade requires two complete same reviewed source toolchain distinct real builds');return true})
+ const sameToolchain={...structuredClone(nativeArtifact),manifest:{...structuredClone(nativeArtifact.manifest),toolchain:{go:'go version go1.27.2 linux/amd64',node:'v24.24.0',pnpm:'10.34.8'}}}
+ const bound=bindNativeUpgrade(sameToolchain,releaseArtifact,releaseArtifact.source.commit)
+ assert.equal(bound.sourceHash,releaseArtifact.source.sourceHash);assert.equal(bound.buildId,releaseArtifact.buildId);assert.equal(bound.previousBuildId,sameToolchain.buildId)
+})
