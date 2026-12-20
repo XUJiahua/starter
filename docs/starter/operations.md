@@ -156,6 +156,57 @@ front/backchannel 同步撤销，其他 RP 剩余有效期取决于逐请求 int
 tunnel-grants/schema/verify-delivery/restore/offline-reset 消费者也须同批升级（不改变历史
 0001–0022）；恢复/重置后旧 pending/consumed logout state 与旧 gateway pending 均不得复活。
 
+当前实际保留的两个 owned 人工预览（2026-12-19 运维交付快照，均按固定 168h 创建、不自动续期：
+HTTP 本地预览 18290 的保守最早到期为 `2026-12-24T21:45:30Z`；公网 OIDC 预览的保守最早到期为
+`2026-12-24T21:47:35Z`，逐组 CA/leaf 同窗口且链/SAN 已核验）分别绑定 PR #70 已合并的候选源
+`faa6b45f523b0077b9c348e505e2531ba8b0369e`（其与 main merge commit `feebbe14...` 的 tree 相同，
+运行环境 Source/Build 身份仍如实报告候选 `faa`/sourceHash/build，不把 merge commit 当作构建源或重跑 CI）。
+本次文档更新只读核对 owner descriptor/config/lifecycle seal：两个预览仍为 `state=ready`、候选
+`faa`/Build `f55ea997-2caf-4af9-95a3-16c3f2415e5e`，上述两个 `certificateNotAfter` 时间、CA/数据/
+route/connector/host 进程均未更改；7 天是固定有效期而非自动续期，未为文档更新执行浏览器或网络 smoke。
+公网预览已经真实公网 DNS/TLS 三 RP/KC 旅程验收，HTTP 预览已真实本地核心旅程验收；这些证据不把旧入口
+当作健康回退，也不替代新的完整发布/生产部署验收。私有的 owner、停止/同新目标重启脚本、合成账号/OTP
+与本地回执留在任务私有目录，不进入 tracked 或 PR；不得在文档/日志中公开。
+
+旧入口的专用 connector/adapter 已先退役；被替代旧 allocation 的 DB/卷、CA/材料、日志和原始 receipt 均保留。
+历史官方 `preview-tunnel.mjs stop` 失败事实继续作为历史保留：old 18290 缺少原注册凭证 provenance；
+old af37 的 owner worktree 与 allocation source 的 browser helper pin 不一致；未发布 e4 临时 allocation 的
+过期 fixture IdP operator TLS 校验失败并留下 failed normal stop seal。这些记录没有被删除或重写，
+新的 `retire-stop` 也不是 normal-stop/TLS/realm 修复，不声称 logical restore。
+
+**当前处置（只读/退役证据，不改变上述历史）**：
+- old af37：instance `6228ae1b-e611-4678-bc70-ba1345a67958` / allocation
+  `6a3f0e6c-0db5-428b-a467-a886b08c9f34`，已由 clean driver `d3dc2489...` 的官方 `retire-stop`
+  一次完成 retired-stopped（operation `d341942c-ab9b-4642-bc27-4fd40a7d4d4a`）；15 个精确容器全部停止
+  （14 个 exit0 + idp exit143，无 OOM），7 个网络、slot `31604`、DB/data/material/credential/audit/seal
+  保留；既有 preflight 只追加 commands 审计（原 register/start 条目保留），lifecycle/materials/
+  runtimeSources/config 原 SHA 未变；`realmProof=not-observed`、`postStopLogicalRestoreVerified=false`。
+- e4 temporary：instance `05a5a0c7-f35f-4c3e-8c3c-06728ad9071d` / allocation
+  `a68e24d5-673f-4273-9f9c-18360a72f028`，同一官方 `retire-stop` 一次完成 retired-stopped（operation
+  `5217460e-f48d-4e27-8162-8b4842db3053`）；15 个容器全部停止（14 个 exit0 + idp exit143，无 OOM），
+  7 个网络、slot `31605`、DB/data/material/credential/audit/seal 保留；原 failed `lifecycle.stop`
+  （`19742bb3-364e-4c2c-9466-a929ea68cb40`、lifecycle SHA `0cb1f109...`）逐字节保留，未伪造 normal-stop
+  完成；commands 仅 append-only 追加，原材料/配置 SHA 未变；`realmProof=not-observed`、
+  `postStopLogicalRestoreVerified=false`。
+- old 18290：instance `d365337a-003a-4c83-97ef-613ef50f5592` / allocation
+  `f2014992-4f67-4a32-b32f-2d45efe684b1` 仍因缺少 original registration provenance 明确排除，未调用
+  stop/retire 尝试，也不追认当前 credential；其旧容器与数据保留。它不等于当前 HTTP 18290 replacement
+  （faa7d 新 root / instance `e0b4fee5-239b-48dd-8424-59eda1dd0514`，见上节）。
+- 新建 retire 测试专用 allocation（14 容器/7 网络/slot `34101`）是明确有意 retained，不冒 cleanup0；
+  所有 protected preview、private OIDC 与共享服务均不清理。遇到官方 guard 拒绝时仍只能记录确切边界并
+  保留数据/证据，不得用手改 labels、关闭 TLS、强停或 destroy/rm 绕过。
+
+**候选与 main 状态区分**：PR #72（AC60）已合入 main，当前 main merge commit 为
+`cc27488e1de5693083071dba084b0bf127ca3e51`，tree `19fc2c56ec4d5b3061e0366ab6b5b042a2def071`
+与已审 `a806` tree 相同；原候选本地验证/CI `50541985252` 记录保留，未为 merge commit 重跑验收/构建，
+当前两个 owned 预览仍绑定候选 `faa`/Build `f55ea997...`。AC60 已合入边界为标准 HTTPS/next-request
+introspection，不扩大 P4/restricted P6/AC61/backchannel/≤10s。PR #71 文档 head `23e57e6a...`
+（docs CI `50566182398` 通过）已作为本集成祖先纳入；PR #73 仍为存续候选，集成已验收 retire 源
+`d3dc2489...` 与文档 23e 内容，实际新候选 HEAD/CI 另记，不能把旧 d3 绿挪用为新 HEAD。候选
+`retire-stop` 是独立窄维护动作（私有 journal 权威、历史 provenance/helper 校验、非强制停止与显式同
+operation resume、终态保留 data/material/网络/slot/build，不支持 logical restore），不改变 normal
+stop/TLS/realm；未合入前不得假定 main 提供该命令、未更新主人验，也不得写成 main 已发布。
+
 `status|routes|stop|recover|smoke|destroy --instance <id> --allocation <id>` 复用同一 manager；
 `refresh` 还需 `--source <commit> --artifact <manifest>`，只兼容替换五个 execution 组件。
 停止保留数据/凭据/CA/端口，恢复不 seed/轮换；pending refresh 只能显式
