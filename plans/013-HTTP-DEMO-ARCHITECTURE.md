@@ -134,3 +134,44 @@ Schema0：不增加/修改 SQL 表、索引、迁移或权限 key。仅增加明
   bind-free slots，再固定 HEAD 完整运行，不能将旧阶段绿挪作最终结果。
 
 剩余运行时验收状态以本任务 PR 的 exact HEAD/实际 CI 和私有报告为准；此文档不预写通过。
+
+## 运行时发现：公网 IPv4 socket 策略适配（实施前补充）
+
+用户要求继续部署后，`3a13e615` 的新本地三个 PG/socket 应用及 Keycloak 已启动，
+真实登录/强制改密/租户与角色治理完成；旧数据保留。临时 ingress 仅增加新 realm，
+保留所有旧规则。三个 RP 的首个 provider test 在 control 处以
+`issuer_unreachable` 拒绝，未保存 provider。有界续接仍失败，不能以普通 HTTPS
+请求成功代替受保护 SDK 成功。现已恢复原 ingress 的精确配置/argv，并验证 ready；
+新本地环境保留用于红→绿反馈，没有注册假 Agent 或直接写 provider/身份 SQL。
+
+同 Go1.27.2、同 app-control 网络命名空间的真实 safeurl 传输层诊断返回
+`safeurl.AllowedIPError`。确定性离线对照进一步证明：将原 socket blocklist 的
+`::ffff:0:0/96` 交给 `net.ParseCIDR`，库得到的 `net.IPNet` 是 `0.0.0.0/0`，
+误拦 `8.8.8.8` 与实际 Cloudflare IPv4。外层 `netip.Addr.Unmap` 的 policy 则
+正确判断这些公网地址；原 CI private-target fixtures 无法发现这个默认公网适配缺口。
+证据保存在新 owned root 的私有 `reports/`，原 `3a13e615` 全绿事实不改写。
+
+本次范围仅修正 netip policy 到 safeurl socket CIDR 的表示适配，并补正确共享
+configuration seam 的确定性回归；保留成熟库实际 socket 检查。外层完整 blocklist、
+IPv4/IPv6 私网/回环/链路本地/metadata/保留地址拒绝、DNS 重绑定 socket 校验、
+无环境代理/重定向、HTTPS/证书/主机名验证和所有超时/响应上限不变。不通过私网
+白名单、固定 Cloudflare IP、禁用 IPv6 或 TLS 校验解决公网误拒绝。
+
+新增 AC9：库实际消费的 CIDR 配置不把 canonical 公网 IPv4 扩成 deny-all；
+mapped 公网 IPv4按相同公网 IPv4 处理，mapped 私网与保留地址仍拒绝；现有真实
+socket deny/TLS/redirect/response-bound 回归保留。用实际 RP provider test/save 与
+后续三 RP 旅程证明运行时反馈，不将外部网络暂时通过当作根因证明。
+
+权限矩阵同上、Schema0/依赖0，不改身份、角色、DB grants、迁移或 callback 合同。
+开发先执行 `go test -race -count=1 ./internal/starter/oidchttp ./internal/starter/oidcclient
+./internal/starter/providers ./internal/starter/oidcauth ./internal/starter/identityhttp`，
+记录同一确定性新用例的红→绿；集中复核后冻结新 SHA，再运行完整 verify.sh、
+新 disposable PG、实际 ordinary artifact/HTTP consumer、完整自动 CI/starter-gate。
+新运行时仅使用新验证源/制品；旧代码/失败证据/数据/原 ingress 保留。
+
+开发反馈：同一新用例先在未修配置下红（真实 safeurl Config 把多个公网 IPv4
+判入 `0.0.0.0/0`），修复后 `oidchttp` 全包及 `oidcclient/providers/oidcauth/
+identityhttp` 的 `-race -count=1` 通过。新增实际 DialContext 拒绝 canonical/
+mapped loopback 的反馈；测试不访问公网、不使用 private-target 例外掩盖默认策略。
+原入口已按原配置 SHA 与完整 argv 恢复于新受管终端，ready200；原/new数据库
+均保留。新 SHA 的完整 local/CI 与实际 provider 红→绿尚待后续执行，不预写通过。
