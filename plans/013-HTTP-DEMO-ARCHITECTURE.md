@@ -294,3 +294,44 @@ owner/角色/会话/introspection/设备/目标准入及审计完全不变。Sch
 回归、原 fixed-WSS 大正文正确性回归，`bash scripts/verify.sh`（全新 owned PG）、
 最终 exact HEAD 自动 full CI/starter-gate 与受控普通制品的真实浏览器旅程。
 标准协商依据 RFC9110 §12.5.3；只改变固定资源 HTTP 表示，不改变加密或身份边界。
+
+## AC21–AC23 — Starter 共享静态依赖的请求突发（实施前记录）
+
+D16 ordinary 的压缩传输已真实完整通过；focused 原生 control→A 诊断进一步记录了
+A callback302、固定 `#/starter` 落点及 RP Cookie 签发。随后主 JS/CSS 完成，工作台
+有14个静态依赖，其中12个在2ms内发起；两个小 JS先收到503，才出现浏览器
+`ERR_ABORTED`。同刻网关现有事件为 `edge_admission:gateway_deadline` 和
+`fence_authorization.control_session:gateway_control_identity_unavailable`，
+`authorization_context=deadline`。这是公网 IdP 延迟下，请求突发竞争现有2秒准入/
+新鲜 fence 与8个 per-site slot的实际边界；不把先前status0或parent_cancelled
+单独当作根因，也不称回调、Cookie或gzip失效。
+
+D16源码及正在运行的最终门禁保留不改；该改动在其独立子worktree开发，集中
+反馈收敛前不启动下一批完整门禁。D16本地第一次完整命令在backend遇到测试环境
+DSN格式错误（初始GORM可读，但派生peer测试需要URL）；原日志保留。仅临时env改成
+文档的URL后四个最小复现通过，一次有界环境恢复完整重试在运行；不是新源码修复。
+
+新增范围仅Vite8/Rolldown发布分包：把本应用共享的启动/状态/权限/布局/组件依赖
+归为少量共享chunk，保留业务页面的动态路由切分及vendor边界。用真实production
+build的公开output图检查必需JS依赖闭包、编码大小和入口；不只测配置字符串。
+不做全局单一巨大bundle，不改变框架、代码身份、路由/权限、API调用语义或依赖版本。
+不新增ETag/缓存策略、IdP结果缓存、客户端认证/业务重试或网关白名单，不调整
+2秒准入/实时introspection/fence/lease、8个slot、socket/credit/队列/buffer或TLS/代理。
+
+- AC21：真实发布图中路由入口的必需JS闭包不超过4个，请求数留出CSS和bootstrap API
+  的余量；保留业务页面分割，不把全部路由拉进入口。记录前后实际文件/闭包数、
+  最大及总gzip字节；改变执行顺序或产生循环初始化时必须通过检查，不能忽略告警凑绿。
+- AC22：实际匿名页面加载无提前业务/租户API或业务写入；登录/空间/角色/权限/导航/
+  logout状态逻辑不变。真实构建回归先在D16留红再修；state/lint/build与既有浏览器
+  覆盖保持，不降低断言或增长预算。性能指导优先有限共享分组，保留懒加载的业务页。
+- AC23：新ordinary同源制品在原owned Demo保留全部数据/角色/provider/realm与
+  generation2凭据，原时限一次focused control→A SSO验证实际峰值请求、可用工作台、
+  `/me`200、必要资源完成及无对应准入/fence失败。成功后才继续真实三RP与完整
+  local/new owned PG/full CI/普通制品consumer/独立源码审查。失败分类并停止，
+  不把低请求数本身当作最终通过，不把D16或C33绿色挪用。
+
+权限矩阵/Schema/依赖：全部0变更；只组织原已公开固定资源，所有网关请求仍完整
+实时校验，业务仍依据原身份和DB动作。保护全部旧/共享/主人验分配与父dirty worktree。
+验证：`node --test scripts/static-request-graph.test.mjs`（web目录，真实Vite build）、
+`pnpm run test:state`、`pnpm run lint:starter`、`pnpm run build`，实际产物及匿名/原生
+focused浏览器；收敛后的完整门禁入口及矩阵与前述相同。

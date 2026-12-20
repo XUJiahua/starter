@@ -1,4 +1,5 @@
 import * as path from 'path'
+import { readdirSync } from 'node:fs'
 import { loadEnv } from 'vite'
 import vuePlugin from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
@@ -6,6 +7,21 @@ import { applicationHead } from './vitePlugin/application/index.mjs'
 import { localSvgSprite } from './vitePlugin/staticSvg/index.mjs'
 import UnoCSS from '@unocss/vite'
 import { releaseCompilerObservation } from '../scripts/runtime-env/vite-diagnostics.mjs'
+
+// Shared application helpers otherwise become many small parallel requests.
+// Keep page entry modules lazy and leave vendor dependencies outside this group.
+const sharedApplicationModule = (id) => {
+  const normalized = id.replaceAll('\\', '/')
+  if (normalized.includes('vite/preload-helper') || normalized.includes('plugin-vue:export-helper') || normalized.endsWith('/web/package.json') || normalized.endsWith('/web/application.json')) return true
+  const marker = '/web/src/'
+  const offset = normalized.lastIndexOf(marker)
+  if (offset < 0) return false
+  const relative = normalized.slice(offset + marker.length)
+  return relative !== 'main.js' && (!relative.startsWith('view/') || relative.startsWith('view/layout/'))
+}
+
+const starterFeatures = readdirSync(path.resolve(import.meta.dirname, 'src/view/starter'), { withFileTypes: true })
+  .filter(entry => entry.isDirectory()).map(entry => entry.name).sort()
 
 // @see https://cn.vitejs.dev/config/
 export default ({ mode }) => {
@@ -59,6 +75,26 @@ export default ({ mode }) => {
       cssCodeSplit: false,
       rolldownOptions: {
         output: {
+          strictExecutionOrder: true,
+          codeSplitting: {
+            groups: [{
+              name: 'vendor',
+              // The pinned compiler exposes its shared helpers as virtual IDs.
+              test: id => /[\\/]node_modules[\\/]/.test(id) || id.startsWith('\0@oxc-project+runtime@'),
+              includeDependenciesRecursively: false,
+              priority: 30
+            }, ...starterFeatures.map(name => ({
+              name: 'starter-' + name,
+              test: id => id.replaceAll('\\', '/').includes('/web/src/view/starter/' + name + '/'),
+              includeDependenciesRecursively: false,
+              priority: 20
+            })), {
+              name: 'starter-shell',
+              test: sharedApplicationModule,
+              includeDependenciesRecursively: false,
+              priority: 10
+            }]
+          },
           entryFileNames: 'assets/087AC4D233B64EB0[name].[hash].js',
           chunkFileNames: 'assets/087AC4D233B64EB0[name].[hash].js',
           assetFileNames: 'assets/087AC4D233B64EB0[name].[hash].[ext]'
