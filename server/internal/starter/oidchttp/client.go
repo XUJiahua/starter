@@ -36,6 +36,7 @@ type Policy struct {
 	Development           bool            `json:"development" yaml:"-" mapstructure:"-"`
 	AllowedHTTPSPorts     []int           `json:"allowedHttpsPorts" yaml:"allowed-https-ports" mapstructure:"allowed-https-ports"`
 	AllowedPrivateTargets []PrivateTarget `json:"allowedPrivateTargets" yaml:"allowed-private-targets" mapstructure:"allowed-private-targets"`
+	EgressProxy           string          `json:"egressProxy,omitempty" yaml:"egress-proxy" mapstructure:"egress-proxy"`
 }
 
 func (p Policy) Hash() string {
@@ -120,6 +121,9 @@ func (p Policy) target(raw string) (target, error) {
 	return t, nil
 }
 func (p Policy) Validate() error {
+	if _, err := p.egressProxyURL(); err != nil {
+		return err
+	}
 	for _, port := range p.AllowedHTTPSPorts {
 		if port < 1 || port > 65535 {
 			return ErrTarget
@@ -173,9 +177,10 @@ func (p Policy) CheckURL(ctx context.Context, raw string) error {
 }
 
 type transport struct {
-	policy Policy
-	mu     sync.Mutex
-	routes map[string]*http.Transport
+	policy     Policy
+	mu         sync.Mutex
+	routes     map[string]*http.Transport
+	resolveIPs func(context.Context, string) ([]netip.Addr, error)
 }
 
 func New(p Policy) (*http.Client, error) {
@@ -196,7 +201,11 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	t.mu.Lock()
 	tr := t.routes[key]
 	if tr == nil {
-		tr = protectedTransport(target)
+		tr, err = t.routeTransport(target)
+		if err != nil {
+			t.mu.Unlock()
+			return nil, ErrTarget
+		}
 		if len(t.routes) >= 64 {
 			for k, v := range t.routes {
 				v.CloseIdleConnections()

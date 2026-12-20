@@ -36,8 +36,18 @@ function origin(value){
  if(typeof value!=='string'||u.protocol!=='https:'||u.href!==value+'/'||u.username||u.password||u.hash||u.search||u.pathname!=='/'||isIP(u.hostname)||!u.hostname.includes('.')||u.hostname.length>253||u.hostname.split('.').some(p=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(p))||/(?:^|\.)(?:localhost|local|internal|test)$/.test(u.hostname)||!['','8443'].includes(u.port))refuse('exact public HTTPS origin required')
  return u.origin
 }
+function oidcProxy(value){
+ if(value===undefined)return ''
+ if(typeof value!=='string')refuse('canonical local IPv4 OIDC proxy required')
+ if(value==='')return ''
+ const match=/^http:\/\/((?:\d{1,3}\.){3}\d{1,3}):([1-9]\d{0,4})$/.exec(value)
+ if(!match||isIP(match[1])!==4||Number(match[2])>65535)refuse('canonical local IPv4 OIDC proxy required')
+ const [a,b]=match[1].split('.').map(Number)
+ if(!(a===127||a===10||a===192&&b===168||a===172&&b>=16&&b<=31))refuse('canonical local IPv4 OIDC proxy required')
+ return value
+}
 export function validateDemoConfig(value){
- closed(value,['format','project','origins','ports','tunnelId','credentialsFile','idpIngressSubnet'])
+ closed(value,['format','project','origins','ports','tunnelId','credentialsFile','idpIngressSubnet','oidcEgressProxy'])
  if(value.format!==demoFormat||!/^starter-demo-[a-z0-9][a-z0-9-]{0,30}$/.test(value.project||''))refuse('new explicitly named starter-demo project required')
  closed(value.origins,[...keys,'idp']);closed(value.ports,['control','idp'])
  const origins=Object.fromEntries([...keys,'idp'].map(k=>[k,origin(value.origins[k])]))
@@ -50,7 +60,7 @@ export function validateDemoConfig(value){
  const match=/^10\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/29$/.exec(subnet)
  if(!match||match.slice(1).some(v=>String(Number(v))!==v||Number(v)>255)||Number(match[3])%32!==0)refuse('canonical private IPv4 /29 at a /27 boundary required')
  const base=subnet.slice(0,subnet.lastIndexOf('.')+1),offset=Number(match[3])
- return {format:demoFormat,project:value.project,origins,ports:{...value.ports},tunnelId:value.tunnelId,credentialsFile:value.credentialsFile,idpIngressSubnet:subnet,idpGateway:base+(offset+1),idpAddress:base+(offset+2)}
+ return {format:demoFormat,project:value.project,origins,ports:{...value.ports},tunnelId:value.tunnelId,credentialsFile:value.credentialsFile,idpIngressSubnet:subnet,idpGateway:base+(offset+1),idpAddress:base+(offset+2),oidcEgressProxy:oidcProxy(value.oidcEgressProxy)}
 }
 export function demoDSN(user,password){
  if(!['app','owner'].includes(user)||!/^[a-f0-9]{64}$/.test(password))refuse('generated local database role required')
@@ -80,7 +90,7 @@ export function compileDemo(input,{releaseDirectory,artifact,uid,gid,output}){
  const base={image:pg,user:uid+':'+gid,cap_drop:['ALL'],security_opt:['no-new-privileges:true'],init:true,labels,mem_limit:'256m',pids_limit:128,tmpfs:['/tmp:rw,size=64m,mode=1777']}
  const add=(name,spec)=>{services[name]={...structuredClone(base),...spec,labels:{...labels,'starter.demo.component':name}}}
  const put=(path,value)=>{files[path]=typeof value==='string'?value:json(value)}
- put('config/oidc.json',{'provider-secret-key-env':'STARTER_PROVIDER_SECRET_KEY','session-key-env':'STARTER_SESSION_KEY',ssrf:{allowedHttpsPorts:[Number(new URL(origins.idp).port||443)]}})
+ put('config/oidc.json',{'provider-secret-key-env':'STARTER_PROVIDER_SECRET_KEY','session-key-env':'STARTER_SESSION_KEY',ssrf:{allowedHttpsPorts:[Number(new URL(origins.idp).port||443)],...(config.oidcEgressProxy?{egressProxy:config.oidcEgressProxy}:{})}})
  put('config/tunnel.json',{enabled:true,consoleURL:origins.control,applicationHosts:[new URL(origins.a).host,new URL(origins.b).host],upstreamCAFile:'',agentBundleDirectory:'/agent-bundle'})
  put('config/entry-catalog.json',{consoleURL:origins.control,entries:['a','b'].map(k=>({id:randomUUID(),publicHost:new URL(origins[k]).host})),mappings:[]})
  for(const k of keys){
@@ -145,6 +155,10 @@ export async function prepareDemo({configFile,artifactFile,output}){
  if(output===artifact.releaseDirectory||output.startsWith(artifact.releaseDirectory+'/'))refuse('demo secrets must stay outside the release')
  const runtimeSource='server/cmd/starterd/config.go',runtimeHash=digest(await fs.readFile(join(sourceRoot,runtimeSource)))
  if(!artifact.source.files.some(f=>f.path===runtimeSource&&f.sha256===runtimeHash))refuse('release must contain the reviewed local socket runtime configuration')
+ if(config.oidcEgressProxy)for(const path of ['server/internal/starter/oidchttp/client.go','server/internal/starter/oidchttp/proxy.go']){
+  const expected=digest(await fs.readFile(join(sourceRoot,path)))
+  if(!artifact.source.files.some(f=>f.path===path&&f.sha256===expected))refuse('release must contain the reviewed explicit OIDC proxy transport')
+ }
  for(const f of ['ca-certificates.crt','starterd','starterctl','starteredge','runtime-grants.sql','tunnel-grants.sql','starteredge-artifact.json'])if(!artifact.manifest.files[f])refuse('complete verified ordinary release required')
  if(await fs.realpath(dirname(output))!==dirname(output))refuse('deployment parent must be canonical')
  const stagedRelease=join(output,'release')

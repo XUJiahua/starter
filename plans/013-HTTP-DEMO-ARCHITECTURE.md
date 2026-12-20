@@ -199,3 +199,35 @@ release mount/SSL_CERT_FILE，不生成或依赖私有 CA。先用 exporter 回�
 验证命令：`node --test scripts/tunnel-http-demo.test.mjs`、相关 preview/tunnel
 Node 回归、`bash scripts/verify.sh`（新独占 PG）、同源 ordinary artifact verifier、
 真实 HTTP consumer 与 owned 公网三 RP/Agent 旅程；保留所有失败与源/driver/制品区分。
+
+## AC11–AC14 — 显式 OIDC 出站代理（实施前集中记录）
+
+`c205dfbd` 的实际原生登录已到达 IdP，应用仍拒绝。隔离的正常认证组合复现中，
+token 响应完整、JWKS 和 ID token 校验通过，随后 introspection 已写请求但在
+3 秒响应头边界超时。原先一条 callback-rejected 日志不能区分这些阶段；私有
+Go overlay 保留原错误与认证规则，仅给出了该次复现的有限阶段证据，不反推所有历史失败。
+同一固定 JS 的直连/代理/直连对照为两次 30 秒不完整、代理 5 秒完整；浏览器代理
+只影响前端，现有服务端 `Proxy:nil` 明确不读取继承的环境代理。
+
+范围：部署策略增加可选 `ssrf.egressProxy`；只接受规范的本机/私网 IPv4、显式端口的
+无凭据 HTTP CONNECT 代理地址。在线 provider/请求不能指定代理，缺省仍直连。
+Demo 生成器通过可选 `oidcEgressProxy` 输出该策略，不复制系统环境代理或具体主机地址。
+不增加 SOCKS/代理认证、通用转发器、重试、超时放宽、后台 worker、SQL/迁移/权限键。
+
+- AC11：默认策略哈希/直连行为兼容；未知/非规范/公网/域名/携带凭据或路径的代理配置
+  在启动或生成前拒绝，错误固定且不泄露输入。
+- AC12：目标 URL、全部解析地址和实际 CONNECT 目的仍受现有 SSRF 规则约束；二次
+  解析若重绑定到私网或包含非法地址，在连接代理前拒绝。CONNECT 使用已验证的字面 IP，
+  原 Host 与 TLS ServerName 保留，不把目标 DNS 委托给代理，也不关闭证书/主机名验证。
+- AC13：真实 CONNECT + 正常可信 TLS 的集成回归验证 SNI、Host、目的 IP、原始
+  请求不被改写/不向代理发送目标认证信息；拒绝 DNS 重绑定、混合非法地址、错误证书、
+  代理拒绝与环境代理替代。保留 5 秒总预算、3 秒 TLS/响应头、响应上限和连接数。
+- AC14：受控的同命名空间实际端点对照先证明显式路径可用；冻结候选后完整 local/PG/
+  ordinary consumer/full CI/独立 review，最后实际新 Demo 原生三 RP。代理成功不改写旧
+  直连失败；任何诊断构建、普通制品及公网验收结果分别绑定。
+
+权限矩阵补充：仅部署 owner 选择可信的同机/私网代理；代理只能看到 CONNECT 目的 IP
+和端口，应用到 IdP 的认证与 token 数据仍在原主机名 TLS 内。应用身份、租户/owner、
+IdP client/nonce/签名/introspection、审计与设备规则不变；Schema0/依赖0。
+验证：Go `oidchttp/oidcclient/providers/oidcauth/identityhttp` race、真实 CONNECT/SNI/
+重绑定/脱敏、Demo Node 白名单回归；在集中修复后选择一次完整 `verify.sh` 与 full CI。

@@ -60,6 +60,18 @@ Compose 和已批准的专用 Cloudflare Tunnel；生成器不创建 tunnel/DNS�
 
 ## 显式安装和开户
 
+若宿主机到公网 IdP 的直连路径不稳定，可在输入配置中显式增加
+`"oidcEgressProxy":"http://192.168.1.10:7890"`，替换为本次部署可达的受信同机代理地址。
+生成器将它写入三个 RP 共用的 `config/oidc.json` → `ssrf.egressProxy`；只有包含对应
+受审代理传输代码的 ordinary release 才接受该选项，旧制品在创建输出目录前拒绝。
+缺省不设置，仍保持原先的直连配置字节和策略哈希。
+
+浏览器代理只影响前端请求，不能代替此服务端设置。该选项只支持无凭据 HTTP CONNECT
+代理、规范的本机/私网 IPv4 与显式端口；不从系统环境自动继承，Docker 内不能把
+`127.0.0.1` 当作宿主机。目标的全部 DNS 地址仍校验，CONNECT 固定到已验证字面 IP，
+原 IdP 的 Host、TLS 主机名/证书、SSRF、原有超时与连接限制保持。代理不是新的 IdP，
+不修改 issuer、client、回调或外部账号绑定。私有管理 curl/API 继续明确禁用环境代理。
+
 以下命令均在新输出目录运行。只启动本次新 project 的资源；生成器不调用这些动作。
 官方 PG16、Keycloak26 镜像使用仓库批准的不可变 digest，不执行 latest/tag。
 不提供清库、销毁卷或接管旧数据的快捷操作。

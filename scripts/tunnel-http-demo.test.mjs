@@ -180,3 +180,23 @@ test('real Compose consumer accepts generated schema and operator/Agent profiles
  const cli=execFileSync(process.execPath,[resolve('scripts/prepare-tunnel-http-demo.mjs'),'--config',configFile,'--artifact',artifactFile,'--out',join(root,'cli-demo')],{cwd:resolve('.')}).toString()
  assert.equal(JSON.parse(cli).status,'prepared-not-started');assert(!cli.includes('PASSWORD'))
 })
+
+test('OIDC egress proxy is explicit, local and closed; default output remains direct',()=>{
+ const base=configuration()
+ assert.deepEqual(JSON.parse(getPlan(base).files['config/oidc.json']).ssrf,{allowedHttpsPorts:[443]})
+ for(const proxy of ['http://127.0.0.1:7890','http://10.0.0.1:80','http://172.16.0.1:7890','http://192.168.1.10:7890']){
+  const plan=getPlan({...base,oidcEgressProxy:proxy})
+  assert.deepEqual(JSON.parse(plan.files['config/oidc.json']).ssrf,{allowedHttpsPorts:[443],egressProxy:proxy})
+ }
+ for(const value of [null,1,false,'socks5://127.0.0.1:7890','https://127.0.0.1:7890','http://localhost:7890','http://8.8.8.8:7890','http://127.1:7890','http://127.0.0.1:07890','http://127.0.0.1:0','http://127.0.0.1:65536','http://user:CANARY@127.0.0.1:7890','http://127.0.0.1:7890/path','http://127.0.0.1:7890?token=CANARY','http://[::1]:7890']){
+  assert.throws(()=>getPlan({...base,oidcEgressProxy:value}),error=>!error.message.includes('CANARY'))
+ }
+})
+
+test('explicit proxy refuses an older otherwise-valid release before output creation',async t=>{
+ const root=await fs.mkdtemp(join(tmpdir(),'demo-proxy-consumer-'));t.after(()=>fs.rm(root,{recursive:true,force:true}))
+ const artifactFile=await release(root),configFile=join(root,'input.json'),output=join(root,'new-demo')
+ await fs.writeFile(configFile,JSON.stringify({...configuration(),oidcEgressProxy:'http://127.0.0.1:7890'}),{mode:0o600})
+ await assert.rejects(prepareDemo({configFile,artifactFile,output}),/reviewed explicit OIDC proxy transport/)
+ await assert.rejects(fs.stat(output),{code:'ENOENT'})
+})
