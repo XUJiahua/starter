@@ -64,6 +64,8 @@ test('runtime transports are local sockets, system-root WSS and exact HTTP targe
  }
  assert(!Object.keys(files).some(v=>/\.(?:crt|key|pem)$/.test(v)))
  assert(!Object.keys(s).some(v=>v.includes('edge-tls')||v==='front'))
+ assert.equal(JSON.parse(files['config/tunnel.json']).agentBundleDirectory,'/agent-bundle')
+ assert.deepEqual(s['app-control'].volumes.filter(v=>v.target.startsWith('/agent-bundle')).map(v=>({target:v.target,readonly:v.read_only})),[{target:'/agent-bundle/starteredge',readonly:true},{target:'/agent-bundle/starteredge-artifact.json',readonly:true}])
  for(const value of Object.values(s))for(const port of value.ports||[])assert.equal(port.host_ip,'127.0.0.1')
 })
 

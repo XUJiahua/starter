@@ -78,7 +78,7 @@ export function compileDemo(input,{releaseDirectory,artifact,uid,gid,output}){
  const add=(name,spec)=>{services[name]={...structuredClone(base),...spec,labels:{...labels,'starter.demo.component':name}}}
  const put=(path,value)=>{files[path]=typeof value==='string'?value:json(value)}
  put('config/oidc.json',{'provider-secret-key-env':'STARTER_PROVIDER_SECRET_KEY','session-key-env':'STARTER_SESSION_KEY'})
- put('config/tunnel.json',{enabled:true,consoleURL:origins.control,applicationHosts:[new URL(origins.a).host,new URL(origins.b).host],upstreamCAFile:'',agentBundleDirectory:'/release'})
+ put('config/tunnel.json',{enabled:true,consoleURL:origins.control,applicationHosts:[new URL(origins.a).host,new URL(origins.b).host],upstreamCAFile:'',agentBundleDirectory:'/agent-bundle'})
  put('config/entry-catalog.json',{consoleURL:origins.control,entries:['a','b'].map(k=>({id:randomUUID(),publicHost:new URL(origins[k]).host})),mappings:[]})
  for(const k of keys){
   const role={operator:secret(),owner:secret(),app:secret()},bootstrapPassword=secret(),network=k==='control'?'control-egress':'site-'+k
@@ -92,7 +92,10 @@ export function compileDemo(input,{releaseDirectory,artifact,uid,gid,output}){
   // same private socket directory at the fixed app path in consumer containers.
   add('pg-'+k,{env_file:['./env/pg-'+k+'.env'],network_mode:'none',volumes:[{...socket,target:'/var/run/postgresql'},bind('./state/pg-'+k,'/var/lib/postgresql/data',false),bind('./config/roles-'+k+'.sql','/docker-entrypoint-initdb.d/roles.sql')],command:['postgres','-c','listen_addresses=','-c','unix_socket_directories=/var/run/postgresql','-c','unix_socket_permissions=0770','-c','shared_buffers=16MB','-c','max_wal_size=128MB','-c','min_wal_size=32MB'],healthcheck:{test:['CMD-SHELL','PGPASSWORD="$$POSTGRES_PASSWORD" psql -X -h /var/run/postgresql -U operator -d business -Atqc "SELECT 1"'],interval:'2s',timeout:'2s',retries:60},stop_grace_period:'30s'})
   put('env/app-'+k+'.env',env({STARTER_LISTEN:'0.0.0.0:8080',STARTER_PUBLIC_URL:origins[k],STARTER_DATABASE_DSN:demoDSN('app',role.app),STARTER_AUTH_MODE:'mixed',STARTER_OIDC_CONFIG:'/config/oidc.json',STARTER_PROVIDER_SECRET_KEY:randomBytes(32).toString('base64'),STARTER_SESSION_KEY:randomBytes(32).toString('base64'),STARTER_OBSERVE_TOKEN:secret(),SSL_CERT_FILE:'/release/ca-certificates.crt',...(k==='control'?{STARTER_TUNNEL_CONFIG:'/config/tunnel.json'}:{})}))
-  const appMounts=[release,bind('./config/oidc.json','/config/oidc.json'),{...socket,read_only:true},...(k==='control'?[bind('./config/tunnel.json','/config/tunnel.json')]:[])]
+  // A published release directory can be group-writable on the operator host.
+  // The runtime's strict download bundle must see a fresh fixed directory with
+  // only the two exact read-only files, never inherit that host directory mode.
+  const appMounts=[release,bind('./config/oidc.json','/config/oidc.json'),{...socket,read_only:true},...(k==='control'?[bind('./config/tunnel.json','/config/tunnel.json'),bind(join(releaseDirectory,'starteredge'),'/agent-bundle/starteredge'),bind(join(releaseDirectory,'starteredge-artifact.json'),'/agent-bundle/starteredge-artifact.json')]:[])]
   const noPGVolume=[...base.tmpfs,'/var/lib/postgresql/data:rw,size=1m,mode=0700']
   add('app-'+k,{entrypoint:['/release/starterd'],command:[],env_file:['./env/app-'+k+'.env'],volumes:appMounts,tmpfs:noPGVolume,read_only:true,networks:{[network]:{aliases:k==='control'?['starter-control']:['app-'+k+'.internal']}},depends_on:{['pg-'+k]:{condition:'service_healthy'}},...(k==='control'?{ports:[{host_ip:'127.0.0.1',published:String(ports.control),target:8080,protocol:'tcp'}]}:{}),stop_grace_period:'30s'})
   put('env/install-'+k+'.env',env({STARTER_DATABASE_DSN:demoDSN('owner',role.owner),PGHOST:demoSocket,PGUSER:'operator',PGPASSWORD:role.operator,PGDATABASE:'business'}))
