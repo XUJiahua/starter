@@ -542,6 +542,14 @@ Build `f55ea997-2caf-4af9-95a3-16c3f2415e5e`；main merge commit 不是已构建
 `plans/012-INTEGRATION-DELIVERY.md` 的旧 b885 OPEN 表是本轮之前的集成草稿，不应被引用为 P4/P6
 完成证据；当前事实以本表、`plans/012-ACCEPTANCE.md` 及对应 PR/门禁记录为准。
 
+**候选与 main 状态区分**：main 仍为 PR #70 merge `feebbe14c96404ed66fa755617995ad24428be50`，
+当前两个 owned 预览仍绑定候选 `faa`/Build `f55ea997-2caf-4af9-95a3-16c3f2415e5e`。AC60 PR #72
+head `a806fb8f...` 为 Draft/open：其原候选本地验证与 CI run `50541985252` 已完成且 root review 接受，
+但尚未合并；范围仅为标准 HTTPS 与 next-request introspection 边界，不扩大 P4/restricted P6/AC61/
+backchannel/≤10s。retire PR #73 head `d3dc2489...` 为 Draft/open：本地 full 与 CI run `50559681449`
+通过并已 review 接受，但尚未合并；候选 `retire-stop` 是独立窄维护动作，不改变 normal stop/TLS/realm，
+不承诺 logical restore，未发布到 main、未更新当前主人验，也不得把候选通过写成 main 已发布。
+
 **实际保留预览（均固定 168h、非自动续期）**：
 - HTTP 本地 18290 replacement：新 owned allocation（instance `e0b4fee5-239b-48dd-8424-59eda1dd0514`，
   allocation `342e8819-45e8-4376-87a1-cc73c63f9a2f`），source/Build 同上，6 组 CA/leaf 全部 168h、
@@ -558,6 +566,10 @@ Build `f55ea997-2caf-4af9-95a3-16c3f2415e5e`；main merge commit 不是已构建
   smoke 冒充公网。旧 af37 connector/旧入口退役，旧 15 容器/DNS 4 记录/tunnel/数据保留。切换时旧目标
   freshTLS 尚余 8615s 但采用 root 审阅的 retained-new-target-restartable 恢复策略，不将旧目标称持久
   fallback；同新目标精确重启 guard/停止步骤与私有合成账号/OTP 仅在任务私有 owner/helper（0600），不进库。
+本次文档更新仅只读核对两个当前 owned 预览的 owner descriptor/config/lifecycle seal：二者仍为 `state=ready`，
+绑定候选 `faa`/Build `f55ea997...`，保守 `certificateNotAfter` 仍分别为 `2026-12-24T21:45:30Z` 与
+`2026-12-24T21:47:35Z`；7 天是固定有效期而非自动续期，未更改时间/CA/数据/route/connector/host 进程，
+也未为文档更新执行浏览器或网络 smoke。
 
 **编号验收状态（合并后真实状态；P4/P6 整体均未完成）**：
 
@@ -572,20 +584,41 @@ Build `f55ea997-2caf-4af9-95a3-16c3f2415e5e`；main merge commit 不是已构建
 | AC51、AC52、AC55、AC56（标准 HTTPS OIDC/绑定/锁定/改密/TOTP 合成） | 已合并并固定门禁通过；真实公网三 RP 旅程通过 | 当前 TOTP 以模拟合成验收；未来生产真实渠道边界另行明确 |
 | AC53、AC54（P6 受限网络真实浏览器/前通道） | **blocked/未完成** | 平台安全限制；不绕过、不改名重试；不把后通道当浏览器登录 |
 | AC57–AC59（连接器授权/flow 生命周期/断路） | 已合入范围固定门禁通过 | 受限真实浏览器前通道仍为 blocked；不扩大承诺 |
-| AC60（统一退出/远端撤销语义） | **部分** | 本地退出、来源/远端 disable、逐请求 introspection、refresh/CAS/轮换、client 停用/密钥轮换已有边界与验证；统一 RP-initiated logout 尚未实现（独立 AC60 切片另行审阅/验证）；未提供 backchannel 时明确 unsupported/实际剩余期，不把本地退出当全局 SSO 退出 |
+| AC60（统一退出/远端撤销语义） | **部分** | 本地退出、来源/远端 disable、逐请求 introspection、refresh/CAS/轮换、client 停用/密钥轮换已有边界与验证；独立 AC60 PR #72 `a806fb8f...` 为 Draft/open，原候选本地与 CI `50541985252` 通过/root review 已接受但未合并；其边界仅标准 HTTPS/next-request introspection，统一 RP-initiated logout 仍未合入 main，不扩大 P4/restricted P6/AC61/backchannel/≤10s；未提供 backchannel 时明确 unsupported/实际剩余期 |
 | AC61（同入口 SSO 一次认证） | **blocked/未完成** | 依赖 P4 共享入口与受限前通道；不把三次登录当完成 |
 | AC62（KC 版本/主题/升级/轮换） | 部分 | KC 26.8.3/keycloak.v2/client 换密/签名键轮换已验证；任意主题/required action 未支持需拒绝 |
-| AC63–AC65、AC67、AC68（受管预览生命周期/身份/清理） | 已合并固定门禁通过；当前两 owned 预览运行验证 | 精确 stop/同新目标 restart 与私有证据保留；旧 allocation 数据保留 |
+| AC63–AC65、AC67、AC68（受管预览生命周期/身份/清理） | 已合并固定门禁通过；当前两 owned 预览运行验证（faa/Build f55，证书固定到期时间见上） | 精确 stop/同新目标 restart 与私有证据保留；旧 allocation 数据保留；old af37/e4 已由独立候选 `retire-stop` retired-stopped 并保留资源，old 18290 仍因 provenance 排除；新 retire 测试 14 容器/7 网络/slot 34101 为有意 retained，不冒清理0 |
 | AC66（公网固定 route/Source 身份） | 当前 owned 公网预览已完成真实验证 | 不替代通用生产部署/其它 route/DNS 操作 |
-| AC69–AC70（最终门禁/构建身份/核心与 OIDC 专项） | faa 固定门禁与 PR #70 合并完成 | 合并 commit 与候选源差别如上；未为 merge commit 重跑 |
+| AC69–AC70（最终门禁/构建身份/核心与 OIDC 专项） | faa 固定门禁与 PR #70 合并完成；AC60 PR72 与 retire PR73 各自候选门禁通过但均 Draft 未合并 | 合并 commit 与候选源差别如上；未为 merge commit 重跑；候选通过不等于 main 已发布 |
 | AC71–AC72（完整旅程/最终交付与 review） | 部分/受 P4/P6 阻断 | PR #70 仅合并已无阻断切片；不把文档/预览操作补记成 P4/P6 完成 |
 
-**旧 allocation 官方 stop 边界（保留数据）**：被替代的 old 18290、old af37 和未发布 e4 临时 allocation
-已由对应 owner 精确绑定（单实例/单 allocation/manager/容器/卷/数据清单）后调用各自工作树的官方
-`preview-tunnel.mjs stop`；官方 guard 分别因凭证 provenance 缺失、browser helper 与 allocation source
-pin 不一致、过期 fixture IdP 的 operator TLS 请求失败而拒绝，未停止任何容器，未手工 kill/删 labels/
-destroy/reset/rm；旧容器仍 running、数据清单未丢失，旧根目录/日志保留。精确失败/前后清单与数据保留
-receipt 在任务私有交接目录，待 root 决定后续；不得绕过 guard。
+**旧 allocation 处置（保留数据；历史失败与当前退役分列）**：被替代的 old 18290、old af37 和未发布
+e4 临时 allocation 的早期官方 `preview-tunnel.mjs stop` 失败事实继续作为历史保留：old 18290 缺少原注册
+凭证 provenance；old af37 的 owner worktree 与 allocation source 的 browser helper pin 不一致；e4 的过期
+fixture IdP operator TLS 校验失败并留下 failed normal stop seal。没有手工 kill、改 labels、destroy/reset/rm
+或伪造 normal-stop 完成；精确失败/前后清单与数据保留 receipt 在任务私有交接目录。
+
+- old af37：instance `6228ae1b-e611-4678-bc70-ba1345a67958` / allocation
+  `6a3f0e6c-0db5-428b-a467-a886b08c9f34`，已由 clean driver `d3dc2489...` 的官方 `retire-stop` 一次完成
+  retired-stopped（operation `d341942c-ab9b-4642-bc27-4fd40a7d4d4a`）：15 个精确容器全部停止
+  （14 个 exit0 + idp exit143，无 OOM），7 个网络、slot `31604`、DB/data/material/credential/audit/seal
+  保留；既有 preflight 只追加 commands 审计且保留原 register/start 条目；lifecycle/materials/
+  runtimeSources/config 原 SHA 未变；`realmProof=not-observed`、`postStopLogicalRestoreVerified=false`。
+- e4 temporary：instance `05a5a0c7-f35f-4c3e-8c3c-06728ad9071d` / allocation
+  `a68e24d5-673f-4273-9f9c-18360a72f028`，同一官方 `retire-stop` 一次完成 retired-stopped（operation
+  `5217460e-f48d-4e27-8162-8b4842db3053`）：15 个容器全部停止（14 个 exit0 + idp exit143，无 OOM），
+  7 个网络、slot `31605`、DB/data/material/credential/audit/seal 保留；原 failed `lifecycle.stop`
+  （`19742bb3-364e-4c2c-9466-a929ea68cb40`、lifecycle SHA `0cb1f109...`）逐字节保留，未伪造 normal-stop
+  完成；commands 仅 append-only 追加，原材料/配置 SHA 未变；`realmProof=not-observed`、
+  `postStopLogicalRestoreVerified=false`。
+- old 18290：instance `d365337a-003a-4c83-97ef-613ef50f5592` / allocation `f2014992-4f67-4a32-b32f-2d45efe684b1`
+  仍因缺少 original registration provenance 明确排除，未调用 stop/retire 尝试，也不追认当前 credential；
+  其旧容器与数据保留；它不等于当前 HTTP 18290 replacement（faa7d 新 root / instance
+  `e0b4fee5-239b-48dd-8424-59eda1dd0514`，见上节）。
+- 新建 retire 测试专用 allocation（14 容器/7 网络/slot `34101`）是明确有意 retained，不冒 cleanup0；
+  所有 protected preview、private OIDC 与共享服务不清理。`retire-stop` 是独立窄维护动作，不是 normal-stop/
+  TLS/realm 修复，不承诺 logical restore；遇到官方 guard 拒绝仍只能记录确切边界并保留数据/证据，不得
+  绕过 guard。
 
 ### 升级、回退与备份恢复步骤
 
@@ -639,4 +672,5 @@ receipt 在任务私有交接目录，待 root 决定后续；不得绕过 guard
    错误/锁定/改密/TOTP 合成、client 换密、签名键过渡与退役、远端 disable 后显式退出/
    重登；分别记录本地退出、远端 disable 与未支持的统一 logout 边界，**不声称同入口 SSO**。
 6. 记录实际命令/退出码、精确 Source/Build、清理状态与未覆盖项；体验结论与技术验收分开
-   记录，root/独立 reviewer 复核后再决定是否安排新的人验预览，旧预览仅在确认后退役。
+   记录，root/独立 reviewer 复核后再决定是否安排新的人验预览，旧预览仅在确认后通过适用官方动作退役
+   （保留数据）或明确保留。
