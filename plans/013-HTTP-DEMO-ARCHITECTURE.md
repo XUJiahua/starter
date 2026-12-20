@@ -342,3 +342,38 @@ build的公开output图检查必需JS依赖闭包、编码大小和入口；不�
 验证：`node --test scripts/static-request-graph.test.mjs`（web目录，真实Vite build）、
 `pnpm run test:state`、`pnpm run lint:starter`、`pnpm run build`，实际产物及匿名/原生
 focused浏览器；收敛后的完整门禁入口及矩阵与前述相同。
+
+## AC24–AC26 — 统一退出的连接发起人与资源 owner（实施前记录）
+
+b5 普通制品的 focused control→A 已通过（峰值6、工作台可用、/me200、对应网关
+窗口无准入/fence失败）。真实三RP随后完成三端JIT/显式授权、A写/B403、本地退出与
+SSO返回，首次统一退出POST则RP200而网关503，原失败与新成员授权回执保留。
+只读DB证明同租户、路由版本/host匹配且未过期，但连接发起人的gateway session
+owner与管理员创建的Application owner不同。现有Record误要求两者相等，Verify/
+Consume同样按发起人owner查应用；普通正常connect权限已支持此合法租户内委托。
+
+范围：仅修正已授权、可信broker-bound统一退出pending的两个不同归属。gateway
+session hash继续绑定原发起人及其不可变会话记录；pending现有owner_id明确绑定
+Application资源owner，Record用可信当前Application校验，Verify/Consume都以该
+资源owner匹配pending。旧成功pending必为同owner，因而无需历史数据改写或迁移。
+不添加匿名路径、不重放外部token、不跳过IdP校验/当前授权/fence/device/target，
+不改变业务tenant/owner权限、schema/grants、状态时限/单次消费或正常logout合同。
+
+- AC24：真实服务Launch/ConsumeEntry/AuthorizeGateway先证明bob在同租户获明确
+  tenant级connect授权后能连接alice应用，未授权及其他主体通过普通
+  AuthorizeGateway使用该cookie仍拒绝；固定callback仍按原cookie+单次state联合
+  能力授权，不声称重新认证当前浏览器操作者；
+  可信RP200 observer在旧代码先红，修后可record/verify/consume，不依赖平行计数模型。
+- AC25：pending同时绑定原gateway session hash与实际Application owner；其他会话/
+  host/tenant、伪造Application owner、资源owner漂移、路由/停用/过期/重放继续拒绝。
+  SQLite与全新owned PG race验证；不把发起人当成资源owner，也不放宽业务访问。
+- AC26：冻结修复新源并独立review；新普通制品保留原数据/角色/现有成员/凭据后，
+  先验证此前失败的委托连接统一退出边界，再按同源实际三RP与完整local/PG/full CI/
+  artifact consumer矩阵收口。新full需另登记新SHA，不启动已预备的b5 full计划。
+  不自动重跑b5旧case凑绿，不抹历史503；后续成员必须按已有明确回执与live值重核。
+
+权限矩阵：普通角色仍须现有read依赖+connect及成员硬上限；只有已经由网关正常
+授权/转发到绑定app的精确POST响应能建立pending，callback仍需原有效gateway
+cookie、固定query、服务端一次性state、设备与target/fence。Schema0/权限键0/
+依赖0；不改已有迁移字节。验证：新增delegated-owner真实服务/observer红绿，
+全部logout/pending/gateway定向race与真实PG、broad受影响Go；其余最终矩阵同前。

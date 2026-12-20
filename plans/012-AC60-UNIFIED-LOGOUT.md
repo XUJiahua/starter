@@ -332,3 +332,13 @@ state 或“Cookie 清掉即单次”的草稿方案。
   合并，不自动合并/部署。
 - 本设计已先给 root 早审并纳入 root 对 state/原子性/schema 的集中反馈；常规实现/测试继续，
   如 root 改变身份/会话信任边界假设则按反馈收敛后再进入最终门禁。
+
+## 后续 HTTP Demo 委托连接归属修正（AC24–26）
+
+统一退出不要求合法连接发起人与Application资源owner相同。gateway session hash
+绑定发起人的不可变会话记录；pending既有owner_id绑定当前Application资源owner，
+Record比较可信observer及事务内重载的资源owner，Verify/Consume也与资源owner
+匹配。旧成功pending必为相同owner，仍兼容。不同session/tenant/host、资源owner
+漂移及一次性重放继续拒绝；callback授权仍为原有效cookie+单次state联合能力，
+不再进行IdP introspection，不声称独立重认证当前浏览器操作者。无迁移/数据重写。
+详见013的实际失败、独立设计核验及新增真实服务/observer回归。

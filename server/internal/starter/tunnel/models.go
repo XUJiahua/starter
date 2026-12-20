@@ -112,6 +112,8 @@ type gatewaySession struct {
 
 func (gatewaySession) TableName() string { return "starter_tunnel_sessions" }
 
+// OwnerID pins the Application resource owner; GatewaySessionHash separately
+// pins the authorized launcher session, whose owner may differ under tenant connect.
 type gatewayLogoutPending struct {
 	StateHash                      string `gorm:"primaryKey"`
 	GatewaySessionHash             string

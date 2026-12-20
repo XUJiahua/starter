@@ -155,7 +155,9 @@ func parseUnifiedLogoutResponse(raw []byte, host string, now time.Time) (string,
 
 func logoutPendingApplication(tx *gorm.DB, session gatewaySession, host string) (Application, error) {
 	var app Application
-	if e := tx.Where("id=? AND tenant_id=? AND owner_id=? AND public_host=? AND enabled=? AND deleted=?", session.ApplicationID, session.TenantID, session.OwnerID, host, true, false).Take(&app).Error; e != nil {
+	// The gateway session belongs to the authorized launcher; a tenant-scoped
+	// connect grant may target an application owned by a different account.
+	if e := tx.Where("id=? AND tenant_id=? AND public_host=? AND enabled=? AND deleted=?", session.ApplicationID, session.TenantID, host, true, false).Take(&app).Error; e != nil {
 		return Application{}, ErrGatewayAuthentication
 	}
 	if app.RoutingRevision != session.ApplicationVersion || app.PublicHost != host {
@@ -193,11 +195,15 @@ func (s *Service) RecordGatewayLogoutPending(ctx context.Context, gatewayToken, 
 		if e := tx.Where("token_hash = ? AND public_host = ? AND expires_at > ? AND session_expires_at > ?", tokenHash("gateway", gatewayToken), host, now, now).Take(&session).Error; e != nil {
 			return ErrGatewayAuthentication
 		}
-		if session.ApplicationID != app.ID || session.ApplicationVersion != app.RoutingRevision || session.PublicHost != host || session.TenantID != app.TenantID || session.OwnerID != app.OwnerID {
+		if session.ApplicationID != app.ID || session.ApplicationVersion != app.RoutingRevision || session.PublicHost != host || session.TenantID != app.TenantID {
 			return ErrGatewayAuthentication
 		}
-		if _, e := logoutPendingApplication(tx, session, host); e != nil {
+		current, e := logoutPendingApplication(tx, session, host)
+		if e != nil {
 			return e
+		}
+		if current.OwnerID != app.OwnerID {
+			return ErrGatewayAuthentication
 		}
 		expiry := minTime(expiresAt.UTC(), now.Add(5*time.Minute))
 		expiry = minTime(expiry, session.ExpiresAt)
@@ -210,7 +216,7 @@ func (s *Service) RecordGatewayLogoutPending(ctx context.Context, gatewayToken, 
 			return e
 		}
 		var existing gatewayLogoutPending
-		e := tx.Where("gateway_session_hash = ? AND application_id = ? AND public_host = ? AND consumed_at IS NULL", session.TokenHash, session.ApplicationID, host).Take(&existing).Error
+		e = tx.Where("gateway_session_hash = ? AND application_id = ? AND public_host = ? AND consumed_at IS NULL", session.TokenHash, session.ApplicationID, host).Take(&existing).Error
 		switch {
 		case e == nil:
 			existingIssued := canonicalGatewayLogoutTime(existing.IssuedAt)
@@ -227,7 +233,10 @@ func (s *Service) RecordGatewayLogoutPending(ctx context.Context, gatewayToken, 
 		case !errors.Is(e, gorm.ErrRecordNotFound):
 			return e
 		}
-		row := gatewayLogoutPending{StateHash: logoutStateHash(state), GatewaySessionHash: session.TokenHash, ApplicationID: session.ApplicationID, ApplicationVersion: session.ApplicationVersion, PublicHost: host, TenantID: session.TenantID, OwnerID: session.OwnerID, CreatedAt: canonicalGatewayLogoutTime(now), IssuedAt: issuedAt.UTC(), ExpiresAt: expiry}
+		// Session hash pins the launcher independently of the resource owner.
+		// Legacy successful rows already had these owners equal, so their stored
+		// owner value remains valid without a data rewrite or migration.
+		row := gatewayLogoutPending{StateHash: logoutStateHash(state), GatewaySessionHash: session.TokenHash, ApplicationID: session.ApplicationID, ApplicationVersion: session.ApplicationVersion, PublicHost: host, TenantID: session.TenantID, OwnerID: current.OwnerID, CreatedAt: canonicalGatewayLogoutTime(now), IssuedAt: issuedAt.UTC(), ExpiresAt: expiry}
 		if e := tx.Create(&row).Error; e != nil {
 			return fmt.Errorf("record gateway logout pending: %w", e)
 		}
@@ -256,7 +265,7 @@ func (s *Service) VerifyGatewayLogoutPending(ctx context.Context, gatewayToken, 
 		if e != nil {
 			return e
 		}
-		q := tx.Where("state_hash=? AND gateway_session_hash=? AND application_id=? AND application_version=? AND public_host=? AND tenant_id=? AND owner_id=? AND expires_at>?", logoutStateHash(state), session.TokenHash, session.ApplicationID, session.ApplicationVersion, host, session.TenantID, session.OwnerID, now)
+		q := tx.Where("state_hash=? AND gateway_session_hash=? AND application_id=? AND application_version=? AND public_host=? AND tenant_id=? AND owner_id=? AND expires_at>?", logoutStateHash(state), session.TokenHash, session.ApplicationID, session.ApplicationVersion, host, session.TenantID, app.OwnerID, now)
 		if expectedConsumedToken == "" {
 			q = q.Where("consumed_at IS NULL")
 		} else {
@@ -317,7 +326,7 @@ func (s *Service) ConsumeGatewayLogoutPending(ctx context.Context, gatewayToken,
 		if _, e := s.applicationTarget(ApplicationInput{PublicHost: app.PublicHost, TargetURL: app.TargetURL}); e != nil {
 			return ErrGatewayAuthentication
 		}
-		result := tx.Model(&gatewayLogoutPending{}).Where("state_hash=? AND gateway_session_hash=? AND application_id=? AND application_version=? AND public_host=? AND tenant_id=? AND owner_id=? AND consumed_at IS NULL AND expires_at>?", logoutStateHash(state), live.TokenHash, live.ApplicationID, live.ApplicationVersion, host, live.TenantID, live.OwnerID, now).Updates(map[string]any{"consumed_at": canonicalGatewayLogoutTime(now), "consumed_token": requestToken})
+		result := tx.Model(&gatewayLogoutPending{}).Where("state_hash=? AND gateway_session_hash=? AND application_id=? AND application_version=? AND public_host=? AND tenant_id=? AND owner_id=? AND consumed_at IS NULL AND expires_at>?", logoutStateHash(state), live.TokenHash, live.ApplicationID, live.ApplicationVersion, host, live.TenantID, app.OwnerID, now).Updates(map[string]any{"consumed_at": canonicalGatewayLogoutTime(now), "consumed_token": requestToken})
 		if result.Error != nil {
 			return fmt.Errorf("consume gateway logout pending: %w", result.Error)
 		}
