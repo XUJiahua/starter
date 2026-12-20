@@ -231,16 +231,28 @@ func TestHealthWorkerActualWSSStopsAndJoinsOneInflightWithoutFakeSession(t *test
 	release := make(chan struct{})
 	var once sync.Once
 	defer once.Do(func() { close(release) })
-	var active, max atomic.Int32
+	var active, max, calls atomic.Int32
 	a := newAgentRuntime(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/ready" {
 			n := active.Add(1)
-			defer active.Add(-1)
-			max.Store(n)
+			calls.Add(1)
+			for {
+				old := max.Load()
+				if old >= n || max.CompareAndSwap(old, n) {
+					break
+				}
+			}
 			close(entered)
+			cancelledContext := false
+			defer func() {
+				active.Add(-1)
+				if cancelledContext {
+					close(cancelled)
+				}
+			}()
 			select {
 			case <-r.Context().Done():
-				close(cancelled)
+				cancelledContext = true
 				return
 			case <-release:
 			}
@@ -270,7 +282,7 @@ func TestHealthWorkerActualWSSStopsAndJoinsOneInflightWithoutFakeSession(t *test
 	case <-time.After(time.Second):
 		t.Fatal("target context not cancelled by stop")
 	}
-	if max.Load() != 1 || active.Load() != 0 {
+	if max.Load() != 1 || active.Load() != 0 || calls.Load() != 1 {
 		t.Fatal("worker fanned out or retained network operation")
 	}
 	var count int64

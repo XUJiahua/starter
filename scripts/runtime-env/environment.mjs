@@ -1,6 +1,7 @@
 import {encryptionKeyBytes} from './identity-contract.mjs'
 import {collectBuilds} from './retention.mjs'
 import {startTunnel,probeTunnel,stopTunnel,destroyTunnel,recoverTunnel} from './tunnel-environment.mjs'
+import {retirementGuard,readRetirementJournal,retirementSummary,retireStopTunnel} from './tunnel-retirement.mjs'
 import {refreshTunnel,smokeTunnel,tunnelRoutes,retainedTunnel} from './tunnel-lifecycle.mjs'
 import {recordRuntimeFailure} from './runtime-failure.mjs'
 import {suites} from './suites.mjs'
@@ -57,6 +58,12 @@ export class Environment {
   const instanceRoot=join(this.root,'instances',matches[0].instanceId),control=join(instanceRoot,'private/control.json');let d;if(await exists(control)){if(await fs.realpath(join(instanceRoot,'private'))!==join(instanceRoot,'private'))fail('private state symlink refused');d=await json(control)}else d=await json(join(instanceRoot,'environment.json'));if(d.instanceId!==matches[0].instanceId||d.root!==join(this.root,'instances',d.instanceId)||d.managerId!==r.managerId||d.allocationId!==matches[0].allocationId)fail('descriptor ownership mismatch');await privateRoot(d.root);return d
  }
  async operation(id,fn){if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id))fail('invalid instance UUID');return lock(join(this.root,'locks',id+'.lock'),async()=>fn(await this.select(id)))}
+ async retireStop(id,allocation,operation=null,deps={}){
+  return this.operation(id,async d=>{
+   if(!allocation||d.allocationId!==allocation)fail('retire-stop requires exact owned allocation')
+   return retireStopTunnel(this,d,{operation,deps})
+  })
+ }
  async up(request){
   if(request&&Object.hasOwn(request,'certificateValidityHours')){
    if(request.certificateValidityHours===undefined)fail('certificate validity hours must be a strict integer between 1 and 168')
@@ -92,6 +99,7 @@ export class Environment {
    return d
   })
   return this.operation(descriptor.instanceId,async d=>{
+   await retirementGuard(d)
    if(d.cleanupJournal)fail('allocation cleanup is pending; finish exact destroy before any up')
    if(request&&Object.hasOwn(request,'certificateValidityHours')&&d.tunnel)fail('certificate validity is creation-only; existing allocation unchanged')
    if(d.state!=='allocated'&&request.tls!==undefined&&Boolean(request.tls)!==Boolean(d.tls))fail('existing TLS shape differs; up never silently changes identity configuration')
@@ -147,6 +155,7 @@ export class Environment {
  }
  async probe(d,b=d.build){if(d.targetKind==='readme-dev')return probeDocumented(d);return d.tls?probeTLS(d,b):probe(d.origins.local,d,b)}
  async recover(id,buildId,expectedOperation){return this.operation(id,async d=>{
+  await retirementGuard(d)
   if(d.cleanupJournal)fail('cleanup is pending; finish exact destroy, never rebootstrap')
   if(d.resetJournal&&['stopping','creating','starting'].includes(d.resetJournal.stage))fail('interrupted reset requires reset-recover with exact original plan SHA; no implicit Dataset selection')
   if(d.targetKind==='tunnel-topology'){await recoverTunnel(this,d,buildId,expectedOperation);await probeTunnel(this,d);d.readiness.local='ready';await this.save(d);return d}
@@ -163,6 +172,7 @@ export class Environment {
   }catch(e){d.state='recovery-required';d.error=e.message;await this.save(d);throw e}
  })}
  async prepareReplica(id,worktree){return this.operation(id,async owner=>{
+  await retirementGuard(owner)
   if(owner.tls)fail('replica control is the finite local-session delivery test; TLS identities are not shared')
   if(owner.mode!=='test'||owner.datasetOwner||owner.state!=='ready'||!owner.runId)fail('replica requires a live primary in an explicit isolated test run')
   await checkDataset(owner.dataset,owner.build);const runtime=await json(owner.privateEnvironmentFile)
@@ -176,6 +186,7 @@ export class Environment {
  }
  async fixturePlan(id){return this.operation(id,async d=>{const {plan,planSHA256}=await fixturePlan(d);return {plan,planSHA256}})}
  async acceptFixture(id,expected){return this.operation(id,async d=>{
+  await retirementGuard(d)
   if(d.cleanupJournal)fail('cleanup in progress')
   await this.noDatasetLeases(d)
   const {plan,planSHA256}=await fixturePlan(d);if(expected!==planSHA256)fail('fixture compatibility requires exact reviewed plan SHA256')
@@ -184,6 +195,7 @@ export class Environment {
  })}
  async resetPlan(id,fixture,buildId){return this.operation(id,async d=>{if(d.targetKind==='tunnel-topology')fail('tunnel identity reset requires a new allocation');await this.noDatasetLeases(d);const {plan,planSHA256}=await resetPlan(d,fixture,buildId);return {plan,planSHA256}})}
  async reset(id,fixture,expected,buildId){return this.operation(id,async d=>{
+  await retirementGuard(d)
   if(d.targetKind==='tunnel-topology')fail('tunnel identity reset requires a new allocation')
   await this.noDatasetLeases(d)
   const {plan,planSHA256,candidate}=await resetPlan(d,fixture,buildId);if(expected!==planSHA256)fail('reset requires exact reviewed plan SHA256')
@@ -210,6 +222,7 @@ export class Environment {
   }
  })}
  async recoverReset(id,expected){return this.operation(id,async d=>{
+  await retirementGuard(d)
   if(d.targetKind==='tunnel-topology')fail('tunnel identity reset requires a new allocation')
   const journal=d.resetJournal
   if(!journal||!['stopping','creating','starting','failed-recovery-required'].includes(journal.stage)||journal.planSHA256!==expected)fail('reset-recover requires exact pending reset plan SHA256')
@@ -232,6 +245,7 @@ export class Environment {
   if(dataset.privatePath&&await fs.lstat(dataset.privatePath).then(()=>true,()=>false))await privateRoot(dataset.privatePath)
  }
  async purgeDataset(id,datasetId,allocation){return this.operation(id,async d=>{
+  await retirementGuard(d)
   if(d.allocationId!==allocation||datasetId===d.dataset?.datasetId)fail('purge requires exact allocation and a retired Dataset')
   const retired=(d.retiredDatasets||[]).find(item=>item.datasetId===datasetId);if(!retired)fail('retired Dataset not found')
   await this.ownedDataset(d,retired);if(retired.idp)await destroyDevIdP(retired.idp);await destroyDataset(retired);await write(join(retired.path,'dataset.json'),datasetBrief(retired));if(retired.privatePath)await fs.rm(retired.privatePath,{recursive:true,force:true});else await fs.rm(datasetPrivate(retired,'personas.json'),{force:true})
@@ -239,6 +253,7 @@ export class Environment {
  })}
  async migrationPlan(id,buildId){return this.operation(id,async d=>{if(d.targetKind==='tunnel-topology')fail('tunnel migration needs explicit three-Dataset offline plan');await this.noDatasetLeases(d);const {plan,planSHA256}=await migrationPlan(d,buildId);return {plan,planSHA256}})}
  async migrate(id,expectedPlan,buildId){return this.operation(id,async d=>{
+  await retirementGuard(d)
   if(d.targetKind==='tunnel-topology')fail('tunnel migration needs explicit three-Dataset offline plan')
   await this.noDatasetLeases(d)
   const {plan,planSHA256,candidate}=await migrationPlan(d,buildId)
@@ -252,6 +267,7 @@ export class Environment {
  async refresh(id,request={}){
   if(request&&Object.hasOwn(request,'certificateValidityHours'))fail('certificate validity is creation-only; refresh cannot change CA or expiry')
   return this.operation(id,async d=>{
+   await retirementGuard(d)
    if(d.cleanupJournal)fail('cleanup in progress')
    if(!['ready','stopped'].includes(d.state))fail('refresh requires ready or stopped owned environment')
    if(d.targetKind==='tunnel-topology'){await stateBudget(this.root);await fs.mkdir(join(d.root,'builds'),{recursive:true,mode:0o700});const candidate=request.build?await loadArtifact(releasePath(request.build,'manifest.json')):request.buildId?await candidateBuild(d,request.buildId):await build(this.root,d.worktree,join(d.root,'builds'),request);return refreshTunnel(this,d,candidate)}
@@ -274,6 +290,18 @@ export class Environment {
   })
  }
  async tunnelStatus(d){
+  const journal=await readRetirementJournal(d,{optional:true})
+  if(journal){
+   const summary=retirementSummary(journal)
+   // Read-only journal projection for status/routes consumers; never save the
+   // descriptor and never fabricate process/static/smoke proof from stale state.
+   d.state=summary.state
+   d.observedState=summary.state
+   d.readiness={...d.readiness,local:'not-ready'}
+   d.tunnel={...d.tunnel,retirement:summary,readiness:{...d.tunnel.readiness,url:'configured',processes:journal.state==='completed'?'stopped':journal.state==='blocked'?'blocked':'stopping',static:'not-checked',smoke:'not-run'}}
+   return d
+  }
+  if(['retiring','retirement-blocked','retired-stopped'].includes(d.state)||d.tunnel?.retirement){d.observedState='blocked';d.observedError='retirement-journal-missing';d.readiness.local='failed';return d}
   try{
    if(d.state==='ready')await probeTunnel(this,d)
    else if(d.state==='stopped'){const {actuals}=await retainedTunnel(this,d,{allowStopped:true});if(Object.values(actuals).some(actual=>actual.State.Running))fail('stopped descriptor contains a running component')}
@@ -282,7 +310,7 @@ export class Environment {
   return d
  }
  async routes(id){return this.operation(id,async d=>d.targetKind==='tunnel-topology'?{...tunnelRoutes(await this.tunnelStatus(d)),observedState:d.observedState}:{origins:d.origins,readiness:d.readiness})}
- async smoke(id){return this.operation(id,async d=>{if(d.targetKind!=='tunnel-topology')fail('explicit tunnel smoke requires tunnel topology');await probeTunnel(this,d);return smokeTunnel(this,d)})}
+ async smoke(id){return this.operation(id,async d=>{await retirementGuard(d);if(d.targetKind!=='tunnel-topology')fail('explicit tunnel smoke requires tunnel topology');await probeTunnel(this,d);return smokeTunnel(this,d)})}
  async status(id){
   await this.init();const r=await this.registry(),out=[]
   for(const entry of r.instances.filter(e=>id?e.instanceId===id:!e.destroyed)){
@@ -298,8 +326,9 @@ export class Environment {
  }
  runtimeProcesses(d){const unique=new Map();for(const process of [...(d.processes||[]),...(d.listenerProofs||[]).map(item=>item.process)])unique.set([process.pid,process.boot,process.start].join(':'),process);return [...unique.values()]}
  async runtimePortsFree(d){for(const port of [d.slot,...(['dev-fixture','readme-dev'].includes(d.targetKind)?[d.backendPort]:[]),...(d.tls?[d.tls.port]:[])]){for(let n=0;n<50;n++){try{await portFree(port);break}catch(error){if(n===49)throw error;await new Promise(r=>setTimeout(r,100))}}}}
- async stop(id){return this.cleanupOperation(id,async d=>{if(d.state==='destroyed'||d.cleanupJournal)return d;if(d.targetKind==='tunnel-topology'){await stopTunnel(this,d);return d}if(d.artifactContainer)await retireArtifact(this,d);if(d.tls)await stopTLS(this,d);for(const p of this.runtimeProcesses(d).toReversed())if(await alive(p))await stopProcess(p);if(d.process&&await alive(d.process))await stopProcess(d.process);await this.runtimePortsFree(d);d.process=null;d.state='stopped';d.readiness.local='not-ready';await this.save(d);return d})}
+ async stop(id){return this.cleanupOperation(id,async d=>{await retirementGuard(d);if(d.state==='destroyed'||d.cleanupJournal)return d;if(d.targetKind==='tunnel-topology'){await stopTunnel(this,d);return d}if(d.artifactContainer)await retireArtifact(this,d);if(d.tls)await stopTLS(this,d);for(const p of this.runtimeProcesses(d).toReversed())if(await alive(p))await stopProcess(p);if(d.process&&await alive(d.process))await stopProcess(d.process);await this.runtimePortsFree(d);d.process=null;d.state='stopped';d.readiness.local='not-ready';await this.save(d);return d})}
  async destroy(id,allocation,stoppedBefore){return this.cleanupOperation(id,async d=>{
+  await retirementGuard(d)
   if(!allocation||d.allocationId!==allocation)fail('destroy requires exact expected allocation')
   if(stoppedBefore){if(d.state!=='stopped'||Date.parse(d.updatedAt)>stoppedBefore)fail('GC candidate changed; cleanup refused');await this.assertNoLiveRuntime(d)}
   if(d.state!=='destroyed'&&d.cleanupJournal?.stage!=='resources-removed'){
@@ -368,7 +397,7 @@ export class Environment {
   const registry=await this.registry()
   for(const entry of registry.instances){
    const item={instanceId:entry.instanceId}
-   await this.operation(item.instanceId,async d=>this.registryLock(async()=>{if(entry.destroyed&&(d.state!=='destroyed'||d.cleanupJournal?.stage!=='resources-removed'))return;const descriptors=await Promise.all((await this.registry()).instances.filter(e=>!e.destroyed).map(e=>this.select(e.instanceId)));builds.push(...await collectBuilds(this,d,descriptors,{dryRun}))}))
+   await this.operation(item.instanceId,async d=>this.registryLock(async()=>{if(entry.destroyed&&(d.state!=='destroyed'||d.cleanupJournal?.stage!=='resources-removed'))return;const descriptors=await Promise.all((await this.registry()).instances.filter(e=>!e.destroyed).map(e=>this.select(e.instanceId)));const projected=await Promise.all(descriptors.map(async x=>{const j=await readRetirementJournal(x,{optional:true});return j?{...x,retirement:{...(x.retirement||{}),operationId:j.operationId,state:j.state,referencedBuildIds:j.referencedBuildIds}}:x}));builds.push(...await collectBuilds(this,d,projected,{dryRun}))}))
   }
   for(const item of await this.status()){
    if(item.state==='stopped'&&Date.parse(item.updatedAt)<cutoff){try{await this.assertNoLiveRuntime(item);candidates.push(item)}catch{}}

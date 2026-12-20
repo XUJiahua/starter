@@ -30,6 +30,65 @@ function policies(){
  return policies
 }
 const filePolicies=policies()
+export const retirementStagedPublicMode=0o644
+export const sourceMaterialSpecs=Object.freeze({
+ 'source:fetch-trusted':Object.freeze({path:'scripts/runtime-env/fetch-trusted.mjs',component:'browser',name:'fetch-trusted.mjs'}),
+ 'source:browser-apt-verify':Object.freeze({path:'scripts/runtime-env/browser-apt-verify.cjs',component:'browser',name:'browser-apt-verify.cjs'})
+})
+export function sourceMaterialSpec(id){
+ const spec=Object.hasOwn(sourceMaterialSpecs,id)?sourceMaterialSpecs[id]:null
+ if(!spec)fail('unreviewed source material')
+ return spec
+}
+function historicalPin(pin){
+ if(!pin||typeof pin!=='object'||Array.isArray(pin))fail('original source material proof missing')
+ const keys=['id','component','name','sourcePath','sourceManifest','material','preflight','staged','classification'].sort()
+ if(JSON.stringify(Object.keys(pin).sort())!==JSON.stringify(keys))fail('original source material proof shape invalid')
+ return pin
+}
+export async function verifyHistoricalSourceMaterial(d,{id,owner,kind,path,bytes,mode,sourceFiles,preflights,target}){
+ const spec=sourceMaterialSpec(id)
+ if(owner!=='public'||kind!=='source')fail('source material owner/kind mismatch')
+ const expectedPath=join(d.worktree,spec.path)
+ if(path!==expectedPath)fail('source material path drifts from original worktree')
+ if(!Array.isArray(sourceFiles)||!Array.isArray(preflights))fail('original source manifest/preflight missing')
+ const manifestFiles=sourceFiles.filter(file=>file?.path===spec.path)
+ if(manifestFiles.length!==1)fail('original source manifest entry missing or duplicated')
+ const manifest=manifestFiles[0]
+ if(!/^[a-f0-9]{64}$/.test(manifest.sha256||'')||!Number.isSafeInteger(manifest.mode)||manifest.mode<0||manifest.mode>0o777||!Number.isSafeInteger(manifest.size)||manifest.size<0)fail('original source manifest pin invalid')
+ const proofList=preflights.filter(proof=>proof?.component===spec.component)
+ if(proofList.length!==1||proofList[0].status!=='passed-before-start')fail('original preflight proof missing or duplicated')
+ const proof=proofList[0]
+ const files=(proof.files||[]).filter(file=>file?.name===spec.name)
+ if(files.length!==1)fail('original staged material proof missing or duplicated')
+ const preflightFile=files[0]
+ if(componentFilePolicy(spec.component,spec.name,d.tunnel.authentication||'oidc')!==id||preflightFile.id!==id||preflightFile.owner!=='public'||preflightFile.kind!=='source'||preflightFile.sha256!==manifest.sha256||preflightFile.mode!==retirementStagedPublicMode||preflightFile.uid!==process.getuid()||preflightFile.gid!==process.getgid())fail('original staged material proof mismatch')
+ const stagedPath=join(d.root,'private/tunnel-components',spec.component,spec.name)
+ const staged=await fs.lstat(stagedPath).catch(()=>null)
+ if(!staged||!staged.isFile()||staged.isSymbolicLink()||await fs.realpath(stagedPath)!==stagedPath||staged.uid!==process.getuid()||(staged.mode&0o777)!==retirementStagedPublicMode)fail('original staged source file owner/type/mode mismatch')
+ const stagedBytes=await fs.readFile(stagedPath)
+ if(stagedBytes.length!==manifest.size||hash(stagedBytes)!==manifest.sha256)fail('original staged source file bytes mismatch')
+ // Live source path must still be the exact task-owned original path/content; the
+ // only permitted mode difference is the reviewed public staging mode 0644.
+ if(bytes.length!==manifest.size||hash(bytes)!==manifest.sha256)fail('source material bytes drift from original manifest')
+ if(![manifest.mode,retirementStagedPublicMode].includes(mode&0o777))fail('source material live mode outside original/staging recipe')
+ const classification=(mode&0o777)===manifest.mode?'exact-source-mode':'staged-mode-normalized'
+ const computed={
+  id,component:spec.component,name:spec.name,sourcePath:spec.path,
+  sourceManifest:{path:manifest.path,mode:manifest.mode,size:manifest.size,sha256:manifest.sha256},
+  material:{id,owner,kind,path,sha256:manifest.sha256,bytes:manifest.size,mode:manifest.mode},
+  preflight:{component:proof.component,name:preflightFile.name,id:preflightFile.id,owner:preflightFile.owner,kind:preflightFile.kind,uid:preflightFile.uid,gid:preflightFile.gid,mode:preflightFile.mode,sha256:preflightFile.sha256},
+  staged:{path:stagedPath,mode:retirementStagedPublicMode,sha256:manifest.sha256,bytes:manifest.size},
+  classification
+ }
+ if(target?.sourcePins&&Object.hasOwn(target.sourcePins,id)){
+  const pinned=historicalPin(target.sourcePins[id])
+  const strip=value=>JSON.stringify({...value,classification:undefined})
+  if(strip(computed)!==strip(pinned))fail('original source material proof changed')
+ }
+ if(target?.collected)target.collected[id]=computed
+ return {material:{id,owner,kind,path,sha256:manifest.sha256,bytes:manifest.size,mode:manifest.mode},proof:computed}
+}
 export function componentFilePolicy(component,name,authentication='oidc'){
  if(authentication==='local'&&(component==='idp'||name==='idp-ca.crt'||name==='tls/idp-ca.crt'||name==='oidc.json'))return null
  if(!componentKeys.has(component))return null
@@ -51,7 +110,7 @@ export class TunnelMounts {
  constructor(d,operatorDirectory,componentRoot){
   this.d=d;this.operatorDirectory=resolve(operatorDirectory);this.componentRoot=resolve(componentRoot);this.materials=new Map();this.staged=new Map();this.plans=new Map();this.secrets=new Map()
  }
- async origin(id,owner,kind,path){
+ async origin(id,owner,kind,path,options={}){
   if(this.materials.has(id)||!['public','config','source','seed',...privateKinds].includes(kind))fail('duplicate/unknown material origin')
   const expected=id.startsWith('leaf-key:')?'leaf-key':id.startsWith('realm:')?'realm':id.startsWith('enrollment:')?'enrollment':id.startsWith('operator:')?'operator':/^(ca|leaf|bundle):/.test(id)?'public':id.startsWith('source:')?'source':id.startsWith('config:')?'config':id.startsWith('seed:')?'seed':null
   if(kind!==expected)fail('material ID/classification mismatch')
@@ -63,11 +122,23 @@ export class TunnelMounts {
    if(!blocks?.length||blocks.join('').replace(/\s/g,'')!==text.replace(/\s/g,''))fail('public trust contains non-certificate material')
    for(const block of blocks){const cert=new X509Certificate(block);if(cert.ca===id.startsWith('leaf:'))fail('wrong certificate class')}
   }
+  let historicalMaterial=null
   if(kind==='source'){
-   const sourcePath={'source:fetch-trusted':'scripts/runtime-env/fetch-trusted.mjs','source:browser-apt-verify':'scripts/runtime-env/browser-apt-verify.cjs'}[id],expected=(this.d.tunnel.fixtureBuild||this.d.build).source.files.find(file=>file.path===sourcePath)
-   if(!sourcePath||path!==join(this.d.worktree,sourcePath)||!expected||(s.mode&0o777)!==expected.mode||hash(bytes)!==expected.sha256)fail('browser helper is not pinned source')
+   if(options.historicalSource){
+    const receipt=options.materialReceipt
+    if(!receipt||receipt.id!==id||receipt.owner!==owner||receipt.kind!==kind||receipt.path!==path)fail('historical source material receipt mismatch')
+    const expected=(options.sourceFiles||[]).find(file=>file.path===sourceMaterialSpec(id).path)
+    if(!expected||receipt.sha256!==expected.sha256||receipt.bytes!==expected.size||receipt.mode!==expected.mode)fail('historical source material receipt does not match original manifest')
+    const checked=await verifyHistoricalSourceMaterial(this.d,{id,owner,kind,path,bytes,mode:s.mode,sourceFiles:options.sourceFiles,preflights:options.preflights,target:{sourcePins:options.sourcePins,collected:options.collectedSourcePins}})
+    // Preserve the original receipt material identity/mode for restore and
+    // policy checks; the live/staged files are verified separately above.
+    historicalMaterial=checked.material
+   }else{
+    const sourcePath={'source:fetch-trusted':'scripts/runtime-env/fetch-trusted.mjs','source:browser-apt-verify':'scripts/runtime-env/browser-apt-verify.cjs'}[id],expected=(this.d.tunnel.fixtureBuild||this.d.build).source.files.find(file=>file.path===sourcePath)
+    if(!sourcePath||path!==join(this.d.worktree,sourcePath)||!expected||(s.mode&0o777)!==expected.mode||hash(bytes)!==expected.sha256)fail('browser helper is not pinned source')
+   }
   }
-  const material={id,owner,kind,path,sha256:hash(bytes),bytes:bytes.length,mode:s.mode&0o777}
+  const material=historicalMaterial||{id,owner,kind,path,sha256:hash(bytes),bytes:bytes.length,mode:s.mode&0o777}
   if(privateKinds.has(kind))for(const other of this.materials.values())if(privateKinds.has(other.kind)&&other.sha256===material.sha256&&other.owner!==owner)fail('private material reused across owners')
   this.materials.set(id,material);return material
  }
