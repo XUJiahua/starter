@@ -526,7 +526,7 @@ OIDC 三端/独立 client/权限/退出边界。**不包含 P4 共享业务入�
 | 控制面 + `starteredge` 构建 | 同一发布批次 Source/Build；Linux/amd64 产物、protocol/capability/大小/SHA 目录校验后下载；可信目录可显式登记 current + 已审 previous | 不同批/未知平台/旧 Release 同名文件不能冒充；协议号相同不等于兼容；macOS/Windows/arm64 仅交叉构建未实机支持 |
 | Schema / 升级 | 新库离线 install；已有当前库只追加 0017–0021 迁移、校验 ledger/checksum；最小 `tunnel-grants.sql` 单独重授 | 不接管旧身份 schema（0012 之外的旧库）、无自动 down/删表、无启动 AutoMigrate/seed |
 | 本地核心身份 | 主线本地账号/opaque 会话、实时授权与租约；核心不启动 Keycloak、无需 issuer/IdP secret | 远端 IdP 撤权时效不能等同本地 10 秒；OIDC 提供方必须按其 introspection/refresh 能力核对 |
-| 标准 HTTPS OIDC | 独立 client code flow、精确 issuer/sub、锁定/改密/TOTP 合成、逐请求 introspection（有端点时）、受控 refresh/CAS、client 换密/签名键轮换、本地退出与远端 disable 分别核对的边界 | 同入口一次认证 SSO（AC61）、无手机/无安装 OTP 真实用户来源、统一 RP 发起/反向退出、任意主题/任意 required action 均未支持或未证明；其他 Keycloak patch 未验证，当前固定 26.8.3/keycloak.v2 |
+| 标准 HTTPS OIDC | 独立 client code flow、精确 issuer/sub、锁定/改密/TOTP 合成、逐请求 introspection（有端点时）、受控 refresh/CAS、client 换密/签名键轮换、本地退出与远端 disable 分别核对；显式 RP-Initiated 统一退出（服务端单次 state、固定回跳、无 ID token hint、IdP 原生确认、事务精确清会话+审计） | 同入口一次认证 SSO（AC61）、front/backchannel 同步退出、需要 `id_token_hint` 的 provider、任意主题/任意 required action 均未支持或未证明；其他 Keycloak patch 未验证，当前固定 26.8.3/keycloak.v2；当前用户以模拟 TOTP 验收，真实渠道未来生产边界另定 |
 | 受管本地预览 | 同 manager/Environment/Dataset/Process、固定 Source/Build/instance/allocation 核验、URL/processes-ready/完整 ready/smoke 分立、失败保留旧服务、精确 cleanup | 公网一层域名/DNS/证书需 operator 另行提供并验证；localhost/Host 直连不能冒充公网；不得接管现有 human allocation |
 | 共享业务入口 / 受限内网 HTTP | 未交付。共享入口 P4 已被排除；受限浏览器到 KC 的前通道受平台安全限制未实现 | 不提供同源 A/B page context/jar/relay、统一 SSO 或凭据中转；不把后通道/introspection 证据当作真实浏览器登录 |
 
@@ -580,6 +580,13 @@ OIDC 三端/独立 client/权限/退出边界。**不包含 P4 共享业务入�
    目标代次；断线/重连先读回结果、不重放写入；按实际设备流程演练显式轮换与恢复。
 5. 标准 OIDC 独立三端：每个 client 独立登录与退出、A 读写/B 只读/控制台本人连接；
    错误/锁定/改密/TOTP 合成、client 换密、签名键过渡与退役、远端 disable 后显式退出/
-   重登；分别记录本地退出、远端 disable 与未支持的统一 logout 边界，**不声称同入口 SSO**。
+   重登；分别记录本地退出、远端 disable 与新增 RP-Initiated 统一退出边界：各端登记固定
+   `<PublicBaseURL>/api/starter/auth/logout/callback`，统一退出经 IdP 原生确认页清除
+   Keycloak 用户 session、返回固定登录页，并实测其他 RP 下一次请求/剩余有效期与重登；
+   不提供 front/backchannel 联动，**不声称同入口 SSO**。edge 应用经隧道网关时，网关只在
+   已正常授权的统一退出发起响应上记录一次性 pending 上下文（追加
+   `0023_tunnel_logout_pending.sql`，绑定 gateway session/app/routing/host/state 与受信 issuedAt 顺序并限定
+   ≤5min），回跳须带原 gateway cookie 且网关在 broker 拨号前校验并原子消费该 pending
+   （不重跑 IdP introspection）；缺失/过期/重放/跨目标均拨号前拒绝，其他路径不获豁免。
 6. 记录实际命令/退出码、精确 Source/Build、清理状态与未覆盖项；体验结论与技术验收分开
    记录，root/独立 reviewer 复核后再决定是否安排新的人验预览，旧预览仅在确认后退役。

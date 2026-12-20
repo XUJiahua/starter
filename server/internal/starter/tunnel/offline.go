@@ -12,6 +12,7 @@ import (
 type GatewayResetReport struct {
 	Tickets           int64  `json:"revokedTickets"`
 	Sessions          int64  `json:"revokedGatewaySessions"`
+	LogoutPending     int64  `json:"revokedLogoutPending"`
 	AuditID           string `json:"auditId"`
 	Approvals         int64  `json:"invalidatedApprovals"`
 	HealthDelegations int64  `json:"revokedHealthDelegations"`
@@ -27,13 +28,17 @@ func ResetGatewaySessions(ctx context.Context, db *gorm.DB, ackStopped bool) (Ga
 	var report GatewayResetReport
 	e := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if tx.Dialector.Name() == "postgres" {
-			if e := tx.Exec("LOCK TABLE starter_tunnel_tickets, starter_tunnel_sessions, starter_tunnel_agent_approvals, starter_tunnel_health_delegations IN ACCESS EXCLUSIVE MODE").Error; e != nil {
+			if e := tx.Exec("LOCK TABLE starter_tunnel_tickets, starter_tunnel_logout_pending, starter_tunnel_sessions, starter_tunnel_agent_approvals, starter_tunnel_health_delegations IN ACCESS EXCLUSIVE MODE").Error; e != nil {
 				return e
 			}
 		}
 		tickets := tx.Where("1=1").Delete(&ticket{})
 		if tickets.Error != nil {
 			return tickets.Error
+		}
+		pending := tx.Where("1=1").Delete(&gatewayLogoutPending{})
+		if pending.Error != nil {
+			return pending.Error
 		}
 		sessions := tx.Where("1=1").Delete(&gatewaySession{})
 		if sessions.Error != nil {
@@ -47,7 +52,7 @@ func ResetGatewaySessions(ctx context.Context, db *gorm.DB, ackStopped bool) (Ga
 		if err != nil {
 			return err
 		}
-		report = GatewayResetReport{Tickets: tickets.RowsAffected, Sessions: sessions.RowsAffected, AuditID: uuid.NewString(), Approvals: approvals, HealthDelegations: health}
+		report = GatewayResetReport{Tickets: tickets.RowsAffected, Sessions: sessions.RowsAffected, LogoutPending: pending.RowsAffected, AuditID: uuid.NewString(), Approvals: approvals, HealthDelegations: health}
 		return tx.Create(&audit.Event{ID: report.AuditID, Actor: "operator:starterctl", Action: "tunnel.sessions.reset", ResourceID: "gateway-tickets-and-sessions", CreatedAt: time.Now().UTC()}).Error
 	})
 	if e != nil {

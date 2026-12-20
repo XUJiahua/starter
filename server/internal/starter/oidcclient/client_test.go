@@ -7,6 +7,7 @@ import (
 	"crypto/rsa"
 	"errors"
 	"net/http"
+	"net/url"
 	"testing"
 	"time"
 
@@ -61,6 +62,52 @@ func TestDeploymentIDTokenBinding(t *testing.T) {
 			_, err = client.Verify(context.Background(), token, "person", "once", false)
 			if tc.accept && err != nil || !tc.accept && !errors.Is(err, ErrUnauthenticated) {
 				t.Fatalf("unexpected verification result: %v", err)
+			}
+		})
+	}
+}
+
+func TestLogoutURLUsesOnlyFixedEndpointAndRedirect(t *testing.T) {
+	const callback = "https://app.example.test/api/starter/auth/logout/callback"
+	const state = "0123456789abcdef0123456789abcdef0123456789a"
+	client := Client{Connection: Connection{ClientID: "a"}, Metadata: Metadata{EndSessionEndpoint: "https://idp.example.test/realms/r/protocol/openid-connect/logout"}}
+	raw, err := client.LogoutURL(callback, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Scheme != "https" || u.Host != "idp.example.test" || u.Path != "/realms/r/protocol/openid-connect/logout" {
+		t.Fatalf("unexpected logout endpoint: %s", raw)
+	}
+	q := u.Query()
+	if q.Get("client_id") != "a" || q.Get("post_logout_redirect_uri") != callback || q.Get("state") != state || q.Has("id_token_hint") {
+		t.Fatalf("unexpected logout parameters: %v", q)
+	}
+	if len(q) != 3 {
+		t.Fatalf("unexpected extra query parameters: %v", q)
+	}
+	for _, tc := range []struct {
+		name   string
+		client Client
+		redir  string
+		state  string
+	}{
+		{"missing endpoint", Client{Connection: Connection{ClientID: "a"}}, callback, state},
+		{"endpoint query", Client{Connection: Connection{ClientID: "a"}, Metadata: Metadata{EndSessionEndpoint: "https://idp.example.test/logout?x=1"}}, callback, state},
+		{"endpoint fragment", Client{Connection: Connection{ClientID: "a"}, Metadata: Metadata{EndSessionEndpoint: "https://idp.example.test/logout#x"}}, callback, state},
+		{"endpoint userinfo", Client{Connection: Connection{ClientID: "a"}, Metadata: Metadata{EndSessionEndpoint: "https://user@idp.example.test/logout"}}, callback, state},
+		{"redirect query", client, "https://app.example.test/callback?next=https://evil.example", state},
+		{"redirect fragment", client, "https://app.example.test/callback#x", state},
+		{"redirect userinfo", client, "https://user@app.example.test/callback", state},
+		{"missing state", client, callback, ""},
+		{"short state", client, callback, "short"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := tc.client.LogoutURL(tc.redir, tc.state); !errors.Is(err, ErrInvalid) {
+				t.Fatalf("accepted invalid logout input: %v", err)
 			}
 		})
 	}

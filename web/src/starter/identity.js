@@ -28,7 +28,8 @@ const identityErrors = Object.freeze({
   issuer_mismatch: '发现文档中的 issuer 与填写的 Issuer 不完全一致（含末尾斜杠），请复制提供方公布的值。',
   issuer_unreachable: '无法连接 Issuer 或读取发现文档，请检查地址、网络与证书后重试。',
   issuer_immutable: 'Issuer 保存后不可更改。如需更换，请新建一个身份提供方。',
-  connection_invalid: '连接设置不完整或无效：请检查 Client ID、Client secret、scope（须含 openid）与签名算法。'
+  connection_invalid: '连接设置不完整或无效：请检查 Client ID、Client secret、scope（须含 openid）与签名算法。',
+  unified_logout_unsupported: '当前身份提供方未提供可用的统一退出端点，无法发起统一退出；请使用本地退出。'
 })
 export const identityErrorText = error => identityErrors[error.response?.data?.identityCode] || errorText(error)
 export async function identityAPI(path, method = 'get', data) {

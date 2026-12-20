@@ -41,6 +41,7 @@ type Metadata struct {
 	TokenEndpoint            string   `json:"token_endpoint"`
 	JWKSURI                  string   `json:"jwks_uri"`
 	IntrospectionEndpoint    string   `json:"introspection_endpoint,omitempty"`
+	EndSessionEndpoint       string   `json:"end_session_endpoint,omitempty"`
 	SigningAlgs              []string `json:"id_token_signing_alg_values_supported"`
 	TokenAuthMethods         []string `json:"token_endpoint_auth_methods_supported"`
 	IntrospectionAuthMethods []string `json:"introspection_endpoint_auth_methods_supported,omitempty"`
@@ -158,6 +159,11 @@ func Discover(ctx context.Context, c Connection, httpClient *http.Client, check 
 			return m, "", ErrEndpointPolicy
 		}
 	}
+	if m.EndSessionEndpoint != "" {
+		if err := check(ctx, m.EndSessionEndpoint); err != nil {
+			return m, "", ErrEndpointPolicy
+		}
+	}
 	if len(m.TokenAuthMethods) > 0 && !contains(m.TokenAuthMethods, c.TokenAuthMethod) {
 		return m, "", ErrInvalid
 	}
@@ -231,6 +237,30 @@ func (c *Client) AuthorizationURL(state, nonce, verifier string) string {
 	}
 	return c.OAuth.AuthCodeURL(state, opts...)
 }
+
+// LogoutURL builds the standard OpenID Connect RP-Initiated Logout URL from
+// validated discovery metadata. It uses client_id only, never id_token_hint or
+// a request-supplied redirect, and sets the exact fixed callback/state values.
+func (c *Client) LogoutURL(postLogoutRedirectURI, state string) (string, error) {
+	if c.Metadata.EndSessionEndpoint == "" || postLogoutRedirectURI == "" || len(state) < 16 || len(state) > 512 {
+		return "", ErrInvalid
+	}
+	endpoint, err := url.Parse(c.Metadata.EndSessionEndpoint)
+	if err != nil || endpoint.Host == "" || endpoint.User != nil || endpoint.Fragment != "" || endpoint.RawQuery != "" || (endpoint.Scheme != "https" && endpoint.Scheme != "http") {
+		return "", ErrInvalid
+	}
+	redirect, err := url.Parse(postLogoutRedirectURI)
+	if err != nil || redirect.Host == "" || redirect.User != nil || redirect.Fragment != "" || redirect.RawQuery != "" || (redirect.Scheme != "https" && redirect.Scheme != "http") {
+		return "", ErrInvalid
+	}
+	q := endpoint.Query()
+	q.Set("client_id", c.Connection.ClientID)
+	q.Set("post_logout_redirect_uri", redirect.String())
+	q.Set("state", state)
+	endpoint.RawQuery = q.Encode()
+	return endpoint.String(), nil
+}
+
 func (c *Client) Exchange(ctx context.Context, code, verifier string) (*oauth2.Token, error) {
 	token, err := c.OAuth.Exchange(c.Context(ctx), code, oauth2.VerifierOption(verifier))
 	if err != nil {

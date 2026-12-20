@@ -19,10 +19,32 @@ export function previousBuildErrorClass(error){
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&JSON.stringify(Object.keys(v).sort())===JSON.stringify([...keys].sort())
 const id=v=>typeof v==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v)&&v!=='00000000-0000-0000-0000-000000000000'
 const digest=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)
+export const nativeBindFailureReasons=Object.freeze(['source_commit','dirty_source','source_hash','same_build','same_binary','toolchain','invalid_artifact','unknown'])
+const nativeBindFailureReasonsByError=new WeakMap()
+function bindFailure(message,reason){
+ const error=Error(message)
+ nativeBindFailureReasonsByError.set(error,reason)
+ return error
+}
+export function nativeBindingFailureReason(error){
+ try{
+  const reason=error&&typeof error==='object'?nativeBindFailureReasonsByError.get(error):undefined
+  return nativeBindFailureReasons.includes(reason)?reason:'unknown'
+ }catch{return 'unknown'}
+}
 export function bindNativeUpgrade(a,b,expected){
  // Both arguments come from the full loadArtifact gate, not a caller manifest.
- if(a.source.commit!==expected||b.source.commit!==expected||a.source.dirty||b.source.dirty||a.source.sourceHash!==b.source.sourceHash||a.buildId===b.buildId||a.manifest.files.starteredge===b.manifest.files.starteredge||JSON.stringify(a.manifest.toolchain)!==JSON.stringify(b.manifest.toolchain))throw Error('native upgrade requires two complete same reviewed source toolchain distinct real builds')
- for(const x of [a,b])if(!id(x.buildId)||!digest(x.source.sourceHash)||!digest(x.manifest.files.starteredge))throw Error('native upgrade artifact binding rejected')
+ const sourceCommit=a.source.commit!==expected||b.source.commit!==expected
+ const dirtySource=a.source.dirty||b.source.dirty
+ const sourceHash=a.source.sourceHash!==b.source.sourceHash
+ const sameBuild=a.buildId===b.buildId
+ const sameBinary=a.manifest.files.starteredge===b.manifest.files.starteredge
+ const toolchain=JSON.stringify(a.manifest.toolchain)!==JSON.stringify(b.manifest.toolchain)
+ if(sourceCommit||dirtySource||sourceHash||sameBuild||sameBinary||toolchain){
+  const reason=sourceCommit?'source_commit':dirtySource?'dirty_source':sourceHash?'source_hash':sameBuild?'same_build':sameBinary?'same_binary':'toolchain'
+  throw bindFailure('native upgrade requires two complete same reviewed source toolchain distinct real builds',reason)
+ }
+ for(const x of [a,b])if(!id(x.buildId)||!digest(x.source.sourceHash)||!digest(x.manifest.files.starteredge))throw bindFailure('native upgrade artifact binding rejected','invalid_artifact')
  return {sourceHash:b.source.sourceHash,buildId:b.buildId,previousBuildId:a.buildId,previousBinarySHA256:a.manifest.files.starteredge,currentBinarySHA256:b.manifest.files.starteredge}
 }
 export function nativeUpgradeInvocation(env,a,b,report,binding){
@@ -124,7 +146,7 @@ export async function runNativeUpgrade({manager,owner,artifact,expected,attempt,
  const directory=join(attempt,'upgrade');await fs.mkdir(directory,{mode:0o700})
  const loadNativeArtifact=deps.loadArtifact??loadArtifact,bindNative= deps.bindNativeUpgrade??bindNativeUpgrade,writeIntent=deps.write??write,readFile=deps.readFile??fs.readFile
  const report=join(directory,'native.json'),result={format:'starter-native-upgrade-result/v1',status:'failed',sourceCommit:expected,managerId:owner.managerId,allocationId:env.STARTER_NATIVE_SERVICE_ALLOCATION,sourceHash:artifact.source.sourceHash,buildId:artifact.buildId,caseCount:0,caseCountState:'not-run',phase:'previous-build',cleanup:'not-created'}
- const output={raw:Buffer.alloc(0)};let primaryError,previousBuildStage='produce'
+ const output={raw:Buffer.alloc(0)};let primaryError,previousBuildStage='produce',bindingFailureReason
  try{
   // Original managed producer and scratch lock; a replay would keep BuildID and
   // cannot be used as the second build. No release export or envelope mutation.
@@ -133,7 +155,9 @@ export async function runNativeUpgrade({manager,owner,artifact,expected,attempt,
   previousBuildStage='load'
   const a=await loadNativeArtifact(join(produced.releaseDirectory,'manifest.json'),{sourceCommit:expected})
   previousBuildStage='bind'
-  const binding={managerId:owner.managerId,allocationId:result.allocationId,...bindNative(a,artifact,expected)}
+  let bound
+  try{bound=bindNative(a,artifact,expected)}catch(error){bindingFailureReason=nativeBindingFailureReason(error);throw error}
+  const binding={managerId:owner.managerId,allocationId:result.allocationId,...bound}
   const previousManifestSHA256=hash(await readFile(join(a.releaseDirectory,'manifest.json'))),currentManifestSHA256=hash(await readFile(join(artifact.releaseDirectory,'manifest.json')))
   Object.assign(result,binding,{previousArtifactSHA256:a.artifactSHA256,currentArtifactSHA256:artifact.artifactSHA256,previousManifestSHA256,currentManifestSHA256})
   previousBuildStage='write-intent'
@@ -152,6 +176,7 @@ export async function runNativeUpgrade({manager,owner,artifact,expected,attempt,
   if(previousBuildStage){
    result.previousBuildStage=previousBuildStage
    result.errorClass=previousBuildErrorClass(error)
+   if(previousBuildStage==='bind'&&bindingFailureReason!==undefined)result.bindFailureReason=bindingFailureReason
   }
   if(error.releaseEvidence)result.releaseEvidence=releaseBuildEvidence({...error.releaseEvidence,source:error.releaseSource??error.releaseEvidence.source})
   throw error

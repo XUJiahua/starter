@@ -261,7 +261,7 @@ refresh token只存服务端AES-GCM密文，AAD绑定session hash/provider/身�
 - 同sub不同issuer建立独立账号，跨issuer同邮箱也不关联；关联只能经mixed本地账号的双重证明流程。停用或删除IdP人员不会清除Starter分配/业务owner/审计；裸账号和残留记录由平台看到，不做自动授权清理。
 - 浏览器仅有opaque HttpOnly外部会话Cookie，数据库保存会话hash与AES-GCM加密access/可选G1 refresh token，密文绑定session/provider/身份；生产__Host-、Secure、SameSite=Lax、Path=/，Cookie写请求精确Origin；本地管理仅显式x-token，不接受开发Cookie代替。无效外部Cookie不自动尝试本地凭据，用户须显式退出后再选登录方式。
 - C7已确认：本地用可撤销opaque x-token，正式默认1小时，无隐式续期；强改密码会话5分钟只许change-password/logout。外部续期是G1新增的能力分支，不改变本地会话策略。
-- 退出Starter只删当前会话和本地token/Cookie，不退出全局SSO；账号停用/本地改密与重置撤所有Starter会话，解绑撤该身份会话，也删refresh密文。失效/过期Cookie仍可在精确Origin检查后幂等清理。首版不做SSO全局退出或back-channel logout（C7）。
+- 退出Starter只删当前会话和本地token/Cookie，不退出全局SSO（本地退出原语义）；账号停用/本地改密与重置撤所有Starter会话，解绑撤该身份会话，也删refresh密文。失效/过期Cookie仍可在精确Origin检查后幂等清理。现有独立切片新增**显式 RP-Initiated Logout（统一退出）**：仅在当前外部会话 live 且 provider discovery 提供合法 `end_session_endpoint` 时，签发服务端一次性 state（`starter_oidc_logout_states`，绑定 profile/provider/发起时 auth_revision/account/session 摘要/服务端5分钟 TTL/单次消费与原子 audit），返回标准 `client_id` + 固定 `<PublicBaseURL>/starter/auth/logout/callback` + 随机 state 的 IdP 原生 URL（不存/不发 `id_token_hint`），回跳经严格单 `state` 查询/state Cookie/事务绑定校验后删除精确当前会话并写 `session.logout` scope=unified 审计；不支持或失败保留本地退出并明确 unsupported/failed。仍不提供 front-channel/back-channel logout 或“全局≤10秒”承诺，不提供 P4 同源/受限前通道；回跳只是浏览器关联和本地清理证明，不签名证明 OP 全局退出。
 - IdP停用最后所有者不受本地事务控制；绝不为凑人数放行失效会话。平台可显式指派其他可用UUID，建议多位管理员但不强制第二审批。oidc模式全部provider同时不可用时需IdP/部署恢复，不提供非空库init绕过。
 
 ### 5.7 平台在线管理身份提供方（P1/P2已确认）
@@ -312,7 +312,9 @@ refresh token只存服务端AES-GCM密文，AAD绑定session hash/provider/身�
 | GET /starter/me、/starter/capabilities | 当前账号、平台能力、启用租户 ID/显示名；capabilities 新协议不含 profile/Manager/generation | 正式登录；仅自己的上下文 |
 | POST /starter/auth/login | username、password、captcha；返回正式或强改密码会话、expiresAt、nextAction | auth.mode 允许 local；统一失败信息、IP/用户名速率限制 |
 | POST /starter/auth/change-password | currentPassword、newPassword；正式或强改会话，完成后重新登录 | 当前账号本人；OIDC-only 拒绝 |
-| POST /starter/auth/logout | 撤销当前会话，Cookie 精确 Origin，失效 Cookie 亦可清理 | 无业务返回，幂等 |
+| POST /starter/auth/logout | 本地退出：撤销当前会话，Cookie 精确 Origin，失效 Cookie 亦可清理 | 原语义不变，无业务返回，幂等；不联系 IdP |
+| POST /starter/auth/logout/unified | 统一退出发起：请求严格 Origin、无 query/body 重定向/issuer/provider 输入；先走现有 live/introspection 认证，只有启用且 revision 匹配 provider 的 discovery `end_session_endpoint` 才签发服务端一次性 state 并返回 IdP 原生 logout URL；失败/不支持不清本地会话 | 不存 `id_token_hint`/原始 state 日志；无管理员代退/IdP API；provider 不支持明确 409 `unified_logout_unsupported`；本地会话只在成功回跳清理 |
+| GET /starter/auth/logout/callback | 固定回跳：完整 query 只允许单一 state、校验 HttpOnly state Cookie；不调用 Authentication/introspection；事务内校验 state 未过期/未消费/profile/provider/auth_revision/session 绑定，条件删除精确会话 + 同事务审计；session-absent 只清理消费不写成功审计 | 固定 `/#/login?loggedOut=1` 仅 completed；失败/过期/重放/session-absent 固定 `/#/login?logout=failed`；无开放重定向/反射，不支持 front/backchannel |
 | GET /starter/auth/providers；GET /starter/auth/oidc/:provider/login、callback | 多provider白名单；普通callback默认JIT；link流程由服务端purpose区分，不能按回调参数选择账号 | 第5节验证；无手工sub输入 |
 | GET /starter/account；POST /starter/account/external-login（body providerId、password） | 我的UUID、可空资料、登录方式；POST currentPassword近期重验，生成绑定本地session/账号的link flow并返回授权URL | 仅mixed本地密码正式会话；密码/发起会话version固定，不能传targetAccountId/sub |
 | POST /starter/account/external-login/complete | 回调返回后页面自动提交，以一次性flow句柄定位服务端已验证结果，不收外部身份/声明 | 同原发起x-token与flow Cookie/Origin，重验版本/期限后原子关联并消费flow，切账号拒绝 |
@@ -420,7 +422,7 @@ provider与身份通过(provider_id,issuer)复合FK关联，会话再以provider
 | 租户 | tenant.created/renamed/enabled/disabled；tenant.member_appointed/owner_appointed（含平台来源、原因/本人标记） |
 | 成员 | member.added/disabled/enabled/removed |
 | 角色与分配 | role.created/updated/disabled/enabled/deleted；assignment.granted/revoked；builtin.catalog_updated |
-| 会话 | session.login/logout/revoked；强改会话建立/完成；G1 session.refreshed、provider.renewal_observed（无端点实际登录的非敏感续期观察）；自助关联发起/失败、账号搜索、登录失败、已解绑身份拒绝与IdP故障另入脱敏安全日志，无token或目录结果全集 |
+| 会话 | session.login/logout/revoked；统一退出在成功回跳事务写 `session.logout` 且 metadata `scope:"unified"`、providerId/providerAuthRevision，state `audit_event_id` 等于该审计行 id；强改会话建立/完成；G1 session.refreshed、provider.renewal_observed（无端点实际登录的非敏感续期观察）；自助关联发起/失败、账号搜索、登录失败、已解绑身份拒绝与IdP故障另入脱敏安全日志，无token/raw state或目录结果全集 |
 | 身份提供方 | provider.created/updated/enabled/disabled、provider.secret_rotated、provider.test_succeeded/failed；成功保存/停启及receipt消费同事务审计；只记secretChanged、metadata/候选摘要，不记secret密文、输入或JWKS私钥 |
 
 同一复合操作记录父事件与必要子事件，全部同事务。平台来源既写全局治理事件，也供该租户审计检索（同一 event tenantId 可索引，无需两份不一致副本）。JIT 创建与身份绑定同事务，Cookie 只在提交成功后发出。
@@ -588,7 +590,7 @@ node scripts/test-e2e.mjs --suite oidc --source "$(git rev-parse HEAD)"
 | C4 | oidc/mixed默认JIT裸UUID，零成员/角色、无Starter username、未入租户提示；不按邮箱/用户名关联 | 可能出现同名/同邮箱多个UUID，不自动合并。 |
 | C5 | 无外部组映射、SCIM、事件或周期对账 | mixed本地密码不会随IdP停用；有endpoint逐次introspection，G1能力分支已确认。 |
 | C6 | 无手工sub预绑定；mixed本地用户近期验密+外部验证自助关联；平台可解绑误建裸账号后再自助关联 | 不提供平台直接绑定/转移，不搬成员/角色；复杂账号合并排除。 |
-| C7 | 本地opaque x-token、受限改密会话；默认只退Starter，无全局SSO/back-channel logout | G1为无endpoint的外部会话提供refresh，不影响本地策略。 |
+| C7 | 本地opaque x-token、受限改密会话；默认只退Starter；现提供显式 RP-Initiated 统一退出（无 ID token hint、固定回调、服务端单次 state、IdP 原生确认），仍无 front/back-channel logout/P4 同源/受限前通道 | G1为无endpoint的外部会话提供refresh，不影响本地策略；其他 RP 剩余期实测，不承诺全局≤10秒。 |
 | C8 | 单治理写锁、固定内置平台管理员，无自定义平台角色 | 管理写吞吐与平台权限细分受限，未来按需求扩展。 |
 | 账号查找（补充确认） | 平台全部账号含裸账号；租户管理员按名称/邮箱搜索全站，界面只显示名称/邮箱/本租户是否已有；选择UUID加入 | 接受跨租户人员存在性和邮箱可枚举，权限/最小字段/限流只降低滥用，不承诺隐藏目录。 |
 | 多IdP（补充确认） | 首版至少两个provider可独立配置secret/client/issuer/callback并列登录，测试两条完整路径 | 同sub/邮箱不同issuer不合并，资料映射独立。 |

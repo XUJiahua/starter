@@ -15,7 +15,7 @@ GRANT SELECT,UPDATE ON starter_identity_settings TO :"app_role";
 GRANT SELECT,INSERT,UPDATE ON starter_accounts,starter_tenants,starter_oidc_providers TO :"app_role";
 GRANT SELECT,INSERT,UPDATE,DELETE ON starter_password_credentials,starter_external_identities,
  starter_tenant_members,starter_roles,starter_role_permissions,starter_platform_assignments,
- starter_tenant_assignments,starter_sessions,starter_oidc_flows,starter_oidc_provider_checks TO :"app_role";
+ starter_tenant_assignments,starter_sessions,starter_oidc_flows,starter_oidc_logout_states,starter_oidc_provider_checks TO :"app_role";
 GRANT SELECT,INSERT ON starter_identity_audit_events TO :"app_role";
 GRANT SELECT,INSERT,UPDATE,DELETE ON starter_projects,starter_workorders,starter_attachment_blobs TO :"app_role";
 GRANT SELECT,INSERT,UPDATE ON starter_customers,starter_attachments TO :"app_role";

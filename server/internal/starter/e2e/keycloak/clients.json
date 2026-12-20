@@ -9,7 +9,10 @@
     "directAccessGrantsEnabled": false,
     "redirectUris": ["http://127.0.0.1:18080/api/starter/auth/oidc/keycloak/callback"],
     "webOrigins": ["http://127.0.0.1:18080"],
-    "attributes": { "pkce.code.challenge.method": "S256" },
+    "attributes": {
+      "pkce.code.challenge.method": "S256",
+      "post.logout.redirect.uris": "http://127.0.0.1:18080/api/starter/auth/logout/callback"
+    },
     "protocolMappers": [
       {
         "name": "starter-audience",

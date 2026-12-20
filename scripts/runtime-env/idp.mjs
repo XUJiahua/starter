@@ -16,7 +16,7 @@ export async function createDevIdP(instance,templates,{tls}={}){
  const d={format:'starter-idp/v1',path,datasetId:instance.dataset.datasetId,logPath:join(instance.root,'runtime','keycloak-'+instance.dataset.datasetId),realm:realm.realm,realmId:realm.id,issuer:`${tls?'https://localhost':'http://127.0.0.1'}:${port}/realms/${realm.realm}`,origin:`${tls?'https://localhost':'http://127.0.0.1'}:${port}`,clientId:'starter-web',clientUUID:uuid(),clientSecret:random(),password:random(),adminUsername:'starter-test-admin',adminPassword:random()}
  await fs.mkdir(dirname(d.logPath),{recursive:true,mode:0o700})
  if(tls)d.caPath=join(tls.directory,'ca.crt')
- for(const client of realm.clients){client.id=d.clientUUID;client.secret=d.clientSecret;client.redirectUris=[instance.origins.local+'/api/starter/auth/oidc/keycloak/callback'];client.webOrigins=[instance.origins.local]}
+ for(const client of realm.clients){client.id=d.clientUUID;client.secret=d.clientSecret;client.redirectUris=[instance.origins.local+'/api/starter/auth/oidc/keycloak/callback'];client.webOrigins=[instance.origins.local];client.attributes={...(client.attributes||{}),'post.logout.redirect.uris':instance.origins.local+'/api/starter/auth/logout/callback'}}
  for(const user of realm.users)for(const credential of user.credentials||[])if(credential.type==='password')credential.value=d.password
  const imports=join(path,'import');await fs.mkdir(imports,{mode:0o700});await write(join(imports,'realm.json'),realm)
  const record=async resource=>{d.resource=resource;instance.idp=d;await write(join(path,'idp.json'),d);await saveState(instance)}
@@ -60,7 +60,7 @@ export async function configureOwnedProvider(instance,{username,password}){
  if(auth.status!==200)fail('owned client configuration authentication failed')
  const adminHeaders={Authorization:'Bearer '+auth.body.access_token,'Content-Type':'application/json'},path=d.origin+'/admin/realms/'+d.realm+'/clients/'+d.clientUUID
  const client=await idpRequest(d,path,{headers:adminHeaders});if(client.status!==200||client.body.id!==d.clientUUID)fail('owned client configuration identity changed')
- const changed=await idpRequest(d,path,{method:'PUT',headers:adminHeaders,body:JSON.stringify({...client.body,redirectUris:[instance.origins.local+'/api/starter/auth/oidc/'+provider.id+'/callback'],webOrigins:[instance.origins.local]})},{expectedStatus:204,expectEmpty:true})
+ const changed=await idpRequest(d,path,{method:'PUT',headers:adminHeaders,body:JSON.stringify({...client.body,redirectUris:[instance.origins.local+'/api/starter/auth/oidc/'+provider.id+'/callback'],webOrigins:[instance.origins.local],attributes:{...(client.body.attributes||{}),'post.logout.redirect.uris':instance.origins.local+'/api/starter/auth/logout/callback'}})},{expectedStatus:204,expectEmpty:true})
  if(changed.status!==204)fail('owned client redirect registration failed')
  await request('/starter/auth/logout',{method:'POST',headers})
  instance.idp.providerId=provider.id

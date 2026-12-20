@@ -2,6 +2,8 @@ package identityhttp
 
 import (
 	"crypto/subtle"
+	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identityadmin"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/oidcauth"
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/oidcclient"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/passwordauth"
 	"github.com/gin-gonic/gin"
 	"github.com/mojocn/base64Captcha"
@@ -86,9 +89,9 @@ type AuthOptions struct {
 }
 type Auth struct {
 	AuthOptions
-	cookie, flowCookie, origin   string
-	loginIP, loginUser, publicIP *Limiter
-	attempts                     captchaAttempts
+	cookie, flowCookie, logoutCookie, origin string
+	loginIP, loginUser, publicIP             *Limiter
+	attempts                                 captchaAttempts
 }
 
 func NewAuth(in AuthOptions) *Auth {
@@ -97,18 +100,19 @@ func NewAuth(in AuthOptions) *Auth {
 	if u != nil && u.Host != "" {
 		origin = u.Scheme + "://" + u.Host
 	}
-	cookie, flow := identitystore.OIDCCookieName, identitystore.OIDCFlowCookieName
+	cookie, flow, logoutCookie := identitystore.OIDCCookieName, identitystore.OIDCFlowCookieName, identitystore.OIDCLogoutStateCookieName
 	if in.ControlPlane {
-		cookie, flow = identitystore.ControlOIDCCookieName, identitystore.ControlOIDCFlowCookieName
+		cookie, flow, logoutCookie = identitystore.ControlOIDCCookieName, identitystore.ControlOIDCFlowCookieName, identitystore.ControlOIDCLogoutStateCookieName
 	}
 	if in.Secure {
 		cookie = identitystore.SecureCookiePrefix + cookie
 		flow = identitystore.SecureCookiePrefix + flow
+		logoutCookie = identitystore.SecureCookiePrefix + logoutCookie
 	}
 	if in.Log == nil {
 		in.Log = zap.NewNop()
 	}
-	return &Auth{in, cookie, flow, origin, NewLimiter(6*time.Second, 10), NewLimiter(12*time.Second, 5), NewLimiter(2*time.Second, 20), captchaAttempts{}}
+	return &Auth{AuthOptions: in, cookie: cookie, flowCookie: flow, logoutCookie: logoutCookie, origin: origin, loginIP: NewLimiter(6*time.Second, 10), loginUser: NewLimiter(12*time.Second, 5), publicIP: NewLimiter(2*time.Second, 20), attempts: captchaAttempts{}}
 }
 func (a *Auth) setCookie(c *gin.Context, name, value string, expiry time.Time) {
 	max := int(time.Until(expiry).Seconds())
@@ -333,6 +337,101 @@ func (a *Auth) Register(root *gin.RouterGroup) {
 		a.clear(c, a.cookie)
 		a.clear(c, a.flowCookie)
 		respond(c, nil, nil)
+	})
+	root.POST("/starter/auth/logout/unified", func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		if !a.originOK(c) {
+			respond(c, nil, access.ErrForbidden)
+			return
+		}
+		if c.Request.URL.RawQuery != "" {
+			respond(c, nil, access.ErrInvalid)
+			return
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 1))
+		if err != nil || len(body) != 0 {
+			respond(c, nil, access.ErrInvalid)
+			return
+		}
+		if a.foreignProfileCookie(c.Request) {
+			a.clearForeignProfile(c)
+			respond(c, nil, identity.ErrUnauthenticated)
+			return
+		}
+		raw, present := a.cookieValue(c, a.cookie)
+		if !present {
+			respond(c, nil, identity.ErrUnauthenticated)
+			return
+		}
+		target, e := a.External.BeginUnifiedLogout(c.Request.Context(), raw)
+		if e != nil {
+			if errors.Is(e, identity.ErrUnauthenticated) || errors.Is(e, oidcclient.ErrUnauthenticated) {
+				a.clear(c, a.cookie)
+				a.clear(c, a.flowCookie)
+			}
+			respond(c, nil, e)
+			return
+		}
+		a.setCookie(c, a.logoutCookie, target.State, target.ExpiresAt)
+		respond(c, gin.H{"redirectUrl": target.RedirectURL, "issuedAt": target.IssuedAt, "expiresAt": target.ExpiresAt}, nil)
+	})
+	root.GET("/starter/auth/logout/callback", func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		failed := func() {
+			a.clear(c, a.logoutCookie)
+			c.Redirect(http.StatusFound, a.origin+"/#/login?logout=failed")
+		}
+		if len(c.Request.URL.RawQuery) > 512 {
+			failed()
+			return
+		}
+		query, err := url.ParseQuery(c.Request.URL.RawQuery)
+		if err != nil || len(query) != 1 || len(query["state"]) != 1 {
+			failed()
+			return
+		}
+		state := query["state"][0]
+		if len(state) < 16 || len(state) > 64 {
+			failed()
+			return
+		}
+		stateCookieCount := 0
+		sessionCookieCount := 0
+		stateCookie, sessionCookie := "", ""
+		for _, cookie := range c.Request.Cookies() {
+			switch cookie.Name {
+			case a.logoutCookie:
+				stateCookieCount++
+				stateCookie = cookie.Value
+			case a.cookie:
+				sessionCookieCount++
+				sessionCookie = cookie.Value
+			}
+		}
+		if stateCookieCount != 1 || len(stateCookie) < 16 || len(stateCookie) > 64 || sessionCookieCount > 1 || len(sessionCookie) > 512 {
+			failed()
+			return
+		}
+		if sessionCookieCount == 1 && sessionCookie == "" {
+			failed()
+			return
+		}
+		a.clear(c, a.logoutCookie)
+		e := a.External.CompleteUnifiedLogout(c.Request.Context(), sessionCookie, state, stateCookie)
+		if e == nil {
+			a.clear(c, a.cookie)
+			a.clear(c, a.flowCookie)
+			c.Redirect(http.StatusFound, a.origin+"/#/login?loggedOut=1")
+			return
+		}
+		// Only a server-validated session-absent cleanup clears a stale local
+		// session cookie; mismatch/consumed/invalid callbacks never touch a
+		// current or newly created session cookie.
+		if errors.Is(e, oidcauth.ErrLogoutSessionAbsent) {
+			a.clear(c, a.cookie)
+			a.clear(c, a.flowCookie)
+		}
+		c.Redirect(http.StatusFound, a.origin+"/#/login?logout=failed")
 	})
 	password := root.Group("/starter/auth")
 	password.Use(a.Authentication(true))

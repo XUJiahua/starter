@@ -11,6 +11,7 @@ import (
 type ResetReport struct {
 	Sessions       int64  `json:"revokedSessions"`
 	Flows          int64  `json:"revokedFlows"`
+	LogoutStates   int64  `json:"revokedLogoutStates"`
 	ProviderChecks int64  `json:"revokedProviderChecks"`
 	AuditID        string `json:"auditId"`
 }
@@ -25,7 +26,7 @@ func ResetSessions(ctx context.Context, db *gorm.DB, ackStopped bool) (ResetRepo
 	var result ResetReport
 	e := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if tx.Dialector.Name() == "postgres" {
-			if e := tx.Exec("LOCK TABLE starter_sessions, starter_oidc_flows, starter_oidc_provider_checks IN ACCESS EXCLUSIVE MODE").Error; e != nil {
+			if e := tx.Exec("LOCK TABLE starter_sessions, starter_oidc_flows, starter_oidc_logout_states, starter_oidc_provider_checks IN ACCESS EXCLUSIVE MODE").Error; e != nil {
 				return e
 			}
 		}
@@ -35,6 +36,10 @@ func ResetSessions(ctx context.Context, db *gorm.DB, ackStopped bool) (ResetRepo
 		if flows.Error != nil {
 			return flows.Error
 		}
+		logoutStates := tx.Where("1=1").Delete(&LogoutState{})
+		if logoutStates.Error != nil {
+			return logoutStates.Error
+		}
 		sessions := tx.Where("1=1").Delete(&Session{})
 		if sessions.Error != nil {
 			return sessions.Error
@@ -43,7 +48,7 @@ func ResetSessions(ctx context.Context, db *gorm.DB, ackStopped bool) (ResetRepo
 		if checks.Error != nil {
 			return checks.Error
 		}
-		result = ResetReport{Sessions: sessions.RowsAffected, Flows: flows.RowsAffected, ProviderChecks: checks.RowsAffected, AuditID: uuid.NewString()}
+		result = ResetReport{Sessions: sessions.RowsAffected, Flows: flows.RowsAffected, LogoutStates: logoutStates.RowsAffected, ProviderChecks: checks.RowsAffected, AuditID: uuid.NewString()}
 		return tx.Create(&audit.Event{ID: result.AuditID, Actor: "operator:starterctl", Action: "identity.sessions.reset", ResourceID: "deployment-sessions", CreatedAt: time.Now().UTC()}).Error
 	})
 	if e != nil {
