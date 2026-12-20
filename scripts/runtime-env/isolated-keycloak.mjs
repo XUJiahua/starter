@@ -21,7 +21,7 @@ export async function isolatedKeycloak(resources,network,operator){
  const {Secret}=JSON.parse(await fs.readFile(join(operator,'idp')))
  const origin='https://control.example.test'
  const [client]=JSON.parse(await fs.readFile(join(fixtureImageSource,'server/internal/starter/e2e/keycloak/clients.json')))
- Object.assign(client,{clientId:'isolation-control',secret:Secret,implicitFlowEnabled:false,serviceAccountsEnabled:false,webOrigins:[origin],redirectUris:[origin+'/api/starter/auth/oidc/ab912d33-5c4a-4e49-a481-aea57085820b/callback']})
+ Object.assign(client,{clientId:'isolation-control',secret:Secret,implicitFlowEnabled:false,serviceAccountsEnabled:false,webOrigins:[origin],redirectUris:[origin+'/api/starter/auth/oidc/ab912d33-5c4a-4e49-a481-aea57085820b/callback'],attributes:{...(client.attributes||{}),'post.logout.redirect.uris':origin+'/api/starter/auth/logout/callback'}})
  client.protocolMappers[0].config['included.client.audience']=client.clientId
  await write(join(dir,'business-realm.json'),{realm:'business',enabled:true,sslRequired:'all',loginTheme:'keycloak.v2',registrationAllowed:false,clients:[client]})
  const files=['server.key','server.crt','business-realm.json'],dest=['/fixture/server.key','/fixture/server.crt','/opt/keycloak/data/import/business-realm.json']

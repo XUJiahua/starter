@@ -2,6 +2,7 @@ package identityadmin
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
@@ -67,9 +68,10 @@ func (s *Service) AccountTenants(ctx context.Context, id string) ([]Membership, 
 
 // Presentation only: never return token material, hashes or encrypted tokens.
 type ExternalSessionView struct {
-	CheckMode        string    `json:"checkMode"`
-	RenewalAvailable bool      `json:"renewalAvailable"`
-	ExpiresAt        time.Time `json:"expiresAt"`
+	CheckMode              string    `json:"checkMode"`
+	RenewalAvailable       bool      `json:"renewalAvailable"`
+	UnifiedLogoutAvailable bool      `json:"unifiedLogoutAvailable"`
+	ExpiresAt              time.Time `json:"expiresAt"`
 }
 
 func (s *Service) Self(ctx context.Context) (SelfView, error) {
@@ -94,11 +96,23 @@ func (s *Service) Self(ctx context.Context) (SelfView, error) {
 	out.Authentication = identity.Authentication(ctx).Kind
 	if out.Authentication == "oidc" {
 		var row identitystore.Session
-		if e := s.db.WithContext(ctx).Select("oidc_check_mode, refresh_cipher, expires_at").Where("token_hash=? AND account_id=? AND kind='oidc'", identity.Authentication(ctx).SessionHash, id).Take(&row).Error; e != nil {
+		if e := s.db.WithContext(ctx).Select("oidc_check_mode, refresh_cipher, provider_id, expires_at").Where("token_hash=? AND account_id=? AND kind='oidc'", identity.Authentication(ctx).SessionHash, id).Take(&row).Error; e != nil {
 			return out, identity.ErrUnauthenticated
 		}
 		if row.OIDCCheckMode != nil {
-			out.ExternalSession = &ExternalSessionView{CheckMode: *row.OIDCCheckMode, RenewalAvailable: row.RefreshCipher != nil && *row.RefreshCipher != "", ExpiresAt: row.ExpiresAt}
+			unified := false
+			if row.ProviderID != nil {
+				var provider identitystore.Provider
+				if e := s.db.WithContext(ctx).Select("discovery_json").Where("id=? AND enabled=TRUE", *row.ProviderID).Take(&provider).Error; e == nil {
+					var discovery struct {
+						EndSessionEndpoint string `json:"end_session_endpoint"`
+					}
+					if json.Unmarshal([]byte(provider.DiscoveryJSON), &discovery) == nil && discovery.EndSessionEndpoint != "" {
+						unified = true
+					}
+				}
+			}
+			out.ExternalSession = &ExternalSessionView{CheckMode: *row.OIDCCheckMode, RenewalAvailable: row.RefreshCipher != nil && *row.RefreshCipher != "", UnifiedLogoutAvailable: unified, ExpiresAt: row.ExpiresAt}
 		}
 	}
 	var credentials []identitystore.PasswordCredential

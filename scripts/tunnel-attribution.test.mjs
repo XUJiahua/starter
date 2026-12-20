@@ -577,3 +577,116 @@ test('gateway projection refuses excess input and output without reporting a par
  await write(Array.from({length:33},()=>({...event,request_id:uuid()})))
  assert.deepEqual(await project(),{status:'unavailable',reason:'limit'})
 })
+
+test('unified logout observer projects fixed fields and never publishes raw state or URL canaries',async t=>{
+ const {createLogoutObserver}=await import('./runtime-env/tunnel-unified-logout.mjs')
+ const root=await fs.mkdtemp(join(tmpdir(),'starter-unified-logout-canary-'));t.after(()=>fs.rm(root,{recursive:true,force:true}))
+ const origins={control:'https://control.canary.test:8443',a:'https://a.canary.test:8443',b:'https://b.canary.test:8443',idp:'https://idp.canary.test:8443'}
+ const issuer=origins.idp+'/realms/canary'
+ const canaryState='CANARY_RAW_STATE_ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+ const canaryNonce='CANARY_NONCE_PRIVATE_VALUE_123456789'
+ assert.equal(canaryState.length,43,'synthetic canary state length')
+ const context=new EventEmitter()
+ const observer=createLogoutObserver(context,issuer,origins)
+ const request=({method='GET',url,postData,isNavigationRequest=true})=>({method:()=>method,url:()=>url,postData:()=>postData,isNavigationRequest:()=>isNavigationRequest})
+ context.emit('request',request({method:'POST',url:issuer+'/login-actions/authenticate?execution=1',postData:'password=synthetic-password'}))
+ context.emit('request',request({url:issuer+'/protocol/openid-connect/logout?client_id=starter-tunnel-a&post_logout_redirect_uri='+encodeURIComponent(origins.a+'/api/starter/auth/logout/callback')+'&state='+canaryState+'&nonce='+canaryNonce}))
+ context.emit('request',request({url:origins.a+'/api/starter/auth/logout/callback?state='+canaryState}))
+ context.emit('request',request({url:origins.a+'/api/starter/auth/logout/callback?state='+canaryState+'&nonce='+canaryNonce}))
+ const summary=observer.summary()
+ observer.close()
+ assert.equal(summary.passwordPosts,1)
+ assert.equal(summary.logoutNavigations.length,1)
+ assert.equal(summary.logoutNavigations[0].origin,'idp')
+ assert.equal(summary.logoutNavigations[0].path,'protocol/openid-connect/logout')
+ assert.equal(summary.logoutNavigations[0].hasClientId,true)
+ assert.equal(summary.logoutNavigations[0].hasState,true)
+ assert.equal(summary.logoutNavigations[0].stateLength,43)
+ assert.equal(summary.logoutNavigations[0].hasIdTokenHint,false)
+ assert.equal(summary.logoutNavigations[0].postLogoutRedirectUriMatches,true)
+ assert.equal(summary.logoutNavigations[0].unknownParamCount,1)
+ assert.equal(summary.callbacks.length,2)
+ for(const callback of summary.callbacks){
+  assert.equal(callback.origin,'a');assert.equal(callback.path,'logout-callback');assert.equal(callback.hasState,true);assert.equal(callback.stateLength,43);assert.equal(callback.queryKeys.length,1);assert.equal(callback.queryKeys[0],'state')
+ }
+ assert.equal(summary.callbacks[0].unknownQueryCount,0);assert.equal(summary.callbacks[1].unknownQueryCount,1)
+ const serialized=JSON.stringify(summary)
+ assert.equal(serialized.includes(canaryState),false);assert.equal(serialized.includes(canaryNonce),false);assert.equal(serialized.includes('synthetic-password'),false)
+ const successError='unified logout failed '+JSON.stringify(summary.callbacks)
+ assert.equal(successError.includes(canaryState),false);assert.equal(successError.includes(canaryNonce),false)
+ const safe=finiteBrowserError(Error('page.waitForURL: https://edge-a.tunnel.test:8443/#/login?state='+canaryState+'&nonce='+canaryNonce))
+ assert.doesNotMatch(JSON.stringify(safe),new RegExp(canaryState+'|'+canaryNonce))
+ for(const fault of ['success','failure']){
+  const evidence=join(root,fault);await fs.mkdir(evidence,{mode:0o700})
+  const h=Object.assign(new TunnelBrowser(),{evidence,caseKey:'unified-logout',c:{authentication:'oidc'},d:{tunnel:{containers:[]},source:{commit:'05a80f9a',sourceHash:'canaryhash',dirty:false},build:{buildId:'canary',artifactSHA256:'canary'},instanceId:'canary',dataset:{datasetId:'canary'}},steps:[{step:'synthetic canary',passed:true,log:summary}],events:[],attribution:[],coldObservations:[],privateFailures:[]})
+  h.close=async()=>{}
+  if(fault==='success')await h.runReportedCase(async()=>{})
+  else await assert.rejects(h.runReportedCase(async()=>{throw new Error('unified logout returned failure; callbacks='+JSON.stringify(summary.callbacks))}),/unified logout returned failure/)
+  for(const name of ['tunnel-browser.json','tunnel-browser-private-errors.json']){
+   const raw=await fs.readFile(join(evidence,name),'utf8')
+   assert.equal(raw.includes(canaryState),false,name);assert.equal(raw.includes(canaryNonce),false,name);assert.equal(raw.includes('synthetic-password'),false,name)
+   assert.equal(raw.includes('state='+canaryState),false,name)
+  }
+  const ordinary=JSON.parse(await fs.readFile(join(evidence,'tunnel-browser.json'),'utf8'))
+  assert.equal(ordinary.status,fault==='success'?'passed':'failed')
+  assert.equal(JSON.stringify(ordinary.steps).includes(canaryState),false)
+ }
+ const {operatorRPRequest}=await import('./runtime-env/tunnel-rp-operator.mjs')
+ const rejected=await operatorRPRequest({d:{tunnel:{containers:[],networks:[]}}},{key:'b',path:'/api/starter/me',cookie:'__Host-starter_oidc='+canaryState,origins})
+ assert.equal(rejected.reachedRp,false);assert.equal(JSON.stringify(rejected).includes(canaryState),false)
+ const unreviewed=await operatorRPRequest({d:{tunnel:{containers:[],networks:[]}}},{key:'b',path:'/other',cookie:'__Host-starter_oidc='+canaryState,origins})
+ assert.equal(unreviewed.reachedRp,false)
+ assert.equal(JSON.stringify(unreviewed).includes(canaryState),false)
+})
+
+test('actual three-RP residual acceptance gate rejects negative observations and accepts only owned RP observed 200/401',async()=>{
+ const {assertResidualComplete,remainingMs}=await import('./runtime-env/tunnel-unified-logout.mjs')
+ const base=()=>({
+  residualUnobserved:false,
+  aGateway:{requestPath:'control-gateway',reachedRp:false,gatewayRejected:true,status:401,remainingMs:null,error:'gateway-rejected'},
+  bGateway:{requestPath:'control-gateway',reachedRp:false,gatewayRejected:true,status:401,remainingMs:null,error:'gateway-rejected'},
+  bDirect:{requestPath:'owned-rp-direct-tls-ca-sni-host',reachedRp:true,ownedTlsPeer:true,status:200,remainingMs:1234,error:null},
+  control:{requestPath:'console-rp-direct',reachedRp:true,status:401,remainingMs:null,error:'rp-unauthenticated'}
+ })
+ assert.doesNotThrow(()=>assertResidualComplete(base()))
+ const authBase=base();authBase.bDirect={requestPath:'owned-rp-direct-tls-ca-sni-host',reachedRp:true,ownedTlsPeer:true,status:401,remainingMs:null,error:'rp-unauthenticated'}
+ assert.doesNotThrow(()=>assertResidualComplete(authBase))
+ const control200=base();control200.control={requestPath:'console-rp-direct',reachedRp:true,status:200,remainingMs:345,error:null}
+ assert.doesNotThrow(()=>assertResidualComplete(control200))
+ const negatives=[
+  ['unobserved',r=>{r.residualUnobserved=true}],
+  ['transport',r=>{r.bDirect.reachedRp=false;r.bDirect.ownedTlsPeer=false;r.bDirect.status=null;r.bDirect.remainingMs=null;r.bDirect.error='rp_transport_or_tls_failed'}],
+  ['no-cookie',r=>{Object.assign(r.bDirect,{reachedRp:false,ownedTlsPeer:false,status:null,remainingMs:null,error:'rp-cookie-absent'})}],
+  ['unexpected-status',r=>{r.bDirect.status=500;r.bDirect.remainingMs=null;r.bDirect.error='rp-unexpected-status'}],
+  ['missing-expiry',r=>{r.bDirect.remainingMs=null}],
+  ['nan-expiry',r=>{r.bDirect.remainingMs=NaN}],
+  ['negative-expiry',r=>{r.bDirect.remainingMs=-1}],
+  ['infinite-expiry',r=>{r.bDirect.remainingMs=Infinity}],
+  ['401-not-owned-tls',r=>{r.bDirect={requestPath:'owned-rp-direct-tls-ca-sni-host',reachedRp:true,ownedTlsPeer:false,status:401,remainingMs:null,error:'rp-unauthenticated'}}],
+  ['401-wrong-error',r=>{r.bDirect={requestPath:'owned-rp-direct-tls-ca-sni-host',reachedRp:true,ownedTlsPeer:true,status:401,remainingMs:5,error:'rp-unauthenticated'}}],
+  ['control-unobserved',r=>{r.control.reachedRp=false}],
+  ['control-unexpected',r=>{r.control.status=503;r.control.remainingMs=null}],
+  ['control200-null-expiry',r=>{r.control={requestPath:'console-rp-direct',reachedRp:true,status:200,remainingMs:null,error:null}}],
+  ['gateway-200-marked-rejected',r=>{r.bGateway.status=200;r.bGateway.gatewayRejected=true;r.bGateway.reachedRp=false}]
+ ]
+ for(const [name,mutate] of negatives){
+  const r=base();mutate(r)
+  assert.throws(()=>assertResidualComplete(r),undefined,name)
+ }
+ assert.equal(remainingMs({body:{data:{externalSession:{expiresAt:'not-a-date'}}}}),null)
+ assert.equal(remainingMs({body:{data:{externalSession:{expiresAt:null}}}}),null)
+ assert.equal(remainingMs({body:{data:{externalSession:{expiresAt:new Date(Date.now()+5000).toISOString()}}}})>=0,true)
+})
+
+test('actual unifiedLogoutThreeRP entry creates and closes observer and preserves login sentinel error',async()=>{
+ const {unifiedLogoutThreeRP}=await import('./runtime-env/tunnel-unified-logout.mjs')
+ const context=new EventEmitter()
+ const origins={idp:'https://idp.example.test',control:'https://control.example.test',a:'https://a.example.test',b:'https://b.example.test'}
+ const sentinel=Error('synthetic login sentinel')
+ let loginCalls=0,attached=0
+ const h={context,c:{issuer:'https://idp.example.test/realms/business',origins},async login(){loginCalls++;attached=context.listenerCount('request');assert.equal(attached,1,'observer attached before login');throw sentinel}}
+ await assert.rejects(()=>unifiedLogoutThreeRP(h),error=>{assert.equal(error,sentinel,'original login error preserved');return true})
+ assert.equal(loginCalls,1)
+ assert.equal(attached,1)
+ assert.equal(context.listenerCount('request'),0,'observer listener closed in finally')
+})

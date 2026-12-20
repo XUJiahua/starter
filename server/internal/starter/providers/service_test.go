@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http/httptest"
 	"strings"
@@ -148,4 +149,30 @@ func setupService(t *testing.T, f fixture, mode string) *Service {
 	s, err := New(identityadmin.New(f.db, access.CoreCatalog(), mode, false), f.s.vault, oidchttp.Policy{Development: true})
 	must(t, err)
 	return s
+}
+
+func TestDiscoveryPersistsOptionalEndSessionEndpoint(t *testing.T) {
+	f := setup(t, "mixed")
+	p := f.saved(t)
+	var metadata oidcclient.Metadata
+	must(t, json.Unmarshal([]byte(p.DiscoveryJSON), &metadata))
+	if metadata.EndSessionEndpoint == "" {
+		t.Fatal("supported fixture did not persist end_session_endpoint")
+	}
+	server := httptest.NewUnstartedServer(nil)
+	users := oidcfixture.NewUsers(oidcfixture.User{ID: "no-end", Username: "external", Password: "fixture-password-123!", FirstName: "No", LastName: "End", Email: "no@end.test", EmailVerified: true})
+	op, err := oidcfixture.NewWithOptions("http://"+server.Listener.Addr().String(), "no-end-client", "no-end-secret", "http://127.0.0.1:1/cb", users, false, true)
+	must(t, err)
+	server.Config.Handler = op.Handler
+	server.Start()
+	t.Cleanup(server.Close)
+	check, err := f.s.Test(f.ctx, TestInput{Connection: oidcclient.Connection{Issuer: server.URL, ClientID: "no-end-client", ClientSecret: "no-end-secret"}})
+	must(t, err)
+	saved, err := f.s.Save(f.ctx, check.ProviderID, SaveInput{CheckID: check.CheckID, Name: "无统一退出", Reason: "fixture"}, true)
+	must(t, err)
+	metadata = oidcclient.Metadata{}
+	must(t, json.Unmarshal([]byte(saved.DiscoveryJSON), &metadata))
+	if metadata.EndSessionEndpoint != "" {
+		t.Fatal("unsupported provider unexpectedly persisted end_session_endpoint")
+	}
 }

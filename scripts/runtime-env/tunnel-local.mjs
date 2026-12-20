@@ -20,6 +20,9 @@ export async function humanRequest(page,path,method='GET',body){
   const token=localStorage.getItem('token'),headers=token?{'x-token':token}:{}
   if(body!==undefined)headers['Content-Type']='application/json'
   const response=await fetch(path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})})
-  return {status:response.status,body:await response.json()}
+  const text=await response.text()
+  let payload=null
+  try{payload=text?JSON.parse(text):null}catch{payload={text}}
+  return {status:response.status,body:payload}
  },{path,method,body})
 }

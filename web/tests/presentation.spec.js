@@ -6,8 +6,9 @@ const me = { account: { id: '11111111-1111-4111-8111-111111111111', displayName:
 const effective = (tenantId, actions) => ({ kind: 'tenant', tenantId, displayName: tenantId, permissions: {}, actions })
 const dataActions = Object.fromEntries(['projects', 'customers', 'attachments', 'workorders'].map((id) => [id, { read: 'own', create: 'own', update: 'own', delete: 'own' }]))
 const caps = { format: 'starter-capabilities/v4', fingerprint: 'fixture-effective-actions', spaces: [effective('alpha', { ...dataActions, members: { read: 'tenant', manage: 'tenant' } }), effective('beta', dataActions)], enabledModules: ['projects', 'customers', 'attachments', 'members', 'workorders'] }
-async function context(page) {
-  await page.route('**/api/starter/me', (route) => route.fulfill({ json: { code: 0, data: me } }))
+async function context(page, { unified = false } = {}) {
+  const mePayload = unified ? { ...me, externalSession: { unifiedLogoutAvailable: true } } : me
+  await page.route('**/api/starter/me', (route) => route.fulfill({ json: { code: 0, data: mePayload } }))
   await page.route('**/api/starter/capabilities', (route) => route.fulfill({ json: { code: 0, data: caps } }))
   await page.route('**/api/starter/tenants/**', (route) => route.fulfill({ json: { code: 0, data: [], meta: { limit: 20, offset: 0, hasMore: false } } }))
 }
@@ -36,7 +37,7 @@ test('tabs mark only the committed full tenant location as current', async ({ pa
 
 for (const fallback of [false, true]) test(`011 account disclosure preserves keyboard, focus and dismissal${fallback ? ' without native popover' : ''}`, async ({ page }) => {
   if (fallback) await page.addInitScript(() => { delete HTMLElement.prototype.popover })
-  await context(page)
+  await context(page, { unified: true })
   await page.setViewportSize({ width: 320, height: 900 })
   await page.goto('/#/starter/projects?tenant=alpha')
   const trigger = page.getByRole('button', { name: '账号 Alice', exact: true })
@@ -60,8 +61,15 @@ for (const fallback of [false, true]) test(`011 account disclosure preserves key
   await page.keyboard.press('Tab')
   const logout = page.getByRole('button', { name: '退出登录', exact: true })
   await expect(logout).toBeFocused()
-  const shape = await logout.evaluate(node => { const r = node.getBoundingClientRect(); return { width: r.width, height: r.height, hit: node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) } })
-  expect(shape.width).toBeGreaterThanOrEqual(44); expect(shape.height).toBeGreaterThanOrEqual(44); expect(shape.hit).toBe(true)
+  const measure = button => button.evaluate(node => { const r = node.getBoundingClientRect(); const style = getComputedStyle(node); return { width: r.width, height: r.height, hit: node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)), whiteSpace: style.whiteSpace, overflow: node.scrollWidth - node.clientWidth } })
+  const shape = await measure(logout)
+  expect(shape.width).toBeGreaterThanOrEqual(44); expect(shape.height).toBeGreaterThanOrEqual(44); expect(shape.hit).toBe(true); expect(shape.whiteSpace).toBe('normal'); expect(shape.overflow).toBeLessThanOrEqual(1)
+  const unified = page.getByRole('button', { name: '统一退出（退出身份提供方）', exact: true })
+  await expect(unified).toBeVisible()
+  await page.keyboard.press('Tab'); await expect(unified).toBeFocused()
+  const unifiedShape = await measure(unified)
+  expect(unifiedShape.width).toBeGreaterThanOrEqual(44); expect(unifiedShape.height).toBeGreaterThanOrEqual(44); expect(unifiedShape.hit).toBe(true); expect(unifiedShape.whiteSpace).toBe('normal'); expect(unifiedShape.overflow).toBeLessThanOrEqual(1)
+  await page.keyboard.press('Shift+Tab'); await expect(logout).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(trigger).toBeFocused(); await expect(logout).toBeHidden()
   await page.keyboard.press('Space'); await expect(logout).toBeVisible()
