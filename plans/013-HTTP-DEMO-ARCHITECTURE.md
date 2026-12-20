@@ -109,3 +109,28 @@ Schema0：不增加/修改 SQL 表、索引、迁移或权限 key。仅增加明
   installer/fixture 仍持 `7b2140fb...99925`。现同步受审固定 digest 和精确 fixture
   副本，不改为动态接受；原两项 module-install 测试通过。原完整失败日志保留，
   集中修复后重新固定 HEAD 执行完整门禁，不挪用此前已过阶段。
+
+## 独立审查收敛（Standards / Spec）
+
+- Standards：固定 Unix DSN、socket/secret/角色隔离、发布复制和 exact cleanup 审查
+  无代码 finding；新增私有 curl 文档存在环境代理泄露路径 P1。现所有私有调用明确
+  `curl -q --noproxy '*'`（包括改密、provider 和 IdP 管理），真实 loopback proxy/
+  target canary 对照证明继承代理会收到合成 secret、显式 no-proxy 不会；Node 8/8。
+  独立复核确认 P1 关闭，未改 host proxy。
+- Spec：首次 A/B 配置早于隧道准入的运维顺序 P2 已关闭。文档先 control bootstrap/
+  Agent/target，再通过可执行的私有真实 HTTP API 完成 A/B 登录、改密、新登录、
+  provider test/save；随后登记精确回调并浏览器验收。明确 public gateway 过滤
+  x-token，不伪造目标 token 透传。Keycloak 查询精确 clientId、恰好一项后仅 PUT
+  返回的 client UUID，不向 collection PUT。独立复核确认 Spec finding 全关闭。
+- Keycloak arbitrary UID 实验：同一 pinned image、network none、cap-drop ALL/NNP，
+  `1001:1001` 的 build 权限失败，`1001:0` 通过。实现沿用原 fixture 的非 root
+  owner UID + 容器内 image GID0，明确 dev-file；其余 runtime 仍 owner UID/GID。
+  不授 capability、host root 或跨组件挂载。CI 必须重新验证最终 head。
+- `74294247` 完整本地 backend（真实 PG/race）通过，随后 e2e-dev-suites 在
+  fixture-prepare 零 case 阶段失败：本任务只预检了 423xx，漏将空 registry 默认
+  `[31601,31602]` 配置为预检 slots，碰到既有 listener。`registry.instances=[]`，
+  无 allocation/产品 case；未停既有 listener。失败日志保留，原专用 PG/volume 已
+  精确删除。最终使用新短 root、新 PG，在空 registry 的 manager lock 内先配置
+  bind-free slots，再固定 HEAD 完整运行，不能将旧阶段绿挪作最终结果。
+
+剩余运行时验收状态以本任务 PR 的 exact HEAD/实际 CI 和私有报告为准；此文档不预写通过。

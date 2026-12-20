@@ -19,6 +19,8 @@
   后端 HTTP 只接同机专用连接器；只信任隔离 ingress 网关的 `/32` 代理地址。
   生成的公网 ingress 仅允许本次业务 realm 与静态资源，拒绝 admin/master/其他路径。
   此 Demo 使用单节点 Keycloak 的持久 dev-file 存储，不作为生产 IdP 的数据库建议。
+  固定镜像需要 `task UID:0` 才支持 UID 非 1000 的启动构建；这是容器内 image group，
+  进程 UID 仍是非 root owner，capabilities 全丢弃且 no-new-privileges；其余进程使用 owner UID/GID。
 - 每端 PG 关闭 TCP listener，分别挂载自己的 `/run/starter/postgresql` Unix socket；
   socket 目录归本任务 OS owner，socket 权限 0770，仍执行 SCRAM 密码验证。
   app、owner、operator 是独立 DB 角色。app 不持 owner/operator 密码，也不挂载他端 socket。
@@ -102,15 +104,86 @@ Keycloak 初始化导入一个新业务 realm、三个独立 confidential client
 客户端初始 `redirectUris=[]`，post-logout URI 为空，故尚不能完成 RP 登录。
 这是有意的 fail-closed 状态，不用通配符猜测在线 provider 的 UUID。
 
-1. 通过未公开的本机管理入口办理新 realm 管理；公网 admin/master 仍固定拒绝。
-   使用私有 `credentials.json` 的 client ID/secret 与 realm。中控和 A/B 的平台管理员
-   各自在本端在线测试并保存相同 issuer、独立 client。公网 egress/DNS/TLS 不可达就停止；
-   不改用后门 HTTP issuer 或关闭 introspection。
-2. 从各端 provider 返回的确切 callback 地址，在 Keycloak 逐 client 登记单一 redirect URI、
+1. 先用中控本地首管理员完成改密、显式租户/角色授权，并按下一节注册 Agent、创建目标、
+   映射 entry、探测准入。此时不要求 A/B 已有 OIDC provider，不依赖外部人员先登录。
+2. 为 control/A/B 配置同一个 issuer 和独立 client：控制台可用正常平台页面；
+   **A/B 的首次管理使用下述本机私有 HTTP API 路径**，不要求先经公网进入 A/B。
+   隧道网关会过滤 x-token，不能把目标的本地 token 当作公共网关管理凭据。
+   所有配置仍调用真实登录/改密/平台 provider test+save，绝不直接写 provider 表。
+   公网 egress/DNS/TLS 不可达就停止；不改用 HTTP issuer 或关闭 introspection。
+3. 从各端 provider 返回的确切 callback 地址，在 Keycloak 逐 client 登记单一 redirect URI、
    单一 Web Origin，以及 `<origin>/api/starter/auth/logout/callback` 的精确 post-logout URI。
    保留 S256、audience/introspection mapper，禁用 implicit/direct grants/service accounts。
-3. 真实浏览器登录 control/A/B，办理各端独立成员和角色；例如 A 可写、B 只读。
+4. 只有 Agent/目标已准入、provider/client 精确回调已登记后，才做真实浏览器 control/A/B
+   登录。办理各端独立成员和角色；例如 A 可写、B 只读。
    外部人员不会因为 realm role 或同邮箱而继承本地业务权限。
+
+### A/B 的首次私有管理路径
+
+该路径仅供本机 owner 操作，不增加公开路由、长期转发器或目标 host port。
+在新输出目录用 `docker compose -f compose.json ps --all --quiet app-a` 得到本次精确 ID；
+用 `docker inspect` 私下核对 project/source/build/component labels、release 与本端 socket
+mount，再从该容器的 `NetworkSettings.Networks` 读取本端私有 IP。不能自行选择未知 IP。
+下例的 `<owned-A-IP>`、Host 与 Origin 必须来自这次核对和 owner.origins.a。
+
+先在 0700 私有工作目录准备 0600 JSON：login 是本端初始 `{username,password}`；
+change-password 是 `{currentPassword,newPassword}`，新密码不得与旧密码相同。
+所有 curl 响应重定向到新 0600 文件，不把口令/token 放在 argv、history 或控制台。
+**每次私有请求用 `curl -q` 禁用默认 .curlrc，再显式使用 `--noproxy '*'`**，避免环境 HTTP_PROXY/ALL_PROXY 将口令、
+client secret 或 x-token 发到代理；此要求也适用于下面的 IdP 管理请求：
+
+```bash
+umask 077
+curl -q --noproxy '*' --silent --show-error --fail-with-body \
+  -H 'Host: app-a.example.com' -H 'Origin: https://app-a.example.com' \
+  -H 'Content-Type: application/json' --data-binary @/private/a-login.json \
+  http://<owned-A-IP>:8080/api/base/login > /private/a-first-login-response.json
+```
+
+从该成功响应的 `data.token` 写入私有 `/private/a-first-session.curl`：
+`header = "x-token: <真实 token>"`。用 `curl --config` 读取它，而不通过命令行传 token。
+带同样 Host/Origin/Content-Type，POST `/api/starter/auth/change-password` 和改密 JSON。
+改密会撤销旧会话；使用新密码重新 POST `/api/base/login`，从新的成功响应建立
+`/private/a-session.curl`，之后操作只使用新会话。
+
+provider-test JSON 为：
+`{issuer,clientId,clientSecret,scopes:["openid","profile","email"]}`，前三项从本次
+私有 credentials/owner/realm 读取。依次执行真实平台 API：
+
+```bash
+curl -q --noproxy '*' --silent --show-error --fail-with-body --config /private/a-session.curl \
+  -H 'Host: app-a.example.com' -H 'Origin: https://app-a.example.com' \
+  -H 'Content-Type: application/json' --data-binary @/private/a-provider-test.json \
+  http://<owned-A-IP>:8080/api/starter/platform/providers/test > /private/a-provider-test-response.json
+curl -q --noproxy '*' --silent --show-error --fail-with-body --config /private/a-session.curl \
+  -H 'Host: app-a.example.com' -H 'Origin: https://app-a.example.com' \
+  -H 'Content-Type: application/json' --data-binary @/private/a-provider-save.json \
+  http://<owned-A-IP>:8080/api/starter/platform/providers > /private/a-provider-save-response.json
+```
+
+save JSON 的 `id`/`checkId` 必须分别来自刚才成功 test 响应的 `data.providerId`/
+`data.checkId`，并设置 `name`、`allowJit:true`、`displayNameClaim:"name"`、
+`emailClaim:"email"`、`emailVerifiedClaim:"email_verified"`、明确 `reason`。
+新建的 `expectedVersion` 为 0；测试回执仅 5 分钟有效，失败/过期不自动重放。
+读成功 save 响应中的 provider ID，精确 callback 为
+`<owner.origins.a>/api/starter/auth/oidc/<provider-ID>/callback`。
+B 重复同一流程，使用 B 自己的 IP、Host、账号、client、请求/响应与 session 文件，
+不复用 A 的凭据。后续本地管理员权限操作也走该明确私有 API，或先给经过真实 OIDC
+登录的账号显式办理平台/租户授权后，使用其正常页面；不按邮箱合并账号。
+
+Keycloak 的管理也仅走本机 loopback API（`curl -q` 后显式 `--noproxy '*'`）或明确禁用代理的
+官方 kcadm。固定公网 hostname 下不能假设
+`http://127.0.0.1:<idp-port>/admin` 的浏览器跳转能绕过公网 admin 拒绝。
+例如 owner 可在私有 form 文件中提供 `grant_type=password&client_id=admin-cli` 与本次
+bootstrap 管理员账号/口令（URL 编码），向本机
+`/realms/master/protocol/openid-connect/token` 获取真实管理 token；HTTP Host 为本次 IdP
+公开 host，并由本机受信来源携带 `X-Forwarded-Proto: https`。
+token 保存到 0600 curl config 的 Authorization header。先 GET
+`/admin/realms/<本次 realm>/clients?clientId=<本次精确 clientId>`，必须恰好一项且
+clientId/realm 与私有输入一致，保存其真实 Keycloak client UUID。保留返回的 client
+字段，只向 `/admin/realms/<本次 realm>/clients/<该 UUID>` PUT 精确
+redirectUris、webOrigins、`post.logout.redirect.uris`。不改 master/default、不放开公网
+admin/其他 realm，也不把管理 password grant 打开到三个业务 client。
 
 Keycloak 代理模型参考[官方边缘 TLS 终止](https://www.keycloak.org/server/hostname#using-edge-tls-termination)。
 Realm、SDK、Cookie 和统一退出边界仍见[OIDC](oidc.md)。

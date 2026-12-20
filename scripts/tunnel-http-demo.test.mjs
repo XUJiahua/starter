@@ -4,7 +4,8 @@ import * as fs from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
-import {execFileSync} from 'node:child_process'
+import {execFileSync,spawn} from 'node:child_process'
+import {createServer} from 'node:http'
 import {demoFormat,demoSocket,validateDemoConfig,parseDemoConfig,compileDemo,prepareDemo,demoDSN} from './runtime-env/tunnel-http-demo.mjs'
 
 const hash=b=>createHash('sha256').update(b).digest('hex')
@@ -33,6 +34,24 @@ test('JSON rejects duplicated escaped/nested fields and oversized input',()=>{
  const raw=JSON.stringify(configuration())
  assert.deepEqual(parseDemoConfig(raw),configuration())
  for(const r of [raw.replace('"format":','"format":"other","format":'),raw.replace('"control":','"contr\\u006fl":"https://bad.example","control":'),raw.replace('"ports":','"ports":{},"ports":'),raw+'{}',raw.slice(0,-1),JSON.stringify({oversized:'x'.repeat(65536)})])assert.throws(()=>parseDemoConfig(r))
+})
+
+test('private operator curl recipe keeps credential canaries off environment proxies',async t=>{
+ let proxyCalls=0,targetCalls=0
+ const target=createServer((req,res)=>{targetCalls++;req.resume();req.on('end',()=>res.end('target'))})
+ const proxy=createServer((req,res)=>{proxyCalls++;req.resume();req.on('end',()=>res.end('proxy'))})
+ await Promise.all([target,proxy].map(s=>new Promise(r=>s.listen(0,'127.0.0.1',r))))
+ t.after(()=>Promise.all([target,proxy].map(s=>new Promise(r=>s.close(r)))))
+ const proxyURL='http://127.0.0.1:'+proxy.address().port,url='http://127.0.0.1:'+target.address().port
+ const execute=noProxy=>new Promise((yes,no)=>{
+  const child=spawn('curl',['-q','--noproxy',noProxy,'--silent','--show-error','--fail-with-body','--data-binary','@-',url],{env:{...process.env,http_proxy:proxyURL,HTTP_PROXY:proxyURL,ALL_PROXY:proxyURL,all_proxy:proxyURL,NO_PROXY:'',no_proxy:''},stdio:['pipe','pipe','pipe']})
+  child.on('error',no);child.stdout.resume();child.stderr.resume();child.on('close',code=>code===0?yes():no(new Error('local curl consumer failed')))
+  child.stdin.end('SYNTHETIC_OPERATOR_SECRET_CANARY')
+ })
+ await execute('');assert.equal(proxyCalls,1);assert.equal(targetCalls,0)
+ await execute('*');assert.equal(proxyCalls,1);assert.equal(targetCalls,1)
+ const guide=await fs.readFile('docs/starter/tunnel-http-demo.md','utf8')
+ for(const line of guide.split('\n').filter(s=>s.startsWith('curl ')))assert(line.startsWith("curl -q --noproxy '*'"))
 })
 
 test('runtime transports are local sockets, system-root WSS and exact HTTP target ACLs',()=>{
@@ -72,6 +91,9 @@ test('runtime transports are local sockets, system-root WSS and exact HTTP targe
 test('Keycloak uses exact public issuer and isolated gateway trust; ingress exposes only realm/resources',()=>{
  const {compose,files}=getPlan(),idp=compose.services.idp,realm=JSON.parse(files['keycloak-import/realm.json']),cf=JSON.parse(files['cloudflared.json'])
  assert(idp.command.includes('--hostname='+configuration().origins.idp))
+ assert.equal(idp.user,'1000:0');assert.deepEqual(idp.cap_drop,['ALL']);assert(idp.security_opt.includes('no-new-privileges:true'))
+ const otherUID=compileDemo(configuration(),{...options,uid:1001,gid:1001}).compose.services
+ assert.equal(otherUID.idp.user,'1001:0');assert.equal(otherUID['app-control'].user,'1001:1001')
  assert(idp.command.includes('--proxy-trusted-addresses=10.245.248.1/32'))
  assert.equal(compose.networks['idp-ingress'].internal,false)
  assert.equal(idp.ports[0].host_ip,'127.0.0.1')
