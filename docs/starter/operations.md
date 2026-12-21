@@ -70,6 +70,28 @@ code/PKCE flow、2次密码提交、0次OTP、0个静态资源失败；A写200/B
 均有实测；本轮会话/浏览器/等待器清理成功，原配置与运行实例未变。既有显式代理是
 本次验证前提，不声称无代理直连已修复；源/制品和完整范围见[当前验收台账](tunnel.md#当前验收台账2026-12-21)。
 
+### 共享入口本地核心交付（PR #78）
+
+[PR #78](https://github.com/XUJiahua/starter/pull/78) 已合入 main `41bc41e1...`，
+tree 与验收源 `0a6a7d25...` 相同；[full CI](https://github.com/XUJiahua/starter/actions/runs/50741145718)
+30 job success、docs skipped、starter-gate success。本地完整17阶段、真实PG、60个开发用例、
+正式共享发布旅程与交付恢复专项通过。CI发布 tunnel11/shared1/OIDC12、原生初装1+升级1
+实际通过，精确 Source/Build 与未覆盖项见[共享入口交付边界](tunnel.md#p4-已交付本地核心与取消登录边界)。
+
+此能力默认关闭，仅供 operator 明确批准的同构建合作 Go 示例。先按同源 catalog 离线追加
+`0024_tunnel_shared.sql` 并核对原 runtime/tunnel 最小 grants；历史0001–0023字节不变。
+每页独立证明与私有 jar 不恢复；它不提供同源恶意脚本隔离或共享 Keycloak/同入口 SSO。
+
+登录页点击“取消登录”即禁用精确本页的新请求和迟到回调；精确会话删除与审计同事务成功
+后才确认。满载或数据库失败保留禁用状态并明确提示未确认，可由用户原生按钮重试，
+不自动重放；直接关闭标签页按原短期限失效，不保证浏览器发出关闭通知。既有流按原租约
+收尾，已提交业务写入不回滚。该规则不等于主动注销 IdP/目标会话。
+
+本轮临时PG、容器、网络、卷与秘密环境文件已精确清理，报告保留。当前人工 Demo 仍是
+source385/build71 的9容器新HTTP架构与原专用connector，本次没有更新运行预览。
+
+### 旧环境处置记录
+
 旧环境不再作为人工预览或回退目标。本轮使用已验收的 legacy driver `84150817...` 的
 官方 `retire-stop`，逐分配执行一次；它支持旧制品 protocol1 的验证，未给当前 protocol2
 制品验证器增加接受旧协议的例外。

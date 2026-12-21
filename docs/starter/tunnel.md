@@ -505,10 +505,11 @@ RSS与最终PG/fullgate验收，native升级/slot journal仍后续独立范围�
 
 ## 首期可交付范围的责任人与人工验收
 
-本节覆盖已合并的 P1–P3 本地核心流程、标准 HTTPS OIDC 三端/独立 client/权限/退出边界，
-以及已经实际验证并保留运行的 owned HTTP/公网人工预览。**不包含 P4 共享业务入口、P6 受限网络
-真实浏览器登录/前通道、完整同入口 SSO**；这些仍按 [012 验收矩阵](../../plans/012-ACCEPTANCE.md)
-保持 blocked/未完成，不能由本节清单或旧 `plans/012-INTEGRATION-DELIVERY.md` 的 b885 历史 OPEN 表
+本节覆盖已合并的 P1–P3 本地核心流程、标准 HTTPS OIDC 三端/独立 client/权限/退出边界、
+P4 受审合作 Go 示例的共享入口本地核心，以及已经实际验证并保留运行的 owned HTTP/公网人工预览。
+**不包含共享 Keycloak/TOTP 登录、P6 受限网络真实浏览器登录/前通道、完整同入口 SSO**；
+这些扩展仍按 [012 验收矩阵](../../plans/012-ACCEPTANCE.md)保持 blocked/未完成，
+不能由本节清单或旧 `plans/012-INTEGRATION-DELIVERY.md` 的 b885 历史 OPEN 表
 推断通过。已审 AC60 标准 HTTPS/next-request introspection 边界已随 PR #72 合入 main（见下）；实际生产部署前仍须核对部署版本
 精确 SHA 的完整门禁、独立源码 review 与适用运维前置。
 
@@ -530,11 +531,11 @@ RSS与最终PG/fullgate验收，native升级/slot journal仍后续独立范围�
 | 项 / 组合 | 已支持与验证边界 | 未支持/禁止替代 |
 | --- | --- | --- |
 | 控制面 + `starteredge` 构建 | 同一发布批次 Source/Build；Linux/amd64 产物、protocol/capability/大小/SHA 目录校验后下载；可信目录可显式登记 current + 已审 previous | 不同批/未知平台/旧 Release 同名文件不能冒充；协议号相同不等于兼容；macOS/Windows/arm64 仅交叉构建未实机支持 |
-| Schema / 升级 | 新库离线 install；已有当前库只按当前 catalog/官方离线计划追加 0017–0023 迁移、校验 ledger/checksum（含已合 AC60 的 `0022_oidc_logout_states.sql`、`0023_tunnel_logout_pending.sql`；历史迁移与旧 checksum 不改）；须按同源清单分别重授 `runtime-grants.sql`（含 `starter_oidc_logout_states` 等新表最小权限）与 `tunnel-grants.sql`（含 `starter_tunnel_logout_pending` 等新表最小权限），不漏迁移/漏 grant、不授多余权限 | 不接管旧身份 schema（0012 之外的旧库）、无自动 down/删表、无启动 AutoMigrate/seed |
+| Schema / 升级 | 新库离线 install；已有当前库只按当前 catalog/官方离线计划追加 0017–0024 迁移、校验 ledger/checksum（含 AC60 的 `0022_oidc_logout_states.sql`、`0023_tunnel_logout_pending.sql` 与共享入口 `0024_tunnel_shared.sql`；历史迁移与旧 checksum 不改）；须按同源清单分别重授 `runtime-grants.sql`（含 `starter_oidc_logout_states` 等新表最小权限）与 `tunnel-grants.sql`（含 `starter_tunnel_logout_pending` 等新表最小权限），不漏迁移/漏 grant、不授多余权限 | 不接管旧身份 schema（0012 之外的旧库）、无自动 down/删表、无启动 AutoMigrate/seed |
 | 本地核心身份 | 主线本地账号/opaque 会话、实时授权与租约；核心不启动 Keycloak、无需 issuer/IdP secret | 远端 IdP 撤权时效不能等同本地 10 秒；OIDC 提供方必须按其 introspection/refresh 能力核对 |
 | 标准 HTTPS OIDC | 独立 client code flow、精确 issuer/sub、锁定/改密/TOTP 合成、逐请求 introspection（有端点时）、受控 refresh/CAS、client 换密/签名键轮换、本地退出与远端 disable 分别核对；已通过 PR #72 合入 main（merge `cc27488e...`, tree `19fc2c56...` 与已审 `a806` 完全一致）显式 RP-Initiated 统一退出（服务端单次 state、固定回跳、无 ID token hint、IdP 原生确认、事务精确清会话+审计）。当前 TOTP 以模拟合成验收，真实渠道未来生产边界另定 | 同入口一次认证 SSO（AC61）、front/backchannel 同步退出、需要 `id_token_hint` 的 provider、任意主题/任意 required action 均未支持或未证明；不扩大 P4/restricted P6/AC61/backchannel/≤10s；其他 Keycloak patch 未验证，当前固定 26.8.3/keycloak.v2 |
 | 人工预览 / 一次性受管验收 | 后续人工预览使用[公网 TLS + HTTP 内网应用](tunnel-http-demo.md)，无持续私有 CA 依赖；[旧环境退役与未完成清理](operations.md#人工预览架构与旧环境退役2026-12-21)分列。一次性严格 TLS fixture 仍按 manager/Source/Build/instance/allocation、URL/process/static/smoke 和固定证书窗口验收 | 公网一层域名/DNS/证书仍须 operator 显式提供和验证，不自动更新 DNS/信任；localhost/Host 直连不能冒充公网；不得接管现有 human allocation；旧入口退役不等于旧 allocation 数据删除；官方 stop guard 拒绝不得手工绕过 |
-| 共享业务入口 / 受限内网 HTTP | 未交付。共享入口 P4 已被排除；受限浏览器到 KC 的前通道受平台安全限制未实现 | 不提供同源 A/B page context/jar/relay、统一 SSO 或凭据中转；不把后通道/introspection 证据当作真实浏览器登录 |
+| 共享业务入口 / 受限内网 HTTP | PR #78 已合入受审合作 Go 示例的同源双部署本地核心：每页持有证明、私有 jar/relay、真实 WSS、CRUD/文件/WS/SSE、显式取消；默认关闭且须 operator 批准固定构建/路由 | 不隔离同源恶意脚本，不支持任意网站共享适配；共享 KC/TOTP、统一 SSO 与 restricted 前通道未完成，不把后通道/introspection 证据当作真实浏览器登录 |
 
 ### PR #70 合并与旧预览验收台账（历史快照）
 
@@ -610,17 +611,17 @@ PR #75/#76 仅更新文档与旧资源处置记录，没有重建或重标运行
 | AC22、AC36（原生 systemd 安装/人工升级回退） | Linux/amd64 独占 CI runner 原生验收已实际通过 | source385 初始 native、platform、upgrade 均通过；升级 case 实际 ran，包含两构建候选切换和 previous 回退验证；未在共享宿主 /etc 安装，其他 OS/arch 不冒充实机支持 |
 | AC31–AC34、AC38–AC40（维护/健康/历史/升级） | 已合入范围通过固定门禁；适用预览验证 | 含真实 WSS/取消、健康/历史/权限合同；不等同 SLA 或完整七天实测 |
 | AC37（整库恢复/信任隔离） | 已合入范围通过固定门禁与 release 专项 | delivery/restore/evolution 的独立源绑定证明；旧数据归档不是 logical restore 通过 |
-| AC41–AC50（P4 共享业务入口/WSS 页面隔离） | **修订开发中，尚未交付** | 从当前 main 整合旧 PR #61；本轮确认并修复跨浏览器 page 持有关系与显式取消，canonical 授权/fence 保留；最终 exact HEAD 全门禁与独立审查仍须另核，旧 CI 绿不能替代 |
+| AC41–AC50（P4 共享业务入口/WSS 页面隔离） | **合作示例本地核心已合入；完整 KC 扩展仍部分** | PR #78 / merge `41bc41e1`，验收源 `0a6a7d25`；每页持有证明、私有 jar/relay、显式取消与原授权/fence/容量均实测。full local/PG、发布 tunnel11/shared1/OIDC12 与完整 CI 通过；AC45 的真实共享 KC/TOTP/required-action 反序旅程未完成 |
 | AC51、AC52、AC55、AC56（标准 HTTPS OIDC/绑定/锁定/改密/TOTP 合成） | 已合入范围通过固定门禁；当前普通公网三 RP 旅程通过 | 三个独立 origin/client 的正常 Realm SSO；本次真实浏览器旅程未执行 MFA，TOTP 仍仅有合成 fixture 证据 |
 | AC53、AC54（P6 受限网络真实浏览器/前通道） | **blocked/未完成** | 保留原平台限制，不绕过或改名重试，不把公网/后通道当受限浏览器证据 |
 | AC57–AC59（连接器授权/flow 生命周期/断路） | 已合入范围通过固定门禁 | 受限真实浏览器前通道仍 blocked，不扩大承诺 |
 | AC60（统一退出/远端撤销语义） | **已合入的标准 HTTPS 切片通过；完整扩展范围仍部分** | 服务端单次 state/固定回跳、无 ID token hint、IdP 原生确认、当前 RP 事务删除与审计；实际 B direct RP401与gateway401分列；远端撤销是后续请求 introspection/到期边界，不是 backchannel 或统一≤10s保证 |
-| AC61（同入口 SSO 一次认证） | **blocked/未完成** | 依赖 P4 共享入口与承诺的受限前通道；当前三个独立公网 origin 的 Realm SSO 不冒充同入口完成 |
+| AC61（同入口 SSO 一次认证） | **blocked/未完成** | 共享 KC/受限前通道未完成；P4 本地示例与三个独立公网 origin 的 Realm SSO 均不冒充同入口一次认证 |
 | AC62（KC 版本/主题/升级/轮换） | 部分 | 固定 KC26.8.3/keycloak.v2 与已验证换密/签名键轮换；任意主题/required action、其他 patch 不默认支持 |
 | AC63–AC65、AC67、AC68（预览生命周期/身份/清理） | 已交付的独立预览/fixture 范围通过；完整 shared/restricted profiles 未完成 | 当前人工预览使用普通制品+Compose+exact owner，不依赖私有 CA；不冒充全部统一 manager profiles 已交付；旧 HTTP28 容器已按显式授权删除，数据/保留网络不记 cleanup0 |
 | AC66（公网固定 route/Source 身份） | 当前新架构 owned 公网预览已验证 | 保留明确域名/ingress/source/build身份；不代表其他公网路由或通用生产部署自动通过 |
-| AC69–AC70（最终门禁/构建身份/核心与 OIDC 专项） | 已合入切片的固定 source385 本地/完整 CI 通过 | main ce2 full CI 与后续文档 docs lane 分开；不把文档跳过产品 jobs 算通过；原生 actual original+upgrade2、tunnel11、OIDC12 分母明确 |
-| AC71–AC72（完整首期旅程/交付与 review） | 部分，完整首期受 P4/P6 阻断 | 当前普通公网三 RP 用户旅程与技术验收分别记录；P4/restricted/P6/AC61 未完成，不能从本轮验收补记为完整首期完成 |
+| AC69–AC70（最终门禁/构建身份/核心与 OIDC 专项） | 已合入 source385 与 P4 验收源0a6 的本地/完整 CI 分别通过 | PR78 full CI 与文档 docs lane 分开；不把文档跳过产品 jobs 算通过；新原生 original+upgrade2、tunnel11/shared1/OIDC12 分母及各自 Source/Build 明确 |
+| AC71–AC72（完整首期旅程/交付与 review） | 部分，完整首期受共享 KC/P6/AC61 阻断 | 普通公网三 RP 与 P4 合作示例本地旅程分别记录；未完成的共享 KC/restricted/同入口 SSO 不能由核心验收补记通过 |
 
 ### 旧 allocation 处置历史
 
@@ -756,7 +757,22 @@ SSE 站点名，获得一次结果或超时即关闭连接。未登录时使用�
 共享兼容范围仅为当前 release 的受审示例。未提供公共路由时仅作私网 HTTPS 验收。
 
 
-### P4 修订开发边界（尚未完成最终交付）
+### P4 已交付本地核心与取消登录边界
+
+[PR #78](https://github.com/XUJiahua/starter/pull/78) 已合入 main，merge
+`41bc41e127235ed8c22d3c21609ce65736ec6cac` 的 tree 与冻结验收源
+`0a6a7d25db3086342c21703fa217d0d36750a22e` 相同。该源本地完整验证17阶段、
+60个开发 E2E、真实 PG、snapshot/grants/40-store delivery/restore、OIDC isolation
+及正式 shared 发布旅程均通过；[完整 CI](https://github.com/XUJiahua/starter/actions/runs/50741145718)
+为30 job success、docs skipped、starter-gate success，发布 tunnel11/shared1/OIDC12
+与原生 original1+upgrade1 实际通过并清理。独立 Standards/Spec 与窄屏体验审查无遗留阻断。
+旧 PR #61 已关闭为被替代，旧失败/取消运行不作新源合并证据。
+
+CI build `6c861d6c-d5d0-474a-800a-d19f87c95691`、sourceHash
+`673aefe443777756d336271704961d0520960ab43e009f17561a01370b79bfb1`、artifactSHA256
+`fbe155bdaf7b23530d18caef665a396fef4014fe4fb83834cb3cfca23efa1806` 单独绑定；
+本地 build279/源摘要adda92 的证据不混作 CI 制品。当前普通公网 Demo 仍为 source385/build71，
+本次没有部署、刷新或切换它，也没有更改旧数据、DNS 或 connector。
 
 共享页的来源 cookie 不是其他页的持有证明；每 ctx 另需独立 HttpOnly/Secure/
 SameSite=Lax 的 `__Host-starter_page_<ctx>`。不同 ticket 仅创建新页，不授予同来源
