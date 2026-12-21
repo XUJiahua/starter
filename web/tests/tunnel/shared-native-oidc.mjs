@@ -1,4 +1,5 @@
 import {strict as assert} from 'node:assert'
+import {finiteBrowserError} from '../../../scripts/runtime-env/tunnel-attribution.mjs'
 import {deploySharedSite} from './shared-sites.mjs'
 import {humanRequest} from '../../../scripts/runtime-env/tunnel-local.mjs'
 import {submitFixtureOTP} from '../../../scripts/runtime-env/tunnel-keycloak-actions.mjs'
@@ -112,19 +113,34 @@ async function interleaved(h,deployments,a,b){
  }
 }
 
-async function beginRequired(page,person){
+// Finite test-owned action boundaries: no URL, input value, token or OTP seed.
+async function actionView(h,page,key,action){
+ const view=await page.evaluate(()=>({
+  passwordForm:!!document.getElementById('kc-passwd-update-form'),
+  otpForm:!!document.getElementById('kc-totp-settings-form'),
+  idpError:!!document.getElementById('kc-error-message'),
+  rpProblem:!!document.querySelector('main section h2')&&document.querySelector('main section h2').textContent==='操作未完成',
+  signedIn:[...document.querySelectorAll('button')].some(button=>button.textContent==='退出应用'),
+  ready:document.readyState
+ }))
+ h.steps.push({step:'native required-action boundary',key,action,...view})
+}
+async function beginRequired(h,page,person,key){
  await page.getByRole('button',{name:'使用组织账号登录',exact:true}).click()
  await page.locator('#username').fill(person.username);await page.locator('#password').fill(person.password);await page.locator('#kc-login').click()
  await page.locator('#kc-passwd-update-form, #kc-totp-settings-form').waitFor()
+ await actionView(h,page,key,'both-pending')
 }
-async function completeRequired(page,person){
+async function completeRequired(h,page,person,key){
  const actions=new Set(['kc-passwd-update-form','kc-totp-settings-form'])
  while(actions.size){
+  await actionView(h,page,key,'before-next-action')
   const form=page.locator('#kc-passwd-update-form, #kc-totp-settings-form');await form.waitFor();const id=await form.getAttribute('id');assert.ok(actions.delete(id),'unexpected required action')
   if(id==='kc-passwd-update-form'){
    const password=person.password+'-changed'
    await page.locator('#password-new').fill(password);await page.locator('#password-confirm').fill(password);await page.locator('button[type="submit"], input[type="submit"]').click()
   }else{const secret=await page.locator('#totpSecret').inputValue();await submitFixtureOTP(page,secret)}
+  await actionView(h,page,key,id==='kc-passwd-update-form'?'password-submitted':'otp-submitted')
  }
  await page.getByRole('button',{name:'退出应用',exact:true}).waitFor()
 }
@@ -159,18 +175,18 @@ export async function sharedNativeJourney(h,mode){
    // Both real auth sessions are pending before either completes its actions.
    // Distinct synthetic people avoid one user's global enrollment mutating the
    // other flow; the browser's native IdP cookie remains browser-owned.
-   await beginRequired(a,h.c.people.unbound)
-   await beginRequired(b,h.c.people.nativeother)
-   phase='required-actions-b-before-a';await completeRequired(b,h.c.people.nativeother)
-   phase='required-actions-a-after-b';await completeRequired(a,h.c.people.unbound)
+   await beginRequired(h,a,h.c.people.unbound,'a')
+   await beginRequired(h,b,h.c.people.nativeother,'b')
+   phase='required-actions-b-before-a';await completeRequired(h,b,h.c.people.nativeother,'b')
+   phase='required-actions-a-after-b';await completeRequired(h,a,h.c.people.unbound,'a')
    const freshB=await open(h,deployments[1],'b');await organizationLogin(freshB)
    await freshB.getByText('只读访问',{exact:true}).waitFor()
    await permissions(a,b)
    const result=observer.summary();assert.ok(result.passwordSubmits===3&&result.otpSubmits===2&&result.flows.length===4&&result.flows.every(f=>f.valid&&f.callbackObserved),'native required-action binding/SSO was not observed')
    h.steps.push({step:'overlapping native Keycloak UPDATE_PASSWORD/CONFIGURE_TOTP, B completes before A; new B independently reuses resulting Realm SSO and local readonly role despite external admin role',passed:true,simulatedOTP:true,...result})
   }else{throw Error('unknown shared native journey')}
- }catch{
-  h.attribution.push({case:'shared-native-'+mode,phase,status:'failed',...observer.summary()})
+ }catch(error){
+  h.attribution.push({case:'shared-native-'+mode,phase,status:'failed',error:finiteBrowserError(error),...observer.summary()})
   throw Error('shared native OIDC journey failed at '+phase)
  }finally{observer.close()}
 }
