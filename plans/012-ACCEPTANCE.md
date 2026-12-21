@@ -1,6 +1,6 @@
 # 012 全局验收、执行入口与证据矩阵
 
-所属：[完整产品计划](012-tunnel-product-delivery.md)。基线与源码/历史实验归属见 [Sources](012-SOURCES.md)。**以下全部为将来实施的待执行 AC，没有任何一项因旧75/31项或本轮文档检查而变成产品PASS。** AC01–AC72是首期范围，AC73–AC78是明确后续触发项。一个AC内的子检查均需有证据，不能只完成一部分就勾整项。
+所属：[完整产品计划](012-tunnel-product-delivery.md)。基线与源码/历史实验归属见 [Sources](012-SOURCES.md)。**以下为验收要求。旧75/31项、开发记录、套件注册和文档检查均不能证明最终 HEAD 通过。** AC01–AC72是首期范围，AC73–AC78是明确后续触发项。一个AC内的子检查均需有证据，不能只完成一部分就勾整项。
 
 统一fixture：全新owned Dataset，A/B两租户、不同owner、nomember、readonly、缺credential/probe/connect的分权人员、平台管理员无租户授权；同一用户可加入A/B。两个真正独立Go事项进程/数据（ID1有不同标记）、独立应用权限/client。源身份走main canonical；实际Agent WSS。local核心不启动KC，OIDC/受限网络各用自己一次性Realm和客户端，不复用用户验收中的human allocation。所有公网/模拟/本机证据分开。
 
@@ -77,7 +77,7 @@
 | AC47 | API、原生表单、redirect、relay、OAuth callback、页面导航、公开固定静态/私有文件分别有helper/绑定契约 | 应用实际调用点清单+静态版本例外；无任意HTML/JS重写；未支持路径明确拒绝 |
 | AC48 | 原生WS/SSE、流式上传/下载在A/B交错真实传输，字节/文件摘要对应部署；撤权/退出结束旧流，B继续；不能缓冲/预读body找ctx | 新Go示例有限真实流/上传/下载端点，经实际Agent/WSS；源实现不存在的路径不能假称N/A躲避本次要求 |
 | AC49 | Agent断线/连接重建、admission后授权变化、global16/edge8/16pending/2秒总截止、慢body/超限/取消/Close与资源预算不变 | 原两edge冷启动/RSS/p95/worker与新shared重测；已发送请求不重放 |
-| AC50 | independent hostname普通网站、原身份头过滤/SecureCookie/publicHTTPS、原local tunnel11+OIDC9分母均保留；不把同origin当恶意JS边界 | 原套件+固定受审阅应用兼容清单；对不可信JS拒绝shared配置 |
+| AC50 | independent hostname普通网站、原身份头过滤/SecureCookie/publicHTTPS、原 tunnel 11、tunnel-oidc 9 均保留，另计 tunnel-shared 1；不把同origin当恶意JS边界 | 原套件+固定受审阅应用兼容清单；对不可信JS拒绝shared配置 |
 
 ## F. 统一认证、受限网络与SSO边界（P5/P6）
 
@@ -124,7 +124,7 @@
 
 ## I. 可执行入口：现有命令与未来专项严格分开
 
-### I.1 本轮仅文档检查（不启动产品/preview）
+### I.1 原计划阶段仅文档检查（不启动产品/preview）
 
 ```sh
 # 在 docs/tunnel-product-delivery-plan worktree 中：
@@ -134,45 +134,86 @@ git diff --stat origin/main
 # 检查diff仅plans/README.md与plans/012-*.md。
 ```
 
-本轮结果在Sources末尾记录。禁止把这组检查计为AC69–AC72/运行时通过。
+当时结果在Sources末尾记录。禁止把这组检查计为AC69–AC72/运行时通过。
 
-### I.2 后续实现的真实现有入口（本轮未执行）
+### I.2 开发检查和最终候选命令（从仓库根执行）
 
-每次先从最新main重新核版本/参数；工具链按operations（Go1.27.2+、Node24、pnpm10.34.8、Python/Playwright/Docker等），使用新owned0700 state/scratch和一次性PG，不能用现有人验preview。命令在clean不可变candidate执行，证据目录在仓库外；准备依赖在施加restricted网络前完成。
+每次先从最新main重新核版本/参数；工具链按operations（Go1.27.2+、Node24、pnpm10.34.8、Python/Playwright/Docker等），使用新owned0700 state/scratch和一次性PG，不能用现有人验preview。最终验收在clean不可变candidate执行，证据目录在仓库外；准备依赖在施加restricted网络前完成。
 
 ```sh
-# 开发定向；cwd=server，PG DSN通过任务私有secret环境提供。
+# 开发定向，PG DSN 通过任务私有环境提供。
+(cd examples/tunnel-issues && GOPROXY=off go test -count=1 ./...)
+node --test scripts/tunnel-capacity.test.mjs
 (cd server && go test -race -count=1 ./internal/starter/tunnel/... ./internal/starter/oidcauth ./internal/starter/oidchttp ./internal/starter/identityhttp)
 (cd web && corepack pnpm run test:state && corepack pnpm run lint:starter && corepack pnpm run build)
-# 固定最终candidate后必需：
-bash scripts/verify.sh
+# 开发浏览器需当前 web/dist 和本机 Chromium，未显式启用时该测试跳过。
+(cd server && STARTER_SHARED_BROWSER=1 go test -count=1 -run '^TestSharedBrowser$' ./internal/starter/runtime)
+# 以下为固定最终 candidate 后的门禁和独立专项，发布拓扑另见 I.3。
 # STARTER_TEST_POSTGRES_DSN必须指向本任务新一次性库，不能缺省后冒称PG通过。
+bash scripts/verify.sh
 (cd server && go test -race -count=1 ./internal/starter/... ./cmd/starterctl ./cmd/starterd ./cmd/starterdev)
 python3 scripts/verify-snapshot-mutant.py --out /absolute/new-task-snapshot-report
-node scripts/test-e2e.mjs --suite tunnel --source FULL_FINAL_40_HEX_SHA
-node scripts/test-e2e.mjs --suite tunnel-oidc --source FULL_FINAL_40_HEX_SHA
 node scripts/test-e2e.mjs --suite oidc --source FULL_FINAL_40_HEX_SHA
 node scripts/test-e2e.mjs --suite oidc-embedded --artifact /absolute/same-source-release/manifest.json
-node scripts/verify-tunnel-restore.mjs --artifact /absolute/same-source-release/manifest.json
 node --test scripts/preview.test.mjs
 ```
 
 release/strictTLS/preview integration/交付恢复按[operations](../docs/starter/operations.md)、[testing](../docs/starter/testing.md)、[production-delivery](../docs/starter/production-delivery.md)完整要求执行，包括真实release的verify-delivery，不借上面的几项替代全部适用CI。预先按既有`preview-setup`显式prepare-images，运行时不能为通过悄悄拉包/改信任。PG snapshot mutant应被既定oracle拒绝，预期变异拒绝不等于产品失败；独立结果保留。
 
-### I.3 拟新增专项（当前不可运行）
+### I.3 隧道发布拓扑与完整分母
 
-P0固定case清单，P2/P4/P6实现后才登记到现有suite/catalog/receipt/CI：
+[注册表](../scripts/runtime-env/suites.mjs)、[拓扑](../scripts/runtime-env/tunnel-profile.mjs)
+与 [CI](../.github/workflows/ci.yaml) 对应如下。分母按 spec 展开，实际执行须核对
+每套的 `case-inventory.json`、`selection.json`、逐例结果、清理与独立收据。
+[本次限定维护](012-P4-EXECUTION.md) 未启动任何发布用例，表中均为未执行。
+
+| 注册名与 spec | 完整分母 | 本次执行 | CI job 与范围 |
+| --- | ---: | ---: | --- |
+| [tunnel](../web/tests/tunnel.spec.js) | 11 | 0/11 | tunnel，5 个单例（含接入旅程、容量）及 6 个撤销模式，无 KC |
+| [tunnel-shared](../web/tests/tunnel-shared.spec.js) | 1 | 0/1 | tunnel，两个示例部署的同源旅程和共享容量合为一例，本地认证 |
+| [tunnel-oidc](../web/tests/tunnel-oidc.spec.js) | 9 | 0/9 | tunnel-oidc，KC 冷启动、7 个撤销模式、独立站点业务身份 |
+
+两个 job 均依赖 changes 和 release。使用同一 clean SHA 的同一发布制品，各 job
+独立准备私有环境。下列命令沿用 CI 变量，先在各 job 核制品，再执行对应组。
+`--source` 单独运行 artifact suite 会自行构建，不能据此推定与指定发布 Build 一致。
+
+```sh
+manifest="$RUNNER_TEMP/shared-release/manifest.json"
+fixture="$RUNNER_TEMP/tunnel-artifact.json"
+sha=$(git rev-parse HEAD)
+node scripts/verify-artifact.mjs --restore-modes --source "$sha" "$manifest" > "$fixture"
+
+# tunnel job，grants 与 restore 独立计结果，均不计入浏览器分母。
+python3 scripts/verify-tunnel-grants.py --out "$STARTER_PREVIEW_HOME/tunnel-minimum"
+node scripts/verify-tunnel-restore.mjs --artifact "$manifest"
+node scripts/test-e2e.mjs --suite tunnel --artifact "$manifest"
+node scripts/ci-suite-evidence.mjs --fixture "$fixture" --source "$sha" --suite tunnel --match-build --out "$RUNNER_TEMP/tunnel-suite-evidence.json"
+node scripts/test-e2e.mjs --suite tunnel-shared --artifact "$manifest"
+node scripts/ci-suite-evidence.mjs --fixture "$fixture" --source "$sha" --suite tunnel-shared --match-build --out "$RUNNER_TEMP/tunnel-shared-suite-evidence.json"
+
+# tunnel-oidc job，在该 job 自己的制品核验后执行。
+node scripts/test-e2e.mjs --suite tunnel-oidc --artifact "$manifest"
+node scripts/ci-suite-evidence.mjs --fixture "$fixture" --source "$sha" --suite tunnel-oidc --match-build --out "$RUNNER_TEMP/tunnel-oidc-suite-evidence.json"
+```
+
+三套共 21 例。准备失败、仅发现用例、显式 `--case` 选择均不能计为完整套件通过。
+逐项列出未执行项，保留原失败和 unknown。最终仍需同一 HEAD 的完整本地验收、
+全部适用 CI、starter-gate 和独立审阅。
+
+### I.4 规划标识与实际覆盖
+
+原 `shared-example-core` 对应 I.3 的 `tunnel-shared`。以下名称仍为规划标识，
+部分内容已有其他入口，未据此判定完整旅程通过。后续实现仍须在 I.3 补齐注册名、
+实际命令、完整分母、选择器未覆盖清单和 CI 依赖，不能用未注册名称声称执行。
+共享示例仅在专属 fixture 中提供本地演示用户，生产不得默认创建。
 
 | 拟suite/检查 | 内容 | 禁止替代 |
 | --- | --- | --- |
 | onboarding-operations | J1–J8、未知结果、材料恢复、真实指定Agent准入、改名、健康/历史/权限、维护恢复 | mocked UI不能代替真实安装/WSS/DB |
-| shared-example-core | canonical本地来源、Go A/B的fixture-only本地cookie目标、同origin/page/jar/WS/SSE/上传下载/撤权/预算 | 不依赖KC；实际OIDC另测，不在生产默认提供自动fixture用户 |
 | shared-example-oidc | 一次性KC、独立client、反序flow/refresh/SSO次数/精确绑定/独立业务授权 | 普通独立host OIDC不能代替shared |
 | restricted-authentication | 只有Agent到模拟外部KC、HTTP本地交互、受控主题/OTP注册/必要actions/SSO/故障及TLS负测 | 仅后端token可达或宿主browser smoke不能代替严格网络 |
 | edge-install-upgrade | Linux原生systemd初装/重启/诊断/人工升级/坏候选回退/私有文件安全 | 交叉构建/version输出或容器running不能冒充 |
 | retained-tunnel-preview | 同manager lifecycle/固定routes/SourceBuild/持久数据/recover/refresh/失败保留/精确cleanup | ready不代替smoke；localhost不能冒充公网HTTPS |
-
-suite名为规划标识，不提供假装已存在的CLI。实现提交必须在I.3补实际可复制的注册名/命令、全分母/selector uncovered清单、CI job依赖；不能先把未知suite写进verify.sh声称执行过。
 
 每个结果至少含：fullSourceSHA+worktree状态/sourceHash、BuildID/artifact+镜像/浏览器身份、fixture/profile/网络阻断与TLS证据、安装平台实际执行身份、case/阶段/预期与实际结果、业务行/文件有限摘要、拨号前后计数、日志/结果hash、testExit和独立cleanup/保留状态。普通证据不含凭据/原始认证URL正文/cookie/token/DSN/私钥；原始trace/log按现有私有策略。最终完整CI/starter-gate与独立review均必须新发生，不能由此文档推断。
 

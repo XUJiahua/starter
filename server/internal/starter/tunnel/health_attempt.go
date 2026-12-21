@@ -37,6 +37,9 @@ func (s *Service) captureScheduledHealth(ctx context.Context, ref string) (sched
 	if err = d.ConstrainApplication(s.db.WithContext(ctx).Model(&Application{})).Where("routing_revision=? AND enabled=TRUE", binding.RoutingRevision).Take(&app).Error; err != nil {
 		return scheduledHealthAttempt{}, notFound(err)
 	}
+	if err = s.entryAdmitted(s.db.WithContext(ctx), app); err != nil {
+		return scheduledHealthAttempt{}, err
+	}
 	return scheduledHealthAttempt{decision: d, profile: profile, app: app}, nil
 }
 
@@ -79,6 +82,9 @@ func (s *Service) commitScheduledHealth(ctx context.Context, start scheduledHeal
 		}
 		if app.RoutingRevision != start.app.RoutingRevision || app.OwnerID != start.app.OwnerID {
 			return ErrConflict
+		}
+		if err = s.entryAdmitted(tx, app); err != nil {
+			return err
 		}
 		if err = s.lockHealthApproval(tx, pinned, site); err != nil {
 			return err

@@ -354,10 +354,10 @@ node scripts/verify-tunnel-restore.mjs --artifact /absolute/release/manifest.jso
 新/已有接入位置。保存会在一个事务创建应用和必要的站点/设备，不生成注册材料，
 不证明设备在线/目标可达。以后从同一URL的非秘密请求标识或“最近保存的接入”继续。
 保存响应未知时先核对原请求，不自动重发或另建ID；已保存配置可显式读取当前版本后
-修改标题/目标。材料、探测、connect仍分别授权；完整安装向导/共享网关/受限认证尚待后续包。
+修改标题/目标。材料、探测、connect仍分别授权；共享事项应用有单独的离线批准步骤，受限认证不在此流程内。
 
 入口由部署operator离线登记，不在HTTP/startup seed，也不扩原runtime的ApplicationHosts。
-当前只开放website-independent，原hostname唯一和每站点单Agent保留。
+默认 website-independent，原独立网站 hostname 唯一和每站点单 Agent 保留。
 新0017只加表/nullable引用，不自动改旧应用。旧行须在停机窗口明确映射；映射保留
 ID/tenant/owner/目标/启停，推进版本并清理相关旧入口/网关会话；失败事务回滚。
 
@@ -379,7 +379,7 @@ starterctl tunnel-entry-apply -driver pgsql -plan /private/entry-catalog.json \
   -plan-sha256 REVIEWED_SHA256 -ack-stopped
 ```
 
-plan绑定规范catalog及实际入口/应用完整快照，数据库或文件变化须重新审阅；只返回摘要和数量，
+plan绑定规范catalog及实际入口/应用完整快照，数据库或文件变化须重新审阅；返回摘要、数量及已批准共享入口的 sharedEntryDigests，
 不输出凭据/目标正文。apply有事务锁/审计；ack-stopped是操作员确认，不是自动进程发现。
 HTTP最小角色只SELECT入口目录，不能INSERT/UPDATE/DELETE；setup可SELECT/INSERT/UPDATE，
 不授DELETE。确认记录随业务引用保留（包括软删除），不按TTL忘记后重新执行原创建请求。
@@ -715,3 +715,42 @@ fixture IdP operator TLS 校验失败并留下 failed normal stop seal。没有�
 6. 记录实际命令/退出码、精确 Source/Build、清理状态与未覆盖项；体验结论与技术验收分开
    记录，root/独立 reviewer 复核后再决定是否安排新的人验预览，旧预览仅在确认后通过适用官方动作退役
    （保留数据）或明确保留。
+
+## 受审事项应用的共享入口（012 P4）
+
+仅用于受信、同一构建的 Go 事项示例。共享 origin 内的脚本可以访问同源页面，
+没有恶意脚本隔离保证。普通网站继续单独分配 hostname。共享入口需要两个明确的
+批准步骤，默认关闭。
+
+1. 在独立测试环境中按原权限建立租户和站点。使用同次 release 的 `tunnel-issues serve`
+   在各自 Agent 所在的隔离环境分别运行。通过私有环境注入 `ISSUES_TENANT`、
+   `ISSUES_CAPTION`、精确的 `ISSUES_ORIGIN`（业务 HTTPS origin），以及每部署独立、
+   至少 20 字符且不同的 `ISSUES_WRITER`、`ISSUES_READER` 合成口令。默认只监听当前网络命名空间的 loopback。原隔离测试套件使用
+   `ISSUES_PRIVATE_IP` 指定当前部署独占的私网 IPv4 地址和固定端口 8082。标准输出给出实际监听地址。每个进程的事项、
+   匿名附件及登录态随进程结束丢弃。不要使用真实账户密码。
+2. 在原 `tunnel-entry-plan` 文件中为共享 hostname 新建一个 entry，指定唯一 UUID
+   和 `publicHost`，额外提供 `shared`。其中 `adapter` 固定为 `example-shared-v1`，
+   `build` 取 release manifest 的 `sharedExample.sha256`，`scriptSHA256` 取
+   `sharedExample.scriptSHA256`。每个 `routes` 项仅含 `tenant`、`siteId` 和
+   `targetURL`，目标为该站点的实际 HTTP origin。一个租户仅批准一个固定路由。
+   保留原有其他登记，检查完整 plan 后停机 apply。将返回的 `sharedEntryDigests`
+   原样纳入受信 `STARTER_TUNNEL_CONFIG` JSON，同时把精确业务 authority 加入
+   `applicationHosts`。运行时会比对只读目录、静态资源清单以及编入控制端的
+   示例二进制摘要。目标兼容声明不能替代 operator 对站点和进程的信任。
+3. 在“接入内网应用”选择共享入口、已批准的现有站点和固定目标，配置 Agent 精确
+   ACL 并完成指定验证。分别从控制台打开两个应用，各自使用演示口令，核对空间标题。
+   复制页沿用原上下文，直接访问根路径可选当前来源已打开的应用。退出、过期或撤权后
+   从控制台重新打开；写入中断先查询结果。最长 300 秒，每个来源每个入口最多四页，
+   单控制端共 32 页。重启不会恢复私有 Cookie。
+
+事项应用只接受经过 URL helper 生成的根页面、事项 API、原生表单、登录 relay 和一次性
+callback、WS、SSE、上传与下载。公开脚本仅有一个精确内容摘要路径。上传最大 32 MiB，
+替换当前部署附件。示例的本地交互仅用于可丢弃验收，不提供 OIDC 或跨应用单点登录。
+
+可在事项列表下方选择“检查实时连接”。应用核对该页的列表、WebSocket 回声和
+SSE 站点名，获得一次结果或超时即关闭连接。未登录时使用本部署的演示口令。
+旧表单冲突后按“返回事项应用”查看最新列表，再决定是否修改。
+
+发布回归使用原独立测试入口 `node scripts/test-e2e.mjs --suite tunnel-shared --artifact /absolute/release/manifest.json`。
+它需要与 core 同样的签名浏览器依赖和两个独立站点，增加两个可丢弃的事项进程。
+共享兼容范围仅为当前 release 的受审示例。未提供公共路由时仅作私网 HTTPS 验收。

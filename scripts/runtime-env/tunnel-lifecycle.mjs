@@ -40,6 +40,7 @@ export function assertTunnelCandidate(d,candidate){
  const anchor=d.tunnel.fixtureBuild||d.build
  if(candidate.source.dirty||!candidate.manifest.files.starteredge||!candidate.manifest.files['tunnel-fixture'])fail('complete clean tunnel candidate required')
  if(!exact(candidate.manifest.migrations,anchor.manifest.migrations)||!grantFiles('control').every(name=>candidate.manifest.files[name]===anchor.manifest.files[name]))fail('needs-offline-plan: tunnel ledger or grants differ; current preserved')
+ if(d.fixture==='tunnel-shared/v1'&&!exact(candidate.manifest.sharedExample,anchor.manifest.sharedExample))fail('new-allocation-required: reviewed shared example changed')
  const recipes=[...tunnelFixtureFiles,'contracts/advanced/tunnel.json','scripts/runtime-env/tunnel-profile.mjs','scripts/runtime-env/tunnel-identity.mjs','scripts/runtime-env/tunnel-environment.mjs','scripts/runtime-env/tunnel-resources.mjs','scripts/runtime-env/tunnel-materials.mjs','scripts/runtime-env/tunnel-mounts.mjs','scripts/runtime-env/tunnel-lifecycle.mjs']
  for(const path of recipes){const from=anchor.source.files.find(f=>f.path===path),to=candidate.source.files.find(f=>f.path===path);if(!from||!to||from.sha256!==to.sha256||from.mode!==to.mode)fail('new-allocation-required: finite fixture/recipe source changed')}
 }

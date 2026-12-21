@@ -20,6 +20,7 @@ import (
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/passwordauth"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/providers"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testfixture"
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -60,6 +61,34 @@ func identityFixture(c configuration) error {
 	catalog := modules.Catalog()
 	admin := identityadmin.New(db, catalog, "mixed", true)
 	switch in.Action {
+	case "shared-sites":
+		// Create both parents before the offline operator pins their actual IDs.
+		// Obtain the actor via the same local login service as the control plane.
+		if in.Component != "control" {
+			return errors.New("control required")
+		}
+		local := passwordauth.New(db, true)
+		login, err := local.Login(ctx, "tunnel-alice", os.Getenv("FIXTURE_PERSONA_PASSWORD"))
+		if err != nil {
+			return err
+		}
+		actor, _, err := local.Authenticate(ctx, login.Token, false)
+		if err != nil {
+			return err
+		}
+		service := tunnel.NewService(db, tunnel.ServiceOptions{})
+		sites := map[string]string{}
+		for _, tenant := range []string{"alpha", "beta"} {
+			site, err := service.CreateSite(actor, tenant, tunnel.SiteInput{Title: "事项站点 · " + tenant, Enabled: true})
+			if err != nil {
+				return err
+			}
+			sites[tenant] = site.ID
+		}
+		if err = local.Logout(ctx, login.Token); err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(sites)
 	case "bootstrap":
 		a, e := admin.Init(ctx, identityadmin.AccountInput{Username: "fixture.operator", DisplayName: "Disposable fixture operator", TemporaryPassword: os.Getenv("FIXTURE_TEMPORARY_PASSWORD"), Reason: "explicit owned tunnel fixture"})
 		if e != nil {

@@ -88,6 +88,8 @@ type configuration struct {
 	Cookie        string                   `json:"cookie"`
 	ProbeID       string                   `json:"probeId"`
 	ValidityHours certificateValidityHours `json:"validityHours"`
+	PageContext   string                   `json:"pageContext"`
+	Deployment    string                   `json:"deployment"`
 }
 
 func certificates(c configuration) error {

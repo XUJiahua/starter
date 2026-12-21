@@ -1,6 +1,6 @@
 // Finite acceptance process identities, derived only from the task OS owner.
 import {fail} from './core.mjs'
-const components=new Set(['browser','idp','starter-control','starter-a','starter-b','pg-control','pg-a','pg-b','agent-a','agent-b','front','edge-tls-a','edge-tls-b','echo-a','echo-b'])
+const components=new Set(['browser','idp','starter-control','starter-a','starter-b','pg-control','pg-a','pg-b','agent-a','agent-b','front','edge-tls-a','edge-tls-b','echo-a','echo-b','issues-a','issues-b'])
 const negatives=Object.freeze({'negative-whole-private-root':'browser','negative-copied-foreign-key':'browser','negative-copied-ca-signer':'browser','negative-foreign-owner-dsn':'browser','negative-foreign-pg-data':'pg-a'})
 export function fixtureOwner(uid=process.getuid(),gid=process.getgid()){
  if(!Number.isSafeInteger(uid)||uid<1||uid>0xffffffff||!Number.isSafeInteger(gid)||gid<0||gid>0xffffffff)fail('nonroot numeric task owner required')

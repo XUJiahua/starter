@@ -223,6 +223,10 @@ func newApplicationProxy(target Target, dial func(context.Context, string, strin
 				// Origin/Referer remain public for the edge's own CSRF checks. They do not
 				// choose the target, TLS SNI, public authority or authorization identity.
 				pr.Out.Header.Del("Cookie")
+				if shared, ok := pr.In.Context().Value(sharedProxyKey{}).(sharedProxy); ok {
+					shared.attach(pr.Out)
+					return
+				}
 				for _, cookie := range pr.In.Cookies() {
 					if !reservedCookie(cookie.Name) {
 						pr.Out.AddCookie(cookie)
@@ -233,6 +237,9 @@ func newApplicationProxy(target Target, dial func(context.Context, string, strin
 				response.Header.Del("X-Starter-Tunnel-Error") // Reserved gateway diagnosis cannot be forged by an upstream.
 				response.Header.Del("X-Starter-Tunnel-Stage")
 				response.Header.Del("X-Starter-Tunnel-Request-ID")
+				if shared, ok := r.Context().Value(sharedProxyKey{}).(sharedProxy); ok {
+					return shared.receive(response)
+				}
 				cookies := response.Cookies()
 				response.Header.Del("Set-Cookie")
 				for _, cookie := range cookies {
@@ -265,6 +272,9 @@ func newApplicationProxy(target Target, dial func(context.Context, string, strin
 				}
 				http.Error(w, "application unavailable", 503)
 			},
+		}
+		if _, ok := r.Context().Value(sharedProxyKey{}).(sharedProxy); ok {
+			proxy.Transport = issuesTransport{transport}
 		}
 		proxy.ServeHTTP(w, r)
 	}), nil

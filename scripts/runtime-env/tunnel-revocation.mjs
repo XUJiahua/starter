@@ -34,7 +34,7 @@ async function expire(h){
  const n=Number((await h.resources.exec(pg,['psql','-X','-U','operator','-d','business','-At','-v','ON_ERROR_STOP=1'],{input:`WITH changed AS (UPDATE starter_tunnel_sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE tenant_id='alpha' AND owner_id='${subject}' AND application_id IN (${applications.map(id=>"'"+id+"'").join(',')}) AND expires_at>clock_timestamp() RETURNING 1) SELECT count(*) FROM changed;`})).toString().trim())
  assert.equal(n,2)
 }
-async function disableAccount(h,admin){
+export async function disableAccount(h,admin){
  const accountId=h.c.subjects.control.alice.slice(4)
  const result=await admin.page.evaluate(async accountId=>{
   const path='/api/starter/platform/accounts/'+accountId,r=await fetch(path,{headers:{'x-token':localStorage.getItem('token')||''}});if(r.status!==200)return {stage:'read',status:r.status}

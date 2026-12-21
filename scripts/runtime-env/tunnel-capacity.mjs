@@ -5,6 +5,8 @@ import * as http from 'node:http'
 import {join} from 'node:path'
 import {createHash} from 'node:crypto'
 import {identity,alive,run,write} from './core.mjs'
+import {configureTunnelPresentation} from './tunnel-login.mjs'
+import {enterLocalTunnelLogin,humanRequest} from './tunnel-local.mjs'
 
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const digest=createHash('sha256').update(Buffer.alloc(1024,120)).digest('hex')
@@ -52,17 +54,18 @@ async function startSampling(h){
  const loop=(async()=>{try{while(!stopping){await wait(500);if(!stopping)await sample()}}catch(error){failure=error}})()
  return {rows,async stop(){stopping=true;await loop;if(failure)throw failure;return rows}}
 }
-async function gatewaySamples(page){
- return page.evaluate(async()=>{
+async function gatewaySamples(page,shared=false){
+ return page.evaluate(async shared=>{
+  if(shared){performance.clearResourceTimings();performance.setResourceTimingBufferSize(512)}
   const samples=[]
   for(let i=0;i<220;i++){
-   const url=location.origin+'/one-kib?capacity-sample='+i,start=performance.now(),r=await fetch(url,{cache:'no-store'}),body=await r.arrayBuffer(),milliseconds=performance.now()-start
+   const url=shared?document.querySelector('details a').href:location.origin+'/one-kib?capacity-sample='+i,start=performance.now(),r=await fetch(url,{cache:'no-store'}),body=await r.arrayBuffer(),milliseconds=performance.now()-start
    const timing=performance.getEntriesByName(url).at(-1),sha256=[...new Uint8Array(await crypto.subtle.digest('SHA-256',body))].map(n=>n.toString(16).padStart(2,'0')).join('')
    if(i>=20)samples.push({milliseconds,status:r.status,bytes:body.byteLength,protocol:timing?.nextHopProtocol||'unknown',sha256})
    if(r.status!==200||body.byteLength!==1024)break
   }
   return {warmups:20,samples}
- })
+ },shared)
 }
 function requireSamples(batch){assert.equal(batch.warmups,20);assert.equal(batch.samples.length,200);for(const r of batch.samples){assert.equal(r.status,200);assert.equal(r.bytes,1024);assert.equal(r.sha256,digest);assert.ok(['HTTP/1.1','h2','http/1.1'].includes(r.protocol));assert.ok(Number.isFinite(r.milliseconds)&&r.milliseconds>=0)}}
 
@@ -140,5 +143,175 @@ export async function capacity(h){
  }finally{
   if(witness&&!stoppedWitness){try{const rows=await witness.stop();await write(join(h.evidence,'tunnel-capacity-stream-lifecycle-failed.json'),{source:h.d.source,buildId:h.d.build.buildId,rows})}catch{await write(join(h.evidence,'tunnel-capacity-stream-lifecycle-failed.json'),{source:h.d.source,buildId:h.d.build.buildId,status:'observation failed'})}}
   try{if(slow)await slow}finally{if(!stoppedSampling){try{const samples=await sampling.stop();await write(join(h.evidence,'tunnel-capacity-resources-failed.json'),{source:h.d.source,buildId:h.d.build.buildId,samples})}catch{await write(join(h.evidence,'tunnel-capacity-resources-failed.json'),{source:h.d.source,buildId:h.d.build.buildId,status:'observation failed'})}}}
+ }
+}
+
+// Browser contexts can disappear without a logout. Their authenticated
+// pages must still occupy the pool until retirement or the absolute TTL.
+async function fillSharedPages(h, original) {
+ const app=h.sites.a.application
+ const path='/api/starter/tenants/alpha/tunnel/applications/'+app.id+'/launch'
+ // Two original pages plus 7 * 4 + 2. The last source is below its own
+ // limit, so its next rejection can only be the global page bound.
+ for(let i=0;i<8;i++){
+  const context=await h.browser.newContext({locale:'zh-CN'})
+  let retained=false
+  try{
+   context.setDefaultTimeout(10000)
+   await configureTunnelPresentation(context,h.c.origins)
+   const control=await context.newPage()
+   await enterLocalTunnelLogin(h,control,i%2===0?'connector':'alice')
+   const tab=await context.newPage()
+   const enter=async()=>{
+    const response=await humanRequest(control,path,'POST',{version:app.version})
+    assert.equal(response.status,200)
+    const url=new URL(response.body.data.entryURL)
+    assert.ok(url.origin===h.c.origins.shared && url.pathname==='/_starter/entry')
+    return tab.goto(url.href)
+   }
+   const count=i===7?2:4
+   for(let n=0;n<count;n++){
+    assert.equal((await enter()).status(),200)
+    await tab.getByLabel('演示口令').fill(h.c.issues.a.reader)
+    await tab.getByRole('button',{name:'登录'}).click()
+    await tab.getByText('只读访问').waitFor()
+    if(i===0 && n===0)assert.equal((await tab.goto(original.url())).status(),401)
+   }
+   if(i===0 || i===7){
+    const denied=await enter()
+    assert.equal(denied.status(),429)
+    assert.equal(await denied.headerValue('x-starter-tunnel-error'),'gateway_capacity')
+   }
+   if(i===7){
+    retained=true
+    return async()=>{
+     try{assert.equal((await humanRequest(control,'/api/starter/auth/logout','POST')).status,200)}
+     finally{await context.close()}
+    }
+   }
+  }finally{if(!retained)await context.close()}
+ }
+}
+
+// Observe execution and parsing immediately, before a later workload assertion
+// can obscure the first failure. Let the caller release held uploads while
+// joining a still-running command if the workload fails first.
+export async function withSharedSlowReader(command, workload) {
+ const reader=command.then(raw=>JSON.parse(raw))
+ const work=Promise.resolve().then(()=>workload(reader))
+ try {
+  return await Promise.all([reader,work])
+ } catch (first) {
+  // If the reader failed first, the workload may still be using the pages.
+  await Promise.allSettled([work])
+  throw first
+ }
+}
+
+// Use the same manager process fences, PID1 samples and nearest-rank calculation.
+// The gateway batch reads the previous 1 KiB attachment during replacement.
+// The absolute gateway threshold is also enforced, so the direct echo baseline
+// cannot mask added time by being slower than the private download endpoint.
+export async function sharedCapacity(h, a, b, consumers) {
+ const sampling=await startSampling(h)
+ const ref=key=>h.d.tunnel.containers.find(c=>c.key===key)
+ const network=key=>h.d.tunnel.networks.find(n=>n.key===key)
+ const target=ref('issues-a')
+ const process=await h.resources.inspectContainer(target)
+ const fileCount=async()=>{
+  const current=await h.resources.inspectContainer(target)
+  assert.ok(current.State.Running && current.State.Pid===process.State.Pid && current.State.StartedAt===process.State.StartedAt)
+  const dir='/proc/'+current.State.Pid+'/fd'
+  let files=0
+  for(const fd of await fs.readdir(dir)){
+   try{if(/^\/tmp\/issues-\d+ \(deleted\)$/.test(await fs.readlink(join(dir,fd))))files++}
+   catch(error){if(error.code!=='ENOENT')throw error}
+  }
+  return files
+ }
+ const transfer=async(page,size,hold=false)=>page.evaluate(async({size,hold})=>{
+  const details=document.querySelector('details')
+  let sent=0
+  const body=new ReadableStream({async pull(controller){
+   if(sent===size){controller.close();return}
+   if(hold&&sent===1048576)await new Promise(resolve=>{window.completeUpload=resolve})
+   const count=Math.min(size-sent,65536)
+   controller.enqueue(new Uint8Array(count).fill(120))
+   sent+=count
+  }})
+  const response=await fetch(details.dataset.upload,{method:'POST',body,duplex:'half',redirect:'error',headers:{'X-Issues-CSRF':document.querySelector('[name=csrf]').value}})
+  const receipt=await response.json()
+  return {status:response.status,bytes:receipt.bytes,sent,sha256:receipt.sha256,protocol:performance.getEntriesByName(response.url).at(-1)?.nextHopProtocol}
+ },{size,hold})
+ const size=32*1024**2
+ const hash=createHash('sha256').update(Buffer.alloc(size,120)).digest('hex')
+ const checkUpload=(row,n)=>assert.deepEqual(row,{status:200,bytes:n,sent:n,sha256:n===1024?digest:hash,protocol:'h2'})
+ const checkPages=async expected=>{
+  const input='SELECT count(*) FROM starter_tunnel_sessions WHERE expires_at > now()'
+  const result=await h.resources.exec(ref('pg-control'),['psql','-X','-U','operator','-d','business','-At','-v','ON_ERROR_STOP=1'],{input})
+  assert.equal(Number(result),expected)
+ }
+ let slow,uploads,releasePages,stopped=false
+ try {
+  await h.checkpoint('shared capacity authenticated page limits')
+  await checkPages(2)
+  releasePages=await fillSharedPages(h,a)
+  await checkPages(32)
+  await h.checkpoint('shared capacity initial private files')
+  checkUpload(await transfer(a,size),size)
+  checkUpload(await transfer(b,1024),1024)
+  assert.equal(await fileCount(),1)
+  const publicPeer=(await h.resources.endpoints(ref('front'))).find(p=>p.networkId===network('public').id)
+  const cookie=(await h.context.cookies(h.c.origins.shared)).find(c=>c.name==='__Host-starter_gateway')
+  const q=new URL(a.url()).searchParams
+  const input=JSON.stringify({mode:'slow-client',targets:[publicPeer.ipv4+':8443'],hosts:['issues.tunnel.test'],cookie:cookie.name+'='+cookie.value,probeId:h.d.allocationId,pageContext:q.get('ctx'),deployment:q.get('deployment')})
+  await h.checkpoint('shared slow reader and two streamed uploads')
+  slow=h.resources.exec(ref('browser'),['/release/tunnel-fixture','-request-stdin'],{input})
+  const [read,{gatewayP95,addedP95}]=await withSharedSlowReader(slow,async reader=>{
+   // The old file is pinned by the reader across the atomic replacement.
+   await wait(1000)
+   uploads=Promise.all([transfer(a,size,true),transfer(b,size,true)]).then(rows=>({rows}),error=>({error}))
+   for(const page of [a,b])await page.waitForFunction(()=>typeof window.completeUpload==='function')
+   const direct=JSON.parse(await h.resources.exec(ref('agent-b'),['/release/tunnel-fixture','-request-stdin'],{input:JSON.stringify({mode:'measure',targets:[h.resources.ip(network('edge-b'),6)+':8081']})}))
+   const gateway=await gatewaySamples(b,true)
+   requireSamples(direct);requireSamples(gateway)
+   const directP95=percentile(direct.samples.map(r=>r.milliseconds)),gatewayP95=percentile(gateway.samples.map(r=>r.milliseconds)),addedP95=gatewayP95-directP95
+   await write(join(h.evidence,'tunnel-capacity-latency.json'),{source:h.d.source,buildId:h.d.build.buildId,direct,gateway,directP95,gatewayP95,addedP95,method:'shared private download versus same-edge direct echo, identical 1 KiB payload, 20 warmups then 200 samples, nearest rank. Also require absolute gateway p95 <=100ms.'})
+   assert.ok(gatewayP95<=100 && addedP95<=100)
+   await Promise.all([a,b].map(page=>page.evaluate(()=>window.completeUpload())))
+   const finished=await uploads
+   if(finished.error)throw finished.error
+   finished.rows.forEach(row=>checkUpload(row,size))
+   await h.checkpoint('shared slow reader release')
+   assert.equal(await fileCount(),2)
+   const progress=()=>Promise.all(consumers.map(p=>p.evaluate(()=>({ws:window.proof.echoes,sse:window.proof.received,open:window.proof.socket.readyState===1&&window.proof.events.readyState===1}))))
+   let previous=await progress()
+   const finishedSlow=reader.then(()=>true)
+   while(!await Promise.race([finishedSlow,wait(5000).then(()=>false)])){
+    const current=await progress()
+    current.forEach((row,i)=>assert.ok(row.open && row.ws>previous[i].ws && row.sse>previous[i].sse))
+    previous=current
+   }
+   return {gatewayP95,addedP95}
+  })
+  assert.ok(read && read.status===200 && read.verifiedTLS && read.readBytes===1024 && read.milliseconds>=60000 && read.receiveBufferEffectiveBytes>0 && read.receiveBufferEffectiveBytes<=65536)
+  const start=Date.now()
+  while(await fileCount()!==1){assert.ok(Date.now()-start<10000);await wait(100)}
+  await checkPages(32)
+  const samples=await sampling.stop();stopped=true
+  const rss=Math.max(...samples.map(r=>r.rssBytes)),peak=Math.max(...samples.map(r=>r.conservativePeakBytes)),go=Math.max(...samples.map(r=>r.observedGoroutines))
+  await write(join(h.evidence,'tunnel-capacity-resources.json'),{source:h.d.source,buildId:h.d.build.buildId,samples,maxAbsoluteRSSBytes:rss,conservativePeakBytes:peak,maxObservedGoCount:go,method:'controller plus both standalone Agents. Target, DB, front and browser excluded as in core.'})
+  assert.ok(samples.length>=30 && rss<=256*1024**2 && peak<=512*1024**2 && go<=384)
+  const retire=releasePages
+  releasePages=null
+  await retire()
+  await checkPages(30)
+  h.steps.push({step:'32 authenticated pages retained through capacity, fifth per source and 33rd global refused, explicit logout freed two',passed:true})
+  h.steps.push({step:'shared private download, 60s held old attachment released, dual 32MiB uploads and original budgets',passed:true,rss,peak,go,gatewayP95,addedP95,samples:samples.length})
+ } finally {
+  // If the body failed, join all outstanding operations without losing
+  // the original failure. The manager will always dispose of the dataset.
+  if(uploads)await Promise.allSettled([a,b].map(page=>page.evaluate(()=>window.completeUpload?.())))
+  await Promise.allSettled([uploads,slow,releasePages?.(),stopped?undefined:sampling.stop()])
  }
 }
