@@ -56,4 +56,3 @@ export async function deploySharedSite(h, key, route) {
   assert.equal(status.approvalVersion, 0)
   return { tenant, site: siteId, agent: view.agent.id, version: status.agentVersion, application: view.application.id, applicationVersion: view.application.version }
 }
-
