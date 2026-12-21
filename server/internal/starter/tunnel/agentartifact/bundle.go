@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/httpencoding"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/httpinput"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
 )
@@ -38,6 +39,7 @@ type Descriptor struct {
 type Bundle struct {
 	descriptor Descriptor
 	data       []byte
+	compressed []byte // one smaller, immutable representation of the verified executable
 }
 
 func (b *Bundle) Descriptor() Descriptor { return b.descriptor }
@@ -45,6 +47,21 @@ func (b *Bundle) Descriptor() Descriptor { return b.descriptor }
 // A new small reader refers to the SAME private immutable byte slice. No full
 // executable copy, mutable fd or writable alias escapes the Bundle.
 func (b *Bundle) Open() io.ReadSeeker { return bytes.NewReader(b.data) }
+
+// Gzip returns another small reader, never a full copy or writable alias. All
+// compression happens during construction after byte/identity validation, so a
+// request cannot add compression work or an unbounded allocation to its budget.
+// The canonical descriptor still describes the decoded executable.
+func (b *Bundle) Gzip() (io.ReadSeeker, int64) {
+	if b.compressed == nil {
+		return nil, 0
+	}
+	return bytes.NewReader(b.compressed), int64(len(b.compressed))
+}
+
+func newBundle(d Descriptor, data []byte) *Bundle {
+	return &Bundle{descriptor: d, data: data, compressed: httpencoding.Gzip(data)}
+}
 
 func openBundleRoot(directory string) (*os.Root, error) {
 	if !filepath.IsAbs(directory) {
@@ -117,7 +134,7 @@ func FromExecutable(file *os.File, want agentmeta.Info, expectedSHA string) (*Bu
 	if err = validateBytes(b, d); err != nil {
 		return nil, err
 	}
-	return &Bundle{descriptor: d, data: b}, nil
+	return newBundle(d, b), nil
 }
 
 func readDescriptor(root *os.Root) (Descriptor, error) {
@@ -158,7 +175,7 @@ func Load(directory string, want agentmeta.Info) (*Bundle, error) {
 	if err = validateBytes(b, d); err != nil {
 		return nil, err
 	}
-	return &Bundle{descriptor: d, data: b}, nil
+	return newBundle(d, b), nil
 }
 
 func validateBytes(b []byte, d Descriptor) error {

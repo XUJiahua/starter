@@ -4,6 +4,7 @@ package agentartifact
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -215,6 +216,20 @@ func TestBundleUsesOneVerifiedImmutableSnapshotOfActualGoExecutable(t *testing.T
 		n, err := io.Copy(sum, reader)
 		if err != nil || n != d.Size || hex.EncodeToString(sum.Sum(nil)) != d.SHA256 {
 			t.Fatal("download read mutable source or reader cursor was shared")
+		}
+		encoded, size := frozen.Gzip()
+		if encoded == nil || size <= 0 || size >= d.Size {
+			t.Fatal("fixed executable lacks a smaller immutable representation")
+		}
+		decoded, err := gzip.NewReader(encoded)
+		if err != nil {
+			t.Fatal("fixed compressed snapshot is unreadable")
+		}
+		sum.Reset()
+		n, err = io.Copy(sum, decoded)
+		closeErr := decoded.Close()
+		if err != nil || closeErr != nil || n != d.Size || hex.EncodeToString(sum.Sum(nil)) != d.SHA256 {
+			t.Fatal("compressed reader followed mutated source or shared another cursor")
 		}
 	}
 	if _, err = Load(dir, info); err == nil {

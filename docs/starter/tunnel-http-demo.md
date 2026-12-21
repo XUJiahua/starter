@@ -39,6 +39,11 @@ Compose 和已批准的专用 Cloudflare Tunnel；生成器不创建 tunnel/DNS�
    专用 tunnel ID 和私有 connector 凭据路径。只接受标准 443 或 8443。
    `idpIngressSubnet` 是 /27 边界上的私有 10.x.x.x/29；相邻两个 /29 用于 A/B。
    创建前用 Docker network inventory 核对这三个子网无冲突，不能修改既有网络。
+   公网 IdP 的两次 live 检查若受往返时延影响，可在本次可信输入显式设置
+   `"gatewayAdmissionMilliseconds":5000`；仅接受整数2000..5000，缺省仍为2000。
+   这是整个准入/排队/fence的单次总预算，不为各阶段重置；每次lease初始授权与续验
+   仍最多2秒，租约和队列容量不变。它不能保证高延迟IdP可用，也不缓存授权结果。
+   旧发布包不具备本字段时准备阶段拒绝，既有owner/config不会原地重写。
 2. 验证 release 后，输出到**不存在**的仓库外绝对路径：
 
    ```bash
@@ -257,3 +262,93 @@ Sync 快照带最高成功接收的 CONNECT 水位，仅核对水位内的连接
 `starter-tunnel/1`，它与当前 wire 版本不是同一合同。先核发布 manifest/身份，
 保留旧配置与数据，再在维护窗口协调替换两端，重新证明正常连接和业务响应；
 不能把 wire1 的绿色验收或旧批准声明为 wire2 的验证。
+
+## 共享业务入口：正式 local/native 两阶段接线
+
+此流程使用同一个普通发布包中的 `tunnel-issues`，不依赖测试 producer、私有 CA 或另一套
+Starter/PG。目标只监听私网 HTTP:8082。`local` 为独立合成口令；`native` 为目标自己的
+标准 HTTPS OIDC code flow，两者互斥。现有独立三 RP 模式及其命令保持不变。
+
+### 先建真实站点，再绑定入口
+
+新 root 仍先运行上面的 `prepare-tunnel-http-demo.mjs --config --artifact --out`。
+共享模式的第一阶段**只启动** `pg-control`、执行 `install-control` / 空库首管理员 `init`，
+再启动 `app-control idp`。不要先 apply 独立 entry catalog，不启动 A/B Starter/PG 或 Agent。
+
+用正常控制台治理创建租户/成员/角色，再以有权限的主体创建两个真实站点，记录服务器
+返回的 UUID。平台身份不自动获得租户权限。可以沿用现有受认证 API；不得直接写站点表、
+运行 fixture `shared-sites` 或杜撰 UUID 假装完成治理。此时没有 target application，
+控制台能独立工作，故无需先启用共享入口或借用目标会话。
+
+为 `native` 准备本次 realm 的确切 `sub`；同名、email 或 realm role 都不用于授予权限。
+合成人员与本地角色由 owner 明确管理。新建 0600 输入，例如：
+
+```json
+{
+  "format": "starter-http-demo-shared/v1",
+  "mode": "native",
+  "sites": {
+    "a": {"siteId": "<真实站点A UUID>", "tenant": "alpha", "subjects": {"<确切sub>": true}},
+    "b": {"siteId": "<真实站点B UUID>", "tenant": "beta", "subjects": {"<确切sub>": false}}
+  },
+  "allowedIdpIPs": ["<该公网IdP DNS的全部当前IPv4/IPv6结果>"]
+}
+```
+
+`true` 是目标 A 的 writer，`false` 是目标 B 的 reader；不是网关 connect 权限。
+`local` 输入改为 `"mode":"local"`，删除 `subjects` 和 `allowedIdpIPs`；生成器分别产生
+各目标 writer/reader 合成口令，存于新 child 的私有 credentials 文件，不混入 OIDC 配置。
+
+在同一版本 checkout 执行现有命令的第二种形式：
+
+```bash
+node scripts/prepare-tunnel-http-demo.mjs \
+  --deployment /private/new-demo \
+  --shared /private/shared-input.json \
+  --out /private/new-demo/shared
+```
+
+仅写新的直接子目录 `shared/` 或 `shared-<有限名称>/`，已存在/半成品/symlink 输出拒绝；原 owner、Compose、数据、凭据和
+材料不改。校验原 owner 文件 hash、发布包/source/build 和目标二进制/脚本来源；旧的
+无此实现发布包拒绝。生成器不联网、不调用数据库/IdP、不创建站点、不启动或批准服务。
+新 owner 记录 base owner SHA 和新私有文件 hash；后续操作须一起核对，不能接管其他 root。
+
+默认固定复用 `origins.a` 为共享业务 origin，两个租户分别按站点路由；`origins.b` 的 DNS
+和专属 ingress 保留，未获 catalog 授权时拒绝。不新增 hostname、通配回调或代理公开入口。
+两个目标各自拥有独立 client/secret，精确 callback 为
+`<origins.a>/_starter/oidc/callback/<真实siteId>`。`client-a.json/client-b.json` 为明确的
+IdP 管理登记输入；用本次 realm 的正常 operator 私有管理路径创建两个新 client，保留
+S256、audience、禁止 direct/implicit grants。不要向 client URL 追加任意 ctx 参数，
+不要改为通配 redirect，不把 client secret/token 放 argv 或公开日志。
+
+### 正常离线批准与实际启动
+
+所有第二阶段命令显式使用 `/private/new-demo/shared/compose.json`，它保持原 project 名和
+绝对受管 mounts。先看 `ctl-control tunnel-entry-plan -plan /config/entry-catalog.json`，
+确认返回 `sharedEntryDigests` 与新 `shared/tunnel.json` 完全一致，并逐项审阅 site/tenant、
+HTTP target、build/script 和两个 client。未匹配则停止，不能修改 pin 绕过。
+
+只停止本 project 的 `app-control`（若已运行 Agent 也必须按精确归属停止），然后用同一
+共享 Compose 执行原 `tunnel-entry-apply -plan /config/entry-catalog.json -plan-sha256 <已审sha> -ack-stopped`。
+完成原 reset/session 失效合同后启动 `app-control issues-a issues-b`。持续服务共五个；
+再按原流程完成两个 Agent 注册和 `--profile agents up -d agent-a agent-b`，合计七个。
+`pg-a/pg-b/app-a/app-b` 不在此 Compose 中；不启动多余 PG，也不重复 init 已有 control。
+
+回到控制台“接入内网应用”，选择已批准共享入口和已有站点，目标分别为
+`http://issues-a.internal:8082`、`http://issues-b.internal:8082`。使用新 `edge-a/b.json`
+的精确 host/port/subnet ACL；注册、在线、实际探测和显式验证准入分别核对。
+然后验证共享 A/B 原生登录、独立角色、页面/业务/退出/取消及诊断恢复。
+
+若配置 `oidcEgressProxy`，native Go 目标只使用这个显式私有 IPv4 HTTP CONNECT 出口；
+浏览器与 Agent 出口仍分别配置。DNS 所有结果必须属于 `allowedIdpIPs`，CONNECT 使用
+已校验 literal IP，目标 TLS 仍按公网 issuer 系统根/SNI 校验，原 3s/5s 预算与逐请求
+introspection 不变。DNS 变化须由 operator 重新核对并准备新绑定：输入 `entryId` 必须取当前 shared owner 的确切
+entryId，沿用真实站点，写新 `shared-next/`，逐项审阅完整 catalog/pin/client 后按正常
+停机/offline apply/reset 合同换用新 Compose；原绑定保留供审核/回退，不能原地覆盖。
+更换版本或 realm 的数据迁移另按正式备份/恢复合同，不接管其他 root。不得继承环境代理、
+不改用私网 HTTP issuer。不得把宿主机探针当成实际应用命名空间连通证明。
+
+目标事项/会话/匿名附件是进程内合成数据，重启后丢失；不要承诺此示例的持久恢复。
+control PG 和 Agent credential 持久目录仍为 base root 的受管 state，备份/恢复沿用已有合同。
+切公网前核精确 owner/source/端口/专属 connector 和当前健康新架构回退；正常公网旅程和
+独立体验验收通过才交付。升级/回退不运行自动迁移、seed、全局 prune 或数据接管。

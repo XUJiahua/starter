@@ -19,15 +19,16 @@ type Entry struct {
 	Name string `json:"name"`
 }
 type Budget struct {
-	Edges                 int   `json:"edges"`
-	Streams               int   `json:"streams"`
-	StreamsPerEdge        int   `json:"streamsPerEdge"`
-	BodyBytes             int64 `json:"bodyBytes"`
-	HeaderBytes           int   `json:"headerBytes"`
-	BufferBytesPerStream  int   `json:"bufferBytesPerStream"`
-	LeaseSeconds          int   `json:"leaseSeconds"`
-	PendingRequests       int   `json:"pendingRequests"`
-	AdmissionMilliseconds int   `json:"admissionMilliseconds"`
+	Edges                    int   `json:"edges"`
+	Streams                  int   `json:"streams"`
+	StreamsPerEdge           int   `json:"streamsPerEdge"`
+	BodyBytes                int64 `json:"bodyBytes"`
+	HeaderBytes              int   `json:"headerBytes"`
+	BufferBytesPerStream     int   `json:"bufferBytesPerStream"`
+	LeaseSeconds             int   `json:"leaseSeconds"`
+	PendingRequests          int   `json:"pendingRequests"`
+	AdmissionMilliseconds    int   `json:"admissionMilliseconds"`
+	MaxAdmissionMilliseconds int   `json:"maxAdmissionMilliseconds"`
 }
 type Manifest struct {
 	Format       string   `json:"format"`
@@ -45,12 +46,12 @@ type Manifest struct {
 // Adding a module or changing its integration footprint requires an ordinary PR.
 func Tunnel() Manifest {
 	return Manifest{
-		Format: Format, ID: "tunnel", Version: "1.0.0", BaseVersion: "1.0.0",
+		Format: Format, ID: "tunnel", Version: "1.1.0", BaseVersion: "1.0.0",
 		Dependencies: []string{"access", "identitystore", "passwordauth", "oidcauth", "audit"},
 		Entries:      []Entry{{"authenticated", "management"}, {"machine", "enroll"}, {"machine", "connect"}, {"virtualhost", "gateway"}},
 		Secrets:      []string{},
 		Workers:      []string{"leases", "sessions", "status", "health"},
-		Budget:       Budget{Edges: 2, Streams: 16, StreamsPerEdge: 8, BodyBytes: 32 << 20, HeaderBytes: 64 << 10, BufferBytesPerStream: 1 << 20, LeaseSeconds: 10, PendingRequests: 16, AdmissionMilliseconds: 2000},
+		Budget:       Budget{Edges: 2, Streams: 16, StreamsPerEdge: 8, BodyBytes: 32 << 20, HeaderBytes: 64 << 10, BufferBytesPerStream: 1 << 20, LeaseSeconds: 10, PendingRequests: 16, AdmissionMilliseconds: 2000, MaxAdmissionMilliseconds: 5000},
 	}
 }
 

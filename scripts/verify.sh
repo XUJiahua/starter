@@ -32,7 +32,7 @@ stage backend-format test bash scripts/verify-backend.sh --format-only
 stage ci-wiring-tests test node --test scripts/ci-lanes.test.mjs scripts/ci-suite-evidence.test.mjs
 stage verification-tests test node --test scripts/local-verification.test.mjs
 stage preview-tests test node --test scripts/preview.test.mjs scripts/tunnel-images.test.mjs scripts/tunnel-auth-contract.test.mjs scripts/tunnel-lifecycle.test.mjs
-stage tunnel-http-demo test node --test scripts/tunnel-http-demo.test.mjs
+stage tunnel-http-demo test node --test scripts/tunnel-http-demo.test.mjs scripts/tunnel-http-demo-shared.test.mjs
 stage module-install test python3 scripts/module-install.test.py
 stage release-licenses test python3 -m unittest discover -s scripts/tests -p test_release_licenses.py
 (

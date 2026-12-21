@@ -25,6 +25,9 @@ type Starter struct {
 func (s Starter) IsProduction() bool { return s.Environment == "" || s.Environment == "production" }
 
 func (s Server) ValidateStarter() error {
+	if ms := s.Starter.Tunnel.GatewayAdmissionMilliseconds; ms != 0 && (ms < 2000 || ms > 5000) {
+		return fmt.Errorf("tunnel gateway admission milliseconds must be zero or 2000..5000")
+	}
 	if s.Starter.Environment != "" && s.Starter.Environment != "development" && s.Starter.Environment != "production" {
 		return fmt.Errorf("starter.environment must be development or production")
 	}

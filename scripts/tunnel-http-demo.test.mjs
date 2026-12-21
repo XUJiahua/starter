@@ -150,8 +150,8 @@ async function release(root){
  const runtime='server/cmd/starterd/config.go',bytes=await fs.readFile(runtime)
  const source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files:[{path:runtime,sha256:hash(bytes),mode:0o644,size:bytes.length}]};source.sourceHash=hash(JSON.stringify(source.files))
  const raw={'source.json':JSON.stringify(source),'starterd':'binary','starterctl':'binary','starteredge':'binary','assets.json':'{}','runtime-grants.sql':'sql','tunnel-grants.sql':'sql','ca-certificates.crt':'public root bundle','starteredge-artifact.json':'{}','e2e-fixture.py':'fixture','starter_fixture.py':'fixture'}
- const manifest={format:'starter-release/v1',revision:source.commit,buildId:randomUUID(),sourceHash:source.sourceHash,sourceDateEpoch:1,files:{}}
- for(const [name,bytes]of Object.entries(raw)){await fs.writeFile(join(dir,name),bytes);manifest.files[name]=hash(bytes)}
+ const manifest={format:'starter-release/v1',revision:source.commit,buildId:randomUUID(),sourceHash:source.sourceHash,sourceDateEpoch:1,files:{},modes:{}}
+ for(const [name,bytes]of Object.entries(raw)){const mode=['starterd','starterctl','starteredge'].includes(name)?0o755:0o644;await fs.writeFile(join(dir,name),bytes);await fs.chmod(join(dir,name),mode);manifest.files[name]=hash(bytes);manifest.modes[name]=mode}
  await fs.writeFile(join(dir,'manifest.json'),JSON.stringify(manifest));return join(dir,'manifest.json')
 }
 
@@ -215,4 +215,27 @@ test('explicit proxy refuses an older otherwise-valid release before output crea
  await fs.writeFile(configFile,JSON.stringify({...configuration(),agentTunnelProxy:'http://127.0.0.1:7890'}),{mode:0o600})
  await assert.rejects(prepareDemo({configFile,artifactFile,output}),/reviewed explicit Agent tunnel proxy/)
  await assert.rejects(fs.stat(output),{code:'ENOENT'})
+})
+
+test('gateway budget is optional, operator-owned, finite, and release-bound before writes',async t=>{
+ assert(!('gatewayAdmissionMilliseconds' in JSON.parse(getPlan(configuration()).files['config/tunnel.json'])))
+ for(const ms of [2000,2500,5000])assert.equal(JSON.parse(getPlan({...configuration(),gatewayAdmissionMilliseconds:ms}).files['config/tunnel.json']).gatewayAdmissionMilliseconds,ms)
+ for(const ms of [null,false,'5000',0,-1,1999,5001,2500.5,Infinity])assert.throws(()=>getPlan({...configuration(),gatewayAdmissionMilliseconds:ms}))
+ const root=await fs.mkdtemp(join(tmpdir(),'demo-admission-consumer-'));t.after(()=>fs.rm(root,{recursive:true,force:true}))
+ const artifactFile=await release(root),configFile=join(root,'input.json'),output=join(root,'new-demo')
+ await fs.writeFile(configFile,JSON.stringify({...configuration(),gatewayAdmissionMilliseconds:5000}),{mode:0o600})
+ await assert.rejects(prepareDemo({configFile,artifactFile,output}),/reviewed bounded gateway admission configuration/)
+ await assert.rejects(fs.stat(output),{code:'ENOENT'})
+})
+
+test('actual deployment CLI preserves verified release modes under private umask 077',async t=>{
+ const root=await fs.mkdtemp(join(tmpdir(),'demo-private-umask-'));t.after(()=>fs.rm(root,{recursive:true,force:true}))
+ const artifactFile=await release(root),configFile=join(root,'input.json'),output=join(root,'demo')
+ await fs.writeFile(configFile,JSON.stringify(configuration()),{mode:0o600})
+ const raw=execFileSync('sh',['-c','umask 077; exec "$@"','private-umask',process.execPath,resolve('scripts/prepare-tunnel-http-demo.mjs'),'--config',configFile,'--artifact',artifactFile,'--out',output],{stdio:['ignore','pipe','pipe']})
+ assert.equal(JSON.parse(raw.toString()).status,'prepared-not-started')
+ const manifest=JSON.parse(await fs.readFile(artifactFile,'utf8'))
+ for(const [name,mode]of Object.entries(manifest.modes))assert.equal((await fs.stat(join(output,'release',name))).mode&0o777,mode)
+ assert.equal((await fs.stat(output)).mode&0o777,0o700)
+ assert.equal((await fs.stat(join(output,'credentials.json'))).mode&0o777,0o600)
 })

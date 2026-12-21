@@ -40,6 +40,11 @@ type nativeHarness struct {
 
 func nativeTestHarness(t *testing.T) *nativeHarness {
 	t.Helper()
+	return nativeTestHarnessConfig(t, nil)
+}
+
+func nativeTestHarnessConfig(t *testing.T, configure func(*nativeOIDCConfig)) *nativeHarness {
+	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -101,6 +106,9 @@ func nativeTestHarness(t *testing.T) *nativeHarness {
 	}
 	callback := "https://issues.test/_starter/oidc/callback/11111111-1111-4111-8111-111111111111"
 	config := nativeOIDCConfig{Issuer: issuer, ClientID: "issues-a", ClientSecret: strings.Repeat("private", 5), CallbackURL: callback, CAFile: ca, AllowedIPs: []string{"127.0.0.1"}, Subjects: map[string]bool{"person": true}}
+	if configure != nil {
+		configure(&config)
+	}
 	data, _ := json.Marshal(config)
 	path := filepath.Join(dir, "oidc.json")
 	if err := os.WriteFile(path, data, 0600); err != nil {

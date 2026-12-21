@@ -1,5 +1,10 @@
 # 可选隧道
 
+当前交付范围与顺序以[012当前执行计划](../../plans/012-tunnel-product-delivery.md)为准：
+标准公网Keycloak登录、内网HTTP目标；P6额外受限浏览器场景独立保留，不作当前交付前置。
+共享原生SSO代码已随PR80合入，持续人工Demo的正式部署接线与旅程收口分别记录。
+
+
 本页说明用户使用、应用接入与部署运维。实际使用前须核对当前 Source 的完整验收与审查证据；
 不能仅凭本页或历史 Source 的通过结果部署。独立验收状态见
 [合同](../../plans/009-starter-tunnel-module.md) 与 [账本](../../plans/009-LEDGER.md)。
@@ -268,13 +273,19 @@ Cookie/Authorization、不跟随重定向、不使用环境代理。HTTPS 正常
 ## 固定准入预算
 
 声明中的 `pendingRequests:16` 是预准入等待请求名额，`admissionMilliseconds:2000`
-是从网关 handler 到达开始的单次绝对截止；不是监听层总 TCP 连接保证，也不能由客户端或
-运行配置扩容。保留 global16 已准入请求、edge8 活跃转发流；全局等待、边缘等待、初次
-认证与 watcher 后的 live fence 共用截止，不能叠成4秒。满额、超时或取消在拨号前拒绝，
+是从网关 handler 到达开始的默认单次绝对截止。可信部署配置可显式设置
+`gatewayAdmissionMilliseconds` 整数2000..5000；零值保留默认，越界启动拒绝。
+机器合同1.1.0另声明 `maxAdmissionMilliseconds:5000`。客户端、header、provider和租户
+不能选择或增加预算。这不是监听层总 TCP 连接保证。保留 global16 已准入请求、edge8
+活跃转发流与 pending16 等待名额；全局等待、chooser/cancel、边缘等待、初次认证与
+watcher 后的 live fence 共用一个绝对截止，不能为各阶段重置预算。
+每次初始lease授权及续验仍独立最多2秒，续验周期/租约上限不变；较长准入可与续验
+重叠，任何失败均取消并join，不能据总预算5000声称单次IdP可以耗时5秒。
+满额、超时或取消在拨号前拒绝，
 不预读 body，不另建队列 goroutine。拒绝慢 body 时中止读取，避免 HTTP 隐式 drain
 留住已退出记账的 handler。停止时取消并 join 等待者；活跃会话继续使用独立授权租约。
 这些名额的 header/socket/handler 内存和 workers 纳入原 RSS/worker 预算。
-2秒上限不是时延通过线；仍须实测新增HTTP p95<=100ms、双边缘冷启动/长流/上传及饱和。
+准入截止不是时延通过线；仍须实测新增HTTP p95<=100ms、双边缘冷启动/长流/上传及饱和。
 
 ## 有限资源观测
 
@@ -488,6 +499,16 @@ manifest批准的starteredge精确SHA。原完整Bundle校验逐份执行，不�
 sidecar/SHA/stamp/实际Go平台/toolchain任一不符即拒。最多两份，每份16MiB、合计32MiB，
 快照只加载一次，不按下载请求复制完整二进制。元数据摘要不是签名或远程attestation。
 
+安装包下载按客户端 `Accept-Encoding` 协商 identity/gzip；gzip在可信制品通过验证后
+仅预计算一次，只有比原文件小时才保留。每份额外表示小于其原16MiB快照，目录两份
+原文件合计仍≤32MiB，额外压缩快照合计<32MiB；请求只创建小reader，不重复整包压缩。
+描述清单的大小与SHA始终指解码后的原二进制，HTTP长度指所选表示，响应带
+`Vary: Accept-Encoding` 和 `no-store`。浏览器正常解码后仍核原大小/摘要；原生HTTP客户端
+须正常处理Content-Encoding或明确请求identity，不能把压缩字节当可执行文件。
+此优化只用于固定批准安装包，不压缩用户资料/令牌/API；原权限、两下载槽、15秒预算、
+Range/查询拒绝和取消join不变。受限链路仍无法在预算内交付时，可由有权同事从同一
+受信发布包校验后在Agent主机安装，不能忽略校验、反复消费材料或自动延长预算。
+
 离线命令 `starterctl tunnel-agent-catalog-plan -driver pgsql -plan /private/catalog.json`
 只输出有限plan SHA/revision/目录digest/份数；apply另需 `-ack-stopped -plan-sha256 REVIEWED_SHA`。
 先停全部deployment进程再操作，不能对live preview执行。apply与全部旧批准失效/audit一个
@@ -507,10 +528,11 @@ RSS与最终PG/fullgate验收，native升级/slot journal仍后续独立范围�
 
 本节覆盖已合并的 P1–P3 本地核心流程、标准 HTTPS OIDC 三端/独立 client/权限/退出边界、
 P4 受审合作 Go 示例的共享入口本地核心，以及已经实际验证并保留运行的 owned HTTP/公网人工预览。
-**不包含共享 Keycloak/TOTP 登录、P6 受限网络真实浏览器登录/前通道、完整同入口 SSO**；
-这些扩展仍按 [012 验收矩阵](../../plans/012-ACCEPTANCE.md)保持 blocked/未完成，
-不能由本节清单或旧 `plans/012-INTEGRATION-DELIVERY.md` 的 b885 历史 OPEN 表
-推断通过。已审 AC60 标准 HTTPS/next-request introspection 边界已随 PR #72 合入 main（见下）；实际生产部署前仍须核对部署版本
+PR #80 已补齐标准HTTPS合作示例的共享原生OIDC与同入口SSO；必要动作仅作原生回调
+兼容冒烟，不认证Keycloak的MFA内部策略。P6受限浏览器前通道单列后续扩展；
+持续人工Demo的shared/native正式部署接线与完整体验仍需按
+[当前执行计划](../../plans/012-tunnel-product-delivery.md)完成。
+旧 `plans/012-INTEGRATION-DELIVERY.md` 的 b885 OPEN 表仅为历史，不决定当前状态。已审 AC60 标准 HTTPS/next-request introspection 边界已随 PR #72 合入 main（见下）；实际生产部署前仍须核对部署版本
 精确 SHA 的完整门禁、独立源码 review 与适用运维前置。
 
 ### 责任分工
@@ -533,9 +555,9 @@ P4 受审合作 Go 示例的共享入口本地核心，以及已经实际验证�
 | 控制面 + `starteredge` 构建 | 同一发布批次 Source/Build；Linux/amd64 产物、protocol/capability/大小/SHA 目录校验后下载；可信目录可显式登记 current + 已审 previous | 不同批/未知平台/旧 Release 同名文件不能冒充；协议号相同不等于兼容；macOS/Windows/arm64 仅交叉构建未实机支持 |
 | Schema / 升级 | 新库离线 install；已有当前库只按当前 catalog/官方离线计划追加 0017–0024 迁移、校验 ledger/checksum（含 AC60 的 `0022_oidc_logout_states.sql`、`0023_tunnel_logout_pending.sql` 与共享入口 `0024_tunnel_shared.sql`；历史迁移与旧 checksum 不改）；须按同源清单分别重授 `runtime-grants.sql`（含 `starter_oidc_logout_states` 等新表最小权限）与 `tunnel-grants.sql`（含 `starter_tunnel_logout_pending` 等新表最小权限），不漏迁移/漏 grant、不授多余权限 | 不接管旧身份 schema（0012 之外的旧库）、无自动 down/删表、无启动 AutoMigrate/seed |
 | 本地核心身份 | 主线本地账号/opaque 会话、实时授权与租约；核心不启动 Keycloak、无需 issuer/IdP secret | 远端 IdP 撤权时效不能等同本地 10 秒；OIDC 提供方必须按其 introspection/refresh 能力核对 |
-| 标准 HTTPS OIDC | 独立 client code flow、精确 issuer/sub、锁定/改密/TOTP 合成、逐请求 introspection（有端点时）、受控 refresh/CAS、client 换密/签名键轮换、本地退出与远端 disable 分别核对；已通过 PR #72 合入 main（merge `cc27488e...`, tree `19fc2c56...` 与已审 `a806` 完全一致）显式 RP-Initiated 统一退出（服务端单次 state、固定回跳、无 ID token hint、IdP 原生确认、事务精确清会话+审计）。当前 TOTP 以模拟合成验收，真实渠道未来生产边界另定 | 同入口一次认证 SSO（AC61）、front/backchannel 同步退出、需要 `id_token_hint` 的 provider、任意主题/任意 required action 均未支持或未证明；不扩大 P4/restricted P6/AC61/backchannel/≤10s；其他 Keycloak patch 未验证，当前固定 26.8.3/keycloak.v2 |
+| 标准 HTTPS OIDC | 独立client、精确issuer/sub、逐请求introspection（有端点时）、refresh/CAS、换密/签名键轮换与恢复；PR #72显式RP-Initiated退出，PR #80标准共享原生SSO及独立本地权限已合入。原生必要动作仅作回调接入冒烟 | P6受限前通道独立后续；不承诺front/backchannel推送、全局≤10s退出、需id_token_hint的provider或任意主题/策略；固定KC26.8.3接入基线 |
 | 人工预览 / 一次性受管验收 | 后续人工预览使用[公网 TLS + HTTP 内网应用](tunnel-http-demo.md)，无持续私有 CA 依赖；[旧环境退役与未完成清理](operations.md#人工预览架构与旧环境退役2026-12-21)分列。一次性严格 TLS fixture 仍按 manager/Source/Build/instance/allocation、URL/process/static/smoke 和固定证书窗口验收 | 公网一层域名/DNS/证书仍须 operator 显式提供和验证，不自动更新 DNS/信任；localhost/Host 直连不能冒充公网；不得接管现有 human allocation；旧入口退役不等于旧 allocation 数据删除；官方 stop guard 拒绝不得手工绕过 |
-| 共享业务入口 / 受限内网 HTTP | PR #78 已合入受审合作 Go 示例的同源双部署本地核心：每页持有证明、私有 jar/relay、真实 WSS、CRUD/文件/WS/SSE、显式取消；默认关闭且须 operator 批准固定构建/路由 | 不隔离同源恶意脚本，不支持任意网站共享适配；共享 KC/TOTP、统一 SSO 与 restricted 前通道未完成，不把后通道/introspection 证据当作真实浏览器登录 |
+| 共享业务入口 / 内网 HTTP | PR #78 local核心与PR #80标准HTTPS native模式已交付：受审合作Go示例、每页证明/私有jar、真实WSS与独立client/权限；operator批准后启用 | 不隔离同源恶意脚本，不支持任意网站零适配；持续普通Demo尚需shared/native部署接线；浏览器不能直达IdP的P6场景另列后续 |
 
 ### PR #70 合并与旧预览验收台账（历史快照）
 
@@ -611,17 +633,17 @@ PR #75/#76 仅更新文档与旧资源处置记录，没有重建或重标运行
 | AC22、AC36（原生 systemd 安装/人工升级回退） | Linux/amd64 独占 CI runner 原生验收已实际通过 | source385 初始 native、platform、upgrade 均通过；升级 case 实际 ran，包含两构建候选切换和 previous 回退验证；未在共享宿主 /etc 安装，其他 OS/arch 不冒充实机支持 |
 | AC31–AC34、AC38–AC40（维护/健康/历史/升级） | 已合入范围通过固定门禁；适用预览验证 | 含真实 WSS/取消、健康/历史/权限合同；不等同 SLA 或完整七天实测 |
 | AC37（整库恢复/信任隔离） | 已合入范围通过固定门禁与 release 专项 | delivery/restore/evolution 的独立源绑定证明；旧数据归档不是 logical restore 通过 |
-| AC41–AC50（P4 共享业务入口/WSS 页面隔离） | **合作示例本地核心已合入；完整 KC 扩展仍部分** | PR #78 / merge `41bc41e1`，验收源 `0a6a7d25`；每页持有证明、私有 jar/relay、显式取消与原授权/fence/容量均实测。full local/PG、发布 tunnel11/shared1/OIDC12 与完整 CI 通过；AC45 的真实共享 KC/TOTP/required-action 反序旅程未完成 |
-| AC51、AC52、AC55、AC56（标准 HTTPS OIDC/绑定/锁定/改密/TOTP 合成） | 已合入范围通过固定门禁；当前普通公网三 RP 旅程通过 | 三个独立 origin/client 的正常 Realm SSO；本次真实浏览器旅程未执行 MFA，TOTP 仍仅有合成 fixture 证据 |
-| AC53、AC54（P6 受限网络真实浏览器/前通道） | **blocked/未完成** | 保留原平台限制，不绕过或改名重试，不把公网/后通道当受限浏览器证据 |
-| AC57–AC59（连接器授权/flow 生命周期/断路） | 已合入范围通过固定门禁 | 受限真实浏览器前通道仍 blocked，不扩大承诺 |
+| AC41–AC50（共享入口/WSS页面隔离） | 合作示例local与标准HTTPS native范围已合入并验收 | PR #78与#80；每页证明、私有jar、取消、回调反序与原授权/fence/容量保持。新CI core11/shared1/OIDC12/shared-native3全部通过；不要求IdP复杂并发MFA策略认证 |
+| AC51、AC52、AC55、AC56（标准原生OIDC/绑定/本地权限） | 当前标准接入范围已合入并验收 | 独立origin与共享入口分别验证每client code flow、原生认证后回调与本地权限；MFA仅必要接入冒烟，公开Demo更新另记 |
+| AC53、AC54（配置选择/受限前通道） | 标准配置范围已交付；P6受限变体单列后续 | 保留历史隔离/平台阻断记录，不绕过、不改记通过；不再作为当前HTTP应用接入交付前置 |
+| AC57–AC59（连接器/flow生命周期/断路） | 已合入范围通过固定门禁 | 保留批准、隔离、取消、过期及故障恢复边界；P6额外受限交互不由这些结果推定完成 |
 | AC60（统一退出/远端撤销语义） | **已合入的标准 HTTPS 切片通过；完整扩展范围仍部分** | 服务端单次 state/固定回跳、无 ID token hint、IdP 原生确认、当前 RP 事务删除与审计；实际 B direct RP401与gateway401分列；远端撤销是后续请求 introspection/到期边界，不是 backchannel 或统一≤10s保证 |
-| AC61（同入口 SSO 一次认证） | **blocked/未完成** | 共享 KC/受限前通道未完成；P4 本地示例与三个独立公网 origin 的 Realm SSO 均不冒充同入口一次认证 |
-| AC62（KC 版本/主题/升级/轮换） | 部分 | 固定 KC26.8.3/keycloak.v2 与已验证换密/签名键轮换；任意主题/required action、其他 patch 不默认支持 |
-| AC63–AC65、AC67、AC68（预览生命周期/身份/清理） | 已交付的独立预览/fixture 范围通过；完整 shared/restricted profiles 未完成 | 当前人工预览使用普通制品+Compose+exact owner，不依赖私有 CA；不冒充全部统一 manager profiles 已交付；旧 HTTP28 容器已按显式授权删除，数据/保留网络不记 cleanup0 |
+| AC61（同入口SSO一次认证） | 标准HTTPS合作示例已由PR80交付；受限变体后续 | 同一入口A/B各自client新code flow，正常Realm策略下不重复密码；不同入口/用户/页面不共享本地权限。持续公网Demo仍需正式部署及体验验证 |
+| AC62（IdP/SDK集成复现与恢复） | 当前标准接入范围通过 | 固定KC26.8.3与成熟SDK；本项目换密、签名键更新、隔离及恢复留门禁；不认证任意主题、OTP设备/渠道或其他版本的IdP内部功能 |
+| AC63–AC65、AC67、AC68（预览/身份/清理） | 普通Demo和一次性fixture已交付范围通过；shared/native持续部署接线待完成 | 当前人工Demo使用普通制品+Compose+exact owner，无持续私有CA；按当前计划补部署和owner/停止/回退，不扩成通用restricted管理器。旧28容器清理与保留数据分列 |
 | AC66（公网固定 route/Source 身份） | 当前新架构 owned 公网预览已验证 | 保留明确域名/ingress/source/build身份；不代表其他公网路由或通用生产部署自动通过 |
-| AC69–AC70（最终门禁/构建身份/核心与 OIDC 专项） | 已合入 source385 与 P4 验收源0a6 的本地/完整 CI 分别通过 | PR78 full CI 与文档 docs lane 分开；不把文档跳过产品 jobs 算通过；新原生 original+upgrade2、tunnel11/shared1/OIDC12 分母及各自 Source/Build 明确 |
-| AC71–AC72（完整首期旅程/交付与 review） | 部分，完整首期受共享 KC/P6/AC61 阻断 | 普通公网三 RP 与 P4 合作示例本地旅程分别记录；未完成的共享 KC/restricted/同入口 SSO 不能由核心验收补记通过 |
+| AC69–AC70（最终门禁/构建身份/专项） | PR80精确候选本地及完整PR CI通过 | 验收源ab1a6101、merge f1d52e79同tree；CI50789776136为30success/docs跳过/gate成功，浏览器27例及native初始+升级实际通过；新main制品与实际运行源单独核对 |
+| AC71–AC72（完整交付/体验与review） | 代码切片已审；当前剩余正式部署、真实用户/维护旅程与交付收口 | P6不再阻断当前主线；技术绿与体验通过分别记录，不把私有fixture或旧公网旅程当新版本持续Demo已上线 |
 
 ### 旧 allocation 处置历史
 
@@ -789,9 +811,10 @@ host/Origin/ctx/deployment 与两份 cookie，只撤销该服务器绑定能力�
 
 ### 共享示例的标准原生 OIDC 模式
 
-这是合作示例的固定 Keycloak 26.8.3 适配合同；本轮新切片的实际验收与未完成项另记于
-[P5 执行计划](../../plans/012-P5-SHARED-NATIVE-OIDC.md)，不能从配置说明推定完整 AC45/61
-或受限网络前通道通过。原 local 模式仍无需 Keycloak，普通网站仍使用独立 hostname。
+这是合作示例的固定Keycloak26.8.3适配合同；代码与标准HTTPS固定fixture验收已由PR80
+交付，细节见[P5执行记录](../../plans/012-P5-SHARED-NATIVE-OIDC.md)。持续Demo的部署接线与
+实际体验按[当前计划](../../plans/012-tunnel-product-delivery.md)继续；配置说明不代表部署
+已更新或P6受限前通道已通过。原local模式无需Keycloak，普通网站仍使用独立hostname。
 
 operator 可在同一离线 entry 的 `shared` 追加 `oidcIssuer`（固定 HTTPS business Realm），
 并为每个 route 配置不同的 `oidcClientId`；缺省都为空时沿原本地模式，部分配置、重复 client、

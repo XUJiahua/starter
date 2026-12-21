@@ -1,3 +1,304 @@
+# 012 内网应用接入、交付与运维：当前执行计划
+
+## 当前执行计划（2026-12-21）
+
+本节是当前主线。文末保留的原始 P0–P9 计划是历史设计，其旧状态、受保护资源、
+“全部 P1–P7 才完成”和受限前通道前置不能覆盖用户后续明确的架构与范围决定。
+实际接手以本节、当前维护手册、对应 PR/发布清单和运行 Source 为准。
+
+**交付目标：用户能够把现有内网 HTTP 应用接入，完成安装上线、正常访问、统一登录、
+权限隔离、诊断维护、升级恢复，并获得持续可用、可操作的人工预览。**
+已有能力直接复用；代码门禁通过、部署接线完成和用户实际走通分别记录。
+
+### 1. 架构与明确范围
+
+- 浏览器访问公网 HTTPS 业务入口和 Keycloak；公网证书由 Cloudflare 管理。
+  Cloudflare 到专属 cloudflared 经过加密 Tunnel，同机转发到中控/Keycloak 使用 HTTP/WS。
+  各段信任单独表达，不把整条链称为一个端到端 TLS 会话。
+- 内网站点只安装独立 Agent，主动向中控公网入口建立 WSS；目标是已有 HTTP 服务。
+  不要求每个目标另装 Starter、数据库或前端。已有 HTTPS 目标的正常证书校验能力保留。
+- 当前人工 Demo 的 PG 使用独立受保护 Unix socket + SCRAM；不管理持续预览私有 CA。
+  普通生产 TCP DSN 的原 verify-full 合同不变，严格 TLS fixture 仍只用于对应功能验证。
+- 浏览器直接进入公开 IdP 的原生页面；每个 RP 独立 client/code flow、本地会话与权限。
+  不代理 IdP 登录页面、密码或 OTP，不根据外部角色/邮箱/用户名自动授予本地权限。
+- 普通网站继续使用独立 hostname；共享同源入口只承诺已审合作 Go 示例与明确批准的适配。
+  不宣称任意第三方网站零改造共享登录，也不把同源页面视为对恶意脚本的隔离边界。
+- P6 的“浏览器、应用和网关都不能直达公网 IdP，仅 Agent 可达”属于额外受限场景，
+  **单列后续扩展，不是当前主线、Demo 更新或首期交付的前置条件**。
+  历史 blocked、隔离实验和失败证据保留，不改记完成，不绕过旧执行阻断。
+
+### 2. 编制基线与已完成能力
+
+本次计划编制基线为 main `f1d52e79f7fdfadc0af1696a4d7797a41d53c750`，
+包含已合 [PR #80](https://github.com/XUJiahua/starter/pull/80)。其 tree 与验收源
+`ab1a610186eb483095344b51b62b6f4a6d81ad32` 相同。
+[PR 完整 CI](https://github.com/XUJiahua/starter/actions/runs/50789776136) 已通过：
+30 jobs success、docs 按规则跳过、starter-gate success；发布浏览器 core11/shared1/
+OIDC12/shared-native3 共27例、27个独立 Dataset 全通过且清理成功。
+本地完整17阶段、60例开发浏览器及独立发布 shared-native3/shared1、PG与适用专项亦通过。
+这些是对应源的历史验收事实；新 main 发布版本仍须读取它自己的 CI/制品身份。
+
+| 已有交付 | 当前使用方式 |
+| --- | --- |
+| 接入向导、材料、注册、上线、指定设备验证与准入 | 复用 P1/P2 与现有权限、ACL、版本和实际 Agent 流程 |
+| HTTP/WS/SSE 代理、权限、撤销、诊断、健康历史、人工升级/回退 | 复用已合实现；在最终部署上走完整维护流程，不重复开发 |
+| 共享入口 local 模式、每页证明、私有 jar、取消及会话隔离 | PR #78 已合；取消立即撤销本页能力，直接关 tab 按短期限过期 |
+| 标准 HTTPS 共享原生 OIDC/同入口 SSO | PR #80 已合；独立 client、每应用本地权限与真实回调、并发/取消验收 |
+| 新架构普通公网人工 Demo | 已有 source385/build71 部署和普通三 RP 旅程证据；没有因此自动升级为 PR80 共享示例 |
+
+**已确认的部署缺口**：当前 `tunnel-http-demo` 生成器只接四 origins、端口、专属 tunnel
+及受控出口等配置，没有 shared/native route 选项；普通发布包已经包含 `tunnel-issues`
+二进制。下一步主要补正式部署配方和配置衔接，不能把严格 TLS 测试拓扑当部署包复制。
+现行 `oidcEgressProxy` 配置也不能被假定自动作用于新增示例 RP，须核对实际 SDK 出口。
+
+### 3. 按优先级执行
+
+| 顺序 | 工作包 | 交付物与完成条件 |
+| --- | --- | --- |
+| A 发布与范围收口 | 读取当时最新 main CI 自然终态、完整门禁及普通制品；校准代码/部署/体验状态 | 固定 commit/sourceHash/build/artifact/toolchain；P5标准完成、P6后续、IdP内部功能不作隧道待办 |
+| B 正式部署接线 | 扩已有普通 Demo 生成器，装配共享入口、合作应用 native 模式、独立 client 与受控网络出口 | 使用已有发布二进制与原离线批准入口；旧独立模式兼容，错误/部分配置拒绝，无测试 producer 运行依赖 |
+| C 新架构预览与主旅程 | 新 owned 目录/账号/合成数据，预核端口、子网与归属；验证后切专属入口，尽早提供真实可操作预览 | 正常公网 DNS/TLS、实际 WSS；一个用户从接入到业务操作走通，不用 localhost/Host 覆写冒充公网 |
+| D 权限、并发与维护闭环 | 在同一候选上补齐读写隔离、取消/撤销、分层诊断、重连、升级与回退 | 实际合法操作与下一次使用可行；目标身份、数据、会话和审计边界有直接结果 |
+| E 最终交付与清理 | 收齐适用最终技术门禁、独立源码/体验审阅、维护手册、owner与停止/回退路径 | 交付版本/URL/私有账号路径明确；闲置 owned runtime 精确清理，数据与证据有明确保留记录 |
+
+#### A. 固定可交付版本
+
+- 编制时合并后 main CI 为 [50798333029](https://github.com/XUJiahua/starter/actions/runs/50798333029)，
+  状态以实际自然终态为准；不能把 PR 的绿结果改称 merge SHA 已验收。
+- 若出现产品失败，先保留首个有效反馈、定位并做受影响回归，再集中冻结新候选；
+  不盲目重复 full、不自动重放业务写入。仅文档同步不要求重新开发已有功能。
+- 本地、PR、main 和实际预览的源/制品分别登记；新部署用所选版本的真实普通发布包。
+
+#### B. 最小补齐正式部署，不扩大成新平台
+
+- 沿已有 generator/profile 与 Compose 装配已有 `tunnel-issues`；提供 local/native 明确模式、
+  精确 route/site/entry、每 RP 独立 secret 与固定 callback、原批准 build/script 摘要。
+  不另造控制器、不使用 `tunnel-fixture` 建持续服务、不在 HTTP/启动 seed 或暗增权限。
+- 固定公网 issuer、每 client 精确 callback；先做实际应用命名空间下的发现/连通最小检查。
+  浏览器、中控/RP、Agent WSS 是不同出口；仅在需要且受控的接缝复用既有显式代理能力，
+  保留 DNS/IP/socket、CA/SNI、SSRF、授权、原超时与预算。不借宿主机探针替代应用可达。
+- 为当前演示选择最小必要服务；原独立模式与共享模式分别声明，不为保持测试容器数量
+  而启动无用组件。Go 目标无需附带另一套 Starter/PG；其合成内存数据不作为持久恢复证明。
+  既有应用的数据持久化仍由该应用负责，中控 PG 与 Agent 凭据按已有恢复合同管理。
+- 优先复用已批准域名/专属 tunnel，不新增 DNS 平台。固定路由、realm/client 允许范围、
+  账号和本地角色由 operator 明确配置，秘密仅存新 owned 私有目录。
+
+#### C 阶段反馈：安装包公网传输（2026-12-21）
+
+lead 在 `5eecac81` / build `1eb0817d...` 的真实公网安装页面取得一次有效失败：
+12,234,876 字节 Agent 下载返回200，但只收到部分正文，浏览器拒绝完成校验；
+控制端该请求15.006秒结束，与现有固定15秒下载/socket预算一致。保留原失败，
+不重试整条旅程、不扩大预算。相同批准二进制的gzip表示为4,829,813字节。
+A/B实际注册、准入、原生SSO、A写入/附件/WS/SSE及B后端写拒绝已有分列反馈，
+不因此把失败下载记绿；后续仍须完成最终版本实际体验与维护链。
+
+本次集中修复范围仅为可信固定安装包增加预计算、只在更小时保留的gzip表示；
+复用现有静态资产的编码协商实现，不压缩令牌、用户数据或动态API。原无编码客户端
+继续得到原始二进制。安装权限、tenant/owner、原16MiB原始制品上限、两下载槽、
+15秒预算、Range/查询拒绝、SHA/Source/Build/平台/字节校验与取消join均保留。
+每个bundle至多保留一个小于原文件的gzip快照，无逐请求整包压缩/复制。
+权限矩阵沿本任务的 `agents.artifact`；Schema0、无迁移/依赖/授权/IdP策略变更。
+
+- D09：真实下载handler在固定线字节预算下由红转绿；gzip解码后大小/SHA与原批准
+  二进制一致，响应长为实际表示长度，正确Vary，明确排除/不可接受编码不被忽略。
+- D10：原静态JS/CSS编码消费者与原下载授权/容量/取消合同回归通过；最终新HEAD
+  完整local/PG、full CI/starter-gate及独立review；用对应新制品重新完成公网安装下载。
+- 验证入口：`go test -race -count=1 ./internal/starter/tunnel/agentartifact ./internal/starter/webui`、
+  `go test -race -count=1 ./internal/starter/tunnel -run 'TestAgentDownload'`，随后冻结候选
+  执行原完整 `bash scripts/verify.sh` 与既有适用矩阵。旧5ee验收单独保留。
+
+#### C. 用户首先能完成的旅程
+
+安装包修复候选 `82ae248d` 的完整 local17阶段/60开发用例通过，但 CI
+`50825704430` 保留安装下载事件超时的红例。原故障注入 case 在复用浏览器上下文时
+可重复得到正文中断；同会话新 page 仍失败。独立的最小实验使用同一82制品、原权限与
+固定预算，在干净 context 中经同一 fixture front/HTTP2 完整收到12,243,068字节并核对SHA，
+front/browser 无OOM。此结果支持隔离测试操作员上下文，不能唯一归因于某项历史注入，
+也不能把原红例改记通过。生产表示/授权/协议/资源预算无需据此改变。
+
+- D11：已完成故障注入断言之后，安装操作员以独立 context 正常登录；preparer/registrar
+  的原权限负例、实际下载原字节SHA、注册/准入/诊断和最终1440/390/320断言全部保留。
+  原失败 case 在新候选上实际通过后才关闭此项；不增加重试、延长原10秒/180秒窗口或
+  改写case分母。Schema0、无生产代码/信任/角色变更，新增上下文随 owned browser 统一关闭。
+  验证先运行原单case，再冻结完整local/PG与自动full CI，旧82证据独立保留。
+
+- D12（公网实际反馈后返回开发）：b872 完整 local17阶段/60case 与自动 full CI
+  50839465717 通过；实际公网 A/B 接入、裸JIT后显式授权、A写/B实际403与一次
+  WS/SSE成功分别保留，不能将未完成的附件/长旅程收口记为通过。实际网关出现
+  fence control identity unavailable；独立生产 HTTP client 两次读取探针复用了连接，
+  仍耗尽共用2秒（首1324ms，次仅余665ms）。这是路径级证据，不是实际introspection
+  等价证明。将固定预算合同明确修订为默认2000ms、仅可信operator显式选2000..5000ms；
+  新HTTP共享Demo显式5000ms。全局排队/chooser/cancel/边缘等待/初始授权/fence仍共用
+  单一绝对截止，容量不变；初次lease授权及每次续验仍各最多2秒，租约/续验周期与
+  live检查、权限、SSRF/TLS、socket/body上限及页面/会话期限保持。较长准入可能与
+  lease续验重叠，须真实gateway+owned WSS回归证明取消、拒绝和join仍fail-closed。
+  配置仅经trusted文件→runtime→ModuleOptions，零值legacy默认、越界启动拒绝；
+  同步机器manifest/固定消费者/部署编译器与发布兼容性，不改旧owner/config。
+  Schema0、无SQL迁移；验证先真实双慢Verify默认拒绝/显式有限成功、fence拒绝零转发、
+  统一截止与取消/drain/续验重叠，再冻结新候选完整local/PG/自动full CI及公网体验。
+  实施反馈：真实gateway+注册/ACL/WSS双慢Verify在旧实现返回503（预期200），
+  修后相关race回归24.210s通过，包含默认拒绝、显式5s成功、初次授权仍2s、fence
+  拒绝零转发、续验重叠与drain/join/名额回收；Node编译器22/22、raw配置与advanced
+  合同通过。部署JSON的null负例先红后绿，最终独立Spec/Standards窄审关闭。
+  额外development runtime整包使用自设180s超时，在既有CustomerPolicyMatrix中
+  耗尽，未出现产品断言失败，不能记为通过；改用受影响tunnel装配子集race5.697s
+  通过。最终候选仍须原canonical full/backend超时与完整CI，不挪用b872门禁。
+  `3ffd4a39` 首次formal local在environment缺少新owned state/build目录时零产品用例
+  失败，保留后做一次有界准备恢复；随后在module-install真实失败：新增配置文件字节
+  未同步固定SUPPORTED_WIRING与结构fixture。集中同步两份已审配置的固定SHA及
+  fixture原字节，原安装plan/patch/doctor/未知wiring拒绝测试2/2通过，不改生产
+  gateway实现或授权。失败local后继未执行，专属PG/volume/临时密码文件已精确删除。
+  `3ffd`远端run50854209739保持自然运行，不由下一次push自动取消；后续冻结修订
+  必须重新完成本地/PG与自动full CI，不能将3ffd或b872的结果挪作新HEAD。
+  `69f10ea2`修正固定wiring后，local通过至browser-check，但backend的tunnel包
+  在Go默认10分钟整包上限结束；当时的既有SharedEntryRollback用例仅运行2秒，
+  同owned PG上单独race诊断8.062s通过。此前b872同包596.471s，本次新增有限
+  准入回归约24s；这是整包执行预算不足的证据，不是放宽运行请求截止的依据。
+  本次集中追加范围：canonical backend及CI postgres/fresh-postgres的整包测试
+  上限显式15分钟，操作手册同源；所有测试、race/count、断言及用例内截止保留。
+  权限矩阵无变化、Schema0；不改任何生产HTTP/网关/lease/下载/浏览器预算。
+  验收：shell语法、既有CI/verification接线回归；冻结新HEAD后完整local/PG
+  及一次自动full CI，保留69原超时与3ffd原失败，不重跑旧CI或隐瞒未执行后继。
+
+1. 从“接入内网应用”选择空间、批准入口、目标 HTTP 地址和已有/新站点。
+2. 在实际 Agent 主机确认准确 ACL，领取同源安装材料，注册并运行 Agent。
+3. 控制台分别显示注册、在线、可达、健康和验证准入；失败给出可执行的下一步。
+4. 浏览器打开已授权应用；标准公网 IdP 原生登录。共享 A/B 各自完成自己的 code flow，
+   Realm 策略不要求额外认证时不重复输密码，业务读写权限仍各自独立。
+5. 实际创建/读取/更新业务数据；A/B 同号记录及不同 owner 不串，readonly直接写拒绝。
+6. 页面刷新、后退、新标签、复制当前页深链和重新登录均按已声明边界工作。
+   适配已承诺的上传/下载、WS/SSE 时使用真实接口与数据，不增加示例没有的泛化承诺。
+7. 点击“取消登录”立即撤本页能力，删除/审计成功才确认；直接关闭 tab 按原短期过期。
+   本地退出、来源撤销、IdP停用分别记录，不把租约上限当远端 IdP 全局退出保证。
+
+完整公网旅程在专属 ingress 实际指向新部署后执行。切换前保留当前新架构健康版本的
+准确配置与回退入口；失败先留首个反馈并按既有回退流程恢复可用性，不伪造测试成功。
+验证完成后退役不再使用的上一版本 runtime；不重新把旧 TLS 环境纳入回退或续证计划。
+
+#### D. 维护与故障闭环
+
+- 选一次新 owned 目标配置/可达故障，实际执行“看见错误 → 分层诊断 → 本机纠正 →
+  显式验证准入 → 业务恢复”；区分 Agent 离线、目标不可达和业务不健康。
+- 验证维护改名不改变身份/凭据或无谓退出；目标、ACL、准入或授权变更按原版本规则失效。
+- 验证服务重启、Agent重连、人工升级/回退与再一次正常维护可完成，不扩大成自动升级器。
+  控制面数据/凭据保留与恢复用真实持久存储证明，不用 Go 示例内存状态冒充数据库恢复。
+- 撤权、未登录、跨租户/owner、只读写入、伪造输入、旧版本、审计失败回滚保留直接负例。
+  远端 IdP 失效边界按现有逐请求检查/短会话合同实测，未提供的推送退出不记支持。
+
+### 4. 编号完成标准
+
+- D01：新架构、普通/共享适配范围、版本与部署接线准确，部署不依赖测试 PKI/producer。
+- D02：用户沿 C1–C7 完成真实公网主旅程，原生登录、独立目标角色及隔离正确。
+- D03：取消/关闭tab/退出/撤销有明确且实际验证的状态，迟到结果不复活旧能力。
+- D04：至少一条可执行诊断恢复链，以及升级/回退/再次使用的维护链通过。
+- D05：正常流量与既有消费者工作时，原容量、授权/租约、超时和私有数据边界保持。
+- D06：技术验收与体验验收分列；任务 lead 真正走旅程，独立 reviewer 检查源码与体验。
+  桌面/390/320与键盘/焦点/返回路径可用；截图存在和 CI 绿不能独自证明产品可用。
+- D07：正式候选技术门禁、制品与运行 Source 绑定正确；历史失败与未执行项如实保留。
+- D08：owner、私有账号取用位置、停止/回退与清理归属可交接；临时 runtime 清完，
+  必要业务数据/审计/失败证据留有明确去向；不把保留数据称 cleanup0。
+
+### 5. 权限矩阵与 schema
+
+| 主体 | 当前任务职责 | 保留边界 |
+| --- | --- | --- |
+| 部署 operator | 选发布包，批准入口/route/client、私有配置及专属 ingress | 不从请求选择 IdP，不隐式授目标或租户权限 |
+| 站点主机操作员 | 安装、明确本地 ACL、注册/运行/维护所选 Agent | 不扩大其他目标范围，不代替业务身份 |
+| 应用维护者 | 有权 setup/read/create/update、指定验证与诊断 | 原 tenant/owner/逐键权限、依赖交集与版本检查 |
+| 业务用户/只读用户 | 连接已授权入口；按目标本地角色读写 | connect 不授业务权限，隐藏按钮不代替后端拒绝 |
+| 资源 owner | 精确识别/停机/清理本任务闲置 runtime | 无全局 prune、无接管共享服务、无未经要求的业务数据删除 |
+
+本次文档与部署接线计划预期 Schema0，复用已合迁移与 grants。
+若实际发现必须改业务/auth/schema，须先更新同一任务的范围/AC并按追加式迁移合同审查；
+不改历史 SQL/checksum，不把部署脚本当作授权或迁移豁免。
+
+### 6. 验证方式与测试职责
+
+- 开发：先跑变动接缝的最小有效回归和一个真实目标环境路径，明确失败阶段再修；
+  不将每个中间 edit 都送 full，也不靠重复整条登录旅程调查单个问题。
+- 正式运行/构建身份/权限/资源隔离或 runner 行为改动：冻结 clean HEAD 后，按现有矩阵
+  跑完整 `bash scripts/verify.sh`、新一次性 PG 和适用的交付/恢复/OIDC/原生专项；
+  原 core11/shared1/OIDC12/shared-native3 分母保持，新增自有场景须更新完整 inventory。
+  需要源码修复则先收敛、再启动新候选，不能挪用旧源的绿。
+- 测试聚焦本项目的转发、权限、隔离、callback、取消、撤销、恢复、审计和资源生命周期。
+  Keycloak 只保留代表性原生认证接入冒烟；不重验其锁定阈值、OTP算法、取码设备/渠道、
+  主题或复杂多标签策略。镜像远端来源在 runner 准备验证，逐次本地身份核对仍保留。
+- 纯文档仅运行 diff、相对链接、事实/范围一致性检查；未运行产品测试须明确。
+  CI lane 由现有规则独立判定，不通过调整白名单或 partial directive 改造合并证据。
+  所有实际 PR 的适用完整 CI/starter-gate 和 merge 前独立审阅要求保持。
+- 计划编制阶段仅记录范围、角色、排除、D01–D08和验证命令；后续实施按下面的
+  B 实施记录和 A→E 顺序推进，实际命令/结果与当前版本继续在同一记录收口。
+
+### B 实施记录（2026-12-21，按 A→E 继续）
+
+负责人/体验 owner：当前任务 lead。开发分支 `feat/tunnel-http-demo-shared-native`，
+从 `origin/main=f1d52e79` 建独立 worktree，并保留计划提交 `14f85d8e`。
+
+范围：复用正式 HTTP Demo producer，增加第二阶段的只写新目录共享/native 接线。
+先启动新 root 的 control PG/control/IdP，通过真实权限流程创建租户和站点；再由 operator
+输入真实 site UUID、租户和确切 issuer/sub 角色映射，生成同一 project 的七服务 Compose、
+共享 catalog/runtime pin、两个独立客户端的精确 callback 登记材料、Go 事项目标和 Agent ACL。
+绑定生成器不访问数据库、不创建账号/站点、不调用 IdP/网络、不启动或切换服务。
+固定使用已批准 `origins.a` 为共享业务 origin，`origins.b` 保留现有 DNS/ingress、无 catalog
+授权时拒绝；不新增 DNS。目标 HTTP:8082，无额外 Starter/PG。事项数据明确为进程内合成数据。
+必要时为 Go 示例增加显式私有 IPv4 CONNECT 出口；DNS 全量校验/literal-IP CONNECT、
+系统 CA/SNI、固定 endpoint、3s/5s 原预算和逐请求 introspection 保持，不继承环境代理。
+示例是独立 Go module，出口实现限定在示例边界，不迁移主服务 transport 或增加通用 SDK。
+
+编号 AC：B01 默认独立三 RP 生成行为保持；B02 两阶段使用真实已授权 site ID，不自动造身份；
+B03 shared catalog/pin/build/script/client/target 一致，Go 目标无 PG/私有 PKI；
+B04 绑定只写新 `shared/`，原 owner/files/state 不改，所有输入/文件/源制品闭集且精确核验；
+B05 native 仅独立 client、固定 site callback、显式 sub 角色，无 realm/email 隐式授予；
+B06 optional proxy 保持 DNS/IP/TLS/取消/响应上限与原预算；B07 最小真实部署→登录→目标权限路径，
+失败明确定位后修复；B08 按 D01–D08 收齐最终门禁、独立源码/体验 review 后合并及切换。
+
+权限：operator 仅生成部署/批准 catalog/client；正常控制台管理员/站点维护者按既有角色创建
+租户/站点/Agent/目标；目标本地 roles 由显式 issuer/sub 绑定；普通用户不得读私有文件。
+Schema0：不新增迁移、表、grant 或生产 seed。排除 P6/外部 IdP 功能认证/旧 CA/旧环境复活，
+不修改授权、容量、租约、超时和缓存规则。
+
+开发验证：`node --test scripts/tunnel-http-demo*.test.mjs`；
+`(cd examples/tunnel-issues && go test -race -count=1 ./...)`；既有 CLI/Compose 实际 consumer；
+新 owned 实际 app namespace 公网 issuer/HTTP target/正常公网 WSS 主路径。
+冻结候选后：完整 `bash scripts/verify.sh` + 新 PG + 适用 delivery/OIDC/restore/升级专项，
+精确 HEAD 完整 CI/starter-gate、独立 diff 和实际旅程审查；不把旧 PR80 制品重标为 main。
+A 完成：main push run `50798333029` attempt1 自然 success，31 jobs 为30 success、docs skip，
+`starter-gate` success。已验证 main 普通制品 build `ce2907a1-f682-493e-bd50-54eef0819ee0`，
+artifactSHA `9dbbe006ac764a48084ab3ba97584fcaff8992d4453f30a802f1593b1ba999ec`，
+sourceHash `f34483ab6d8c33442f5588b1a96a070b302eab80690fa203fe0ab4a0e59c93c2`。
+
+B 开发：`08c63c38` 已用正式 producer 生成独立开发制品，普通生成器建立全新 owned root，
+实际启动 control PG/control/IdP 三项，经正常 API 完成首管理员改密、两个租户的显式初始
+owner 指派与两个真实站点创建；无 DB/fixture seed，无公网切换。独立早审发现并修正：
+共享 runtime allowlist 仅保留 A；sub 按 UTF-8 255 字节、最终 native JSON≤16KiB 校验；
+新增实际 CLI/private IO/Compose、超限零输出、immutable 子目录下一次绑定回归。
+新增用例同时接入原 verify.sh 与 CI 的 tunnel-http-demo stage，不仅本地单跑。
+尚未将开发制品/初步建站结果当成 C 的完整公网 native 体验验收。
+实际准备进一步暴露原 producer 在 umask077 下复制发布文件为700/600、与 manifest 的
+755/644 不符的问题（启动前失败，无新 runtime）。已用真实 CLI 一次红→绿回归，
+对新建副本的 exclusive file descriptor 显式恢复已验证 public release mode；
+不改源制品、host umask、私有目录0700/秘密0600或 artifact 校验合同。
+
+### 7. 后续扩展，不阻断当前主线
+
+后续按真实需求另行立项：P6受限浏览器前通道/同入口SSO、特定新目标应用适配、
+多Agent冗余、远程ACL控制循环、自动签名升级、控制面HA、其他OS/架构实机支持。
+保留已有编号、风险和历史结果，不自动把这些项目串成当前交付的依赖链。
+
+以下不作为隧道研发或验收待办：IdP内部密码/锁定/OTP算法、MFA设备和取码渠道认证、
+任意主题的独立功能矩阵、持续Demo私有CA续期、任意网站零改造共享适配承诺。
+出现具体集成问题时验证并修复本项目接缝，外部产品的功能仍由外部产品负责。
+
+原P6场景只证明部分网络隔离与SDK后通道，前通道工作曾受平台安全检查中止；
+此事实不改写，也不以普通公网成功替代受限验收。
+
+---
+
+## 附录：原始计划与历史快照（以下不再决定当前执行范围）
+
+保留原文用于追溯；其中旧主线/保护对象/合并状态/首期 P6 前置等已由上面的当前执行计划
+及用户后续决定替代。这里的旧失败、unknown、尚未验收记录不会因新范围而变成通过。
+
 # 012 内网应用接入、交付与运维的完整产品实施计划
 
 状态：原计划文档提交18f031c2已交付；P1/PR53与P2/PR54、接入体验/PR57最终005已通过各自最终验收、均未合并。当前独立[P3实施](012-P3-EXECUTION.md)基于重新fetch的main `ca4d3efc`显式合入005，integrationBase `1bc28d0b`；P3–P7未完成，旧证据不计新包通过。见[首包记录](012-P1-EXECUTION.md)/[P2记录](012-P2-EXECUTION.md)。原计划2026-12-13从main `3b15e314eba9d75af9fdebb5ff7dd490906cfe68` 建立 `docs/tunnel-product-delivery-plan`，工作区 `/home/jiahua/.paseo/worktrees/11my3o3u/tunnel-product-delivery-plan`/`wks_95179c701c29112c`，保持原归属。`012` 接续011；索引见[README](README.md)。

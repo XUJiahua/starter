@@ -122,7 +122,7 @@ jobs:
           corepack pnpm exec playwright install --with-deps chromium
         working-directory: web
       - run: node --test scripts/preview.test.mjs
-      - run: node --test scripts/tunnel-http-demo.test.mjs
+      - run: node --test scripts/tunnel-http-demo.test.mjs scripts/tunnel-http-demo-shared.test.mjs
       - name: Verify disposable HTTP demo with real socket PostgreSQL and Keycloak
         run: node scripts/verify-tunnel-http-demo.mjs --artifact "$RUNNER_TEMP/shared-release/manifest.json" --out "$RUNNER_TEMP/http-demo-verification"
       - run: node scripts/preview-case-map.mjs
@@ -258,7 +258,7 @@ jobs:
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
-      - run: go test -race -count=1 ./internal/starter/... ./cmd/starterctl ./cmd/starterd ./cmd/starterdev
+      - run: go test -race -count=1 -timeout=15m ./internal/starter/... ./cmd/starterctl ./cmd/starterd ./cmd/starterdev
         working-directory: server
       - name: Reject a split-snapshot Guard mutant with real PostgreSQL barriers
         run: python3 scripts/verify-snapshot-mutant.py --out "$RUNNER_TEMP/starter-snapshot"
@@ -1272,7 +1272,7 @@ jobs:
         run: |
           bash scripts/ci-step.sh <<'STARTER_CI_STAGE'
           cd "$RUNNER_TEMP/starter-fresh/application/server"
-          STARTER_TEST_POSTGRES_DSN='postgres://starter:starter-ci-only@127.0.0.1:5432/starter?sslmode=disable' go test -race -count=1 ./internal/starter/... ./cmd/starterctl ./cmd/starterd ./cmd/starterdev
+          STARTER_TEST_POSTGRES_DSN='postgres://starter:starter-ci-only@127.0.0.1:5432/starter?sslmode=disable' go test -race -count=1 -timeout=15m ./internal/starter/... ./cmd/starterctl ./cmd/starterd ./cmd/starterdev
           STARTER_CI_STAGE
       - name: Verify reviewed sources are unchanged by delivery verification
         run: |

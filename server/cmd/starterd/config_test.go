@@ -3,9 +3,40 @@ package main
 import (
 	"encoding/base64"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestGatewayAdmissionBudgetDeploymentFile(t *testing.T) {
+	base := map[string]string{"STARTER_PUBLIC_URL": "https://starter.example", "STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=verify-full", "STARTER_OBSERVE_TOKEN": strings.Repeat("o", 40)}
+	path := filepath.Join(t.TempDir(), "tunnel.json")
+	base["STARTER_TUNNEL_CONFIG"] = path
+	for _, tc := range []struct {
+		raw   string
+		want  int
+		valid bool
+	}{
+		{`{}`, 0, true}, {`{"gatewayAdmissionMilliseconds":0}`, 0, true},
+		{`{"gatewayAdmissionMilliseconds":2000}`, 2000, true}, {`{"gatewayAdmissionMilliseconds":5000}`, 5000, true},
+		{`{"gatewayAdmissionMilliseconds":1999}`, 0, false}, {`{"gatewayAdmissionMilliseconds":5001}`, 0, false},
+		{`{"gatewayAdmissionMilliseconds":-1}`, 0, false}, {`{"gatewayAdmissionMilliseconds":2000.5}`, 0, false},
+		{`{"gatewayAdmissionMilliseconds":"5000"}`, 0, false}, {`{"gatewayAdmissionMilliseconds":true}`, 0, false},
+		{`{"gatewayAdmissionMilliseconds":null}`, 0, false},
+	} {
+		if err := os.WriteFile(path, []byte(tc.raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		r, err := readConfig(func(k string) string { return base[k] })
+		if (err == nil) != tc.valid {
+			t.Fatalf("deployment file validity mismatch: %s", tc.raw)
+		}
+		if err == nil && r.Server.Starter.Tunnel.GatewayAdmissionMilliseconds != tc.want {
+			t.Fatal("trusted budget not preserved")
+		}
+	}
+}
 
 func TestProductionConfigFailsClosed(t *testing.T) {
 	base := map[string]string{"STARTER_PUBLIC_URL": "https://starter.example", "STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=verify-full", "STARTER_JWT_KEY": strings.Repeat("j", 40), "STARTER_OBSERVE_TOKEN": strings.Repeat("o", 40)}

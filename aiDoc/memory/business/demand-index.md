@@ -2,7 +2,7 @@
 
 ## Active
 
-- [HTTP 内网应用人工 Demo](active/tunnel-http-demo.md)：公网 HTTPS/WSS、同机 HTTP/PG socket；与严格 TLS fixture 分开，实施与验收中。
+- [HTTP 内网应用人工 Demo](active/tunnel-http-demo.md)：公网HTTPS/WSS、内网HTTP/PG socket；普通Demo已交付，下一步shared/native正式部署、真实用户及维护旅程收口。P6受限浏览器场景单列后续。
 
 - [身份体系替换复盘](active/starter-identity-tenancy-retro.md)：退役守卫已实施；Linux本地入口、脚本类型检查、CI脱敏摘要待单独任务。
 

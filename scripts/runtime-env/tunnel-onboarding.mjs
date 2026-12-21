@@ -7,6 +7,7 @@ import {join} from 'node:path'
 import {hash,write} from './core.mjs'
 import {restart} from './tunnel-reconnect.mjs'
 import {healthSequence} from './tunnel-health.mjs'
+import {configureTunnelPresentation} from './tunnel-login.mjs'
 // Hold only the first matching *real* response in the fixture browser. Later
 // background reads still reach the server; no auth/body is supplied by the test.
 async function heldResponse(h,method,pathname,start,during,lose=false){
@@ -211,11 +212,12 @@ export async function onboarding(h,expect){
   })
  }finally{await recoveryPage.close()}
  await continueAgentSetup(h,expect,committed.setup.id)
+ const reviewPage=h.page
  for(const width of [1440,390,320]){
-  await page.setViewportSize({width,height:1000})
-  await page.bringToFront()
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
-  await page.screenshot({path:h.evidence+'/onboarding-'+width+'.png',fullPage:true})
+  await reviewPage.setViewportSize({width,height:1000})
+  await reviewPage.bringToFront()
+  assert.equal(await reviewPage.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
+  await reviewPage.screenshot({path:h.evidence+'/onboarding-'+width+'.png',fullPage:true})
  }
  assert.deepEqual(failures,[],'onboarding review regressions')
 }
@@ -225,7 +227,8 @@ export async function onboarding(h,expect){
 // Native service installation is a separate runner requirement. Here the real
 // standalone container retains the fixture's previously local-approved full ACL.
 async function continueAgentSetup(h,expect,oldSetup){
- const page=h.page,root=h.c.origins.control,path='/api/starter/tenants/alpha/tunnel'
+ let page=h.page
+ const root=h.c.origins.control,path='/api/starter/tenants/alpha/tunnel'
  const previous=await humanRequest(page,path+'/setups/'+oldSetup);assert.equal(previous.status,200)
  assert.equal((await humanRequest(page,path+'/applications/'+previous.body.data.application.id,'DELETE',{version:previous.body.data.application.version})).status,200)
  await page.goto('about:blank');await enterFromSite(h)
@@ -240,6 +243,15 @@ async function continueAgentSetup(h,expect,oldSetup){
  const saved=await (await saving).json();assert.equal(saved.code,0)
  await page.getByRole('heading',{name:'接入配置已保存',exact:true}).waitFor()
  await prepareHandoffPersonas(h)
+ // The installer is a separate operator, not the browser target/context used
+ // by the completed response-loss/fence injections above. Keep the original
+ // login, permissions, download/SHA assertions and finite budgets unchanged.
+ const previousPage=page
+ h.context=await h.browser.newContext({locale:'zh-CN',acceptDownloads:true})
+ h.context.setDefaultTimeout(10000)
+ await configureTunnelPresentation(h.context,h.c.origins)
+ h.page=await h.context.newPage();page=h.page
+ await previousPage.close()
  await h.login('preparer');await page.goto(root+'/#/starter/tunnel/onboarding?tenant=alpha&setup='+saved.data.setup.id)
  await page.getByRole('heading',{name:'接入配置已保存',exact:true}).waitFor()
  const section=page.locator('.tunnel-onboarding-steps'),state=join(h.d.root,'private/tunnel-data/agent-a')

@@ -15,7 +15,7 @@ const digest=value=>createHash('sha256').update(value).digest('hex')
 const refuse=message=>{throw new Error(message)}
 const record=value=>value&&typeof value==='object'&&!Array.isArray(value)
 function closed(value,allowed){if(!record(value)||Object.keys(value).some(k=>!allowed.includes(k)))refuse('unknown or invalid demo configuration field')}
-export function parseDemoConfig(raw){
+export function parseDemoJSON(raw){
  if(typeof raw!=='string'||Buffer.byteLength(raw)>64*1024)refuse('bounded demo JSON required')
  const value=JSON.parse(raw),tokens=raw.match(/"(?:[^"\\]|\\.)*"|[{}\[\]:,]|true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g)||[],stack=[]
  for(let i=0;i<tokens.length;i++){
@@ -29,8 +29,9 @@ export function parseDemoConfig(raw){
    keys.add(k)
   }
  }
- validateDemoConfig(value);return value
+ return value
 }
+export function parseDemoConfig(raw){const value=parseDemoJSON(raw);validateDemoConfig(value);return value}
 function origin(value){
  let u;try{u=new URL(value)}catch{refuse('exact public HTTPS origin required')}
  if(typeof value!=='string'||u.protocol!=='https:'||u.href!==value+'/'||u.username||u.password||u.hash||u.search||u.pathname!=='/'||isIP(u.hostname)||!u.hostname.includes('.')||u.hostname.length>253||u.hostname.split('.').some(p=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(p))||/(?:^|\.)(?:localhost|local|internal|test)$/.test(u.hostname)||!['','8443'].includes(u.port))refuse('exact public HTTPS origin required')
@@ -47,7 +48,8 @@ function oidcProxy(value){
  return value
 }
 export function validateDemoConfig(value){
- closed(value,['format','project','origins','ports','tunnelId','credentialsFile','idpIngressSubnet','oidcEgressProxy','agentTunnelProxy'])
+ closed(value,['format','project','origins','ports','tunnelId','credentialsFile','idpIngressSubnet','oidcEgressProxy','agentTunnelProxy','gatewayAdmissionMilliseconds'])
+ if(value.gatewayAdmissionMilliseconds!==undefined&&(!Number.isSafeInteger(value.gatewayAdmissionMilliseconds)||value.gatewayAdmissionMilliseconds<2000||value.gatewayAdmissionMilliseconds>5000))refuse('gateway admission milliseconds must be an integer from 2000 to 5000')
  if(value.format!==demoFormat||!/^starter-demo-[a-z0-9][a-z0-9-]{0,30}$/.test(value.project||''))refuse('new explicitly named starter-demo project required')
  closed(value.origins,[...keys,'idp']);closed(value.ports,['control','idp'])
  const origins=Object.fromEntries([...keys,'idp'].map(k=>[k,origin(value.origins[k])]))
@@ -60,7 +62,7 @@ export function validateDemoConfig(value){
  const match=/^10\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/29$/.exec(subnet)
  if(!match||match.slice(1).some(v=>String(Number(v))!==v||Number(v)>255)||Number(match[3])%32!==0)refuse('canonical private IPv4 /29 at a /27 boundary required')
  const base=subnet.slice(0,subnet.lastIndexOf('.')+1),offset=Number(match[3])
- return {format:demoFormat,project:value.project,origins,ports:{...value.ports},tunnelId:value.tunnelId,credentialsFile:value.credentialsFile,idpIngressSubnet:subnet,idpGateway:base+(offset+1),idpAddress:base+(offset+2),oidcEgressProxy:oidcProxy(value.oidcEgressProxy),agentTunnelProxy:oidcProxy(value.agentTunnelProxy)}
+ return {format:demoFormat,project:value.project,origins,ports:{...value.ports},tunnelId:value.tunnelId,credentialsFile:value.credentialsFile,idpIngressSubnet:subnet,idpGateway:base+(offset+1),idpAddress:base+(offset+2),oidcEgressProxy:oidcProxy(value.oidcEgressProxy),agentTunnelProxy:oidcProxy(value.agentTunnelProxy),gatewayAdmissionMilliseconds:value.gatewayAdmissionMilliseconds}
 }
 export function demoDSN(user,password){
  if(!['app','owner'].includes(user)||!/^[a-f0-9]{64}$/.test(password))refuse('generated local database role required')
@@ -91,7 +93,7 @@ export function compileDemo(input,{releaseDirectory,artifact,uid,gid,output}){
  const add=(name,spec)=>{services[name]={...structuredClone(base),...spec,labels:{...labels,'starter.demo.component':name}}}
  const put=(path,value)=>{files[path]=typeof value==='string'?value:json(value)}
  put('config/oidc.json',{'provider-secret-key-env':'STARTER_PROVIDER_SECRET_KEY','session-key-env':'STARTER_SESSION_KEY',ssrf:{allowedHttpsPorts:[Number(new URL(origins.idp).port||443)],...(config.oidcEgressProxy?{egressProxy:config.oidcEgressProxy}:{})}})
- put('config/tunnel.json',{enabled:true,consoleURL:origins.control,applicationHosts:[new URL(origins.a).host,new URL(origins.b).host],upstreamCAFile:'',agentBundleDirectory:'/agent-bundle'})
+ put('config/tunnel.json',{enabled:true,consoleURL:origins.control,applicationHosts:[new URL(origins.a).host,new URL(origins.b).host],upstreamCAFile:'',agentBundleDirectory:'/agent-bundle',...(config.gatewayAdmissionMilliseconds!==undefined?{gatewayAdmissionMilliseconds:config.gatewayAdmissionMilliseconds}:{})})
  put('config/entry-catalog.json',{consoleURL:origins.control,entries:['a','b'].map(k=>({id:randomUUID(),publicHost:new URL(origins[k]).host})),mappings:[]})
  for(const k of keys){
   const role={operator:secret(),owner:secret(),app:secret()},bootstrapPassword=secret(),network=k==='control'?'control-egress':'site-'+k
@@ -159,6 +161,10 @@ export async function prepareDemo({configFile,artifactFile,output}){
   const expected=digest(await fs.readFile(join(sourceRoot,path)))
   if(!artifact.source.files.some(f=>f.path===path&&f.sha256===expected))refuse('release must contain the reviewed explicit OIDC proxy transport')
  }
+ if(config.gatewayAdmissionMilliseconds!==undefined)for(const path of ['server/config/starter_tunnel.go','server/internal/starter/runtime/runtime.go','server/internal/starter/tunnel/module.go','contracts/advanced/tunnel.json']){
+  const expected=digest(await fs.readFile(join(sourceRoot,path)))
+  if(!artifact.source.files.some(f=>f.path===path&&f.sha256===expected))refuse('release must contain the reviewed bounded gateway admission configuration')
+ }
  if(config.agentTunnelProxy)for(const path of ['server/internal/starter/tunnel/edge/agent.go','server/internal/starter/tunnel/edge/proxy.go','server/internal/starter/tunnel/edge/metadata.go','server/internal/starter/egressproxy/endpoint.go']){
   const expected=digest(await fs.readFile(join(sourceRoot,path)))
   if(!artifact.source.files.some(f=>f.path===path&&f.sha256===expected))refuse('release must contain the reviewed explicit Agent tunnel proxy')
@@ -177,11 +183,16 @@ export async function prepareDemo({configFile,artifactFile,output}){
   const raw=await fs.readFile(join(artifact.releaseDirectory,name))
   if(digest(raw)!==expected)refuse('release changed during deployment copy')
   const mode=artifact.manifest.modes?.[name]??(await fs.stat(join(artifact.releaseDirectory,name))).mode&0o777
-  await fs.writeFile(join(stagedRelease,name),raw,{mode,flag:'wx'})
+  const target=join(stagedRelease,name)
+  const file=await fs.open(target,'wx',mode)
+  try{await file.writeFile(raw);await file.chmod(mode)}finally{await file.close()}
+  // Private umask must protect secrets, but must not silently change the
+  // verified public release's executable/data modes.
  }
  const manifestRaw=await fs.readFile(artifactFile)
  if(JSON.stringify(JSON.parse(manifestRaw))!==JSON.stringify(artifact.manifest))refuse('release manifest changed during deployment copy')
- await fs.writeFile(join(stagedRelease,'manifest.json'),manifestRaw,{mode:0o644,flag:'wx'})
+ const manifest=await fs.open(join(stagedRelease,'manifest.json'),'wx',0o644)
+ try{await manifest.writeFile(manifestRaw);await manifest.chmod(0o644)}finally{await manifest.close()}
  await loadArtifact(join(stagedRelease,'manifest.json'))
  for(const path of plan.directories)await fs.mkdir(join(output,path),{mode:0o700})
  for(const [path,raw]of Object.entries(plan.files))await fs.writeFile(join(output,path),raw,{mode:0o600,flag:'wx'})

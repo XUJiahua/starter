@@ -77,6 +77,10 @@ func nativeHTTP(config nativeOIDCConfig) (*http.Client, error) {
 	if u.Path != "/realms/"+realm || realm == "master" || !nativeName(realm) {
 		return nil, errNativeOIDC
 	}
+	proxy, err := nativeProxy(config.EgressProxy)
+	if err != nil {
+		return nil, err
+	}
 	approved := map[netip.Addr]bool{}
 	if len(config.AllowedIPs) < 1 || len(config.AllowedIPs) > 8 {
 		return nil, errNativeOIDC
@@ -116,7 +120,11 @@ func nativeHTTP(config nativeOIDCConfig) (*http.Client, error) {
 			}
 		}
 		d := net.Dialer{Timeout: 3 * time.Second, KeepAlive: 30 * time.Second}
-		return d.DialContext(ctx, network, net.JoinHostPort(ips[0].Unmap().String(), port))
+		target := net.JoinHostPort(ips[0].Unmap().String(), port)
+		if proxy != nil {
+			return nativeConnectProxy(ctx, proxy, target)
+		}
+		return d.DialContext(ctx, network, target)
 	}
 	t := &http.Transport{Proxy: nil, DialContext: dial, TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12, ServerName: u.Hostname()}, TLSHandshakeTimeout: 3 * time.Second, ResponseHeaderTimeout: 3 * time.Second, MaxResponseHeaderBytes: 32768, MaxConnsPerHost: 8, MaxIdleConnsPerHost: 2, IdleConnTimeout: 30 * time.Second, ForceAttemptHTTP2: true}
 	return &http.Client{Transport: nativeTransport{config.Issuer, t}, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, nil
