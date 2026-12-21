@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 )
 
@@ -34,9 +35,10 @@ func decodeConnectionIDs(payload []byte) ([]int64, error) {
 	return result, nil
 }
 
-func newSyncConnectionsMessage(connectionIDs []int64) *message {
+func newSyncConnectionsMessage(watermark int64, connectionIDs []int64) *message {
 	return &message{
 		id:          nextid(),
+		connID:      watermark,
 		messageType: SyncConnections,
 		bytes:       encodeConnectionIDs(connectionIDs),
 	}
@@ -44,46 +46,40 @@ func newSyncConnectionsMessage(connectionIDs []int64) *message {
 
 // sendSyncConnections sends a binary message of type SyncConnections, whose payload is a list of the active connection IDs for this session
 func (s *Session) sendSyncConnections() error {
-	_, err := s.writeMessage(time.Now().Add(SyncConnectionsTimeout), newSyncConnectionsMessage(s.activeConnectionIDs()))
+	// Only the client ping loop publishes Sync, serially through the FIFO writer.
+	// Do not introduce concurrent producers: receiver watermarks cannot regress.
+	if !s.client {
+		return ErrProtocol
+	}
+	watermark, ids := s.connectionSnapshot()
+	_, err := s.writeMessage(time.Now().Add(SyncConnectionsTimeout), newSyncConnectionsMessage(watermark, ids))
 	return err
 }
 
-// compareAndCloseStaleConnections compares the Session's activeConnectionIDs with the provided list from the client, then closing every connection not present in it
-func (s *Session) compareAndCloseStaleConnections(clientIDs []int64) {
-	serverIDs := s.activeConnectionIDs()
-	toClose := diffSortedSetsGetRemoved(serverIDs, clientIDs)
-	if len(toClose) == 0 {
-		return
-	}
-
+// compareAndCloseStaleConnections validates the complete snapshot before changing
+// any stream. Connections admitted after the peer's snapshot are outside its scope.
+func (s *Session) compareAndCloseStaleConnections(watermark int64, clientIDs []int64) error {
 	s.Lock()
 	defer s.Unlock()
-	for _, id := range toClose {
-		// Connection no longer active in the client, close it server-side
-		conn := s.removeConnectionLocked(id)
-		if conn != nil {
-			// Using doTunnelClose directly instead of tunnelClose, omitting unnecessarily sending an Error message
+	if s.client || watermark < s.lastSyncConnID || watermark < 0 || watermark > s.lastAdmittedConnID {
+		return ErrProtocol
+	}
+	for i, id := range clientIDs {
+		if id <= 0 || id > watermark || i > 0 && id <= clientIDs[i-1] {
+			return ErrProtocol
+		}
+	}
+	s.lastSyncConnID = watermark
+	for id, conn := range s.conns {
+		if id > watermark {
+			continue
+		}
+		i := sort.Search(len(clientIDs), func(i int) bool { return clientIDs[i] >= id })
+		if i == len(clientIDs) || clientIDs[i] != id {
+			s.removeConnectionLocked(id)
+			// No extra Error frame: the peer already removed this old connection.
 			conn.doTunnelClose(errCloseSyncConnections)
 		}
 	}
-}
-
-// diffSortedSetsGetRemoved compares two sorted slices and returns those items present in a that are not present in b
-// similar to coreutil's "comm -23"
-func diffSortedSetsGetRemoved(a, b []int64) []int64 {
-	var res []int64
-	var i, j int
-	for i < len(a) && j < len(b) {
-		if a[i] < b[j] { // present in "a", not in "b"
-			res = append(res, a[i])
-			i++
-		} else if a[i] > b[j] { // present in "b", not in "a"
-			j++
-		} else { // present in both
-			i++
-			j++
-		}
-	}
-	res = append(res, a[i:]...) // any remainders in "a" are also removed from "b"
-	return res
+	return nil
 }

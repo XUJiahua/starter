@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	Protocol    = "starter-tunnel/1"
+	Protocol    = "starter-tunnel/2"
 	Capability  = "starter-edge-admission/1"
 	HelloHeader = "X-Starter-Edge-Metadata"
 	AckHeader   = "X-Starter-Edge-Acknowledgment"

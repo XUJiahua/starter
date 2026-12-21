@@ -109,7 +109,7 @@ async function lifecycleFixture(t){
  const files=paths.map(path=>({path,mode:0o644,sha256:hash(path)})),source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files,sourceHash:hash(JSON.stringify(files))}
  async function artifact(){
   const buildId=uuid(),dir=join(root,'build-'+buildId),bytes={starterd:'unit-server-'+buildId,starterctl:'unit-ctl',starteredge:'unit-edge-'+buildId,'tunnel-fixture':'unit-fixture','assets.json':'{}','e2e-fixture.py':'# unit','starter_fixture.py':'# unit','tunnel.json':'{}','tunnel-control.example.json':'{}','tunnel-edge.example.json':'{}','source.json':JSON.stringify(source)}
-  const info={revision:source.commit,sourceHash:source.sourceHash,buildId,goos:'linux',goarch:'amd64',protocol:'starter-tunnel/1',capability:'starter-edge-admission/1'}
+  const info={revision:source.commit,sourceHash:source.sourceHash,buildId,goos:'linux',goarch:'amd64',protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'}
   bytes['starteredge-version.json']=JSON.stringify({...info,command:'starteredge'})
   bytes['starteredge-artifact.json']=JSON.stringify({format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:'go1.27.2',size:Buffer.byteLength(bytes.starteredge),sha256:hash(bytes.starteredge)})
   for(const name of ['runtime-grants.sql','tunnel-grants.sql'])bytes[name]=await fs.readFile(new URL('../deploy/starter/'+name,import.meta.url),'utf8')

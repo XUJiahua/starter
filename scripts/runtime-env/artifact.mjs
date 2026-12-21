@@ -24,10 +24,10 @@ export async function loadArtifact(path,{sourceCommit,allowDirty=false,ignoreMod
   if(hash(await fs.readFile(join(release,name)))!==digest)fail('artifact hash mismatch')
   if(manifest.modes){const expected=['starterd','starterctl','starteredge','tunnel-fixture'].includes(name)?0o755:0o644;if(manifest.modes[name]!==expected||!ignoreModes&&(stat.mode&0o777)!==expected)fail('artifact file mode mismatch')}
  }
- if(tunnel){const edge=await json(join(release,'starteredge-version.json'));if(edge.command!=='starteredge'||edge.revision!==source.commit||edge.protocol!=='starter-tunnel/1')fail('edge binary metadata does not match release source/protocol')}
+ if(tunnel){const edge=await json(join(release,'starteredge-version.json'));if(edge.command!=='starteredge'||edge.revision!==source.commit||edge.protocol!=='starter-tunnel/2')fail('edge binary metadata does not match release source/protocol')}
  if(admission){
   const descriptor=await json(join(release,'starteredge-artifact.json')),edge=await json(join(release,'starteredge-version.json'))
-  const info={revision:source.commit,sourceHash:source.sourceHash,buildId:manifest.buildId,goos:'linux',goarch:'amd64',protocol:'starter-tunnel/1',capability:'starter-edge-admission/1'}
+  const info={revision:source.commit,sourceHash:source.sourceHash,buildId:manifest.buildId,goos:'linux',goarch:'amd64',protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'}
   const keys=['format','filename','info','goVersion','size','sha256'].sort()
   if(JSON.stringify(Object.keys(descriptor).sort())!==JSON.stringify(keys)||!descriptor.info||JSON.stringify(Object.keys(descriptor.info).sort())!==JSON.stringify(Object.keys(info).sort())||Object.entries(info).some(([key,value])=>descriptor.info[key]!==value||edge[key]!==value))fail('agent artifact descriptor does not match exact release identity')
   const size=(await fs.stat(join(release,'starteredge'))).size,go=manifest.toolchain?.go?.split(' ')[2]

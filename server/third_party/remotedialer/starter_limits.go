@@ -10,7 +10,7 @@ import (
 // this version; this fork does not silently interoperate with old/HA peers.
 const (
 	ProtocolHeader    = "X-Starter-Tunnel-Protocol"
-	ProtocolVersion   = "1"
+	ProtocolVersion   = "2"
 	MaxSessionStreams = 8
 	MaxDataPayload    = 16 << 10
 	MaxFramePayload   = MaxDataPayload + 40

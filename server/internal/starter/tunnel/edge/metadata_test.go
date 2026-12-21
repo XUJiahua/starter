@@ -86,6 +86,8 @@ func TestActualTLSHandshakeRequiresCompatibleUniqueAckBeforeTransport(t *testing
 		"duplicate":        {agentmeta.AckHeader: []string{value, value}},
 		"oversized":        {agentmeta.AckHeader: []string{strings.Repeat("A", agentmeta.MaxHeader+1)}},
 		"unsupported":      {agentmeta.AckHeader: []string{"not-supported"}},
+		"old_protocol":     {agentmeta.AckHeader: []string{value}, remotedialer.ProtocolHeader: []string{"1"}},
+		"future_protocol":  {agentmeta.AckHeader: []string{value}, remotedialer.ProtocolHeader: []string{"3"}},
 		"wrong_protocol":   {agentmeta.AckHeader: []string{value}, remotedialer.ProtocolHeader: []string{"starter-tunnel/old"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -95,7 +97,7 @@ func TestActualTLSHandshakeRequiresCompatibleUniqueAckBeforeTransport(t *testing
 					return
 				}
 				response := headers.Clone()
-				if name != "wrong_protocol" {
+				if len(response.Values(remotedialer.ProtocolHeader)) == 0 {
 					response.Set(remotedialer.ProtocolHeader, remotedialer.ProtocolVersion)
 				}
 				conn, err := (&websocket.Upgrader{}).Upgrade(w, r, response)

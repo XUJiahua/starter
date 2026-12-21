@@ -247,3 +247,13 @@ admin/master/其他 realm 拒绝、fresh process 重启后保留数据。记录�
 不使用 down -v、prune 或对旧 Environment allocation 套用 Compose；旧分配继续遵守
 其原 lifecycle/retire-stop/provenance。未来再次启动也须先核原 root、镜像与配置，
 不能自动把坏目录当空库初始化。
+
+### 协议 2 的成组更新
+
+Sync 快照带最高成功接收的 CONNECT 水位，仅核对水位内的连接，避免延迟空快照
+关闭新建 HTTP 请求。controller 与两端 Agent 须同批使用 `starter-tunnel/2` 的
+普通发布制品，并按原 catalog/config/build 准入步骤明确批准；wire1/wire2 双向
+拒绝，不自动降级。更新不更换既有注册凭据或数据库；credential hash domain 仍为
+`starter-tunnel/1`，它与当前 wire 版本不是同一合同。先核发布 manifest/身份，
+保留旧配置与数据，再在维护窗口协调替换两端，重新证明正常连接和业务响应；
+不能把 wire1 的绿色验收或旧批准声明为 wire2 的验证。

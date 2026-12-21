@@ -17,14 +17,15 @@ import (
 )
 
 type Session struct {
-	ctx              context.Context
-	cancel           context.CancelFunc
-	closeOnce        sync.Once
-	lifecycleMu      sync.Mutex
-	serving          atomic.Bool
-	closed           bool
-	lastRemoteConnID int64
-	connectGate      chan struct{}
+	ctx                context.Context
+	cancel             context.CancelFunc
+	closeOnce          sync.Once
+	lifecycleMu        sync.Mutex
+	serving            atomic.Bool
+	closed             bool
+	lastAdmittedConnID int64
+	lastSyncConnID     int64
+	connectGate        chan struct{}
 	sync.RWMutex
 
 	nextConnID       int64
@@ -99,7 +100,7 @@ func (s *Session) addConnection(id int64, proto, address string, remote bool) (*
 	if s.closed || s.ctx.Err() != nil {
 		return nil, ErrClosed
 	}
-	if id <= 0 || s.conns[id] != nil || remote && id <= s.lastRemoteConnID {
+	if id <= 0 || s.conns[id] != nil || remote && id <= s.lastAdmittedConnID {
 		return nil, ErrProtocol
 	}
 	if len(s.conns) >= MaxSessionStreams {
@@ -107,10 +108,13 @@ func (s *Session) addConnection(id int64, proto, address string, remote bool) (*
 	}
 	conn := newConnection(id, s, proto, address)
 	s.conns[id] = conn
+	// Retained after removal: an empty snapshot still describes known old IDs.
+	if id > s.lastAdmittedConnID {
+		s.lastAdmittedConnID = id
+	}
 	if remote {
 		// Admission and Close share this lock: no Add can race a zero-count Wait.
 		s.pipeWait.Add(1)
-		s.lastRemoteConnID = id
 	}
 	return conn, nil
 }
@@ -154,6 +158,12 @@ func (s *Session) getConnection(connID int64) *connection {
 
 // activeConnectionIDs returns an ordered list of IDs for the currently active connections
 func (s *Session) activeConnectionIDs() []int64 {
+	_, ids := s.connectionSnapshot()
+	return ids
+}
+
+// connectionSnapshot captures the causal watermark and its active set atomically.
+func (s *Session) connectionSnapshot() (int64, []int64) {
 	s.RLock()
 	defer s.RUnlock()
 
@@ -162,7 +172,7 @@ func (s *Session) activeConnectionIDs() []int64 {
 		res = append(res, id)
 	}
 	sort.Slice(res, func(i, j int) bool { return res[i] < res[j] })
-	return res
+	return s.lastAdmittedConnID, res
 }
 
 // addSessionKey registers a new session key for a given client key

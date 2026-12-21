@@ -401,3 +401,39 @@ artifact中保留tunnel-browser-progress.json。不上报raw错误/URL/cookie/to
 验证：node --test scripts/tunnel-attribution.test.mjs、既有CI wiring/证据测试、
 真实原account case一次同源反馈；集中review后再登记最终固定源完整local/PG/CI，
 不重跑旧失败CI、不将局部通过替换旧红。CI基础设施失败与case未知分别保留。
+
+## AC29–AC33 — 延迟 Sync 的因果边界与资源清理（实施前记录）
+
+1298 的完整 local/CI 结果保留；后续 B 稳定列表检查观察到 active session 内
+stream_read/sync_removed。真实 WSS 确定性诊断已红：Agent 在 CONNECT 前采集的
+空 Sync，延迟送达后误删更新的 HTTP stream，完整响应失败。本修复不反推所有历史
+公网失败根因。新 worktree 自 origin/main 76263e82 创建并正常合入原已审候选。
+
+范围：单向 Agent→controller Sync 的现有 connID header 改为非负因果水位，
+原 ID payload 和容量不变；快照在 session 锁内同时读取最高成功 admitted ID 与
+活动 ID，删除仅限水位以内的缺失项，完整验证后才原子变更。保持唯一串行 Sync
+producer。wire protocol/发布准入 metadata 明确升为 2，旧新两向拒绝，无降级；
+credential 的 starter-tunnel/1 hash domain 不变，不换凭据/数据。
+
+- AC29：真实 WSS 延迟空快照与实际 socket Sync 回归先红后绿，新 CONNECT 保留、
+  完整 HTTP200/精确 body；真正 stale 仍清理，存活 sibling 不受影响。
+- AC30：水位不来自 nextConnID 初始哨兵或当前活动 max；最后 stream 关闭后保留，
+  admission 失败不推进。zero/equal/advance 合法；未来/回退/负值/越界/坏 payload
+  整帧拒绝且无部分删除，Agent 拒绝反向 Sync；CONNECT/Sync 交错及 Close 保持。
+- AC31：controller/Agent 握手、agentmeta/release/artifact/fixture/provenance 消费者
+  同步 wire2；凭据域与窗口/queue/socket/deadline/fence/auth/schema/grants 不变。
+- AC32：固定新源，nested race/vet、受影响主模块/Node/provenance 后独立审查，
+  最终 exact HEAD 完整 local + disposable PG + full CI + ordinary consumer；再以
+  正常明确准入流程协调 controller/两 Agent 更新，保留数据/凭据并验证 B 稳定列表。
+  当前 PR74 merge hold，不挪用1298旧绿；授权允许最终绿且review通过后合并。
+- AC33：用户授权清理不用资源；先核 exact owner/inventory/consumer，清理独占
+  disposable scratch 和确实不用的 runtime。当前 HTTP18290/FAA 服务及数据保留、
+  先准备迁移；retired-stopped 的数据/证据/provenance 保留，不绕过终态 guard
+  强删容器/网络，不 prune 共享缓存/镜像，不动 private/shared/父 dirty worktree。
+
+权限矩阵：无新增身份/权限；正常 gateway/principal/connect/device/target/fence 全保留。
+Schema0/新依赖0。源码变更不直接发布至运行 Demo；协议升级须双端同版并正常批准。
+验证入口：nested go test -race -count=1 ./...、go vet ./...；主模块 tunnel/edge
+定向 race；受影响 Node artifact/lifecycle/preview 测试；verify-tunnel-provenance.py；
+最终 bash scripts/verify.sh + STARTER_TEST_POSTGRES_DSN 专项 + 完整 CI。浏览器与
+Docker 网络生命周期串行；不自动重跑业务写入或旧失败。

@@ -81,7 +81,7 @@ out=Path(os.environ['OUT'])
 version=json.loads((out/'starteredge-version.json').read_text())
 keys=['revision','sourceHash','buildId','goos','goarch','protocol','capability']
 info={k:version[k] for k in keys}
-assert info==dict(zip(keys,[os.environ['RELEASE_REVISION'],os.environ['STARTER_SOURCE_HASH'],os.environ['STARTER_BUILD_ID'],'linux','amd64','starter-tunnel/1','starter-edge-admission/1']))
+assert info==dict(zip(keys,[os.environ['RELEASE_REVISION'],os.environ['STARTER_SOURCE_HASH'],os.environ['STARTER_BUILD_ID'],'linux','amd64','starter-tunnel/2','starter-edge-admission/1']))
 assert len(info['revision'])==40 and len(info['sourceHash'])==64 and len(info['buildId'])==36
 binary=out/'starteredge';size=binary.stat().st_size
 assert 0<size<=16*1024*1024,'native agent exceeds unchanged artifact snapshot bound'
