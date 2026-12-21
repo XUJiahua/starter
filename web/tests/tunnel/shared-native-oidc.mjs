@@ -72,11 +72,11 @@ async function permissions(a,b){
 async function interleaved(h,deployments,a,b){
  await h.checkpoint('shared native callback barrier initialization')
  const barrier=await callbackBarrier(h.context,h.c.origins.shared,{pages:[a,b]})
- await h.checkpoint('shared native callback barrier initialized')
  let primaryError,cleanupError
  const start=page=>page.getByRole('button',{name:'使用组织账号登录',exact:true}).click().then(()=>true,()=>false)
  const rejected=async(page,url)=>page.evaluate(async target=>(await fetch(target,{redirect:'manual'})).status,url)
  try{
+  await h.checkpoint('shared native callback barrier initialized')
   await h.checkpoint('shared native hold A callback')
   const first=barrier.next(deployments[0].site),aClick=start(a),aRoute=await barrier.wait(first)
   await h.checkpoint('shared native hold B callback')
