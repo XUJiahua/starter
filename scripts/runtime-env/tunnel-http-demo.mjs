@@ -48,7 +48,8 @@ function oidcProxy(value){
  return value
 }
 export function validateDemoConfig(value){
- closed(value,['format','project','origins','ports','tunnelId','credentialsFile','idpIngressSubnet','oidcEgressProxy','agentTunnelProxy'])
+ closed(value,['format','project','origins','ports','tunnelId','credentialsFile','idpIngressSubnet','oidcEgressProxy','agentTunnelProxy','gatewayAdmissionMilliseconds'])
+ if(value.gatewayAdmissionMilliseconds!==undefined&&(!Number.isSafeInteger(value.gatewayAdmissionMilliseconds)||value.gatewayAdmissionMilliseconds<2000||value.gatewayAdmissionMilliseconds>5000))refuse('gateway admission milliseconds must be an integer from 2000 to 5000')
  if(value.format!==demoFormat||!/^starter-demo-[a-z0-9][a-z0-9-]{0,30}$/.test(value.project||''))refuse('new explicitly named starter-demo project required')
  closed(value.origins,[...keys,'idp']);closed(value.ports,['control','idp'])
  const origins=Object.fromEntries([...keys,'idp'].map(k=>[k,origin(value.origins[k])]))
@@ -61,7 +62,7 @@ export function validateDemoConfig(value){
  const match=/^10\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/29$/.exec(subnet)
  if(!match||match.slice(1).some(v=>String(Number(v))!==v||Number(v)>255)||Number(match[3])%32!==0)refuse('canonical private IPv4 /29 at a /27 boundary required')
  const base=subnet.slice(0,subnet.lastIndexOf('.')+1),offset=Number(match[3])
- return {format:demoFormat,project:value.project,origins,ports:{...value.ports},tunnelId:value.tunnelId,credentialsFile:value.credentialsFile,idpIngressSubnet:subnet,idpGateway:base+(offset+1),idpAddress:base+(offset+2),oidcEgressProxy:oidcProxy(value.oidcEgressProxy),agentTunnelProxy:oidcProxy(value.agentTunnelProxy)}
+ return {format:demoFormat,project:value.project,origins,ports:{...value.ports},tunnelId:value.tunnelId,credentialsFile:value.credentialsFile,idpIngressSubnet:subnet,idpGateway:base+(offset+1),idpAddress:base+(offset+2),oidcEgressProxy:oidcProxy(value.oidcEgressProxy),agentTunnelProxy:oidcProxy(value.agentTunnelProxy),gatewayAdmissionMilliseconds:value.gatewayAdmissionMilliseconds}
 }
 export function demoDSN(user,password){
  if(!['app','owner'].includes(user)||!/^[a-f0-9]{64}$/.test(password))refuse('generated local database role required')
@@ -92,7 +93,7 @@ export function compileDemo(input,{releaseDirectory,artifact,uid,gid,output}){
  const add=(name,spec)=>{services[name]={...structuredClone(base),...spec,labels:{...labels,'starter.demo.component':name}}}
  const put=(path,value)=>{files[path]=typeof value==='string'?value:json(value)}
  put('config/oidc.json',{'provider-secret-key-env':'STARTER_PROVIDER_SECRET_KEY','session-key-env':'STARTER_SESSION_KEY',ssrf:{allowedHttpsPorts:[Number(new URL(origins.idp).port||443)],...(config.oidcEgressProxy?{egressProxy:config.oidcEgressProxy}:{})}})
- put('config/tunnel.json',{enabled:true,consoleURL:origins.control,applicationHosts:[new URL(origins.a).host,new URL(origins.b).host],upstreamCAFile:'',agentBundleDirectory:'/agent-bundle'})
+ put('config/tunnel.json',{enabled:true,consoleURL:origins.control,applicationHosts:[new URL(origins.a).host,new URL(origins.b).host],upstreamCAFile:'',agentBundleDirectory:'/agent-bundle',...(config.gatewayAdmissionMilliseconds!==undefined?{gatewayAdmissionMilliseconds:config.gatewayAdmissionMilliseconds}:{})})
  put('config/entry-catalog.json',{consoleURL:origins.control,entries:['a','b'].map(k=>({id:randomUUID(),publicHost:new URL(origins[k]).host})),mappings:[]})
  for(const k of keys){
   const role={operator:secret(),owner:secret(),app:secret()},bootstrapPassword=secret(),network=k==='control'?'control-egress':'site-'+k
@@ -159,6 +160,10 @@ export async function prepareDemo({configFile,artifactFile,output}){
  if(config.oidcEgressProxy)for(const path of ['server/internal/starter/oidchttp/client.go','server/internal/starter/oidchttp/proxy.go','server/internal/starter/egressproxy/endpoint.go']){
   const expected=digest(await fs.readFile(join(sourceRoot,path)))
   if(!artifact.source.files.some(f=>f.path===path&&f.sha256===expected))refuse('release must contain the reviewed explicit OIDC proxy transport')
+ }
+ if(config.gatewayAdmissionMilliseconds!==undefined)for(const path of ['server/config/starter_tunnel.go','server/internal/starter/runtime/runtime.go','server/internal/starter/tunnel/module.go','contracts/advanced/tunnel.json']){
+  const expected=digest(await fs.readFile(join(sourceRoot,path)))
+  if(!artifact.source.files.some(f=>f.path===path&&f.sha256===expected))refuse('release must contain the reviewed bounded gateway admission configuration')
  }
  if(config.agentTunnelProxy)for(const path of ['server/internal/starter/tunnel/edge/agent.go','server/internal/starter/tunnel/edge/proxy.go','server/internal/starter/tunnel/edge/metadata.go','server/internal/starter/egressproxy/endpoint.go']){
   const expected=digest(await fs.readFile(join(sourceRoot,path)))

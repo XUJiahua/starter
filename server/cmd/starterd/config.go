@@ -148,6 +148,13 @@ func readConfig(env func(string) string) (runtimeConfig, error) {
 		if e != nil || len(data) > 32768 {
 			return r, fmt.Errorf("tunnel config exceeds 32 KiB")
 		}
+		// An explicit null must not silently select the legacy integer default.
+		var budget struct {
+			Value json.RawMessage `json:"gatewayAdmissionMilliseconds"`
+		}
+		if json.Unmarshal(data, &budget) == nil && strings.TrimSpace(string(budget.Value)) == "null" {
+			return r, fmt.Errorf("invalid tunnel gateway admission milliseconds")
+		}
 		dec := json.NewDecoder(strings.NewReader(string(data)))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&r.Server.Starter.Tunnel) != nil || dec.Decode(new(any)) != io.EOF {

@@ -39,6 +39,11 @@ Compose 和已批准的专用 Cloudflare Tunnel；生成器不创建 tunnel/DNS�
    专用 tunnel ID 和私有 connector 凭据路径。只接受标准 443 或 8443。
    `idpIngressSubnet` 是 /27 边界上的私有 10.x.x.x/29；相邻两个 /29 用于 A/B。
    创建前用 Docker network inventory 核对这三个子网无冲突，不能修改既有网络。
+   公网 IdP 的两次 live 检查若受往返时延影响，可在本次可信输入显式设置
+   `"gatewayAdmissionMilliseconds":5000`；仅接受整数2000..5000，缺省仍为2000。
+   这是整个准入/排队/fence的单次总预算，不为各阶段重置；每次lease初始授权与续验
+   仍最多2秒，租约和队列容量不变。它不能保证高延迟IdP可用，也不缓存授权结果。
+   旧发布包不具备本字段时准备阶段拒绝，既有owner/config不会原地重写。
 2. 验证 release 后，输出到**不存在**的仓库外绝对路径：
 
    ```bash

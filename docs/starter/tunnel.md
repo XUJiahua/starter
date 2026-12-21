@@ -273,13 +273,19 @@ Cookie/Authorization、不跟随重定向、不使用环境代理。HTTPS 正常
 ## 固定准入预算
 
 声明中的 `pendingRequests:16` 是预准入等待请求名额，`admissionMilliseconds:2000`
-是从网关 handler 到达开始的单次绝对截止；不是监听层总 TCP 连接保证，也不能由客户端或
-运行配置扩容。保留 global16 已准入请求、edge8 活跃转发流；全局等待、边缘等待、初次
-认证与 watcher 后的 live fence 共用截止，不能叠成4秒。满额、超时或取消在拨号前拒绝，
+是从网关 handler 到达开始的默认单次绝对截止。可信部署配置可显式设置
+`gatewayAdmissionMilliseconds` 整数2000..5000；零值保留默认，越界启动拒绝。
+机器合同1.1.0另声明 `maxAdmissionMilliseconds:5000`。客户端、header、provider和租户
+不能选择或增加预算。这不是监听层总 TCP 连接保证。保留 global16 已准入请求、edge8
+活跃转发流与 pending16 等待名额；全局等待、chooser/cancel、边缘等待、初次认证与
+watcher 后的 live fence 共用一个绝对截止，不能为各阶段重置预算。
+每次初始lease授权及续验仍独立最多2秒，续验周期/租约上限不变；较长准入可与续验
+重叠，任何失败均取消并join，不能据总预算5000声称单次IdP可以耗时5秒。
+满额、超时或取消在拨号前拒绝，
 不预读 body，不另建队列 goroutine。拒绝慢 body 时中止读取，避免 HTTP 隐式 drain
 留住已退出记账的 handler。停止时取消并 join 等待者；活跃会话继续使用独立授权租约。
 这些名额的 header/socket/handler 内存和 workers 纳入原 RSS/worker 预算。
-2秒上限不是时延通过线；仍须实测新增HTTP p95<=100ms、双边缘冷启动/长流/上传及饱和。
+准入截止不是时延通过线；仍须实测新增HTTP p95<=100ms、双边缘冷启动/长流/上传及饱和。
 
 ## 有限资源观测
 

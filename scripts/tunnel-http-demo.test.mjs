@@ -217,6 +217,17 @@ test('explicit proxy refuses an older otherwise-valid release before output crea
  await assert.rejects(fs.stat(output),{code:'ENOENT'})
 })
 
+test('gateway budget is optional, operator-owned, finite, and release-bound before writes',async t=>{
+ assert(!('gatewayAdmissionMilliseconds' in JSON.parse(getPlan(configuration()).files['config/tunnel.json'])))
+ for(const ms of [2000,2500,5000])assert.equal(JSON.parse(getPlan({...configuration(),gatewayAdmissionMilliseconds:ms}).files['config/tunnel.json']).gatewayAdmissionMilliseconds,ms)
+ for(const ms of [null,false,'5000',0,-1,1999,5001,2500.5,Infinity])assert.throws(()=>getPlan({...configuration(),gatewayAdmissionMilliseconds:ms}))
+ const root=await fs.mkdtemp(join(tmpdir(),'demo-admission-consumer-'));t.after(()=>fs.rm(root,{recursive:true,force:true}))
+ const artifactFile=await release(root),configFile=join(root,'input.json'),output=join(root,'new-demo')
+ await fs.writeFile(configFile,JSON.stringify({...configuration(),gatewayAdmissionMilliseconds:5000}),{mode:0o600})
+ await assert.rejects(prepareDemo({configFile,artifactFile,output}),/reviewed bounded gateway admission configuration/)
+ await assert.rejects(fs.stat(output),{code:'ENOENT'})
+})
+
 test('actual deployment CLI preserves verified release modes under private umask 077',async t=>{
  const root=await fs.mkdtemp(join(tmpdir(),'demo-private-umask-'));t.after(()=>fs.rm(root,{recursive:true,force:true}))
  const artifactFile=await release(root),configFile=join(root,'input.json'),output=join(root,'demo')

@@ -54,17 +54,18 @@ type ModuleEvent struct {
 }
 
 type ModuleOptions struct {
-	SharedEntryDigests map[string]string
-	SharedExampleHash  string
-	Build              agentmeta.Info
-	AgentBundle        *agentartifact.Bundle
-	AgentCatalog       *agentartifact.Catalog
-	Observe            func(ModuleEvent)
-	ConsoleURL         string
-	ApplicationHosts   []string
-	UpstreamRoots      *x509.CertPool
-	Capture            func(context.Context, *http.Request) (SessionReference, error)
-	Verify             func(context.Context, SessionReference) (identity.Principal, error)
+	GatewayAdmissionMilliseconds int
+	SharedEntryDigests           map[string]string
+	SharedExampleHash            string
+	Build                        agentmeta.Info
+	AgentBundle                  *agentartifact.Bundle
+	AgentCatalog                 *agentartifact.Catalog
+	Observe                      func(ModuleEvent)
+	ConsoleURL                   string
+	ApplicationHosts             []string
+	UpstreamRoots                *x509.CertPool
+	Capture                      func(context.Context, *http.Request) (SessionReference, error)
+	Verify                       func(context.Context, SessionReference) (identity.Principal, error)
 }
 type activeRequest struct {
 	application, site, agent string
@@ -125,6 +126,9 @@ func ValidateTopology(console string, hosts []string) error {
 	return nil
 }
 func ValidateModuleOptions(options ModuleOptions) error {
+	if ms := options.GatewayAdmissionMilliseconds; ms != 0 && (ms < 2000 || ms > 5000) {
+		return ErrInvalid
+	}
 	if options.Capture == nil || options.Verify == nil {
 		return ErrInvalid
 	}
@@ -555,8 +559,17 @@ func (m *Module) authenticateGateway(ctx context.Context, token, host string) (c
 	return authenticated, grant, e
 }
 
+func (m *Module) gatewayAdmissionWindow() time.Duration {
+	if ms := m.options.GatewayAdmissionMilliseconds; ms != 0 {
+		return time.Duration(ms) * time.Millisecond
+	}
+	return admissionWindow
+}
+
 func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
-	admissionDeadline := time.Now().Add(admissionWindow)
+	// One deployment-bounded absolute deadline, including both live checks.
+	// Lease checks and the edge watch keep their own shorter independent limits.
+	admissionDeadline := time.Now().Add(m.gatewayAdmissionWindow())
 	defer ownGatewayBody(w, r)()
 	noStore(w)
 	requestID := uuid.NewString()

@@ -72,7 +72,7 @@ func newAgentRuntimeBuild(t *testing.T, target http.HandlerFunc, build agentmeta
 	t.Helper()
 	return newAgentRuntimeCatalog(t, target, build, enroll, nil)
 }
-func newAgentRuntimeCatalog(t *testing.T, target http.HandlerFunc, build agentmeta.Info, enroll bool, catalog *agentartifact.Catalog) *agentRuntimeFixture {
+func newAgentRuntimeCatalog(t *testing.T, target http.HandlerFunc, build agentmeta.Info, enroll bool, catalog *agentartifact.Catalog, configure ...func(*ModuleOptions)) *agentRuntimeFixture {
 	t.Helper()
 	a := &agentRuntimeFixture{f: setupService(t), build: build}
 	if catalog != nil {
@@ -92,12 +92,16 @@ func newAgentRuntimeCatalog(t *testing.T, target http.HandlerFunc, build agentme
 	host := net.JoinHostPort("127.0.0.2", port)
 	principal, _ := identity.FromContext(a.f.alice)
 	var err error
-	a.m, err = NewModule(context.Background(), a.f.db, ModuleOptions{Build: build, AgentCatalog: catalog, ConsoleURL: console, ApplicationHosts: []string{host}, Verify: func(_ context.Context, ref SessionReference) (identity.Principal, error) {
+	options := ModuleOptions{Build: build, AgentCatalog: catalog, ConsoleURL: console, ApplicationHosts: []string{host}, Verify: func(_ context.Context, ref SessionReference) (identity.Principal, error) {
 		if ref.Reference != fixtureReference().Reference {
 			return identity.Principal{}, identity.ErrUnauthenticated
 		}
 		return principal, nil
-	}, Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil }})
+	}, Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil }}
+	for _, apply := range configure {
+		apply(&options)
+	}
+	a.m, err = NewModule(context.Background(), a.f.db, options)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -32,18 +32,20 @@ func TestReviewedDeclaration(t *testing.T) {
 }
 func TestRejectUnreviewedFootprints(t *testing.T) {
 	cases := map[string]func(*Manifest){
-		"unknown module":   func(m *Manifest) { m.ID = "plugin" },
-		"version":          func(m *Manifest) { m.Version = "1.0.1" },
-		"dependency":       func(m *Manifest) { m.Dependencies = append(m.Dependencies, "arbitrary") },
-		"anonymous entry":  func(m *Manifest) { m.Entries = append(m.Entries, Entry{"anonymous", "/*"}) },
-		"duplicate entry":  func(m *Manifest) { m.Entries = append(m.Entries, m.Entries[0]) },
-		"secret value":     func(m *Manifest) { m.Secrets = []string{"literal-secret"} },
-		"worker":           func(m *Manifest) { m.Workers = []string{"shell"} },
-		"lease":            func(m *Manifest) { m.Budget.LeaseSeconds = 11 },
-		"capacity":         func(m *Manifest) { m.Budget.Streams = 17 },
-		"pending overflow": func(m *Manifest) { m.Budget.PendingRequests = 17 },
-		"pending missing":  func(m *Manifest) { m.Budget.PendingRequests = 0 },
-		"stacked wait":     func(m *Manifest) { m.Budget.AdmissionMilliseconds = 4000 },
+		"unknown module":     func(m *Manifest) { m.ID = "plugin" },
+		"version":            func(m *Manifest) { m.Version = "1.0.1" },
+		"dependency":         func(m *Manifest) { m.Dependencies = append(m.Dependencies, "arbitrary") },
+		"anonymous entry":    func(m *Manifest) { m.Entries = append(m.Entries, Entry{"anonymous", "/*"}) },
+		"duplicate entry":    func(m *Manifest) { m.Entries = append(m.Entries, m.Entries[0]) },
+		"secret value":       func(m *Manifest) { m.Secrets = []string{"literal-secret"} },
+		"worker":             func(m *Manifest) { m.Workers = []string{"shell"} },
+		"lease":              func(m *Manifest) { m.Budget.LeaseSeconds = 11 },
+		"capacity":           func(m *Manifest) { m.Budget.Streams = 17 },
+		"pending overflow":   func(m *Manifest) { m.Budget.PendingRequests = 17 },
+		"pending missing":    func(m *Manifest) { m.Budget.PendingRequests = 0 },
+		"stacked wait":       func(m *Manifest) { m.Budget.AdmissionMilliseconds = 4000 },
+		"operator overflow":  func(m *Manifest) { m.Budget.MaxAdmissionMilliseconds = 5001 },
+		"operator unbounded": func(m *Manifest) { m.Budget.MaxAdmissionMilliseconds = 0 },
 	}
 	for name, change := range cases {
 		t.Run(name, func(t *testing.T) {

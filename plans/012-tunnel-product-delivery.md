@@ -122,6 +122,28 @@ front/browser 无OOM。此结果支持隔离测试操作员上下文，不能唯
   改写case分母。Schema0、无生产代码/信任/角色变更，新增上下文随 owned browser 统一关闭。
   验证先运行原单case，再冻结完整local/PG与自动full CI，旧82证据独立保留。
 
+- D12（公网实际反馈后返回开发）：b872 完整 local17阶段/60case 与自动 full CI
+  50839465717 通过；实际公网 A/B 接入、裸JIT后显式授权、A写/B实际403与一次
+  WS/SSE成功分别保留，不能将未完成的附件/长旅程收口记为通过。实际网关出现
+  fence control identity unavailable；独立生产 HTTP client 两次读取探针复用了连接，
+  仍耗尽共用2秒（首1324ms，次仅余665ms）。这是路径级证据，不是实际introspection
+  等价证明。将固定预算合同明确修订为默认2000ms、仅可信operator显式选2000..5000ms；
+  新HTTP共享Demo显式5000ms。全局排队/chooser/cancel/边缘等待/初始授权/fence仍共用
+  单一绝对截止，容量不变；初次lease授权及每次续验仍各最多2秒，租约/续验周期与
+  live检查、权限、SSRF/TLS、socket/body上限及页面/会话期限保持。较长准入可能与
+  lease续验重叠，须真实gateway+owned WSS回归证明取消、拒绝和join仍fail-closed。
+  配置仅经trusted文件→runtime→ModuleOptions，零值legacy默认、越界启动拒绝；
+  同步机器manifest/固定消费者/部署编译器与发布兼容性，不改旧owner/config。
+  Schema0、无SQL迁移；验证先真实双慢Verify默认拒绝/显式有限成功、fence拒绝零转发、
+  统一截止与取消/drain/续验重叠，再冻结新候选完整local/PG/自动full CI及公网体验。
+  实施反馈：真实gateway+注册/ACL/WSS双慢Verify在旧实现返回503（预期200），
+  修后相关race回归24.210s通过，包含默认拒绝、显式5s成功、初次授权仍2s、fence
+  拒绝零转发、续验重叠与drain/join/名额回收；Node编译器22/22、raw配置与advanced
+  合同通过。部署JSON的null负例先红后绿，最终独立Spec/Standards窄审关闭。
+  额外development runtime整包使用自设180s超时，在既有CustomerPolicyMatrix中
+  耗尽，未出现产品断言失败，不能记为通过；改用受影响tunnel装配子集race5.697s
+  通过。最终候选仍须原canonical full/backend超时与完整CI，不挪用b872门禁。
+
 1. 从“接入内网应用”选择空间、批准入口、目标 HTTP 地址和已有/新站点。
 2. 在实际 Agent 主机确认准确 ACL，领取同源安装材料，注册并运行 Agent。
 3. 控制台分别显示注册、在线、可达、健康和验证准入；失败给出可执行的下一步。

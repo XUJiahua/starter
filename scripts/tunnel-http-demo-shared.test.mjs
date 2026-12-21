@@ -58,6 +58,13 @@ test('formal shared deployment is seven services, no target PG, and exact origin
  assert(!Object.keys(files).some(k=>/\.crt|\.key|\.pem/.test(k)))
 })
 
+test('shared child retains the exact explicit operator admission envelope',()=>{
+ const base=compileDemo({...config,gatewayAdmissionMilliseconds:5000},{artifact,uid:1000,gid:1000,output:deployment,releaseDirectory:deployment+'/release'})
+ const child=compileSharedDemo({input:binding(),baseOwner:base.owner,baseFiles:base.files,artifact,scriptSHA256:'e'.repeat(64),output})
+ assert.equal(JSON.parse(child.files['tunnel.json']).gatewayAdmissionMilliseconds,5000)
+ assert.equal(JSON.parse(base.files['config/tunnel.json']).gatewayAdmissionMilliseconds,5000)
+})
+
 test('real Compose consumer accepts binding without starting services or leaking secrets',async t=>{
  const root=await fs.mkdtemp(join(tmpdir(),'demo-shared-compose-'));t.after(()=>fs.rm(root,{recursive:true,force:true}))
  const {files}=compile(),path=join(root,'compose.json');await fs.writeFile(path,files['compose.json'],{mode:0o600})
