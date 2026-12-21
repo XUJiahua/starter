@@ -80,7 +80,8 @@ tree 与验收源 `0a6a7d25...` 相同；[full CI](https://github.com/XUJiahua/s
 
 此能力默认关闭，仅供 operator 明确批准的同构建合作 Go 示例。先按同源 catalog 离线追加
 `0024_tunnel_shared.sql` 并核对原 runtime/tunnel 最小 grants；历史0001–0023字节不变。
-每页独立证明与私有 jar 不恢复；它不提供同源恶意脚本隔离或共享 Keycloak/同入口 SSO。
+每页独立证明与私有 jar 不恢复；该P4切片不提供同源恶意脚本隔离。标准共享Keycloak/
+同入口SSO由后续PR80补齐，当前部署接线见下节。
 
 登录页点击“取消登录”即禁用精确本页的新请求和迟到回调；精确会话删除与审计同事务成功
 后才确认。满载或数据库失败保留禁用状态并明确提示未确认，可由用户原生按钮重试，
@@ -89,6 +90,23 @@ tree 与验收源 `0a6a7d25...` 相同；[full CI](https://github.com/XUJiahua/s
 
 本轮临时PG、容器、网络、卷与秘密环境文件已精确清理，报告保留。当前人工 Demo 仍是
 source385/build71 的9容器新HTTP架构与原专用connector，本次没有更新运行预览。
+
+### 当前主线与共享原生SSO部署接线（2026-12-21）
+
+[PR #80](https://github.com/XUJiahua/starter/pull/80)已合入main，merge
+`f1d52e79...`与验收源`ab1a6101...`同tree；[完整PR CI](https://github.com/XUJiahua/starter/actions/runs/50789776136)
+30 jobs success、docs跳过、starter-gate成功，core11/shared1/OIDC12/shared-native3共27例
+全通过且清理成功。该事实不表示现行source385/build71人工Demo已自动更新。
+
+下一步按[当前执行计划](../../plans/012-tunnel-product-delivery.md)补普通Demo的shared/native
+正式配置与服务装配、实际RP出口检查、新owned预览与完整用户/维护旅程。
+普通发布包已含`tunnel-issues`，不直接使用`tunnel-fixture`作为持续部署工具。
+新配置必须明确每client/callback、本地角色、entry/build批准与私有secret归属；
+现行中控OIDC代理不会自动作用于新增示例RP，不能以浏览器/宿主探针代替应用内检查。
+
+本轮只维护计划与台账，不运行构建、fixture、迁移、切换或清理命令；当前服务归属保持。
+P6的“浏览器也不能访问公网IdP”与IdP内部MFA策略均不作当前主线交付前置。
+正式实施时技术/体验验收及owner/停止/回退/闲置runtime清理按计划分列。
 
 ### 旧环境处置记录
 

@@ -7,8 +7,8 @@
 
 | 文档 | 状态 |
 | --- | --- |
-| [012 内网应用接入、交付与运维](012-tunnel-product-delivery.md) | P1/PR53、P2/PR54及接入体验/PR57最终005已验收待合并评估；[P3](012-P3-EXECUTION.md)在新独立工作区实施，integrationBase `1bc28d0b`（main `ca4d3efc`+005）；[P1](012-P1-EXECUTION.md)/[P2](012-P2-EXECUTION.md)历史证据保留。统一接入/安装/诊断/维护/历史/预览与#49/#50/#51依赖；Go示例，不改夜莺；不代表P0–P7全产品完成 |
-| [012 全局验收矩阵](012-ACCEPTANCE.md) / [源码与证据归属](012-SOURCES.md) | 首期AC01–AC72、明确后续AC73–AC78；旧spike/人工预览保留且不计为产品通过 |
+| [012 内网应用接入、交付与运维：当前计划](012-tunnel-product-delivery.md) | 2026-12-21范围收敛：复用已合P1–P5与PR80标准共享原生SSO；下一步正式部署接线、新架构预览、完整用户/运维旅程及交付清理。P6受限浏览器场景与AC73–AC78单列后续；文内保留原始计划与历史证据 |
+| [012 全局验收矩阵](012-ACCEPTANCE.md) / [源码与证据归属](012-SOURCES.md) | AC01–AC72按当前范围分列已交付/待交付/后续；P6受限变体与AC73–AC78不阻断当前主线。编号、旧spike及失败证据保留，不以文档推定产品通过 |
 
 以下早期设计的历史基线 `b1fe4e6f28c833450c38dcab9b7f9512b0cf4eaa`；2026-12-06。
 统一业务应用已由 [PR #19](https://github.com/XUJiahua/gin-vue-admin-v2/pull/19)交付，

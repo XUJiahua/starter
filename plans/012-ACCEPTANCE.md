@@ -1,5 +1,11 @@
 # 012 全局验收、执行入口与证据矩阵
 
+> 2026-12-21范围更新：执行以[当前计划](012-tunnel-product-delivery.md)为准。
+> 标准公网/共享原生OIDC已由PR80交付；AC53/54/61中的受限浏览器变体、完整restricted
+> manager profile及AC73–AC78属于后续扩展，不再阻断当前主线。保留全部编号和历史结果，
+> 不把未做的受限验证记为通过。AC56/62只验本项目接入/隔离/恢复，IdP内部功能由IdP负责。
+
+
 所属：[完整产品计划](012-tunnel-product-delivery.md)。基线与源码/历史实验归属见 [Sources](012-SOURCES.md)。**以下为验收要求。旧75/31项、开发记录、套件注册和文档检查均不能证明最终 HEAD 通过。** AC01–AC72是首期范围，AC73–AC78是明确后续触发项。一个AC内的子检查均需有证据，不能只完成一部分就勾整项。
 
 统一fixture：全新owned Dataset，A/B两租户、不同owner、nomember、readonly、缺credential/probe/connect的分权人员、平台管理员无租户授权；同一用户可加入A/B。两个真正独立Go事项进程/数据（ID1有不同标记）、独立应用权限/client。源身份走main canonical；实际Agent WSS。local核心不启动KC，OIDC/受限网络各用自己一次性Realm和客户端，不复用用户验收中的human allocation。所有公网/模拟/本机证据分开。
