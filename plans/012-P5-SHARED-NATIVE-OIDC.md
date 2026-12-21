@@ -95,8 +95,12 @@ flow generation、期限和请求 context；另行检查、取消或删除目标
 
 原发布分母core11/shared1/OIDC12保留；新增 shared native OIDC 单列完整分母，正常SSO、
 合成required-action/TOTP与并发负例单列3个case：standard、required-actions、interleaved。
-required-actions使用两个不同合成人员，同时保持两个原生认证动作，再由B先于A完成改密与
-TOTP，避免一人的全局注册状态改变另一flow；完成后新B以独立code验证Realm SSO。
+required-actions使用同一合成人员的两个原生flow并保持动作重叠。B先完成账号级改密/TOTP，
+Keycloak按原生Realm SSO规则自动继续A；仅在测试中保持A业务callback，待B的RP确认后
+释放，证明反序独立消费。只读核对新owned Realm的两client session subject与账号动作/
+OTP状态，有限布尔发布；该只读核对复用私有fixture operator管理接缝，不是用户登录入口，
+不把管理令牌计为或代替原生用户flow；完成后新B以独立code验证SSO。不要求一个浏览器维持两套IdP
+身份或重复执行已完成的账号级MFA。早期两人员/双OTP测试假设及失败证据保留，不作通过。
 不能把合成OTP渠道说成真人方案。
 
 开发：真实 HTTP gateway 拨号计数、SQLite/新 owned PG/race 的 pending/fence/cancel

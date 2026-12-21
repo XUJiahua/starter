@@ -87,7 +87,7 @@ export async function startTunnel(manager,d,request){
  const certificateValidity=await materials.initialize(materialNames,{certificateValidityHours:requestedCertificateValidityHours})
  d.tunnel.certificateValidityHours=certificateValidity.certificateValidityHours
  d.tunnel.certificateNotAfter=certificateValidity.certificateNotAfter
- const people={};for(const name of ['alice','reader','manager','connector','foreignowner','operator','nomember','unbound','governor',...(profile.nativeOIDC?['nativeother']:[]),...(!oidc?['preparer','registrar']:[])])people[name]={sub:uuid(),username:'tunnel-'+name,password:random()}
+ const people={};for(const name of ['alice','reader','manager','connector','foreignowner','operator','nomember','unbound','governor',...(!oidc?['preparer','registrar']:[])])people[name]={sub:uuid(),username:'tunnel-'+name,password:random()}
  const config={runtimeEnvironments:{},format:'starter-tunnel-private/v1',authentication:profile.authentication,instanceId:d.instanceId,allocationId:d.allocationId,source:d.source,buildId:b.buildId,origins,...(originsSource?{originsSource}:{}),certificateValidityHours:certificateValidity.certificateValidityHours,certificateNotAfter:certificateValidity.certificateNotAfter,people,clients:{},databases:{},subjects:{control:{},a:{},b:{}},fixtureOperators:{}}
  if(profile.nativeOIDC){
   const sites={alpha:uuid(),beta:uuid()}
@@ -112,8 +112,8 @@ export async function startTunnel(manager,d,request){
   })),
   users:Object.entries(people).map(([name,p])=>({
    id:p.sub,username:p.username,firstName:'Tunnel',lastName:name,email:name+'@tunnel.invalid',emailVerified:true,enabled:true,
-   realmRoles:['unbound','nativeother'].includes(name)?['starter-admin']:[],requiredActions:['unbound','nativeother'].includes(name)?['UPDATE_PASSWORD','CONFIGURE_TOTP']:[],
-   credentials:[{type:'password',value:p.password,temporary:['unbound','nativeother'].includes(name)}]
+   realmRoles:name==='unbound'?['starter-admin']:[],requiredActions:name==='unbound'?['UPDATE_PASSWORD','CONFIGURE_TOTP']:[],
+   credentials:[{type:'password',value:p.password,temporary:name==='unbound'}]
   }))
  })
  await materials.config('idp','realm.json','realm:idp',realmConfig,'realm')
@@ -304,7 +304,7 @@ exec setpriv --reuid=${owner.uid} --regid=${owner.gid} --clear-groups --bounding
    if(profile.nativeOIDC){
     const client=config.sharedOIDC.clients[key]
     await materials.stage(component,'idp-ca.crt','ca:idp')
-    await materials.config(component,'native-oidc.json','secret:issues-native-'+key,{issuer:config.issuer,clientId:client.clientId,clientSecret:client.secret,callbackURL:client.callback,caFile:'/fixture/idp-ca.crt',allowedIPs:[resources.ip(networks['egress-'+key],7)],subjects:{[people.alice.sub]:key==='a',[people.unbound.sub]:key==='a',[people.nativeother.sub]:key==='a'}},'secret')
+    await materials.config(component,'native-oidc.json','secret:issues-native-'+key,{issuer:config.issuer,clientId:client.clientId,clientSecret:client.secret,callbackURL:client.callback,caFile:'/fixture/idp-ca.crt',allowedIPs:[resources.ip(networks['egress-'+key],7)],subjects:{[people.alice.sub]:key==='a',[people.unbound.sub]:key==='a'}},'secret')
    }
    const issues=await resources.container(component,{image:images.postgres.reference,network,offset:8,aliases:[component+'.internal'],environment,environmentResources,args:[...common(component),...noAnonymousPGVolume,'--memory=128m','--entrypoint',profile.nativeOIDC?'sh':'/release/tunnel-issues'],command:profile.nativeOIDC?['-c','trap "exit 0" TERM INT; while [ ! -e /tmp/start-issues ]; do sleep .1; done; exec /release/tunnel-issues serve']:['serve']})
    if(profile.nativeOIDC){await resources.connect(issues,networks['egress-'+key],8);await resources.exec(issues,['touch','/tmp/start-issues'])}

@@ -25,12 +25,3 @@ test('invalid native client and duplicate callback remain finite failures',()=>{
  context.emit('request',{url:()=>c.issuer+'/protocol/openid-connect/auth?client_id=private-canary&state=private-canary',method:()=> 'GET',isNavigationRequest:()=>true})
  assert.equal(o.summary().flows[0].valid,false);assert.equal(JSON.stringify(o.summary()).includes('private-canary'),false);o.close()
 })
-
-test('native action failure projection retains only fixed call-log flags',async()=>{
- const {nativeActionFailure}=await import('./runtime-env/tunnel-shared-native-observer.mjs')
- const canary='sensitive-canary-state-nonce-password'
- const value=nativeActionFailure(Error('click action done; waiting for scheduled navigations to finish; navigated to https://private.invalid/?code='+canary))
- assert.deepEqual(value,{clicked:true,navigationWait:true,elementWait:false,navigationObserved:true})
- assert.equal(JSON.stringify(value).includes(canary),false)
- assert.deepEqual(nativeActionFailure(Error(canary)),{clicked:false,navigationWait:false,elementWait:false,navigationObserved:false})
-})

@@ -27,10 +27,3 @@ export function observeSharedNative(context,c){
  context.on('request',listener)
  return {summary:()=>({passwordSubmits:passwords,otpSubmits:otp,flows:flows.map(f=>({clientId:f.clientId,valid:f.valid,callbackObserved:f.callbackObserved}))}),close:()=>context.off('request',listener)}
 }
-
-
-// Interpret only fixed Playwright call-log markers, never publish raw messages.
-export function nativeActionFailure(error){
- const message=String(error?.message||'').slice(0,32768)
- return {clicked:message.includes('click action done'),navigationWait:message.includes('waiting for scheduled navigations to finish'),elementWait:message.includes('waiting for locator('),navigationObserved:message.includes('navigated to')}
-}

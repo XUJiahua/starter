@@ -2,9 +2,9 @@ import {strict as assert} from 'node:assert'
 import {finiteBrowserError} from '../../../scripts/runtime-env/tunnel-attribution.mjs'
 import {deploySharedSite} from './shared-sites.mjs'
 import {humanRequest} from '../../../scripts/runtime-env/tunnel-local.mjs'
-import {submitFixtureOTP} from '../../../scripts/runtime-env/tunnel-keycloak-actions.mjs'
+import {submitFixtureOTP,realmOperator} from '../../../scripts/runtime-env/tunnel-keycloak-actions.mjs'
 
-import {observeSharedNative,nativeActionFailure} from '../../../scripts/runtime-env/tunnel-shared-native-observer.mjs'
+import {observeSharedNative} from '../../../scripts/runtime-env/tunnel-shared-native-observer.mjs'
 
 async function seedSharedNativeSites(h){
  const pg=h.d.tunnel.containers.find(ref=>ref.key==='pg-control')
@@ -68,88 +68,96 @@ async function permissions(a,b){
  }
 }
 
-// Only this negative case holds real native callbacks. The ordinary SSO case
-// above uses the browser's unchanged navigation path, without route interception.
-async function interleaved(h,deployments,a,b){
+// Test-only callback barriers exercise ordering without changing any RP/IdP
+// policy or production deadline. The ordinary SSO case never installs routes.
+async function callbackBarrier(h){
  const held=new Set(),waiters=new Map(),pattern=h.c.origins.shared+'/_starter/oidc/callback/**'
  const handler=route=>{
-  const request=route.request(),site=new URL(request.url()).pathname.split('/').at(-1)
-  const waiter=waiters.get(site)
-  if(request.isNavigationRequest()&&waiter){waiters.delete(site);held.add(route);waiter(route);return}
+  const request=route.request(),site=new URL(request.url()).pathname.split('/').at(-1),waiter=waiters.get(site)
+  if(request.isNavigationRequest()&&waiter){waiters.delete(site);clearTimeout(waiter.timer);held.add(route);waiter.resolve(route);return}
   return route.continue()
  }
  await h.context.route(pattern,handler)
- const next=site=>new Promise((resolve,reject)=>{
-  const timer=setTimeout(()=>{waiters.delete(site);reject(Error('native callback barrier not reached'))},10000)
-  waiters.set(site,route=>{clearTimeout(timer);resolve(route)})
- })
+ return {
+  next(site){
+   const promise=new Promise((resolve,reject)=>{
+    assert.ok(!waiters.has(site),'duplicate callback barrier')
+    const timer=setTimeout(()=>{waiters.delete(site);reject(Error('native callback barrier not reached'))},10000)
+    waiters.set(site,{resolve,reject,timer})
+   })
+   promise.catch(()=>{}) // Preserve rejection for the awaited caller during cleanup.
+   return promise
+  },
+  async release(route){held.delete(route);await route.continue()},
+  async abort(route){held.delete(route);await route.abort('aborted')},
+  async close(){
+   for(const waiter of waiters.values()){clearTimeout(waiter.timer);waiter.reject(Error('native callback barrier closed'))}
+   for(const route of held)await route.abort('aborted').catch(()=>{})
+   await h.context.unroute(pattern,handler)
+  }
+ }
+}
+async function interleaved(h,deployments,a,b){
+ const barrier=await callbackBarrier(h)
  const start=page=>page.getByRole('button',{name:'使用组织账号登录',exact:true}).click().then(()=>true,()=>false)
  const rejected=async(page,url)=>page.evaluate(async target=>(await fetch(target,{redirect:'manual'})).status,url)
  try{
-  const first=next(deployments[0].site),aClick=start(a),aRoute=await first
-  const second=next(deployments[1].site),bClick=start(b),bRoute=await second
+  const first=barrier.next(deployments[0].site),aClick=start(a),aRoute=await first
+  const second=barrier.next(deployments[1].site),bClick=start(b),bRoute=await second
   // B completes first while A's distinct real code remains held.
-  held.delete(bRoute);await bRoute.continue();assert.ok(await bClick)
+  await barrier.release(bRoute);assert.ok(await bClick)
   await b.getByRole('button',{name:'退出应用',exact:true}).waitFor()
   const aURL=aRoute.request().url(),cross=new URL(aURL)
   cross.pathname='/_starter/oidc/callback/'+deployments[1].site
   assert.equal(await rejected(b,cross.href),401)
-  held.delete(aRoute);await aRoute.continue();assert.ok(await aClick)
+  await barrier.release(aRoute);assert.ok(await aClick)
   await a.getByRole('button',{name:'退出应用',exact:true}).waitFor()
   assert.equal(await rejected(b,aURL),401)
   await permissions(a,b)
   // A third real flow is cancelled before its held callback can be forwarded.
   const cancelled=await open(h,deployments[0],'a')
-  const late=next(deployments[0].site),cancelClick=start(cancelled),lateRoute=await late
+  const late=barrier.next(deployments[0].site),cancelClick=start(cancelled),lateRoute=await late
   const lateURL=lateRoute.request().url()
   await cancelled.getByRole('button',{name:'取消登录',exact:true}).click()
   await cancelled.getByRole('heading',{name:'已取消登录',exact:true}).waitFor()
-  held.delete(lateRoute);await lateRoute.abort('aborted');await cancelClick
+  await barrier.abort(lateRoute);await cancelClick
   assert.equal(await rejected(b,lateURL),401)
   await b.reload();await b.getByRole('button',{name:'退出应用',exact:true}).waitFor()
- }finally{
-  for(const route of held)await route.abort('aborted').catch(()=>{})
-  await h.context.unroute(pattern,handler)
- }
+ }finally{await barrier.close()}
 }
 
-// Finite test-owned action boundaries: no URL, input value, token or OTP seed.
-async function actionView(h,page,key,action){
- const view=await page.evaluate(()=>({
-  passwordForm:!!document.getElementById('kc-passwd-update-form'),
-  otpForm:!!document.getElementById('kc-totp-settings-form'),
-  idpError:!!document.getElementById('kc-error-message'),
-  rpProblem:!!document.querySelector('main section h2')&&document.querySelector('main section h2').textContent==='操作未完成',
-  signedIn:[...document.querySelectorAll('button')].some(button=>button.textContent==='退出应用'),
-  ready:document.readyState
- }))
- const origin=new URL(page.url()).origin
- h.steps.push({step:'native required-action boundary',key,action,origin:origin===h.c.origins.idp?'idp':origin===h.c.origins.shared?'business':'other',...view})
-}
-async function beginRequired(h,page,person,key){
+async function beginRequired(page,person){
  await page.getByRole('button',{name:'使用组织账号登录',exact:true}).click()
  await page.locator('#username').fill(person.username);await page.locator('#password').fill(person.password);await page.locator('#kc-login').click()
  await page.locator('#kc-passwd-update-form, #kc-totp-settings-form').waitFor()
- await actionView(h,page,key,'both-pending')
 }
-async function completeRequired(h,page,person,key){
- try{
+async function completeRequired(page,person){
  const actions=new Set(['kc-passwd-update-form','kc-totp-settings-form'])
  while(actions.size){
-  await actionView(h,page,key,'before-next-action')
   const form=page.locator('#kc-passwd-update-form, #kc-totp-settings-form');await form.waitFor();const id=await form.getAttribute('id');assert.ok(actions.delete(id),'unexpected required action')
   if(id==='kc-passwd-update-form'){
    const password=person.password+'-changed'
    await page.locator('#password-new').fill(password);await page.locator('#password-confirm').fill(password);await page.locator('button[type="submit"], input[type="submit"]').click()
   }else{const secret=await page.locator('#totpSecret').inputValue();await submitFixtureOTP(page,secret)}
-  await actionView(h,page,key,id==='kc-passwd-update-form'?'password-submitted':'otp-submitted')
  }
  await page.getByRole('button',{name:'退出应用',exact:true}).waitFor()
- }catch(error){
-  await actionView(h,page,key,'action-failed').catch(()=>h.steps.push({step:'native required-action boundary',key,action:'action-failed-view-unavailable'}))
-  h.attribution.push({case:'native-required-action-failure',key,...nativeActionFailure(error)})
-  throw error
+}
+
+async function expectedNativeSubjects(h,expected,requiredActions=false){
+ // Read only this new owned Realm. The result is projected to finite booleans;
+ // no token, subject, response body or new production observer is published.
+ const request=await realmOperator(h),checks={}
+ for(const key of ['a','b']){
+  const response=await request('/clients/'+h.c.sharedOIDC.clients[key].id+'/user-sessions?first=0&max=4')
+  checks[key+'SubjectExpected']=response.status===200&&Array.isArray(response.body)&&response.body.length===1&&response.body.every(session=>session.userId===expected)
  }
+ if(requiredActions){
+  const person=await request('/users/'+expected),credentials=await request('/users/'+expected+'/credentials')
+  checks.accountActionsComplete=person.status===200&&Array.isArray(person.body.requiredActions)&&person.body.requiredActions.length===0
+  checks.oneOTPCredential=credentials.status===200&&Array.isArray(credentials.body)&&credentials.body.filter(credential=>credential.type==='otp').length===1
+ }
+ assert.ok(Object.values(checks).every(Boolean),'accepted native client subject/actions do not match the owned persona')
+ return checks
 }
 
 export async function sharedNativeJourney(h,mode){
@@ -163,6 +171,7 @@ export async function sharedNativeJourney(h,mode){
    phase='a-native-sso';await organizationLogin(a)
    phase='b-native-sso';await organizationLogin(b)
    phase='local-permissions';await permissions(a,b)
+   const subjects=await expectedNativeSubjects(h,h.c.people.alice.sub)
    const cookies=await h.context.cookies(h.c.origins.shared)
    assert.ok(cookies.filter(c=>c.name.startsWith('__Host-starter_page_')).length===2&&cookies.every(c=>!c.name.startsWith('issues_')),'RP jar leaked into browser')
    phase='a-local-logout';await a.getByRole('button',{name:'退出应用',exact:true}).click()
@@ -171,26 +180,36 @@ export async function sharedNativeJourney(h,mode){
    const cancel=await open(h,deployments[0],'a');await cancel.getByRole('button',{name:'取消登录',exact:true}).click()
    await cancel.getByRole('heading',{name:'已取消登录',exact:true}).waitFor()
    const result=observer.summary();assert.ok(result.passwordSubmits===1&&result.otpSubmits===0&&result.flows.length===4&&result.flows.every(f=>f.valid&&f.callbackObserved),'normal native SSO did not preserve independent code flows/one password')
-   h.steps.push({step:'control native login once; shared A/B independent code flows, A-write/B-deny, local logout and explicit page cancellation',passed:true,...result})
+   h.steps.push({step:'control native login once; shared A/B independent code flows, A-write/B-deny, local logout and explicit page cancellation',passed:true,...subjects,...result})
   }else if(mode==='interleaved'){
    phase='interleaved-native-callbacks';await interleaved(h,deployments,a,b)
+   const subjects=await expectedNativeSubjects(h,h.c.people.alice.sub)
    const result=observer.summary();assert.ok(result.passwordSubmits===1&&result.otpSubmits===0&&result.flows.length===4&&result.flows.every(f=>f.valid&&f.callbackObserved),'interleaved native flow boundaries were not observed')
-   h.steps.push({step:'real A/B callbacks complete in reverse order; cross-client/replay/late-cancel rejected; B remains usable',passed:true,...result})
+   h.steps.push({step:'real A/B callbacks complete in reverse order; cross-client/replay/late-cancel rejected; B remains usable',passed:true,...subjects,...result})
   }else if(mode==='required-actions'){
    phase='private-synthetic-required-actions'
    await h.context.clearCookies({domain:new URL(h.c.origins.idp).hostname})
-   // Both real auth sessions are pending before either completes its actions.
-   // Distinct synthetic people avoid one user's global enrollment mutating the
-   // other flow; the browser's native IdP cookie remains browser-owned.
-   await beginRequired(h,a,h.c.people.unbound,'a')
-   await beginRequired(h,b,h.c.people.nativeother,'b')
-   phase='required-actions-b-before-a';await completeRequired(h,b,h.c.people.nativeother,'b')
-   phase='required-actions-a-after-b';await completeRequired(h,a,h.c.people.unbound,'a')
+   // One browser owns one Realm SSO identity. Required actions are account-
+   // scoped: B completes them once, and native Keycloak may automatically
+   // finish A. Hold only A's business callback to prove reverse RP completion.
+   const barrier=await callbackBarrier(h)
+   try{
+    await beginRequired(a,h.c.people.unbound)
+    await beginRequired(b,h.c.people.unbound)
+    const pendingA=barrier.next(deployments[0].site)
+    h.steps.push({step:'A/B native required actions overlap before B completion',passed:true})
+    phase='required-actions-b-before-a';await completeRequired(b,h.c.people.unbound)
+    const aRoute=await pendingA
+    assert.equal(await a.getByRole('button',{name:'退出应用',exact:true}).count(),0)
+    phase='required-actions-a-native-completion';await barrier.release(aRoute)
+    await a.getByRole('button',{name:'退出应用',exact:true}).waitFor()
+   }finally{await barrier.close()}
+   const subjects=await expectedNativeSubjects(h,h.c.people.unbound.sub,true)
    const freshB=await open(h,deployments[1],'b');await organizationLogin(freshB)
    await freshB.getByText('只读访问',{exact:true}).waitFor()
    await permissions(a,b)
-   const result=observer.summary();assert.ok(result.passwordSubmits===3&&result.otpSubmits===2&&result.flows.length===4&&result.flows.every(f=>f.valid&&f.callbackObserved),'native required-action binding/SSO was not observed')
-   h.steps.push({step:'overlapping native Keycloak UPDATE_PASSWORD/CONFIGURE_TOTP, B completes before A; new B independently reuses resulting Realm SSO and local readonly role despite external admin role',passed:true,simulatedOTP:true,...result})
+   const result=observer.summary();assert.ok(result.passwordSubmits===3&&result.otpSubmits===1&&result.flows.length===4&&result.flows.every(f=>f.valid&&f.callbackObserved),'native required-action binding/SSO was not observed')
+   h.steps.push({step:'overlapping native required actions; B completes account MFA once, A finishes by native SSO; reverse independent RP completion and expected subjects; fresh B reuses Realm SSO with local readonly role',passed:true,simulatedOTP:true,...subjects,...result})
   }else{throw Error('unknown shared native journey')}
  }catch(error){
   h.attribution.push({case:'shared-native-'+mode,phase,status:'failed',error:finiteBrowserError(error),...observer.summary()})
