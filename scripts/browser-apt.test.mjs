@@ -36,7 +36,7 @@ test('operator prototype script is ignored as import data and cannot execute',as
 // Exercise the real prepare -> Python -> gpgv chain with the signed test cache.
 // The child has no real Docker or HTTP operations. Only the fake CLI sees fault.
 const fakeCLI=String.raw`#!/usr/bin/env python3
-import json,os,sys,shutil
+import json,os,sys,shutil,hashlib
 from pathlib import Path
 command=Path(sys.argv[0]).name
 args=sys.argv[1:]
@@ -46,18 +46,19 @@ fault=os.environ['TEST_APT_FAULT']
 private='PRIVATE_SECRET https://invalid.example/?token=secret'
 if command=='docker':
  d=Path('contracts/advanced/playwright161')
+ image_id='sha256:'+hashlib.sha256((d/'config.json').read_bytes()).hexdigest()
  if args[0]=='buildx':
   name='amd64-manifest' if args[3]==json.loads((cache/'manifest.json').read_text())['baseImage'] else 'index'
   sys.stdout.buffer.write((d/(name+'.json')).read_bytes())
  elif args[0]=='image':
   config=json.loads((d/'config.json').read_bytes())
-  print(json.dumps([dict(Id='fixture',Os='linux',Architecture='amd64',Config=config['config'],RepoDigests=[args[2]],RootFS=dict(Layers=config['rootfs']['diff_ids']))]))
+  print(json.dumps([dict(Id=image_id,Os='linux',Architecture='amd64',Config=config['config'],RepoDigests=[args[2]],RootFS=dict(Layers=config['rootfs']['diff_ids']))]))
  elif args[0]=='create':
   labels=dict(args[i+1].split('=',1) for i,v in enumerate(args) if v=='--label')
   (root/'labels').write_text(json.dumps(labels))
   print('a'*64)
  elif args[0]=='inspect':
-  print(json.dumps([dict(Id='a'*64,Image='fixture',Config=dict(Labels=json.loads((root/'labels').read_text())),State=dict(Running=False),Mounts=[],HostConfig=dict(NetworkMode='none',Privileged=False))]))
+  print(json.dumps([dict(Id='a'*64,Image=image_id,Config=dict(Labels=json.loads((root/'labels').read_text())),State=dict(Running=False),Mounts=[],HostConfig=dict(NetworkMode='none',Privileged=False))]))
  elif args[0]=='cp': shutil.copyfile(cache/'ubuntu-archive-keyring.gpg',args[2])
  elif args[0]=='rm':
   if 'cleanup' in fault: sys.exit(private)

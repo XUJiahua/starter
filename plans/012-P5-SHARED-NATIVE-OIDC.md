@@ -75,6 +75,11 @@ Schema 预期0：复用0024已有 operator JSON，新增可选且封闭的非秘
 受影响Node与lint。最终包含case与runner行为变更，按严格矩阵执行同一冻结HEAD
 完整verify、新owned PG/适用OIDC发布专项、完整CI及独立review后合并。
 
+首候选c029的CI在既有NSS准备测试中暴露假Docker的非Docker ID（`fixture`）与新本地身份
+检查不一致；同例本地已红复现。只修测试consumer为从冻结config计算的真实格式ID，
+保留原签名、下载错误分类、cleanup及脱敏断言；不放宽镜像验证。旧CI/本地诊断保留，
+旧本地full安全停止后再冻结新候选，未完成的阶段不得记为通过。
+
 ## 实现 seam
 
 网关只做受信响应→随机 state→原页的往返关联，不验证/签发目标身份；目标示例自己组合
