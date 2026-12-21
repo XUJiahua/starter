@@ -4,6 +4,7 @@ import * as fs from 'node:fs/promises'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {fileURLToPath} from 'node:url'
+import {registerHooks} from 'node:module'
 import {hash,write,uuid} from './runtime-env/core.mjs'
 import {fixtureOwner} from './runtime-env/tunnel-identity.mjs'
 import {TunnelMaterials,readTunnelPrivate} from './runtime-env/tunnel-materials.mjs'
@@ -45,6 +46,7 @@ test('candidate refuses ledger/grants/recipe changes before any stop or manager 
  const paths=[...tunnelFixtureFiles,'contracts/advanced/tunnel.json','scripts/runtime-env/tunnel-profile.mjs','scripts/runtime-env/tunnel-identity.mjs',...['environment','resources','materials','mounts','lifecycle'].map(n=>'scripts/runtime-env/tunnel-'+n+'.mjs')]
  const b={buildId:uuid(),source:{dirty:false,files:paths.map(path=>({path,mode:0o644,sha256:hash(path)}))},manifest:{migrations:{'0001.sql':hash('sql')},files:{starteredge:hash('edge'),'tunnel-fixture':hash('fixture'),'runtime-grants.sql':hash('runtime'),'tunnel-grants.sql':hash('tunnel')}}},d={fixture:'tunnel/v1',state:'ready',build:b,tunnel:{fixtureBuild:b}}
  assertTunnelCandidate(d,structuredClone(b))
+ assert.throws(()=>assertTunnelCandidate({...d,fixture:'unknown/v1'},b),/unknown finite tunnel fixture/)
  for(const mutation of ['ledger','grants','recipe','dirty']){
   const c=structuredClone(b)
   if(mutation==='ledger')c.manifest.migrations['0002.sql']=hash('new')
@@ -53,6 +55,32 @@ test('candidate refuses ledger/grants/recipe changes before any stop or manager 
   if(mutation==='dirty')c.source.dirty=true
   let saves=0;await assert.rejects(refreshTunnel({save:async()=>saves++},d,c));assert.equal(saves,0);assert.equal(d.state,'ready')
  }
+})
+test('actual lifecycle integration preflight declares its finite local fixture before allocation',async()=>{
+ const paths=[...tunnelFixtureFiles,'contracts/advanced/tunnel.json','scripts/runtime-env/tunnel-profile.mjs','scripts/runtime-env/tunnel-identity.mjs',...['environment','resources','materials','mounts','lifecycle'].map(n=>'scripts/runtime-env/tunnel-'+n+'.mjs')]
+ const original={buildId:uuid(),source:{dirty:false,files:paths.map(path=>({path,mode:0o644,sha256:hash(path)}))},manifest:{migrations:{'0001.sql':hash('sql')},files:{starteredge:hash('edge'),'tunnel-fixture':hash('fixture'),'runtime-grants.sql':hash('runtime'),'tunnel-grants.sql':hash('tunnel')}}}
+ const candidate={...structuredClone(original),buildId:uuid()},sentinel=Error('allocation boundary reached'),seen=[]
+ const key='starter.lifecycle-entry.'+uuid(),url=new URL('./runtime-env/tunnel-integration.mjs',import.meta.url),prefix='starter-lifecycle-entry:'+key+'/'
+ globalThis[Symbol.for(key)]={
+  loadArtifact:async name=>{seen.push(name);assert.ok(['original','candidate'].includes(name));return name==='original'?original:candidate},
+  Environment:class{constructor(){throw sentinel}}
+ }
+ const hooks=registerHooks({
+  resolve(name,context,next){
+   if(context.parentURL?.startsWith(url.href)&&['./artifact.mjs','./environment.mjs'].includes(name))return {url:prefix+name,shortCircuit:true}
+   return next(name,context)
+  },
+  load(target,context,next){
+   if(!target.startsWith(prefix))return next(target,context)
+   const name=target.endsWith('/artifact.mjs')?'loadArtifact':'Environment'
+   return {format:'module',source:'export const '+name+'=globalThis[Symbol.for('+JSON.stringify(key)+')].'+name,shortCircuit:true}
+  }
+ })
+ try{
+  const {verifyTunnelLifecycle}=await import(url.href+'?entry='+key)
+  await assert.rejects(verifyTunnelLifecycle('original','candidate'),error=>error===sentinel)
+  assert.deepEqual(seen,['original','candidate'])
+ }finally{hooks.deregister();delete globalThis[Symbol.for(key)]}
 })
 test('three actual PG identities, ledgers and minimum privileges are checked independently',async t=>{
  const root=await directory(t),files=['runtime-grants.sql','tunnel-grants.sql'];for(const name of files)await fs.copyFile(new URL('../deploy/starter/'+name,import.meta.url),join(root,name))

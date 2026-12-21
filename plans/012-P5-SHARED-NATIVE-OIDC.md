@@ -80,6 +80,30 @@ Schema 预期0：复用0024已有 operator JSON，新增可选且封闭的非秘
 保留原签名、下载错误分类、cleanup及脱敏断言；不放宽镜像验证。旧CI/本地诊断保留，
 旧本地full安全停止后再冻结新候选，未完成的阶段不得记为通过。
 
+同一旧CI的preview-manager又暴露实际integration consumer在分配前漏传fixture；
+其后创建的原本就是`tunnel-local/v1`。补齐此精确调用参数，新增真实导出入口/原校验器
+回归，未知fixture仍拒绝；不放宽配方/来源/迁移/grants检查。4071本地full经官方runner
+取消清理后停止，已执行的阶段和取消分别留痕；收齐旧CI后集中修复再冻结，不修改旧回执。
+
+旧evolution的SQLite隧道全包耗尽600秒时当前case仅运行3秒，不判为该case死锁。
+新增12条真实HTTP负例的SQLite/race独立测量为40.208秒，原来逐例重复完整建库/授权/
+Agent注册。仅复用这些case不修改的账号/站点/Agent基线，各例仍新建module/page/grant/
+pending与真实TLS socket，并逐例drain/join；保留12条拨号前401/零dial断言，不延长
+任何测试或生产截止。性能测量只能证明成本变化，旧CI的完整归因与最终全包结果分开。
+
+该局部优化后完整SQLite包仍在600秒总预算用尽（超时case仅刚开始），说明尚不足以
+解决整包成本。进一步仅在隧道测试helper中缓存一次由真实offline migrator与canonical
+governance初始化、关闭连接后的空白平台SQLite字节（进程内≤16MiB）；每例先复制到全新
+私有DB，再原样检查迁移并创建全新业务principal/tenant/assignment。没有认证会话或设备
+进入基线，密码参数与生产初始化不变；PG路径与通用testutil.Open的空库语义不变。
+新增实际副本隔离、checksum篡改不串库、fresh people、FK/单连接与原空库语义回归。
+这是测试准备复用，不是生产认证/身份缓存；完整SQLite与PG/CI仍须验证。
+
+集中开发回归：完整SQLite隧道包在原10分钟预算内通过（290.379秒、311个测试条目含
+子用例）；真实owned PG定向9.202秒通过；17个受影响Node文件382/382通过。
+独立审阅未发现本批基线隔离或生命周期caller阻断。上述为冻结前开发结果，最终HEAD
+完整verify/新PG/实际发布浏览器及CI仍另行执行并绑定，不能把旧c029的成功job挪作新绿。
+
 ## 实现 seam
 
 网关只做受信响应→随机 state→原页的往返关联，不验证/签发目标身份；目标示例自己组合

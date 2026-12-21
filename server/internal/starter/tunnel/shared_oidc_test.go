@@ -18,12 +18,22 @@ import (
 // authorization response is test-owned; no RP or broker dial is permitted for
 // any of these invalid callbacks.
 func TestSharedNativeOIDCActualHTTPRejectsBeforeDial(t *testing.T) {
+	// These callbacks do not change the prepared account/site/Agent. Build that
+	// baseline once; keep every page, grant, module and owned TLS server isolated.
+	f, baseline, app := sharedFixture(t)
 	for _, name := range []string{"missing-proof", "wrong-proof", "different-browser", "unknown-state", "wrong-path", "wrong-pin", "issuer", "duplicate", "malformed", "expired", "consumed", "cancelled"} {
 		t.Run(name, func(t *testing.T) {
-			f, m, app := sharedFixture(t)
-			m.root = t.Context()
-			m.streams = make(chan struct{}, 16)
-			m.pending = make(chan struct{}, pendingRequestLimit)
+			m := &Module{service: f.s, options: baseline.options, root: t.Context(), streams: make(chan struct{}, 16), pending: make(chan struct{}, pendingRequestLimit)}
+			t.Cleanup(func() {
+				m.pages.drain()
+				if err := m.pages.join(f.s); err != nil {
+					t.Error(err)
+				}
+				var grants int64
+				if err := f.db.Model(&gatewaySession{}).Count(&grants).Error; err != nil || grants != 0 {
+					t.Error("callback case retained a gateway grant")
+				}
+			})
 			_, p := enterSharedPage(t, f, m, app, fixtureReference())
 			a := sharedOIDCApproval{"https://idp.example/realms/business", "issues-a", sharedOIDCCallback(app.PublicHost, app.SiteID), m.options.SharedEntryDigests[app.PublicHost]}
 			attempt, err := m.pages.beginOIDC(p, a)

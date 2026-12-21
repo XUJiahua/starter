@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/audit"
+	starterdb "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/dbopen"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/migrate"
@@ -19,6 +22,7 @@ import (
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testutil"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 type serviceFixture struct {
@@ -30,9 +34,120 @@ type serviceFixture struct {
 	mu         sync.Mutex
 }
 
+// Tunnel tests need an initialized platform, not another password-initializer
+// regression for every service scenario. Build it once through the real offline
+// migrator and governance service, then copy closed SQLite bytes into each test's
+// private DB. Business principals, tenants and assignments are freshly created;
+// no live DB is shared. PG and the empty-DB testutil.Open path stay unchanged.
+var serviceSQLiteBaseline = sync.OnceValues(func() (data []byte, err error) {
+	dir, err := os.MkdirTemp("", "starter-tunnel-baseline-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if cleanup := os.RemoveAll(dir); err == nil {
+			err = cleanup
+		}
+	}()
+	path := filepath.Join(dir, "baseline.sqlite")
+	db, err := gorm.Open(starterdb.SQLite(path), &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		return nil, err
+	}
+	pool, err := db.DB()
+	if err != nil {
+		return nil, err
+	}
+	pool.SetMaxOpenConns(1)
+	defer pool.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err = migrate.Install(ctx, db); err != nil {
+		return nil, err
+	}
+	if _, err = testfixture.Bootstrap(ctx, db, access.CoreCatalog(), "", nil, nil); err != nil {
+		return nil, err
+	}
+	if err = pool.Close(); err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > 16*1024*1024 {
+		return nil, errors.New("test SQLite baseline exceeds bounded fixture size")
+	}
+	return os.ReadFile(path)
+})
+
+func TestServiceSQLiteBaselineKeepsIndependentDatabasesAndFreshPeople(t *testing.T) {
+	if os.Getenv("STARTER_TEST_POSTGRES_DSN") != "" {
+		t.Skip("SQLite-only baseline; PG fixtures retain their original setup")
+	}
+	baseline, err := serviceSQLiteBaseline()
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := testutil.OpenSQLiteSnapshot(t, baseline)
+	var people, tenants, sessions int64
+	if err = first.Model(&identitystore.Account{}).Count(&people).Error; err != nil || people != 1 {
+		t.Fatal("baseline must contain only the canonical synthetic platform initializer", err)
+	}
+	if err = first.Model(&identitystore.Tenant{}).Count(&tenants).Error; err != nil || tenants != 0 {
+		t.Fatal("baseline contains business tenants", err)
+	}
+	if err = first.Model(&identitystore.Session{}).Count(&sessions).Error; err != nil || sessions != 0 {
+		t.Fatal("baseline contains sessions", err)
+	}
+	var platform identitystore.Account
+	if err = first.Take(&platform).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = first.Model(&identitystore.Account{}).Where("id=?", platform.ID).Update("enabled", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = first.Exec("UPDATE starter_v2_schema_migrations SET checksum='tampered'").Error; err != nil || migrate.Check(t.Context(), first) == nil {
+		t.Fatal("mutation did not affect the first private database", err)
+	}
+	second := testutil.OpenSQLiteSnapshot(t, baseline)
+	if err = migrate.Check(t.Context(), second); err != nil {
+		t.Fatal("another fixture changed the immutable schema baseline", err)
+	}
+	if err = second.Model(&identitystore.Account{}).Where("id=? AND enabled=?", platform.ID, true).Count(&people).Error; err != nil || people != 1 {
+		t.Fatal("account mutation crossed private database copies", err)
+	}
+	var foreignKeys int
+	pool, err := second.DB()
+	if err != nil || pool.Stats().MaxOpenConnections != 1 || second.Raw("PRAGMA foreign_keys").Scan(&foreignKeys).Error != nil || foreignKeys != 1 {
+		t.Fatal("snapshot changed the connection/FK contract", err)
+	}
+	empty := testutil.Open(t)
+	var tables int64
+	if err = empty.Raw("SELECT COUNT(*) FROM sqlite_master WHERE name='starter_accounts'").Scan(&tables).Error; err != nil || tables != 0 {
+		t.Fatal("general Open no longer returns an empty database", err)
+	}
+	left, right := setupService(t), setupService(t)
+	a, _ := identity.FromContext(left.alice)
+	b, _ := identity.FromContext(right.alice)
+	if a.Subject == b.Subject {
+		t.Fatal("service fixtures reused a business principal")
+	}
+}
+
 func setupService(t *testing.T) *serviceFixture {
 	t.Helper()
-	f := &serviceFixture{db: testutil.Open(t), roles: map[string]string{}}
+	var db *gorm.DB
+	if os.Getenv("STARTER_TEST_POSTGRES_DSN") == "" {
+		baseline, err := serviceSQLiteBaseline()
+		if err != nil {
+			t.Fatal(err)
+		}
+		db = testutil.OpenSQLiteSnapshot(t, baseline)
+	} else {
+		db = testutil.Open(t)
+	}
+	f := &serviceFixture{db: db, roles: map[string]string{}}
 	if e := migrate.Install(context.Background(), f.db); e != nil {
 		t.Fatal(e)
 	}
