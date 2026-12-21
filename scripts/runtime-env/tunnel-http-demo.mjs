@@ -15,7 +15,7 @@ const digest=value=>createHash('sha256').update(value).digest('hex')
 const refuse=message=>{throw new Error(message)}
 const record=value=>value&&typeof value==='object'&&!Array.isArray(value)
 function closed(value,allowed){if(!record(value)||Object.keys(value).some(k=>!allowed.includes(k)))refuse('unknown or invalid demo configuration field')}
-export function parseDemoConfig(raw){
+export function parseDemoJSON(raw){
  if(typeof raw!=='string'||Buffer.byteLength(raw)>64*1024)refuse('bounded demo JSON required')
  const value=JSON.parse(raw),tokens=raw.match(/"(?:[^"\\]|\\.)*"|[{}\[\]:,]|true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g)||[],stack=[]
  for(let i=0;i<tokens.length;i++){
@@ -29,8 +29,9 @@ export function parseDemoConfig(raw){
    keys.add(k)
   }
  }
- validateDemoConfig(value);return value
+ return value
 }
+export function parseDemoConfig(raw){const value=parseDemoJSON(raw);validateDemoConfig(value);return value}
 function origin(value){
  let u;try{u=new URL(value)}catch{refuse('exact public HTTPS origin required')}
  if(typeof value!=='string'||u.protocol!=='https:'||u.href!==value+'/'||u.username||u.password||u.hash||u.search||u.pathname!=='/'||isIP(u.hostname)||!u.hostname.includes('.')||u.hostname.length>253||u.hostname.split('.').some(p=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(p))||/(?:^|\.)(?:localhost|local|internal|test)$/.test(u.hostname)||!['','8443'].includes(u.port))refuse('exact public HTTPS origin required')

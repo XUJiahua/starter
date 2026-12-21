@@ -154,6 +154,41 @@ OIDC12/shared-native3 共27例、27个独立 Dataset 全通过且清理成功。
 - 当前计划的范围、角色、排除、D01–D08和本节命令即本次文档任务记录；
   此轮只记录计划/术语/台账，不启动新服务、切换预览或执行上述未来实现步骤。
 
+### B 实施记录（2026-12-21，按 A→E 继续）
+
+负责人/体验 owner：当前任务 lead。开发分支 `feat/tunnel-http-demo-shared-native`，
+从 `origin/main=f1d52e79` 建独立 worktree，并保留计划提交 `14f85d8e`。
+
+范围：复用正式 HTTP Demo producer，增加第二阶段的只写新目录共享/native 接线。
+先启动新 root 的 control PG/control/IdP，通过真实权限流程创建租户和站点；再由 operator
+输入真实 site UUID、租户和确切 issuer/sub 角色映射，生成同一 project 的七服务 Compose、
+共享 catalog/runtime pin、两个独立客户端的精确 callback 登记材料、Go 事项目标和 Agent ACL。
+绑定生成器不访问数据库、不创建账号/站点、不调用 IdP/网络、不启动或切换服务。
+固定使用已批准 `origins.a` 为共享业务 origin，`origins.b` 保留现有 DNS/ingress、无 catalog
+授权时拒绝；不新增 DNS。目标 HTTP:8082，无额外 Starter/PG。事项数据明确为进程内合成数据。
+必要时为 Go 示例增加显式私有 IPv4 CONNECT 出口；DNS 全量校验/literal-IP CONNECT、
+系统 CA/SNI、固定 endpoint、3s/5s 原预算和逐请求 introspection 保持，不继承环境代理。
+示例是独立 Go module，出口实现限定在示例边界，不迁移主服务 transport 或增加通用 SDK。
+
+编号 AC：B01 默认独立三 RP 生成行为保持；B02 两阶段使用真实已授权 site ID，不自动造身份；
+B03 shared catalog/pin/build/script/client/target 一致，Go 目标无 PG/私有 PKI；
+B04 绑定只写新 `shared/`，原 owner/files/state 不改，所有输入/文件/源制品闭集且精确核验；
+B05 native 仅独立 client、固定 site callback、显式 sub 角色，无 realm/email 隐式授予；
+B06 optional proxy 保持 DNS/IP/TLS/取消/响应上限与原预算；B07 最小真实部署→登录→目标权限路径，
+失败明确定位后修复；B08 按 D01–D08 收齐最终门禁、独立源码/体验 review 后合并及切换。
+
+权限：operator 仅生成部署/批准 catalog/client；正常控制台管理员/站点维护者按既有角色创建
+租户/站点/Agent/目标；目标本地 roles 由显式 issuer/sub 绑定；普通用户不得读私有文件。
+Schema0：不新增迁移、表、grant 或生产 seed。排除 P6/外部 IdP 功能认证/旧 CA/旧环境复活，
+不修改授权、容量、租约、超时和缓存规则。
+
+开发验证：`node --test scripts/tunnel-http-demo*.test.mjs`；
+`(cd examples/tunnel-issues && go test -race -count=1 ./...)`；既有 CLI/Compose 实际 consumer；
+新 owned 实际 app namespace 公网 issuer/HTTP target/正常公网 WSS 主路径。
+冻结候选后：完整 `bash scripts/verify.sh` + 新 PG + 适用 delivery/OIDC/restore/升级专项，
+精确 HEAD 完整 CI/starter-gate、独立 diff 和实际旅程审查；不把旧 PR80 制品重标为 main。
+A 当前：main push run `50798333029` 正在自然结束，发布包正在只读回收；全部绿前不切入口。
+
 ### 7. 后续扩展，不阻断当前主线
 
 后续按真实需求另行立项：P6受限浏览器前通道/同入口SSO、特定新目标应用适配、
