@@ -584,28 +584,49 @@ manifest 及运行 Source 身份为准，不得把本快照写成 main 已发布
 `2026-12-24T21:47:35Z`；7 天是固定有效期而非自动续期，未更改时间/CA/数据/route/connector/host 进程，
 也未为文档更新执行浏览器或网络 smoke。
 
-**编号验收状态（合并后真实状态；P4/P6 整体均未完成）**：
+### 当前验收台账（2026-12-21）
+
+本表替代旧 faa/PR #70 的“当前”状态；旧旅程、失败与候选记录仅作其对应版本的历史证据。
+运行中的普通 HTTP 架构 Demo 绑定 source `385da1f2...` / local build `71c40732...`，
+本地 sourceHash `f1d404ba...`；对应代码经 PR #74 合入 main `ce2a5ee0...`，其后
+PR #75/#76 仅更新文档与旧资源处置记录，没有重建或重标运行二进制。
+
+- 固定 source385 的本地 full：17/17 stages、60 次 E2E execution / 95 个实际 case，
+  snapshot mutant 和适用专项通过；[PR full CI](https://github.com/XUJiahua/starter/actions/runs/50709478289)
+  30 jobs success、docs skipped、starter-gate success；main ce2 的
+  [独立自动 full CI](https://github.com/XUJiahua/starter/actions/runs/50716885935)也已通过。
+- source385 CI 普通制品 build `4f1af30f...` / sourceHash `c459055d...` 与运行中的
+  local build `71c40732...` / sourceHash `f1d404ba...` 分开绑定，不挪用 SHA、build 或源码模式。
+  CI 实际 tunnel 11/11、tunnel-oidc 12/12（12 个独立 Dataset）、native original+upgrade
+  2 个实际 case 均通过，cleanup 回执匹配；不是用 skipped 或 prepare-only 计数。
+- 当前 source385 普通公网旅程一次执行 **15/15 步通过**：7 个有效 code/PKCE flow、2 次密码提交、0 次 OTP、0 个静态资源失败；A 写200、B写403，A列表与B列表/刷新稳定无 skeleton/busy；本地退出隔离、统一退出 KC1→0 与 actual B RP401、重新登录保留原账号和权限均通过。本轮浏览器、等待器、3 个本地管理会话及7个 IdP operator会话全部清理，原 IdP配置及9个运行容器/connector未变。
+  浏览器/服务端 OIDC/Agent WSS 使用既有显式代理；正常公网 DNS/TLS、系统信任、原 20s
+  认证动作/60s 静态等待预算保持，不声称无代理直连问题已解决。
 
 | AC | 当前状态 | 证据/边界 |
 | --- | --- | --- |
-| AC01–AC20（P1 接入/权限/事务/向导） | 已合并且固定 faa 门禁通过；真实预览旅程通过 | PR #70 合并；旧 b885 OPEN 表不再作为状态 |
-| AC21、AC23–AC30、AC35（安装材料/诊断/本机配置） | 已合并并固定门禁通过；适用专项/真实预览验证 | 原生 systemd 另见 AC22/36 |
-| AC22、AC36（原生 systemd 安装/人工升级回退） | 部分/待原生目标证据 | 未在 host /etc 安装；需隔离 VM/runner 原生验收 |
-| AC31–AC34、AC38–AC40（维护/健康/历史/升级） | 已合并并固定门禁通过；适用预览验证 | 健康/历史/权限/草稿等不自动等同 SLA |
-| AC37（整库恢复/信任隔离） | 已合并并固定门禁通过 | 沿用 delivery/restore/evolution 专项证据 |
-| AC41–AC50（P4 共享业务入口/WSS 页面隔离） | **blocked，未交付** | #61 排除；未提供同源 context/jar/relay |
-| AC51、AC52、AC55、AC56（标准 HTTPS OIDC/绑定/锁定/改密/TOTP 合成） | 已合并并固定门禁通过；真实公网三 RP 旅程通过 | 当前 TOTP 以模拟合成验收；未来生产真实渠道边界另行明确 |
-| AC53、AC54（P6 受限网络真实浏览器/前通道） | **blocked/未完成** | 平台安全限制；不绕过、不改名重试；不把后通道当浏览器登录 |
-| AC57–AC59（连接器授权/flow 生命周期/断路） | 已合入范围固定门禁通过 | 受限真实浏览器前通道仍为 blocked；不扩大承诺 |
-| AC60（统一退出/远端撤销语义） | **部分（已合入限制边界）** | PR #72 已合入 main（merge `cc27488e...`, tree `19fc2c56...` 同已审 `a806`；原候选本地与 CI `50541985252` 通过/root review 接受记录保留）：已合入标准 HTTPS/next-request introspection 与显式 RP-Initiated 统一退出边界（服务端单次 state/固定回跳/无 ID token hint/IdP 原生确认/事务清会话+审计）；不扩大 P4/restricted P6/AC61/backchannel/≤10s，未支持 provider/required action/backchannel 等保持拒绝或 unsupported |
-| AC61（同入口 SSO 一次认证） | **blocked/未完成** | 依赖 P4 共享入口与受限前通道；不把三次登录当完成 |
-| AC62（KC 版本/主题/升级/轮换） | 部分 | KC 26.8.3/keycloak.v2/client 换密/签名键轮换已验证；任意主题/required action 未支持需拒绝 |
-| AC63–AC65、AC67、AC68（受管预览生命周期/身份/清理） | 已合并固定门禁通过；当前两 owned 预览运行验证（faa/Build f55，证书固定到期时间见上） | 精确 stop/同新目标 restart 与私有证据保留；旧 allocation 数据保留；old af37/e4 已由独立候选 `retire-stop` retired-stopped 并保留资源，old 18290 仍因 provenance 排除；新 retire 测试 14 容器/7 网络/slot 34101 为有意 retained，不冒清理0 |
-| AC66（公网固定 route/Source 身份） | 当前 owned 公网预览已完成真实验证 | 不替代通用生产部署/其它 route/DNS 操作 |
-| AC69–AC70（最终门禁/构建身份/核心与 OIDC 专项） | faa 固定门禁与 PR #70 合并完成；AC60 PR #72 已合入 main `cc27488e`（tree 同 `a806`）；retire PR #73 的本集成候选 HEAD/CI 另记，实际合并/发布状态以对应 PR、manifest/运行 Source 为准 | 合并 commit 与候选源差别如上；未为 merge commit 重跑；旧候选通过不等于新集成 HEAD 已验收或 main 已含 retire-stop |
-| AC71–AC72（完整旅程/最终交付与 review） | 部分/受 P4/P6 阻断 | PR #70 仅合并已无阻断切片；不把文档/预览操作补记成 P4/P6 完成 |
+| AC01–AC20（P1 接入/权限/事务/向导） | 已合入切片通过固定门禁；现行普通公网接入/权限旅程通过 | source385 的本地/CI 与当前运行制品分别绑定；旧 b885 OPEN 表不作为当前状态 |
+| AC21、AC23–AC30、AC35（安装材料/诊断/本机配置） | 已合入范围通过固定门禁及适用专项 | Source/Build、平台/protocol/capability/SHA 和本机 ACL/诊断边界保留，不扩大实际平台支持 |
+| AC22、AC36（原生 systemd 安装/人工升级回退） | Linux/amd64 独占 CI runner 原生验收已实际通过 | source385 初始 native、platform、upgrade 均通过；升级 case 实际 ran，包含两构建候选切换和 previous 回退验证；未在共享宿主 /etc 安装，其他 OS/arch 不冒充实机支持 |
+| AC31–AC34、AC38–AC40（维护/健康/历史/升级） | 已合入范围通过固定门禁；适用预览验证 | 含真实 WSS/取消、健康/历史/权限合同；不等同 SLA 或完整七天实测 |
+| AC37（整库恢复/信任隔离） | 已合入范围通过固定门禁与 release 专项 | delivery/restore/evolution 的独立源绑定证明；旧数据归档不是 logical restore 通过 |
+| AC41–AC50（P4 共享业务入口/WSS 页面隔离） | **blocked，未交付** | 唯一未合并 PR #61 保持 Draft；会话/Cookie、授权、网关信任发现未关闭，旧 CI 绿不能替代 |
+| AC51、AC52、AC55、AC56（标准 HTTPS OIDC/绑定/锁定/改密/TOTP 合成） | 已合入范围通过固定门禁；当前普通公网三 RP 旅程通过 | 三个独立 origin/client 的正常 Realm SSO；当前真人操作未用 MFA，TOTP 仍仅有合成 fixture 证据 |
+| AC53、AC54（P6 受限网络真实浏览器/前通道） | **blocked/未完成** | 保留原平台限制，不绕过或改名重试，不把公网/后通道当受限浏览器证据 |
+| AC57–AC59（连接器授权/flow 生命周期/断路） | 已合入范围通过固定门禁 | 受限真实浏览器前通道仍 blocked，不扩大承诺 |
+| AC60（统一退出/远端撤销语义） | **已合入的标准 HTTPS 切片通过；完整扩展范围仍部分** | 服务端单次 state/固定回跳、无 ID token hint、IdP 原生确认、当前 RP 事务删除与审计；实际 B direct RP401与gateway401分列；远端撤销是后续请求 introspection/到期边界，不是 backchannel 或统一≤10s保证 |
+| AC61（同入口 SSO 一次认证） | **blocked/未完成** | 依赖 P4 共享入口与承诺的受限前通道；当前三个独立公网 origin 的 Realm SSO 不冒充同入口完成 |
+| AC62（KC 版本/主题/升级/轮换） | 部分 | 固定 KC26.8.3/keycloak.v2 与已验证换密/签名键轮换；任意主题/required action、其他 patch 不默认支持 |
+| AC63–AC65、AC67、AC68（预览生命周期/身份/清理） | 已交付的独立预览/fixture 范围通过；完整 shared/restricted profiles 未完成 | 当前人工预览使用普通制品+Compose+exact owner，不依赖私有 CA；不冒充全部统一 manager profiles 已交付；旧 HTTP28 容器已按显式授权删除，数据/保留网络不记 cleanup0 |
+| AC66（公网固定 route/Source 身份） | 当前新架构 owned 公网预览已验证 | 保留明确域名/ingress/source/build身份；不代表其他公网路由或通用生产部署自动通过 |
+| AC69–AC70（最终门禁/构建身份/核心与 OIDC 专项） | 已合入切片的固定 source385 本地/完整 CI 通过 | main ce2 full CI 与后续文档 docs lane 分开；不把文档跳过产品 jobs 算通过；原生 actual original+upgrade2、tunnel11、OIDC12 分母明确 |
+| AC71–AC72（完整首期旅程/交付与 review） | 部分，完整首期受 P4/P6 阻断 | 当前普通公网三 RP 用户旅程与技术验收分别记录；P4/restricted/P6/AC61 未完成，不能从本轮验收补记为完整首期完成 |
 
-**旧 allocation 处置（保留数据；历史失败与当前退役分列）**：被替代的 old 18290、old af37 和未发布
+### 旧 allocation 处置历史
+
+下列是 PR #73 等较早轮次的停止/退役快照，不覆盖[当前完整处置记录](operations.md#人工预览架构与旧环境退役2026-12-21)。FAA/私有 OIDC 后来已停止；两个旧 HTTP 分配的28个容器已在用户明确授权后删除，原 guard 拒绝与数据证据保留。
+
+**原始处置记录**：被替代的 old 18290、old af37 和未发布
 e4 临时 allocation 的早期官方 `preview-tunnel.mjs stop` 失败事实继续作为历史保留：old 18290 缺少原注册
 凭证 provenance；old af37 的 owner worktree 与 allocation source 的 browser helper pin 不一致；e4 的过期
 fixture IdP operator TLS 校验失败并留下 failed normal stop seal。没有手工 kill、改 labels、destroy/reset/rm
