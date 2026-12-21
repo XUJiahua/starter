@@ -1,4 +1,3 @@
-import {expect} from '@playwright/test'
 import {strict as assert} from 'node:assert'
 import {deploySharedSite} from './shared-sites.mjs'
 import {humanRequest} from '../../../scripts/runtime-env/tunnel-local.mjs'
