@@ -40,7 +40,8 @@ Cloudflare 终止，经加密 Tunnel 到专用 cloudflared，再接同机 HTTP/W
 固定公网 HTTPS issuer 的 Keycloak；Agent 访问 HTTP 目标，各端 PG 通过独立
 受保护的 Unix socket + SCRAM 连接，不创建演示私有 CA。生产 TCP 数据库仍须
 verify-full。既有严格 TLS fixture 专门验证 CA/SNI/过期等安全边界，不作为
-该人工部署的持续运行依赖；旧预览切换与数据保留需独立验收。
+该人工部署的持续运行依赖。后续人工预览统一采用此架构，旧预览退出服务与回退选择；
+历史数据和验收证据按[退役记录](operations.md#人工预览架构与旧环境退役2026-12-21)保留。
 
 中控使用主线 local/oidc/mixed 及实时成员、逐键 own/tenant 授权，不依赖 Keycloak。
 管理、设备凭据、探测与连接分别授权；connect 不授目标业务权限。控制台、网关、

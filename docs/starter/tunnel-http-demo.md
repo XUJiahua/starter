@@ -3,7 +3,10 @@
 本页是持续人工演示的简化部署入口。它使用普通发布包中的 `starterd`、
 `starterctl`、`starteredge` 和标准 Docker Compose；不把测试用 `tunnel-fixture`
 及它的七组短期 CA 当作人工环境。既有严格 TLS fixture 继续独立验收。
-本文及生成包不表示当前公网预览已切换；旧 allocation、数据和证书不原地改写。
+后续人工预览统一使用本页架构；旧 HTTP18290、FAA 与私有 OIDC 环境退出服务与回退选择，
+不再安排续签或数据迁移。旧数据和验收证据保留，实际停机与未完成的清理见
+[操作记录](operations.md#人工预览架构与旧环境退役2026-12-21)。
+生成包本身不启动或切换公网入口；每次部署仍须核对实际 Source/Build 和验收结果。
 
 ![HTTP 内网应用简化目标架构](images/tunnel-http-demo.svg)
 
