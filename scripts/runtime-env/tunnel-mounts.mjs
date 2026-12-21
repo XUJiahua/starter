@@ -181,7 +181,7 @@ export class TunnelMounts {
    for(const other of this.materials.values())if(privateKinds.has(other.kind)&&other.owner!==component&&hash(bytes)===other.sha256)fail('foreign private material fingerprint')
    // The provider necessarily imports each RP's own client secret; this sole
    // protocol sharing exception applies only to its exact owned realm material.
-   for(const secret of this.secrets.values())if(secret.owner!==component&&!(component==='idp'&&expected.id==='realm:idp'&&/^oidc-client:(control|a|b)$/.test(secret.id))&&bytes.includes(Buffer.from(secret.value)))fail('foreign secret embedded in component config')
+   for(const secret of this.secrets.values())if(secret.owner!==component&&!(component==='idp'&&expected.id==='realm:idp'&&/^oidc-client:(control|a|b|issues-a|issues-b)$/.test(secret.id))&&bytes.includes(Buffer.from(secret.value)))fail('foreign secret embedded in component config')
    if(hash(bytes)!==material.sha256||privateKinds.has(material.kind)&&s.mode&0o077)fail('component material bytes/mode drift')
    seen.push({name,id:expected.id,owner:material.owner,kind:material.kind,uid:s.uid,gid:s.gid,mode:s.mode&0o777,sha256:material.sha256})
   }

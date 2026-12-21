@@ -1,6 +1,7 @@
 package tunnel
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,6 +13,82 @@ import (
 
 	"github.com/google/uuid"
 )
+
+// Use the actual HTTP admission handler and owned TLS socket. The pending
+// authorization response is test-owned; no RP or broker dial is permitted for
+// any of these invalid callbacks.
+func TestSharedNativeOIDCActualHTTPRejectsBeforeDial(t *testing.T) {
+	for _, name := range []string{"missing-proof", "wrong-proof", "different-browser", "unknown-state", "wrong-path", "wrong-pin", "issuer", "duplicate", "malformed", "expired", "consumed", "cancelled"} {
+		t.Run(name, func(t *testing.T) {
+			f, m, app := sharedFixture(t)
+			m.root = t.Context()
+			m.streams = make(chan struct{}, 16)
+			m.pending = make(chan struct{}, pendingRequestLimit)
+			_, p := enterSharedPage(t, f, m, app, fixtureReference())
+			a := sharedOIDCApproval{"https://idp.example/realms/business", "issues-a", sharedOIDCCallback(app.PublicHost, app.SiteID), m.options.SharedEntryDigests[app.PublicHost]}
+			attempt, err := m.pages.beginOIDC(p, a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			state := strings.Repeat("e", 42) + "A"
+			m.pages.mu.Lock()
+			err = m.pages.recordOIDCLocked(p, attempt, state)
+			m.pages.mu.Unlock()
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := nativeCallbackRequest(p, a, state)
+			switch name {
+			case "missing-proof":
+				r.Header.Set("Cookie", "__Host-starter_gateway="+p.sourceCookie)
+			case "wrong-proof":
+				r.Header.Set("Cookie", "__Host-starter_gateway="+p.sourceCookie+"; "+pageCookiePrefix+p.id+"="+strings.Repeat("x", 42)+"A")
+			case "different-browser":
+				r.Header.Set("Cookie", "__Host-starter_gateway=another-browser; "+pageCookiePrefix+p.id+"="+p.browserProof)
+			case "unknown-state":
+				r.URL.RawQuery = "state=" + strings.Repeat("x", 42) + "A&code=one-code"
+			case "wrong-path":
+				r.URL.Path = sharedOIDCCallbackPrefix + uuid.NewString()
+			case "wrong-pin":
+				p.oidcPending.request.approval.entryDigest = strings.Repeat("f", 64)
+			case "issuer":
+				q := r.URL.Query()
+				q.Set("iss", "https://other.example/realms/business")
+				r.URL.RawQuery = q.Encode()
+			case "duplicate":
+				r.URL.RawQuery += "&state=" + state
+			case "malformed":
+				r.URL.RawQuery += "&extra=%zz"
+			case "expired":
+				p.oidcPending.request.expires = time.Now().Add(-time.Second)
+			case "consumed":
+				if err := m.pages.consumeOIDC(p, p.oidcPending, "earlier-request"); err != nil {
+					t.Fatal(err)
+				}
+			case "cancelled":
+				p.cancelling = true
+			}
+			server := httptest.NewUnstartedServer(http.HandlerFunc(m.gateway))
+			server.Config.ConnContext = ConnectionContext
+			server.StartTLS()
+			defer server.Close()
+			request, err := http.NewRequestWithContext(t.Context(), "GET", server.URL+r.URL.RequestURI(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Host, request.Header = app.PublicHost, r.Header.Clone()
+			response, err := server.Client().Do(request)
+			if err != nil {
+				t.Fatal("owned callback request failed")
+			}
+			_, _ = io.Copy(io.Discard, response.Body)
+			response.Body.Close()
+			if response.StatusCode != http.StatusUnauthorized || m.SharedDialCount() != 0 {
+				t.Fatal("invalid callback was not rejected before the business dial", response.StatusCode, m.SharedDialCount())
+			}
+		})
+	}
+}
 
 func nativePage(t *testing.T) (*pageStore, *pageContext, sharedOIDCApproval) {
 	t.Helper()

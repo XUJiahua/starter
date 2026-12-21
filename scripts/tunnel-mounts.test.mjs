@@ -74,3 +74,22 @@ test('control download bundle has only two fixed readonly Build-bound files',asy
   await assert.rejects(f.materials.binding('starter-control',binding),/bytes differ from Build/)
  }
 })
+
+// A provider must import each exact approved RP secret. This exception is
+// confined to the owned realm, never another component or arbitrary resource.
+test('native RP client secrets are accepted only in the exact owned IdP realm',async t=>{
+ const f=await fixture(t)
+ for(const key of ['a','b'])f.materials.secret('oidc-client:issues-'+key,'issues-'+key,'private-native-client-'+key+'-canary')
+ const realm=join(f.operator,'realm.json'),data={clients:[{secret:'private-native-client-a-canary'},{secret:'private-native-client-b-canary'}]}
+ await fs.writeFile(realm,JSON.stringify(data),{mode:0o600})
+ await f.materials.origin('realm:idp','idp','realm',realm)
+ await f.materials.stage('idp','realm.json','realm:idp')
+ // Isolate the existing real directory checker: a missing TLS file proves the
+ // realm passed the foreign-secret check without fabricating a TLS identity.
+ await assert.rejects(f.materials.checkDirectory('idp'),/required component material missing/)
+ const forbidden='private-unapproved-client-canary';f.materials.secret('oidc-client:issues-c','issues-c',forbidden)
+ const path=join(f.materials.directory('idp'),'realm.json');await fs.appendFile(path,forbidden)
+ await assert.rejects(f.materials.checkDirectory('idp'),/foreign secret embedded/)
+ const browser=join(f.materials.directory('browser'),'cdp.json');await fs.appendFile(browser,'private-native-client-a-canary')
+ await assert.rejects(f.materials.checkDirectory('browser'),/foreign secret embedded/)
+})

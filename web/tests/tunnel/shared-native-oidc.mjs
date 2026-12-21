@@ -67,6 +67,51 @@ async function permissions(a,b){
  }
 }
 
+// Only this negative case holds real native callbacks. The ordinary SSO case
+// above uses the browser's unchanged navigation path, without route interception.
+async function interleaved(h,deployments,a,b){
+ const held=new Set(),waiters=new Map(),pattern=h.c.origins.shared+'/_starter/oidc/callback/**'
+ const handler=route=>{
+  const request=route.request(),site=new URL(request.url()).pathname.split('/').at(-1)
+  const waiter=waiters.get(site)
+  if(request.isNavigationRequest()&&waiter){waiters.delete(site);held.add(route);waiter(route);return}
+  return route.continue()
+ }
+ await h.context.route(pattern,handler)
+ const next=site=>new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>{waiters.delete(site);reject(Error('native callback barrier not reached'))},10000)
+  waiters.set(site,route=>{clearTimeout(timer);resolve(route)})
+ })
+ const start=page=>page.getByRole('button',{name:'使用组织账号登录',exact:true}).click().then(()=>true,()=>false)
+ const rejected=async(page,url)=>page.evaluate(async target=>(await fetch(target,{redirect:'manual'})).status,url)
+ try{
+  const first=next(deployments[0].site),aClick=start(a),aRoute=await first
+  const second=next(deployments[1].site),bClick=start(b),bRoute=await second
+  // B completes first while A's distinct real code remains held.
+  held.delete(bRoute);await bRoute.continue();assert.ok(await bClick)
+  await b.getByRole('button',{name:'退出应用',exact:true}).waitFor()
+  const aURL=aRoute.request().url(),cross=new URL(aURL)
+  cross.pathname='/_starter/oidc/callback/'+deployments[1].site
+  assert.equal(await rejected(b,cross.href),401)
+  held.delete(aRoute);await aRoute.continue();assert.ok(await aClick)
+  await a.getByRole('button',{name:'退出应用',exact:true}).waitFor()
+  assert.equal(await rejected(b,aURL),401)
+  await permissions(a,b)
+  // A third real flow is cancelled before its held callback can be forwarded.
+  const cancelled=await open(h,deployments[0],'a')
+  const late=next(deployments[0].site),cancelClick=start(cancelled),lateRoute=await late
+  const lateURL=lateRoute.request().url()
+  await cancelled.getByRole('button',{name:'取消登录',exact:true}).click()
+  await cancelled.getByRole('heading',{name:'已取消登录',exact:true}).waitFor()
+  held.delete(lateRoute);await lateRoute.abort('aborted');await cancelClick
+  assert.equal(await rejected(b,lateURL),401)
+  await b.reload();await b.getByRole('button',{name:'退出应用',exact:true}).waitFor()
+ }finally{
+  for(const route of held)await route.abort('aborted').catch(()=>{})
+  await h.context.unroute(pattern,handler)
+ }
+}
+
 export async function sharedNativeJourney(h,mode){
  const observer=observeSharedNative(h.context,h.c)
  let phase='control-and-sites'
@@ -84,9 +129,13 @@ export async function sharedNativeJourney(h,mode){
    await b.reload();await b.getByRole('button',{name:'退出应用',exact:true}).waitFor()
    const fresh=await open(h,deployments[0],'a');await organizationLogin(fresh)
    const cancel=await open(h,deployments[0],'a');await cancel.getByRole('button',{name:'取消登录',exact:true}).click()
-   await cancel.getByRole('heading',{name:'已取消本页登录',exact:true}).waitFor()
+   await cancel.getByRole('heading',{name:'已取消登录',exact:true}).waitFor()
    const result=observer.summary();assert.ok(result.passwordSubmits===1&&result.otpSubmits===0&&result.flows.length===4&&result.flows.every(f=>f.valid&&f.callbackObserved),'normal native SSO did not preserve independent code flows/one password')
    h.steps.push({step:'control native login once; shared A/B independent code flows, A-write/B-deny, local logout and explicit page cancellation',passed:true,...result})
+  }else if(mode==='interleaved'){
+   phase='interleaved-native-callbacks';await interleaved(h,deployments,a,b)
+   const result=observer.summary();assert.ok(result.passwordSubmits===1&&result.otpSubmits===0&&result.flows.length===4&&result.flows.every(f=>f.valid&&f.callbackObserved),'interleaved native flow boundaries were not observed')
+   h.steps.push({step:'real A/B callbacks complete in reverse order; cross-client/replay/late-cancel rejected; B remains usable',passed:true,...result})
   }else if(mode==='required-actions'){
    phase='private-synthetic-required-actions'
    await h.context.clearCookies({domain:new URL(h.c.origins.idp).hostname})
