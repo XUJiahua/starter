@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -63,6 +64,11 @@ func Load(root fs.FS) (map[string][]byte, error) {
 }
 func Register(e *gin.Engine, routes map[string][]byte) {
 	for name, data := range routes {
+		var compressed []byte
+		ext := strings.ToLower(path.Ext(name))
+		if ext == ".js" || ext == ".css" {
+			compressed = fixedGzip(data)
+		}
 		handler := func(c *gin.Context) {
 			c.Header("X-Content-Type-Options", "nosniff")
 			c.Header("Referrer-Policy", "no-referrer")
@@ -79,7 +85,26 @@ func Register(e *gin.Engine, routes map[string][]byte) {
 			if typ == "" {
 				typ = "application/octet-stream"
 			}
-			c.Data(http.StatusOK, typ, data)
+			body := data
+			if ext == ".js" || ext == ".css" {
+				c.Writer.Header().Add("Vary", "Accept-Encoding")
+				encoded, acceptable := staticEncoding(c.Request.Header, compressed != nil)
+				if !acceptable {
+					c.Status(http.StatusNotAcceptable)
+					return
+				}
+				if encoded {
+					c.Header("Content-Encoding", "gzip")
+					body = compressed
+				}
+			}
+			c.Header("Content-Type", typ)
+			c.Header("Content-Length", strconv.Itoa(len(body)))
+			if c.Request.Method == http.MethodHead {
+				c.Status(http.StatusOK)
+				return
+			}
+			c.Data(http.StatusOK, typ, body)
 		}
 		e.GET(name, handler)
 		e.HEAD(name, handler)

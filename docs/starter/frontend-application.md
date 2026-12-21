@@ -1,5 +1,16 @@
 # Starter 前端应用
 
+嵌入式发布只公开受信清单中的固定静态文件。固定 JS/CSS 在路由注册时预生成有利的
+gzip 表示，按 `Accept-Encoding` 协商并返回 `Vary: Accept-Encoding`；解码后的
+字节与构建清单一致，缺省及不接受 gzip 的请求保留原文。GET/HEAD 的长度对应所选
+表示，HEAD 不发送正文。HTML 保持 `no-store`；认证/API、用户内容、图片和字体不
+进入此压缩路径，不使用会混合会话数据的全局压缩中间件。
+
+发布分包把共享启动、状态、权限和布局代码集中到共享块，第三方依赖独立分组，
+业务页面按功能目录保留懒加载。真实 production 构建图回归限制每个路由的必需
+JS 闭包至多4个，为有界网关的CSS与bootstrap API保留余量；分包不改变实时鉴权、
+准入时限或slot数量。构建保留源执行顺序，浏览器另验匿名加载无提前业务请求。
+
 入口 `/#/starter`，五业务模块及 `/#/starter/access` 静态角色入口在同一Vue共享布局。
 `web/src/starter/modules/index.js` 显式导入本地descriptor，一份声明派生路由、导航、工作台与标题。
 代码声明不是授权：server capabilities 给出逐namespace最终 E(key)、依赖交集动作、委派profile和管理资格。

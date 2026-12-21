@@ -35,6 +35,13 @@ tenant/owner 条件在分页前生效，无权限 403，范围外单条 404，�
 中控到 Agent 的通道使用 WSS；Agent 到目标应用可为 HTTP 或正常验证 CA/SNI 的 HTTPS。
 HTTP 目标的最后一段仍是明文，须在本机或适当受保护的内网使用。
 
+持续人工 Demo 使用[独立部署入口](tunnel-http-demo.md)：公网 HTTPS/WSS 在
+Cloudflare 终止，经加密 Tunnel 到专用 cloudflared，再接同机 HTTP/WS 中控和
+固定公网 HTTPS issuer 的 Keycloak；Agent 访问 HTTP 目标，各端 PG 通过独立
+受保护的 Unix socket + SCRAM 连接，不创建演示私有 CA。生产 TCP 数据库仍须
+verify-full。既有严格 TLS fixture 专门验证 CA/SNI/过期等安全边界，不作为
+该人工部署的持续运行依赖；旧预览切换与数据保留需独立验收。
+
 中控使用主线 local/oidc/mixed 及实时成员、逐键 own/tenant 授权，不依赖 Keycloak。
 管理、设备凭据、探测与连接分别授权；connect 不授目标业务权限。控制台、网关、
 目标应用会话独立，应用与控制台须使用不同 hostname。现有代理过滤

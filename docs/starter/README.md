@@ -19,6 +19,7 @@
 | 独立下游与底座升级 | [演进](evolution.md) |
 | 嵌入交付、最小PG权限、备份恢复 | [生产交付](production-delivery.md) |
 | 可选边缘隧道、独立 Agent 与已有内网应用接入 | [使用与运维](tunnel.md)、[高级模块接入](advanced-modules.md) |
+| 公网 TLS + HTTP 内网应用的持续人工 Demo | [架构与部署](tunnel-http-demo.md)（独立于严格 TLS 验收 fixture） |
 | 依赖门禁 | [运行依赖](runtime-dependencies.md) |
 
 旧管理控制台、Casbin/active-role、插件、在线菜单/生成器与旧MCP退役；平台与租户权限独立，平台不隐式进入租户。

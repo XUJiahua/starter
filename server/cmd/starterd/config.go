@@ -19,6 +19,10 @@ type runtimeConfig struct {
 	DSN, Listen, PublicURL string
 }
 
+// A local socket is an alternative transport, never a TCP host override. Each
+// deployment mounts only its own protected socket directory at this path.
+const postgresSocketDirectory = "/run/starter/postgresql"
+
 func loopback(host string) bool {
 	if host == "localhost" {
 		return true
@@ -43,7 +47,7 @@ func readConfig(env func(string) string) (runtimeConfig, error) {
 	}
 	r.DSN = env("STARTER_DATABASE_DSN")
 	db, err := url.Parse(r.DSN)
-	if err != nil || (db.Scheme != "postgres" && db.Scheme != "postgresql") || db.Hostname() == "" || db.Path == "" || db.Fragment != "" {
+	if err != nil || (db.Scheme != "postgres" && db.Scheme != "postgresql") || db.Path == "" || db.Fragment != "" {
 		return r, fmt.Errorf("STARTER_DATABASE_DSN must be a PostgreSQL URL")
 	}
 	q, err := url.ParseQuery(db.RawQuery)
@@ -55,6 +59,10 @@ func readConfig(env func(string) string) (runtimeConfig, error) {
 			return r, fmt.Errorf("duplicate database URL option")
 		}
 	}
+	socket := db.Host == "" && q.Get("host") == postgresSocketDirectory && q.Get("sslmode") == "disable"
+	if db.Hostname() == "" && !socket {
+		return r, fmt.Errorf("database requires a TCP host or the fixed local Unix socket")
+	}
 	test := env("STARTER_LOOPBACK_TEST")
 	if test != "" && test != "1" {
 		return r, fmt.Errorf("invalid loopback test flag")
@@ -63,11 +71,19 @@ func readConfig(env func(string) string) (runtimeConfig, error) {
 		if !loopback(host) || !loopback(public.Hostname()) || !loopback(db.Hostname()) || public.Scheme != "http" || q.Get("sslmode") != "disable" {
 			return r, fmt.Errorf("loopback test requires loopback listen/public/database, HTTP and sslmode=disable")
 		}
-	} else if public.Scheme != "https" || q.Get("sslmode") != "verify-full" {
-		return r, fmt.Errorf("production requires HTTPS public origin and database sslmode=verify-full")
+	} else if public.Scheme != "https" || (!socket && q.Get("sslmode") != "verify-full") {
+		return r, fmt.Errorf("production requires HTTPS public origin and verified TCP TLS or the fixed local Unix socket")
 	}
 	// libpq overrides may redirect the actual connection outside validated hosts or disable TLS.
 	for k := range q {
+		if socket {
+			switch k {
+			case "host", "sslmode", "connect_timeout", "application_name":
+				continue
+			default:
+				return r, fmt.Errorf("unapproved local socket database option")
+			}
+		}
 		switch k {
 		case "sslmode", "sslrootcert", "sslcert", "sslkey", "connect_timeout", "application_name":
 		default:
