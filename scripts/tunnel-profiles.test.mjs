@@ -55,3 +55,22 @@ test('offline onboarding catalogue is confined to the control database fixture',
   for(const name of ['../entry-catalog.json','other-catalog.json'])assert.equal(componentFilePolicy('pg-control',name,authentication),null)
  }
 })
+
+import {TunnelBrowser} from './runtime-env/tunnel-browser.mjs'
+import {Environment} from './runtime-env/environment.mjs'
+test('actual browser connector accepts only matching finite test Dataset profiles',async()=>{
+ const original=Environment.prototype.select,sentinel=Error('owned select boundary'),calls=[]
+ Environment.prototype.select=async function(id){calls.push(id);throw sentinel}
+ try{
+  for(const suite of ['tunnel','tunnel-shared','tunnel-oidc','tunnel-shared-oidc']){
+   const fixture=tunnelProfile(suite).fixture
+   const target={mode:'test',state:'ready',targetKind:'tunnel-topology',fixture,dataset:{fixtureVersion:fixture},instanceId:'owned-test-instance'}
+   await assert.rejects(TunnelBrowser.connect(target,{},'/unused'),e=>e===sentinel)
+   const before=calls.length
+   for(const altered of [{mode:'preview'},{fixture:'tunnel/v1-other'},{dataset:{fixtureVersion:'unknown/v1'}}]){
+    await assert.rejects(TunnelBrowser.connect({...target,...altered},{},'/unused'),e=>e!==sentinel)
+    assert.equal(calls.length,before)
+   }
+  }
+ }finally{Environment.prototype.select=original}
+})

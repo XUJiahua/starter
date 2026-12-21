@@ -94,7 +94,10 @@ flow generation、期限和请求 context；另行检查、取消或删除目标
 该显式新夹具seed不会出现在生产命令或HTTP中。
 
 原发布分母core11/shared1/OIDC12保留；新增 shared native OIDC 单列完整分母，正常SSO、
-合成required-action/TOTP与并发负例按实际新增case统计，不能把合成OTP渠道说成真人方案。
+合成required-action/TOTP与并发负例单列3个case：standard、required-actions、interleaved。
+required-actions使用两个不同合成人员，同时保持两个原生认证动作，再由B先于A完成改密与
+TOTP，避免一人的全局注册状态改变另一flow；完成后新B以独立code验证Realm SSO。
+不能把合成OTP渠道说成真人方案。
 
 开发：真实 HTTP gateway 拨号计数、SQLite/新 owned PG/race 的 pending/fence/cancel
 负例；示例模块 race+成熟 OP/KC 测试；受影响 artifact/profile/material/fixture/脱敏 Node

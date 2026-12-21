@@ -112,6 +112,23 @@ async function interleaved(h,deployments,a,b){
  }
 }
 
+async function beginRequired(page,person){
+ await page.getByRole('button',{name:'使用组织账号登录',exact:true}).click()
+ await page.locator('#username').fill(person.username);await page.locator('#password').fill(person.password);await page.locator('#kc-login').click()
+ await page.locator('#kc-passwd-update-form, #kc-totp-settings-form').waitFor()
+}
+async function completeRequired(page,person){
+ const actions=new Set(['kc-passwd-update-form','kc-totp-settings-form'])
+ while(actions.size){
+  const form=page.locator('#kc-passwd-update-form, #kc-totp-settings-form');await form.waitFor();const id=await form.getAttribute('id');assert.ok(actions.delete(id),'unexpected required action')
+  if(id==='kc-passwd-update-form'){
+   const password=person.password+'-changed'
+   await page.locator('#password-new').fill(password);await page.locator('#password-confirm').fill(password);await page.locator('button[type="submit"], input[type="submit"]').click()
+  }else{const secret=await page.locator('#totpSecret').inputValue();await submitFixtureOTP(page,secret)}
+ }
+ await page.getByRole('button',{name:'退出应用',exact:true}).waitFor()
+}
+
 export async function sharedNativeJourney(h,mode){
  const observer=observeSharedNative(h.context,h.c)
  let phase='control-and-sites'
@@ -139,21 +156,18 @@ export async function sharedNativeJourney(h,mode){
   }else if(mode==='required-actions'){
    phase='private-synthetic-required-actions'
    await h.context.clearCookies({domain:new URL(h.c.origins.idp).hostname})
-   await a.getByRole('button',{name:'使用组织账号登录',exact:true}).click()
-   await a.locator('#username').fill(h.c.people.unbound.username);await a.locator('#password').fill(h.c.people.unbound.password);await a.locator('#kc-login').click()
-   const actions=new Set(['kc-passwd-update-form','kc-totp-settings-form']);let secret
-   while(actions.size){
-    const form=a.locator('#kc-passwd-update-form, #kc-totp-settings-form');await form.waitFor();const id=await form.getAttribute('id');assert.ok(actions.delete(id),'unexpected required action')
-    if(id==='kc-passwd-update-form'){
-     const password=h.c.people.unbound.password+'-changed'
-     await a.locator('#password-new').fill(password);await a.locator('#password-confirm').fill(password);await a.locator('button[type="submit"], input[type="submit"]').click()
-    }else{secret=await a.locator('#totpSecret').inputValue();await submitFixtureOTP(a,secret)}
-   }
-   await a.getByRole('button',{name:'退出应用',exact:true}).waitFor()
-   phase='b-native-sso-after-required-actions';await organizationLogin(b)
+   // Both real auth sessions are pending before either completes its actions.
+   // Distinct synthetic people avoid one user's global enrollment mutating the
+   // other flow; the browser's native IdP cookie remains browser-owned.
+   await beginRequired(a,h.c.people.unbound)
+   await beginRequired(b,h.c.people.nativeother)
+   phase='required-actions-b-before-a';await completeRequired(b,h.c.people.nativeother)
+   phase='required-actions-a-after-b';await completeRequired(a,h.c.people.unbound)
+   const freshB=await open(h,deployments[1],'b');await organizationLogin(freshB)
+   await freshB.getByText('只读访问',{exact:true}).waitFor()
    await permissions(a,b)
-   const result=observer.summary();assert.ok(result.passwordSubmits===2&&result.otpSubmits===1&&result.flows.every(f=>f.valid&&f.callbackObserved),'native required-action binding/SSO was not observed')
-   h.steps.push({step:'native Keycloak UPDATE_PASSWORD and CONFIGURE_TOTP; B reuses resulting SSO with own code/local readonly role despite external admin role',passed:true,simulatedOTP:true,...result})
+   const result=observer.summary();assert.ok(result.passwordSubmits===3&&result.otpSubmits===2&&result.flows.length===4&&result.flows.every(f=>f.valid&&f.callbackObserved),'native required-action binding/SSO was not observed')
+   h.steps.push({step:'overlapping native Keycloak UPDATE_PASSWORD/CONFIGURE_TOTP, B completes before A; new B independently reuses resulting Realm SSO and local readonly role despite external admin role',passed:true,simulatedOTP:true,...result})
   }else{throw Error('unknown shared native journey')}
  }catch{
   h.attribution.push({case:'shared-native-'+mode,phase,status:'failed',...observer.summary()})
