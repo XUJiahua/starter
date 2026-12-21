@@ -70,7 +70,7 @@ async function permissions(a,b){
 }
 
 async function interleaved(h,deployments,a,b){
- const barrier=await callbackBarrier(h.context,h.c.origins.shared)
+ const barrier=await callbackBarrier(h.context,h.c.origins.shared,{pages:[a,b]})
  const start=page=>page.getByRole('button',{name:'使用组织账号登录',exact:true}).click().then(()=>true,()=>false)
  const rejected=async(page,url)=>page.evaluate(async target=>(await fetch(target,{redirect:'manual'})).status,url)
  try{
@@ -87,10 +87,11 @@ async function interleaved(h,deployments,a,b){
   assert.equal(await rejected(b,aURL),401)
   await permissions(a,b)
   // A third real flow is cancelled before its held callback can be forwarded.
-  const cancelled=await open(h,deployments[0],'a')
+  const cancelled=await open(h,deployments[0],'a');await barrier.attach(cancelled)
+  const cancelButton=await cancelled.getByRole('button',{name:'取消登录',exact:true}).boundingBox();assert.ok(cancelButton)
   const late=barrier.next(deployments[0].site),cancelClick=start(cancelled),lateRoute=await barrier.wait(late)
   const lateURL=lateRoute.request().url()
-  await cancelled.getByRole('button',{name:'取消登录',exact:true}).click()
+  await cancelled.mouse.click(cancelButton.x+cancelButton.width/2,cancelButton.y+cancelButton.height/2)
   await cancelled.getByRole('heading',{name:'已取消登录',exact:true}).waitFor()
   await barrier.abort(lateRoute);await cancelClick
   assert.equal(await rejected(b,lateURL),401)
@@ -164,7 +165,7 @@ export async function sharedNativeJourney(h,mode){
    // One browser owns one Realm SSO identity. Required actions are account-
    // scoped: B completes them once, and native Keycloak may automatically
    // finish A. Hold only A's business callback to prove reverse RP completion.
-   const barrier=await callbackBarrier(h.context,h.c.origins.shared)
+   const barrier=await callbackBarrier(h.context,h.c.origins.shared,{pages:[a,b]})
    try{
     await beginRequired(a,h.c.people.unbound)
     await beginRequired(b,h.c.people.unbound)

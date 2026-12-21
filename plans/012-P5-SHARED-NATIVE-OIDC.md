@@ -103,6 +103,10 @@ OTP状态，有限布尔发布；该只读核对复用私有fixture operator管�
 身份或重复执行已完成的账号级MFA。早期两人员/双OTP测试假设及失败证据保留，不作通过。
 测试callback barrier的登记与有界等待分开：B动作前登记，B成功并切回A后才开始原10秒
 等待；等待超时仍保持迟到callback直到清理，不静默放行。生产flow原60秒截止不变。
+Playwright route仅处理重定向链首个URL，故测试只对已owned的A/B页面用Chromium Fetch
+Request阶段保持业务callback，原URL/headers/body不改，IdP密码/OTP页面不拦截；会话均
+disable/detach。真实浏览器双loopback重定向回归接入verify的tunnel-components及CI frontend，
+纯状态/脱敏回归接入CI tunnel。普通standard SSO分支不启用拦截。
 不能把合成OTP渠道说成真人方案。
 
 开发：真实 HTTP gateway 拨号计数、SQLite/新 owned PG/race 的 pending/fence/cancel
