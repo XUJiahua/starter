@@ -171,7 +171,7 @@ func newServerMessage(reader io.Reader) (*message, error) {
 		return nil, ErrProtocol
 	}
 	if m.messageType == SyncConnections {
-		if connID != 0 {
+		if connID < 0 {
 			return nil, ErrProtocol
 		}
 	} else if connID <= 0 {

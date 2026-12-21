@@ -7,7 +7,7 @@ remain. LICENSE, README, go.mod, go.sum and PATCHES.md are unchanged. The origin
 separate remotedialer-starter-patches.json lists every before/after/new-file hash.
 Modified files are not described as identical to that source.
 
-Profile starter-tunnel/1 requires X-Starter-Tunnel-Protocol: 1 on both sides of
+Profile starter-tunnel/2 requires X-Starter-Tunnel-Protocol: 2 on both sides of
 upgrade. The Starter edge helper rejects an absent/different response; server
 rejects old/future/duplicate request versions. This is deliberately not a generic
 Rancher/HA drop-in: peer AddClient/RemoveClient, legacy Pause/Resume and unknown
@@ -122,3 +122,19 @@ admission proof. No framing, flow-control, negative probe, queue, worker, stream
 timeout or RSS allowance changes. A real TLS handshake regression covers trusted
 ACK origin and unauthenticated refusal; Module tests own nonce/proof binding.
 The previously unexplained local nested race remains a separate unresolved risk.
+
+## Causal one-way Sync (protocol 2)
+
+Only the Agent/client ping loop serially publishes Sync, through the existing
+FIFO writer. The nonnegative connID header is the highest successfully admitted
+CONNECT ID at the same locked instant as the sorted active-ID payload (still
+at most eight IDs/64 bytes). This watermark survives removing all connections;
+it is not the allocator sentinel or the maximum remaining active ID.
+The controller rejects negative/future/regressing watermarks, malformed IDs and
+IDs above the watermark before any mutation. Equal watermarks may describe
+subsequent closures. It reconciles only absent IDs at or below the watermark
+under the same lock: a delayed snapshot cannot cancel a newer HTTP stream.
+The Agent rejects reverse Sync. Windows, queue/frame bounds, deadlines and
+EOF/Close contracts are unchanged. Both binaries and their approved metadata
+require protocol 2 with no old-peer fallback. The independent credential hash
+domain remains starter-tunnel/1; existing registration secrets are unchanged.

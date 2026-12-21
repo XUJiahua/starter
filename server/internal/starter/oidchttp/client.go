@@ -36,6 +36,7 @@ type Policy struct {
 	Development           bool            `json:"development" yaml:"-" mapstructure:"-"`
 	AllowedHTTPSPorts     []int           `json:"allowedHttpsPorts" yaml:"allowed-https-ports" mapstructure:"allowed-https-ports"`
 	AllowedPrivateTargets []PrivateTarget `json:"allowedPrivateTargets" yaml:"allowed-private-targets" mapstructure:"allowed-private-targets"`
+	EgressProxy           string          `json:"egressProxy,omitempty" yaml:"egress-proxy" mapstructure:"egress-proxy"`
 }
 
 func (p Policy) Hash() string {
@@ -120,6 +121,9 @@ func (p Policy) target(raw string) (target, error) {
 	return t, nil
 }
 func (p Policy) Validate() error {
+	if _, err := p.egressProxyURL(); err != nil {
+		return err
+	}
 	for _, port := range p.AllowedHTTPSPorts {
 		if port < 1 || port > 65535 {
 			return ErrTarget
@@ -173,9 +177,10 @@ func (p Policy) CheckURL(ctx context.Context, raw string) error {
 }
 
 type transport struct {
-	policy Policy
-	mu     sync.Mutex
-	routes map[string]*http.Transport
+	policy     Policy
+	mu         sync.Mutex
+	routes     map[string]*http.Transport
+	resolveIPs func(context.Context, string) ([]netip.Addr, error)
 }
 
 func New(p Policy) (*http.Client, error) {
@@ -196,7 +201,11 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	t.mu.Lock()
 	tr := t.routes[key]
 	if tr == nil {
-		tr = protectedTransport(target)
+		tr, err = t.routeTransport(target)
+		if err != nil {
+			t.mu.Unlock()
+			return nil, ErrTarget
+		}
 		if len(t.routes) >= 64 {
 			for k, v := range t.routes {
 				v.CloseIdleConnections()
@@ -221,17 +230,32 @@ func (t *transport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 // protectedTransport delegates socket-level IP enforcement to safeurl.
 func protectedTransport(target target) *http.Transport {
+	return safeurl.Client(protectedTransportConfig(target)).Client.Transport.(*http.Transport)
+}
+
+func protectedTransportConfig(target target) *safeurl.Config {
 	cfg := safeurl.GetConfigBuilder().SetAllowedSchemes(target.scheme).SetAllowedHosts(target.host).SetAllowedPorts(target.port).EnableIPv6(true).
 		SetTimeout(5 * time.Second).SetCheckRedirect(func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }).
 		SetTransport(&http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, TLSHandshakeTimeout: 3 * time.Second, ResponseHeaderTimeout: 3 * time.Second, MaxResponseHeaderBytes: 32 << 10, MaxConnsPerHost: 8, MaxIdleConns: 16, IdleConnTimeout: 30 * time.Second})
 	if len(target.cidrs) > 0 {
 		cfg.SetAllowedIPsCIDR(target.cidrs...)
 	} else {
-		cfg.SetBlockedIPsCIDR(blockedCIDRs...)
+		// net.IPNet turns the IPv4-mapped marker into IPv4 0.0.0.0/0.
+		// Socket addresses are canonical IPv4, so retain their actual IPv4
+		// exclusions rather than denying every public IPv4 socket. Mapped
+		// private addresses remain covered by those exclusions; the outer
+		// netip policy also Unmaps before checking its complete blocklist.
+		cidrs := make([]string, 0, len(blockedCIDRs)-1)
+		for _, cidr := range blockedCIDRs {
+			if cidr != "::ffff:0:0/96" {
+				cidrs = append(cidrs, cidr)
+			}
+		}
+		cfg.SetBlockedIPsCIDR(cidrs...)
 	}
 	// SDKs call http.Client.Do directly, so wrapping WrappedClient.Do is not
 	// sufficient. Its actual protected transport is the shared integration seam.
-	return safeurl.Client(cfg.Build()).Client.Transport.(*http.Transport)
+	return cfg.Build()
 }
 func (t *transport) CloseIdleConnections() {
 	t.mu.Lock()

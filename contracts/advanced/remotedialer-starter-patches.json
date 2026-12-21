@@ -2,13 +2,13 @@
   "format": "starter-remotedialer-patches/v1",
   "sourceCommit": "405d6e542a67555f04196eacc0b1cab51480a813",
   "sourceReceiptSHA256": "2587f7d5fcf1248ee7449fe441e87aa7a3593e4dd2d86d8a84867dcf91653464",
-  "protocol": "starter-tunnel/1",
+  "protocol": "starter-tunnel/2",
   "files": [
     {
       "path": "PATCHES-starter.md",
       "beforeSHA256": null,
-      "afterSHA256": "b9987f6853380048a3cd695c8a419dd61e60cdcec7e40b51cce80893c98a0d50",
-      "reason": "Separate source-preserving local patch description/limitations and updated final frame write outcome contract."
+      "afterSHA256": "5fe9a736d549ee25d5111f8abc7523c76cd88e8bcf6d0df39a46960e9f897e72",
+      "reason": "Separate source-preserving local patch description/limitations and updated final frame write outcome contract. Protocol2 causal Sync watermark; no credential-domain or capacity/deadline changes."
     },
     {
       "path": "client_dialer.go",
@@ -25,8 +25,8 @@
     {
       "path": "message.go",
       "beforeSHA256": "6cca89ba8fd4c31a14dcd065e5bdc18619ff56b556aed82b34e758ecd5b64a84",
-      "afterSHA256": "ae36bf916df8d865a84d731cbaa0b50226e1b995c75866d830823f29734f2edf",
-      "reason": "Bounded decode/encode and fixed WindowAck control; reject unsupported capabilities before allocation."
+      "afterSHA256": "46ed5f3a8bf60be757a65e3ae57a678fcc3a3da3e127a5708442cde13052643c",
+      "reason": "Bounded decode/encode and fixed WindowAck control; reject unsupported capabilities before allocation. Protocol2 causal Sync watermark; no credential-domain or capacity/deadline changes."
     },
     {
       "path": "readbuffer.go",
@@ -43,32 +43,32 @@
     {
       "path": "session.go",
       "beforeSHA256": "d708be78490e4474e476d6bbd9b12ec2c6622d08bbe5e02f944d7b32cd7a0128",
-      "afterSHA256": "79a7a781fadf90056451706520ce1090eb37a576e7c224a907a2e4e560ed0573",
-      "reason": "Finite stream admission before allocation, context dial without background waiters, scoped joined close. One cancellation-aware sender CONNECT allocation/submission gate preserves strict peer ID order. Remove legacy environment autoactivation of payload debug; exported false-default variable retained."
+      "afterSHA256": "c5ab5be0b672e7194b0756ffd78261915a1bcba4a91193cc3b48c6d1c3a198b6",
+      "reason": "Finite stream admission before allocation, context dial without background waiters, scoped joined close. One cancellation-aware sender CONNECT allocation/submission gate preserves strict peer ID order. Remove legacy environment autoactivation of payload debug; exported false-default variable retained. Protocol2 causal Sync watermark; no credential-domain or capacity/deadline changes."
     },
     {
       "path": "session_serve.go",
       "beforeSHA256": "ce547ab5bb9e2bf7775d27838546493fe845de72dc7bd8f342f0139e97ee43b4",
-      "afterSHA256": "d8b65dc9a80a5a1cc922fb53e550b4988a7ce201ea0ce2d6e635418e28f0f231",
-      "reason": "Reader only bounded parse/enqueue; no synchronous network writes or HA peer maps."
+      "afterSHA256": "8313d9e6b5d36d67a5a94ea02a7045d4ad70e14a7746d679bc0e71d310ec7ada",
+      "reason": "Reader only bounded parse/enqueue; no synchronous network writes or HA peer maps. Protocol2 causal Sync watermark; no credential-domain or capacity/deadline changes."
     },
     {
       "path": "session_sync.go",
       "beforeSHA256": "bafcd48922ba9b35f38e05507497b4ad459aa78980ff40dbc0795b5be3ba18a0",
-      "afterSHA256": "362a427d03d3f1fc2ad39a1384f993691943a97055a1afe52a60ef2681d97357",
-      "reason": "Bound sync IDs/count/order before allocation."
+      "afterSHA256": "76f6bd8ce69ff0050e2b2c9a6ff71f3893ded140bbf317280f0d666bf18489aa",
+      "reason": "Bound sync IDs/count/order before allocation. Protocol2 causal Sync watermark; no credential-domain or capacity/deadline changes."
     },
     {
       "path": "starter_bounds_test.go",
       "beforeSHA256": null,
-      "afterSHA256": "74370fbb90d09478ba6db04e470182a3cc34b6ab29b2a0f37cca96012c979a01",
+      "afterSHA256": "3ff0f2e40aaa170bc97a8fcd5a620d2efeb9c3721b7312ad118fb61c368c28f9",
       "reason": "Real WSS malformed/partial/slow-stream/32MiB/cancel/capacity and deadline/queue regressions; updated entered-frame cancellation test plus queued cancel, physical socket failure and session-close bounded write regressions; test-only observation, finite logging/privacy contracts unchanged."
     },
     {
       "path": "starter_limits.go",
       "beforeSHA256": null,
-      "afterSHA256": "b9995583301d9db0ccf5e4071f4a2325878c7a94c5abd1473e43acb572cc0cd7",
-      "reason": "Fixed reviewed profile/error/resource/socket constants, no arbitrary tuning hooks."
+      "afterSHA256": "ae20e3d8073fd712c959cea3645613e330a2b94e20153b0906b0d580d201e206",
+      "reason": "Fixed reviewed profile/error/resource/socket constants, no arbitrary tuning hooks. Protocol2 causal Sync watermark; no credential-domain or capacity/deadline changes."
     },
     {
       "path": "starter_socket_linux_test.go",
@@ -99,6 +99,12 @@
       "beforeSHA256": null,
       "afterSHA256": "1e59fbf5fc9d13dd8f69505ca0516ef24faa694464f524fd6c8d77e741ba01ce",
       "reason": "Actual trusted TLS101 ACK origin, no request forwarding, unauthenticated denial and immutable fixed protocol. No existing probes or budgets changed."
+    },
+    {
+      "path": "starter_sync_causal_test.go",
+      "beforeSHA256": null,
+      "afterSHA256": "e1c5ff8595fa6412b259068d60a059bab43b8af29e1e91b4670d4c3cc6460d7a",
+      "reason": "Causal Sync real WSS HTTP regressions, actual socket delivery and atomic malformed/future/replay/direction/admission/retained-watermark checks."
     }
   ],
   "testCommands": [

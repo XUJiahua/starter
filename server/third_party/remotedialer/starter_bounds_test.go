@@ -134,7 +134,7 @@ func testBroker(t *testing.T) (*Server, *httptest.Server, *websocket.Dialer) {
 	return broker, server, dialer
 }
 func TestStarterActualWSSRejectsMalformedFramesAndVersions(t *testing.T) {
-	for _, version := range []string{"", "0", "2", "1,1"} {
+	for _, version := range []string{"", "0", "1", "3", "2,2"} {
 		t.Run("version="+version, func(t *testing.T) {
 			broker, server, dialer := testBroker(t)
 			headers := http.Header{}

@@ -81,6 +81,9 @@ importers:
       globals:
         specifier: ^16.3.0
         version: 16.5.0
+      postcss:
+        specifier: 8.5.34
+        version: 8.5.34
       sass:
         specifier: ^1.78.0
         version: 1.108.2

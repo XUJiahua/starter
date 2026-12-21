@@ -24,7 +24,7 @@ func (s *Session) serveMessage(ctx context.Context, reader io.Reader) error {
 	case Connect:
 		return s.clientConnect(ctx, message)
 	case SyncConnections:
-		return s.syncConnections(message.body)
+		return s.syncConnections(message.connID, message.body)
 	case Data:
 		return s.connectionData(message.connID, message.body)
 	case Error:
@@ -85,7 +85,7 @@ func (s *Session) removeRemoteClient(address string) error {
 }
 
 // syncConnections closes any session connection that is not present in the IDs received from the client
-func (s *Session) syncConnections(r io.Reader) error {
+func (s *Session) syncConnections(watermark int64, r io.Reader) error {
 	payload, err := readControl(r, 8*MaxSessionStreams)
 	if err != nil {
 		return fmt.Errorf("reading message body: %w", err)
@@ -95,8 +95,7 @@ func (s *Session) syncConnections(r io.Reader) error {
 		return fmt.Errorf("decoding sync connections payload: %w", err)
 	}
 
-	s.compareAndCloseStaleConnections(clientActiveConnections)
-	return nil
+	return s.compareAndCloseStaleConnections(watermark, clientActiveConnections)
 }
 
 // closeConnection removes a connection for a given ID from the session, sending an error message to communicate the closing to the other end.

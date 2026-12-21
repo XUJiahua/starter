@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/egressproxy"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/httpinput"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/transportevent"
-	"github.com/gorilla/websocket"
 )
 
 var ErrAgentConfig = errors.New("invalid edge configuration")
@@ -29,6 +29,7 @@ type Config struct {
 	CAFile         string `json:"caFile"`
 	CredentialFile string `json:"credentialFile"`
 	Rules          []Rule `json:"rules"`
+	TunnelProxy    string `json:"tunnelProxy,omitempty"`
 }
 type Credential struct {
 	AgentID    string `json:"agentId"`
@@ -64,12 +65,19 @@ func ParseConfig(b []byte) (Config, error) {
 	if httpinput.Decode(b, &cfg) != nil {
 		return cfg, ErrAgentConfig
 	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(b, &fields) != nil || bytes.Equal(bytes.TrimSpace(fields["tunnelProxy"]), []byte("null")) {
+		return Config{}, ErrAgentConfig
+	}
 	if _, _, e := cfg.validate(); e != nil {
 		return Config{}, e
 	}
 	return cfg, nil
 }
 func (cfg Config) validate() (*url.URL, *Policy, error) {
+	if _, e := egressproxy.Parse(cfg.TunnelProxy); e != nil {
+		return nil, nil, ErrAgentConfig
+	}
 	u, e := url.Parse(cfg.ControlURL)
 	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(cfg.ControlURL, "#") || !filepath.IsAbs(cfg.CredentialFile) {
 		return nil, nil, ErrAgentConfig
@@ -297,7 +305,10 @@ func RunObservedWithBuild(ctx context.Context, cfg Config, build agentmeta.Info,
 	}
 	u.Scheme = "wss"
 	u.Path = "/api/starter/tunnel/agent/connect"
-	dialer := &websocket.Dialer{Proxy: nil, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}, HandshakeTimeout: 5 * time.Second, ReadBufferSize: 4096, WriteBufferSize: 4096}
+	dialer, e := tunnelDialer(cfg, pool)
+	if e != nil {
+		return e
+	}
 	retry := time.Second
 	var attempt uint64
 	emit := func(status string, err error) {

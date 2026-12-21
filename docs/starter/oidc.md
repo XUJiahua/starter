@@ -4,6 +4,19 @@
 
 ## 部署与在线配置
 
+部署可在 `STARTER_OIDC_CONFIG` 的 `ssrf` 中显式设置
+`"egressProxy":"http://192.168.1.10:7890"`（替换为受信的同机代理地址）。缺省仍直连，
+不自动使用 `HTTP_PROXY` / `HTTPS_PROXY`；浏览器代理也不会自动改变此设置。
+仅接受规范的本机或 RFC1918 IPv4、显式端口、无凭据 HTTP CONNECT 地址；不接受域名、
+公网地址、路径、查询、SOCKS 或代理认证。Docker 内的 `127.0.0.1` 指本容器，不能用它
+代替宿主机代理地址。
+
+代理属于部署方信任范围。目标仍按原规则检查全部 DNS 结果，在建立连接时再次校验并
+以字面 IP 发起 CONNECT，避免代理重新解析目标造成 DNS 重绑定。原始 Host、TLS/SNI
+及证书验证、5 秒总预算、3 秒 TLS/响应头预算、响应上限、连接池和授权规则保持。
+代理看不到 TLS 内的 IdP client secret / token。提供方管理和 HTTP 请求不能选择代理；
+本机管理请求仍须明确禁用环境代理。修改该部署策略会改变连接测试回执绑定的策略哈希。
+
 部署 `starter.auth.mode` 为 local/oidc/mixed，`allow-local-password-login` 默认为 true，作为本地应急开关，页面不能关闭。oidc 不提供开户/重置密码；mixed 支持从本地账号添加外部登录。先 local 初始化首位平台管理员并改密，在线配置 IdP、验证替代登录路径后切模式。在线防锁死不能拦截错误的部署配置或 IdP 远程停用，部署切换须验证应急账号。
 
 生产环境变量 STARTER_AUTH_MODE、STARTER_ALLOW_LOCAL_PASSWORD_LOGIN 控制模式/开关。STARTER_OIDC_CONFIG 的严格 JSON 只包含部署级 `provider-secret-key-env`、`session-key-env`、`session-ttl-seconds`、`max-session-seconds`、`ssrf` 等；public-base 从 STARTER_PUBLIC_URL 派生，不再声明 providers，未知字段启动拒绝。默认 STARTER_PROVIDER_SECRET_KEY 与 STARTER_SESSION_KEY 分别注入 base64 编码的随机 32 字节密钥，两者必须不同。secret/外部 token 加密存 DB，密钥不进 DB、日志、镜像或前端。密钥轮换按设计受控重加密，不能直接改环境变量使已有数据不可读。

@@ -32,6 +32,11 @@ Cookie 按 hostname 隔离，换端口不构成隔离；中控与应用不能共
 
 ## 哪一段需要 HTTPS
 
+人工持续 Demo 的简化架构、版本化图和部署入口见
+[HTTP 内网应用 Demo](tunnel-http-demo.md)：Cloudflare 公网 HTTPS/WSS、同机
+HTTP/WS 后端、HTTP 目标和独立 PG Unix socket。它与下面用于 CA/SNI/过期等边界
+验收的严格 TLS fixture 分开；不原地修改已有 allocation 的证书、数据或生命周期。
+
 | 连接段 | 当前要求 |
 | --- | --- |
 | 浏览器 → 中控控制台/API 公网入口 | HTTPS；可由可信网关/负载均衡终结 TLS |

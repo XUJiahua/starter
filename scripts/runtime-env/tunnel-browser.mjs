@@ -125,6 +125,7 @@ export class TunnelBrowser {
   await this.page.getByRole('navigation',{name:'业务导航',exact:true}).getByRole('link',{name:'边缘隧道',exact:true}).click()
   const created=async(path,button)=>{const pending=this.page.waitForResponse(r=>new URL(r.url()).pathname===path&&r.request().method()==='POST');await this.page.getByRole('button',{name:button,exact:true}).click();const r=await pending,b=await r.json();assert.equal(r.status(),200);assert.equal(b.code,0);await this.page.locator('.tunnel-editor').waitFor({state:'detached'});return b.data}
   for(const key of ['a','b']){
+   await this.checkpoint('seed-'+key+'-ui')
    if(key==='b')await this.page.getByRole('link',{name:'返回边缘隧道',exact:true}).click()
    const title=key==='a'?'边缘 A · '+('LongUnbrokenSiteLabel'.repeat(6)):'边缘 B · 独立内网应用'
    await this.page.getByRole('button',{name:'新建站点',exact:true}).click();await this.page.getByLabel('站点名称',{exact:true}).fill(title)
@@ -144,7 +145,9 @@ export class TunnelBrowser {
    await dialog.getByRole('button',{name:'关闭并清除',exact:true}).click();await dialog.waitFor({state:'hidden'})
    assert.equal(await this.page.locator('dialog.tunnel-material input').inputValue(),'');assert.equal(await this.page.evaluate(()=>document.activeElement?.tagName==='BUTTON'&&document.activeElement.textContent.trim()==='注册 / 轮换'),true)
    const ref=this.d.tunnel.containers.find(r=>r.key==='agent-'+key)
+   await this.checkpoint('seed-'+key+'-register')
    const cli=JSON.parse(await this.resources.exec(ref,['/release/starteredge','register','-config','/fixture/edge.json','-enrollment-file','/agent-state/enrollment.json']));assert.equal(cli.status,'registered')
+   await this.checkpoint('seed-'+key+'-connect')
    await fs.unlink(path);await this.resources.exec(ref,['touch','/tmp/start-agent']);await this.page.getByRole('button',{name:'刷新详情',exact:true}).click()
    const card=this.page.locator('.tunnel-card').filter({has:this.page.getByRole('heading',{name:'出站 Agent '+key.toUpperCase(),exact:true})})
    for(let i=0;;i++){
@@ -154,10 +157,12 @@ export class TunnelBrowser {
     if((await response.json()).data.online)break
     if(i>=29)fail('real agent WSS did not become online');await this.page.waitForTimeout(100)
    }
+   await this.checkpoint('seed-'+key+'-admit')
    const verification=this.page.waitForResponse(r=>new URL(r.url()).pathname==='/api/starter/tenants/alpha/tunnel/agents/'+agent.id+'/verify'&&r.request().method()==='POST')
    await card.getByRole('button',{name:'指定验证并准入',exact:true}).click();await this.page.locator('.el-message-box').getByRole('button',{name:'确定',exact:true}).click()
    const verified=await verification;assert.equal(verified.status(),200);assert.equal((await verified.json()).data.state,'admitted')
    await card.getByText('在线（已准入）',{exact:true}).waitFor()
+   await this.checkpoint('seed-'+key+'-ready')
    this.steps.push({step:'UI approved enrollment, cleared dialog/native focus, standalone real WSS '+key,passed:true,generation:material.generation})
   }
   await write(join(this.evidence,'tunnel-resource-ids.json'),this.sites)

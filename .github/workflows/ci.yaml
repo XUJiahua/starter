@@ -105,7 +105,7 @@ jobs:
           package_json_file: web/package.json
       - uses: ./.github/actions/preview-setup
         with:
-          image-suites: tunnel
+          image-suites: tunnel,tunnel-oidc
       - uses: actions/download-artifact@v4
         with:
           name: starter-shared-embedded
@@ -122,6 +122,9 @@ jobs:
           corepack pnpm exec playwright install --with-deps chromium
         working-directory: web
       - run: node --test scripts/preview.test.mjs
+      - run: node --test scripts/tunnel-http-demo.test.mjs
+      - name: Verify disposable HTTP demo with real socket PostgreSQL and Keycloak
+        run: node scripts/verify-tunnel-http-demo.mjs --artifact "$RUNNER_TEMP/shared-release/manifest.json" --out "$RUNNER_TEMP/http-demo-verification"
       - run: node scripts/preview-case-map.mjs
       - name: Prove exact pre-creation Dataset cleanup without container mutations
         run: node scripts/verify-dataset-intent-cleanup.mjs
@@ -147,6 +150,7 @@ jobs:
           name: preview-manager-controls
           retention-days: 7
           path: |
+            ${{ runner.temp }}/http-demo-verification/result.json
             ${{ runner.temp }}/starter-preview-state/case-maps/**/case-map.json
             ${{ runner.temp }}/starter-preview-state/case-maps/**/failure.json
             ${{ runner.temp }}/starter-preview-state/dataset-intent-proofs/**/summary.json
@@ -1658,6 +1662,7 @@ jobs:
             ${{ runner.temp }}/starter-preview-state/runs/**/index.json
             ${{ runner.temp }}/starter-preview-state/runs/**/result.json
             ${{ runner.temp }}/starter-preview-state/runs/**/tunnel-browser.json
+            ${{ runner.temp }}/starter-preview-state/runs/**/tunnel-browser-progress.json
             ${{ runner.temp }}/starter-preview-state/runs/**/tunnel-interface-proof.json
             ${{ runner.temp }}/starter-preview-state/runs/**/tunnel-capacity-*.json
             ${{ runner.temp }}/starter-preview-state/runs/**/ordinary-ui-source-*.png

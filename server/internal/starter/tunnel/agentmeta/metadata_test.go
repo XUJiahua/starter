@@ -66,7 +66,9 @@ func fixtureInfo() Info {
 
 func TestIdentityStampV1HasFixedFieldOrderAndEncoding(t *testing.T) {
 	const want = "STARTER-EDGE-ARTIFACT-IDENTITY/v1:db84e28a10f73fba191f255595ed44e2168bfedc18382c85cbaaae27b812f86a:END-STARTER-EDGE-ARTIFACT"
-	if IdentityStamp(fixtureInfo()) != want {
+	legacy := fixtureInfo()
+	legacy.Protocol = "starter-tunnel/1" // Stamp format is independent of the wire profile.
+	if IdentityStamp(legacy) != want {
 		t.Fatal("v1 encoding changed without an explicit format change")
 	}
 }
@@ -133,5 +135,20 @@ func TestHandshakeRejectsAmbiguityAndUnsupportedClaims(t *testing.T) {
 				t.Fatal("unsupported claim accepted")
 			}
 		})
+	}
+}
+
+func TestIdentityStampWire2AndNoLegacyAdmission(t *testing.T) {
+	const want = "STARTER-EDGE-ARTIFACT-IDENTITY/v1:21c2c66a7df21f94457b78dddd7af9f73d7277efd705891e2f22aa3539ef26dc:END-STARTER-EDGE-ARTIFACT"
+	current := fixtureInfo()
+	if !current.Valid() || IdentityStamp(current) != want {
+		t.Fatal("wire2 identity not bound to release marker")
+	}
+	for _, protocol := range []string{"starter-tunnel/1", "starter-tunnel/3"} {
+		incompatible := current
+		incompatible.Protocol = protocol
+		if incompatible.Valid() {
+			t.Fatal("incompatible wire metadata accepted")
+		}
 	}
 }

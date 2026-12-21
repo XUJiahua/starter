@@ -37,7 +37,7 @@ func runtimeMetadata(cfg Config, info agentmeta.Info) (*url.URL, *Policy, *x509.
 	if !pool.AppendCertsFromPEM(ca) {
 		return nil, nil, nil, agentmeta.Hello{}, ErrAgentConfig
 	}
-	hello := agentmeta.Hello{Info: info, ConfigHash: configurationDigest(u, policy, ca)}
+	hello := agentmeta.Hello{Info: info, ConfigHash: configurationDigest(u, policy, ca, cfg.TunnelProxy)}
 	return u, policy, pool, hello, nil
 }
 
@@ -51,10 +51,10 @@ func SecurityDigest(cfg Config, ca []byte) (string, error) {
 	if !x509.NewCertPool().AppendCertsFromPEM(ca) {
 		return "", ErrAgentConfig
 	}
-	return configurationDigest(u, policy, ca), nil
+	return configurationDigest(u, policy, ca, cfg.TunnelProxy), nil
 }
 
-func configurationDigest(u *url.URL, policy *Policy, ca []byte) string {
+func configurationDigest(u *url.URL, policy *Policy, ca []byte, tunnelProxy string) string {
 	// Encode normalized effective local rules, not their display order. Exact
 	// bytes of the trusted CA bundle are hashed before creating the actual pool.
 	rules := make([]string, 0, len(policy.rules))
@@ -82,7 +82,8 @@ func configurationDigest(u *url.URL, policy *Policy, ca []byte) string {
 	b, _ := json.Marshal(struct {
 		ControlURL, CAHash string
 		Rules              []string
-	}{u.String(), digestBytes(ca), unique})
+		TunnelProxy        string `json:"TunnelProxy,omitempty"`
+	}{u.String(), digestBytes(ca), unique, tunnelProxy})
 	return digestBytes(append([]byte("starter-edge-config/1\x00"), b...))
 }
 
