@@ -150,6 +150,15 @@ front/browser 无OOM。此结果支持隔离测试操作员上下文，不能唯
   gateway实现或授权。失败local后继未执行，专属PG/volume/临时密码文件已精确删除。
   `3ffd`远端run50854209739保持自然运行，不由下一次push自动取消；后续冻结修订
   必须重新完成本地/PG与自动full CI，不能将3ffd或b872的结果挪作新HEAD。
+  `69f10ea2`修正固定wiring后，local通过至browser-check，但backend的tunnel包
+  在Go默认10分钟整包上限结束；当时的既有SharedEntryRollback用例仅运行2秒，
+  同owned PG上单独race诊断8.062s通过。此前b872同包596.471s，本次新增有限
+  准入回归约24s；这是整包执行预算不足的证据，不是放宽运行请求截止的依据。
+  本次集中追加范围：canonical backend及CI postgres/fresh-postgres的整包测试
+  上限显式15分钟，操作手册同源；所有测试、race/count、断言及用例内截止保留。
+  权限矩阵无变化、Schema0；不改任何生产HTTP/网关/lease/下载/浏览器预算。
+  验收：shell语法、既有CI/verification接线回归；冻结新HEAD后完整local/PG
+  及一次自动full CI，保留69原超时与3ffd原失败，不重跑旧CI或隐瞒未执行后继。
 
 1. 从“接入内网应用”选择空间、批准入口、目标 HTTP 地址和已有/新站点。
 2. 在实际 Agent 主机确认准确 ACL，领取同源安装材料，注册并运行 Agent。
