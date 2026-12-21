@@ -151,8 +151,8 @@ OIDC12/shared-native3 共27例、27个独立 Dataset 全通过且清理成功。
 - 纯文档仅运行 diff、相对链接、事实/范围一致性检查；未运行产品测试须明确。
   CI lane 由现有规则独立判定，不通过调整白名单或 partial directive 改造合并证据。
   所有实际 PR 的适用完整 CI/starter-gate 和 merge 前独立审阅要求保持。
-- 当前计划的范围、角色、排除、D01–D08和本节命令即本次文档任务记录；
-  此轮只记录计划/术语/台账，不启动新服务、切换预览或执行上述未来实现步骤。
+- 计划编制阶段仅记录范围、角色、排除、D01–D08和验证命令；后续实施按下面的
+  B 实施记录和 A→E 顺序推进，实际命令/结果与当前版本继续在同一记录收口。
 
 ### B 实施记录（2026-12-21，按 A→E 继续）
 
@@ -187,7 +187,18 @@ Schema0：不新增迁移、表、grant 或生产 seed。排除 P6/外部 IdP �
 新 owned 实际 app namespace 公网 issuer/HTTP target/正常公网 WSS 主路径。
 冻结候选后：完整 `bash scripts/verify.sh` + 新 PG + 适用 delivery/OIDC/restore/升级专项，
 精确 HEAD 完整 CI/starter-gate、独立 diff 和实际旅程审查；不把旧 PR80 制品重标为 main。
-A 当前：main push run `50798333029` 正在自然结束，发布包正在只读回收；全部绿前不切入口。
+A 完成：main push run `50798333029` attempt1 自然 success，31 jobs 为30 success、docs skip，
+`starter-gate` success。已验证 main 普通制品 build `ce2907a1-f682-493e-bd50-54eef0819ee0`，
+artifactSHA `9dbbe006ac764a48084ab3ba97584fcaff8992d4453f30a802f1593b1ba999ec`，
+sourceHash `f34483ab6d8c33442f5588b1a96a070b302eab80690fa203fe0ab4a0e59c93c2`。
+
+B 开发：`08c63c38` 已用正式 producer 生成独立开发制品，普通生成器建立全新 owned root，
+实际启动 control PG/control/IdP 三项，经正常 API 完成首管理员改密、两个租户的显式初始
+owner 指派与两个真实站点创建；无 DB/fixture seed，无公网切换。独立早审发现并修正：
+共享 runtime allowlist 仅保留 A；sub 按 UTF-8 255 字节、最终 native JSON≤16KiB 校验；
+新增实际 CLI/private IO/Compose、超限零输出、immutable 子目录下一次绑定回归。
+新增用例同时接入原 verify.sh 与 CI 的 tunnel-http-demo stage，不仅本地单跑。
+尚未将开发制品/初步建站结果当成 C 的完整公网 native 体验验收。
 
 ### 7. 后续扩展，不阻断当前主线
 

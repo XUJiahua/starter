@@ -303,7 +303,7 @@ node scripts/prepare-tunnel-http-demo.mjs \
   --out /private/new-demo/shared
 ```
 
-仅写新的 `shared/`，已存在/半成品/symlink 输出拒绝；原 owner、Compose、数据、凭据和
+仅写新的直接子目录 `shared/` 或 `shared-<有限名称>/`，已存在/半成品/symlink 输出拒绝；原 owner、Compose、数据、凭据和
 材料不改。校验原 owner 文件 hash、发布包/source/build 和目标二进制/脚本来源；旧的
 无此实现发布包拒绝。生成器不联网、不调用数据库/IdP、不创建站点、不启动或批准服务。
 新 owner 记录 base owner SHA 和新私有文件 hash；后续操作须一起核对，不能接管其他 root。
@@ -337,7 +337,10 @@ HTTP target、build/script 和两个 client。未匹配则停止，不能修改 
 若配置 `oidcEgressProxy`，native Go 目标只使用这个显式私有 IPv4 HTTP CONNECT 出口；
 浏览器与 Agent 出口仍分别配置。DNS 所有结果必须属于 `allowedIdpIPs`，CONNECT 使用
 已校验 literal IP，目标 TLS 仍按公网 issuer 系统根/SNI 校验，原 3s/5s 预算与逐请求
-introspection 不变。DNS 变化须由 operator 重新核对并准备新绑定，不继承环境代理、
+introspection 不变。DNS 变化须由 operator 重新核对并准备新绑定：输入 `entryId` 必须取当前 shared owner 的确切
+entryId，沿用真实站点，写新 `shared-next/`，逐项审阅完整 catalog/pin/client 后按正常
+停机/offline apply/reset 合同换用新 Compose；原绑定保留供审核/回退，不能原地覆盖。
+更换版本或 realm 的数据迁移另按正式备份/恢复合同，不接管其他 root。不得继承环境代理、
 不改用私网 HTTP issuer。不得把宿主机探针当成实际应用命名空间连通证明。
 
 目标事项/会话/匿名附件是进程内合成数据，重启后丢失；不要承诺此示例的持久恢复。

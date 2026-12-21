@@ -1,7 +1,7 @@
 // A second, offline deployment phase for the reviewed shared example. It writes
 // a fresh child only; governance, catalogue approval and IdP changes stay explicit.
 import * as fs from 'node:fs/promises'
-import {join,resolve,isAbsolute} from 'node:path'
+import {join,dirname,basename,resolve,isAbsolute} from 'node:path'
 import {createHash,randomBytes,randomUUID} from 'node:crypto'
 import {isIP} from 'node:net'
 import {loadArtifact} from './artifact.mjs'
@@ -14,18 +14,20 @@ const object=v=>v&&typeof v==='object'&&!Array.isArray(v)
 const closed=(v,keys)=>{if(!object(v)||Object.keys(v).some(k=>!keys.includes(k)))fail()}
 const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v)
 const name=v=>typeof v==='string'&&/^[a-z][a-z0-9-]{0,62}$/.test(v)
+const bindingOutput=(root,output)=>isAbsolute(output)&&resolve(output)===output&&dirname(output)===root&&/^shared(?:-[a-z0-9][a-z0-9-]{0,31})?$/.test(basename(output))
 const fileBind=(source,target,read_only=true)=>({type:'bind',source,target,read_only,bind:{create_host_path:false}})
 
 export function validateSharedBinding(input){
- closed(input,['format','mode','sites','allowedIdpIPs'])
+ closed(input,['format','mode','sites','allowedIdpIPs','entryId'])
  if(input.format!=='starter-http-demo-shared/v1'||!['local','native'].includes(input.mode))fail()
+ if(input.entryId!==undefined&&!uuid(input.entryId))fail()
  closed(input.sites,['a','b'])
  const ids=new Set(),tenants=new Set()
  for(const key of ['a','b']){
   const site=input.sites[key];closed(site,input.mode==='native'?['siteId','tenant','subjects']:['siteId','tenant'])
   if(!uuid(site.siteId)||ids.has(site.siteId)||!name(site.tenant)||tenants.has(site.tenant))fail()
   if(input.mode==='native'&&(!object(site.subjects)||Object.keys(site.subjects).length<1||Object.keys(site.subjects).length>64))fail()
-  for(const [sub,writer]of Object.entries(site.subjects||{}))if(!sub.length||sub.length>255||/[\r\n\x00]/.test(sub)||typeof writer!=='boolean')fail()
+  for(const [sub,writer]of Object.entries(site.subjects||{}))if(!sub.length||Buffer.byteLength(sub)>255||/[\r\n\x00]/.test(sub)||typeof writer!=='boolean')fail()
   ids.add(site.siteId);tenants.add(site.tenant)
  }
  if(input.mode==='local'){if(input.allowedIdpIPs!==undefined)fail();return input}
@@ -46,7 +48,7 @@ export function validateSharedBinding(input){
 
 export function compileSharedDemo({input,baseOwner,baseFiles,artifact,scriptSHA256,output}){
  validateSharedBinding(input)
- if(!/^[a-f0-9]{64}$/.test(scriptSHA256)||!artifact.manifest.files['tunnel-issues']||output!==join(baseOwner.root,'shared')||baseOwner.sourceHash!==artifact.source.sourceHash||baseOwner.sourceCommit!==artifact.source.commit||baseOwner.buildId!==artifact.buildId||baseOwner.artifactSHA256!==artifact.artifactSHA256)fail()
+ if(!/^[a-f0-9]{64}$/.test(scriptSHA256)||!artifact.manifest.files['tunnel-issues']||!bindingOutput(baseOwner.root,output)||baseOwner.sourceHash!==artifact.source.sourceHash||baseOwner.sourceCommit!==artifact.source.commit||baseOwner.buildId!==artifact.buildId||baseOwner.artifactSHA256!==artifact.artifactSHA256)fail()
  const compose=structuredClone(JSON.parse(baseFiles['compose.json'])),config=JSON.parse(baseFiles['config/tunnel.json']),files={},root=baseOwner.root
  for(const key of ['a','b'])for(const prefix of ['app','pg','install','ctl'])delete compose.services[prefix+'-'+key]
  // Compose files live in different directories. Materialize absolute sources
@@ -69,7 +71,10 @@ export function compileSharedDemo({input,baseOwner,baseFiles,artifact,scriptSHA2
   const oidc={issuer:shared.oidcIssuer,clientId,clientSecret,callbackURL,allowedIPs:input.allowedIdpIPs,subjects:site.subjects}
   const proxy=JSON.parse(baseFiles['config/oidc.json']).ssrf.egressProxy
   if(proxy)oidc.egressProxy=proxy
-  if(input.mode==='native')files['oidc-'+key+'.json']=json(oidc)
+  if(input.mode==='native'){
+   const raw=json(oidc);if(Buffer.byteLength(raw)>16384)fail()
+   files['oidc-'+key+'.json']=raw
+  }
   const runtime={...structuredClone(baseService),profiles:undefined,entrypoint:['/release/tunnel-issues'],command:['serve'],env_file:undefined,environment:{ISSUES_PRIVATE_IP:ip,ISSUES_TENANT:site.tenant,ISSUES_CAPTION:key==='a'?'甲站':'乙站',ISSUES_ORIGIN:baseOwner.origins.a,...(input.mode==='native'?{ISSUES_OIDC_CONFIG:'/config/oidc.json'}:{ISSUES_WRITER:credentials.applications[key].writer,ISSUES_READER:credentials.applications[key].reader}),SSL_CERT_FILE:'/release/ca-certificates.crt'},volumes:[fileBind(baseOwner.releaseDirectory,'/release'),...(input.mode==='native'?[fileBind(join(output,'oidc-'+key+'.json'),'/config/oidc.json')]:[])],networks:{[network]:{ipv4_address:ip,aliases:['issues-'+key+'.internal']}},labels:{...baseService.labels,'starter.demo.component':'issues-'+key}}
   compose.services['issues-'+key]=runtime
   const edge=JSON.parse(baseFiles['config/edge-'+key+'.json']);edge.rules=[{cidr:subnet,host:'issues-'+key+'.internal',ports:[8082]}]
@@ -82,13 +87,14 @@ export function compileSharedDemo({input,baseOwner,baseFiles,artifact,scriptSHA2
  }
  // Preserve the Go EntryDefinition/SharedProfile JSON field order. Only bounded
  // ASCII identifiers/URLs enter this digest. The actual offline plan must agree.
- const entry={shared,id:randomUUID(),publicHost:new URL(baseOwner.origins.a).host}
+ const entry={shared,id:input.entryId??randomUUID(),publicHost:new URL(baseOwner.origins.a).host}
+ config.applicationHosts=[entry.publicHost]
  config.sharedEntryDigests={[entry.publicHost]:hash(JSON.stringify(entry))}
  files['tunnel.json']=json(config)
  files['entry-catalog.json']=json({consoleURL:baseOwner.origins.control,entries:[entry],mappings:[]})
  for(const [service,target,source]of [['app-control','/config/tunnel.json','tunnel.json'],['ctl-control','/config/entry-catalog.json','entry-catalog.json']])compose.services[service].volumes=compose.services[service].volumes.map(v=>v.target===target?fileBind(join(output,source),target):v)
  files['credentials.json']=json(credentials);files['compose.json']=json(compose)
- const owner={format:'starter-http-demo-shared-owner/v1',root:output,mode:input.mode,project:baseOwner.project,baseRoot:root,sourceCommit:artifact.source.commit,sourceHash:artifact.source.sourceHash,buildId:artifact.buildId,artifactSHA256:artifact.artifactSHA256,origins:baseOwner.origins,sharedOrigin:baseOwner.origins.a,realm:baseOwner.realm,releaseDirectory:baseOwner.releaseDirectory,runtimeState:'not-started',dataPersistence:'control-pg-durable; issues-in-memory-synthetic',sites:Object.fromEntries(['a','b'].map(k=>[k,{siteId:input.sites[k].siteId,tenant:input.sites[k].tenant}])),files:Object.fromEntries(Object.entries(files).map(([p,v])=>[p,hash(v)]))}
+ const owner={format:'starter-http-demo-shared-owner/v1',root:output,entryId:entry.id,mode:input.mode,project:baseOwner.project,baseRoot:root,sourceCommit:artifact.source.commit,sourceHash:artifact.source.sourceHash,buildId:artifact.buildId,artifactSHA256:artifact.artifactSHA256,origins:baseOwner.origins,sharedOrigin:baseOwner.origins.a,realm:baseOwner.realm,releaseDirectory:baseOwner.releaseDirectory,runtimeState:'not-started',dataPersistence:'control-pg-durable; issues-in-memory-synthetic',sites:Object.fromEntries(['a','b'].map(k=>[k,{siteId:input.sites[k].siteId,tenant:input.sites[k].tenant}])),files:Object.fromEntries(Object.entries(files).map(([p,v])=>[p,hash(v)]))}
  return {files,owner,compose}
 }
 
@@ -99,7 +105,7 @@ async function privateFile(path){
  return fs.readFile(path,'utf8')
 }
 export async function prepareSharedDemo({deployment,inputFile,output}){
- if(!isAbsolute(deployment)||resolve(deployment)!==deployment||await fs.realpath(deployment)!==deployment||output!==join(deployment,'shared'))fail()
+ if(!isAbsolute(deployment)||resolve(deployment)!==deployment||await fs.realpath(deployment)!==deployment||!bindingOutput(deployment,output))fail()
  const st=await fs.lstat(deployment);if((st.mode&0o777)!==0o700||st.uid!==process.getuid())fail()
  const ownerRaw=await privateFile(join(deployment,'owner.json')),owner=JSON.parse(ownerRaw)
  if(owner.format!=='starter-http-demo-owner/v1'||owner.root!==deployment||owner.uid!==process.getuid()||owner.releaseDirectory!==join(deployment,'release')||!object(owner.files))fail()

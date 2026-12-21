@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID,createHash} from 'node:crypto'
-import {compileDemo,parseDemoJSON} from './runtime-env/tunnel-http-demo.mjs'
+import {compileDemo,parseDemoJSON,prepareDemo} from './runtime-env/tunnel-http-demo.mjs'
 import {compileSharedDemo,validateSharedBinding,prepareSharedDemo} from './runtime-env/tunnel-http-demo-shared.mjs'
 import * as fs from 'node:fs/promises'
 import {join} from 'node:path'
@@ -19,7 +19,7 @@ const compile=(input=binding())=>{const p=compileDemo(config,{artifact,uid:1000,
 test('binding uses real site identifiers and a closed explicit subject/role contract',()=>{
  const input=binding();assert.equal(validateSharedBinding(input),input)
  const dual=structuredClone(input);dual.allowedIdpIPs.push('2606:4700::1111');assert.doesNotThrow(()=>validateSharedBinding(dual))
- for(const mutate of [v=>v.seed=true,v=>v.sites.a.siteId='invent-a',v=>v.sites.b.siteId=v.sites.a.siteId,v=>v.sites.b.tenant=v.sites.a.tenant,v=>v.sites.a.subjects={},v=>v.sites.a.subjects.sub='admin',v=>v.sites.a.email='demo@example.com',v=>v.allowedIdpIPs=['127.0.0.1'],v=>v.allowedIdpIPs=['10.0.0.1'],v=>v.allowedIdpIPs=['169.254.169.254'],v=>v.allowedIdpIPs=['100.64.0.1'],v=>v.allowedIdpIPs=['224.0.0.1'],v=>v.allowedIdpIPs=['public.example'],v=>v.allowedIdpIPs=['::1'],v=>v.allowedIdpIPs=['fc00::1'],v=>v.allowedIdpIPs=['2001:db8::1'],v=>v.allowedIdpIPs.push(v.allowedIdpIPs[0])]){
+ for(const mutate of [v=>v.seed=true,v=>v.sites.a.siteId='invent-a',v=>v.sites.b.siteId=v.sites.a.siteId,v=>v.sites.b.tenant=v.sites.a.tenant,v=>v.sites.a.subjects={},v=>v.sites.a.subjects.sub='admin',v=>v.sites.a.subjects={['中'.repeat(100)]:true},v=>v.sites.a.email='demo@example.com',v=>v.allowedIdpIPs=['127.0.0.1'],v=>v.allowedIdpIPs=['10.0.0.1'],v=>v.allowedIdpIPs=['169.254.169.254'],v=>v.allowedIdpIPs=['100.64.0.1'],v=>v.allowedIdpIPs=['224.0.0.1'],v=>v.allowedIdpIPs=['public.example'],v=>v.allowedIdpIPs=['::1'],v=>v.allowedIdpIPs=['fc00::1'],v=>v.allowedIdpIPs=['2001:db8::1'],v=>v.allowedIdpIPs.push(v.allowedIdpIPs[0])]){
   const bad=structuredClone(input);mutate(bad);assert.throws(()=>validateSharedBinding(bad))
  }
  assert.throws(()=>parseDemoJSON('{"sites":{"a":{},"\\u0061":{}}}'))
@@ -33,6 +33,7 @@ test('formal shared deployment is seven services, no target PG, and exact origin
  for(const name of ['app-a','pg-a','app-b','pg-b','ctl-a','install-b'])assert(!s[name])
  assert.equal(compose.name,config.project);assert.equal(owner.sharedOrigin,config.origins.a)
  const entry=JSON.parse(files['entry-catalog.json']).entries[0],tunnel=JSON.parse(files['tunnel.json'])
+ assert.deepEqual(tunnel.applicationHosts,[new URL(config.origins.a).host])
  assert.equal(tunnel.sharedEntryDigests[entry.publicHost],sha(JSON.stringify(entry)))
  assert.equal(entry.shared.build,artifact.manifest.files['tunnel-issues']);assert.equal(entry.shared.adapter,'example-shared-v1')
  for(const k of ['a','b']){
@@ -83,3 +84,60 @@ test('binding refuses an unowned base before creating output',async t=>{
  assert(!profile.oidcIssuer);assert(profile.routes.every(r=>!r.oidcClientId))
  input.sites.a.subjects={person:true};assert.throws(()=>validateSharedBinding(input))
  })
+
+test('large native output is refused at its actual consumer byte limit',()=>{
+ const input=binding();input.sites.a.subjects=Object.fromEntries(Array.from({length:64},(_,i)=>['s'.repeat(250)+i,true]))
+ assert.doesNotThrow(()=>validateSharedBinding(input));assert.throws(()=>compile(input))
+})
+
+test('next binding keeps the reviewed entry and base state without overwriting the old child',()=>{
+ const input=binding();input.entryId=randomUUID()
+ const base=compileDemo(config,{artifact,uid:1000,gid:1000,output:deployment,releaseDirectory:deployment+'/release'})
+ const options={input,baseOwner:base.owner,baseFiles:base.files,artifact,scriptSHA256:'e'.repeat(64)}
+ const first=compileSharedDemo({...options,output}),next=compileSharedDemo({...options,output:deployment+'/shared-next'})
+ assert.equal(first.owner.entryId,input.entryId);assert.equal(next.owner.entryId,input.entryId)
+ assert.equal(first.files['entry-catalog.json'],next.files['entry-catalog.json'])
+ assert.equal(first.compose.services['pg-control'].volumes[1].source,next.compose.services['pg-control'].volumes[1].source)
+ for(const child of ['/shared/../other','/other','/shared/.','/shared/sub','/shared-$bad'])assert.throws(()=>compileSharedDemo({...options,output:deployment+child}))
+})
+
+async function syntheticRelease(root){
+ const dir=join(root,'release');await fs.mkdir(dir)
+ const paths=['server/cmd/starterd/config.go','scripts/runtime-env/tunnel-http-demo-shared.mjs','examples/tunnel-issues/oidc_transport.go','examples/tunnel-issues/oidc_proxy.go']
+ const files=await Promise.all(paths.map(async path=>{const raw=await fs.readFile(path);return {path,sha256:sha(raw),mode:0o644,size:raw.length}}))
+ const source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files,sourceHash:sha(JSON.stringify(files))}
+ const raw={'source.json':JSON.stringify(source),'starterd':'synthetic binary','starterctl':'synthetic binary','starteredge':'synthetic binary','tunnel-issues':'synthetic binary','assets.json':'{}','runtime-grants.sql':'sql','tunnel-grants.sql':'sql','ca-certificates.crt':'synthetic public roots','starteredge-artifact.json':'{}','e2e-fixture.py':'fixture','starter_fixture.py':'fixture'}
+ const manifest={format:'starter-release/v1',revision:source.commit,buildId:randomUUID(),sourceHash:source.sourceHash,sourceDateEpoch:1,files:{},sharedExample:{scriptSHA256:sha(await fs.readFile('server/internal/starter/tunnel/issues.js'))}}
+ for(const [name,value]of Object.entries(raw)){await fs.writeFile(join(dir,name),value);manifest.files[name]=sha(value)}
+ await fs.writeFile(join(dir,'manifest.json'),JSON.stringify(manifest));return join(dir,'manifest.json')
+}
+
+test('actual preparer and CLI preserve base bytes, private output and fail before writes on owner drift',async t=>{
+ const root=await fs.mkdtemp(join(tmpdir(),'shared-private-'));t.after(()=>fs.rm(root,{recursive:true,force:true}))
+ const artifactFile=await syntheticRelease(root),base=join(root,'demo'),configFile=join(root,'input.json')
+ const input={...config,oidcEgressProxy:'',agentTunnelProxy:''}
+ await fs.writeFile(configFile,JSON.stringify(input),{mode:0o600});await prepareDemo({configFile,artifactFile,output:base})
+ const owner=JSON.parse(await fs.readFile(join(base,'owner.json'),'utf8')),before=await fs.readFile(join(base,'owner.json'))
+ const bindingFile=join(root,'binding.json');await fs.writeFile(bindingFile,JSON.stringify(binding()),{mode:0o600})
+ const result=await prepareSharedDemo({deployment:base,inputFile:bindingFile,output:join(base,'shared')})
+ assert.equal(result.status,'prepared-not-started');assert.equal(result.publicCutover,false)
+ const shared=JSON.parse(await fs.readFile(join(base,'shared/owner.json'),'utf8'))
+ assert.equal(shared.baseOwnerSHA256,sha(before))
+ for(const [name,pin]of Object.entries(shared.files)){const path=join(base,'shared',name);assert.equal(sha(await fs.readFile(path)),pin);assert.equal((await fs.stat(path)).mode&0o777,0o600)}
+ for(const [name,pin]of Object.entries(owner.files))assert.equal(sha(await fs.readFile(join(base,name))),pin)
+ assert.deepEqual(await fs.readFile(join(base,'owner.json')),before)
+ await assert.rejects(prepareSharedDemo({deployment:base,inputFile:bindingFile,output:join(base,'shared')}))
+ const cli=JSON.parse(execFileSync(process.execPath,[join(process.cwd(),'scripts/prepare-tunnel-http-demo.mjs'),'--deployment',base,'--shared',bindingFile,'--out',join(base,'shared-next')]).toString())
+ assert.equal(cli.status,'prepared-not-started');assert.equal(cli.buildId,result.buildId)
+ const large=binding();large.sites.a.subjects=Object.fromEntries(Array.from({length:64},(_,i)=>['s'.repeat(250)+i,true]))
+ await fs.writeFile(bindingFile,JSON.stringify(large),{mode:0o600})
+ await assert.rejects(prepareSharedDemo({deployment:base,inputFile:bindingFile,output:join(base,'shared-large')}))
+ await assert.rejects(fs.stat(join(base,'shared-large')),{code:'ENOENT'})
+ await fs.writeFile(bindingFile,JSON.stringify(binding()),{mode:0o600})
+ await fs.symlink(bindingFile,join(root,'input-link.json'))
+ await assert.rejects(prepareSharedDemo({deployment:base,inputFile:join(root,'input-link.json'),output:join(base,'shared-link')}))
+ await assert.rejects(fs.stat(join(base,'shared-link')),{code:'ENOENT'})
+ await fs.appendFile(join(base,'config/tunnel.json'),' ')
+ await assert.rejects(prepareSharedDemo({deployment:base,inputFile:bindingFile,output:join(base,'shared-drift')}))
+ await assert.rejects(fs.stat(join(base,'shared-drift')),{code:'ENOENT'})
+})
