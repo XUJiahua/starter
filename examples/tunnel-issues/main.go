@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -24,9 +25,10 @@ import (
 )
 
 type session struct {
-	csrf    string
-	writer  bool
-	expires time.Time
+	csrf     string
+	writer   bool
+	expires  time.Time
+	external *externalSession
 }
 type issue struct {
 	ID, Version int
@@ -44,6 +46,7 @@ type app struct {
 	sessions                        map[string]session
 	issues                          []issue
 	next                            int
+	oidc                            *nativeOIDC
 }
 type links struct{ Context, Deployment string }
 
@@ -57,6 +60,7 @@ type view struct {
 	Caption, CSRF, Script string
 	Problem               string
 	SignedIn, Writer      bool
+	OIDC                  bool
 	Issues                []issue
 }
 
@@ -117,6 +121,11 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Issues-Build", a.build)
 	w.Header().Set("X-Issues-Tenant", a.tenant)
+	mode := "local"
+	if a.oidc != nil {
+		mode = "native-oidc"
+	}
+	w.Header().Set("X-Issues-Authentication", mode)
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; worker-src 'none'; connect-src 'self' "+"wss://"+r.Host+"; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	if "https://"+r.Host != a.origin || len(r.Cookies()) != len(r.CookiesNamed("issues_flow"))+len(r.CookiesNamed("issues_pre"))+len(r.CookiesNamed("issues_session"))+len(r.CookiesNamed("issues_csrf")) {
 		w.WriteHeader(421)
@@ -132,6 +141,14 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
+	if a.oidc != nil {
+		for _, name := range []string{"issues_pre", "issues_flow", "issues_session", "issues_csrf"} {
+			if len(r.CookiesNamed(name)) > 1 {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+		}
+	}
 	if r.Method == "POST" && r.URL.Path != "/upload" {
 		r.Body = http.MaxBytesReader(w, r.Body, 8192)
 		if r.Header.Get("Origin") != a.origin || r.ParseForm() != nil {
@@ -140,6 +157,22 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if !validFormFields(r.URL.Path, r.PostForm) {
 			a.rejectForm(w, l, http.StatusBadRequest, "表单字段无效或重复，请返回后重新填写。")
+			return
+		}
+	}
+	if a.oidc != nil {
+		if r.Method == "POST" && r.URL.Path == "/relay" {
+			a.oidc.begin(a, w, r, l)
+			return
+		}
+		if r.Method == "GET" && r.URL.Path == "/oidc/callback" {
+			a.oidc.callback(a, w, r, l)
+			return
+		}
+		if r.Method == "GET" && r.URL.Path == "/" {
+			a.oidc.cancel(r, l)
+		}
+		if !a.oidc.live(a, w, r) {
 			return
 		}
 	}
@@ -187,7 +220,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "GET" && r.URL.Path == "/" {
-		v := view{Tenant: a.tenant, Script: r.Header.Get("X-Starter-Issues-Script"), links: l, Caption: a.caption, SignedIn: ok}
+		v := view{Tenant: a.tenant, Script: r.Header.Get("X-Starter-Issues-Script"), links: l, Caption: a.caption, SignedIn: ok, OIDC: a.oidc != nil}
 		if ok {
 			v.CSRF = s.csrf
 			v.Writer = s.writer
@@ -286,8 +319,19 @@ func main() {
 		os.Exit(2)
 	}
 	a := &app{tenant: os.Getenv("ISSUES_TENANT"), pending: map[string]interaction{}, caption: os.Getenv("ISSUES_CAPTION"), origin: os.Getenv("ISSUES_ORIGIN"), writer: os.Getenv("ISSUES_WRITER"), reader: os.Getenv("ISSUES_READER"), sessions: map[string]session{}, next: 1}
-	if a.tenant == "" || len(a.tenant) > 100 || strings.ContainsAny(a.tenant+a.caption, "\r\n") || a.caption == "" || a.origin == "" || len(a.writer) < 20 || len(a.reader) < 20 || a.writer == a.reader {
+	configPath := os.Getenv("ISSUES_OIDC_CONFIG")
+	if a.tenant == "" || len(a.tenant) > 100 || strings.ContainsAny(a.tenant+a.caption, "\r\n") || a.caption == "" || a.origin == "" ||
+		configPath == "" && (len(a.writer) < 20 || len(a.reader) < 20 || a.writer == a.reader) || configPath != "" && (a.writer != "" || a.reader != "") {
 		os.Exit(2)
+	}
+	if configPath != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		var err error
+		a.oidc, err = newNativeOIDC(ctx, configPath, a.origin)
+		cancel()
+		if err != nil {
+			os.Exit(2)
+		}
 	}
 	path, err := os.Executable()
 	if err != nil {
@@ -336,4 +380,4 @@ var page = template.Must(template.New("page").Parse(`<!doctype html>
 <section><h2>全部事项</h2>{{range .Issues}}<article><div><small>#{{.ID}} · {{if .Done}}已完成{{else}}待处理{{end}}</small><br><span>{{.Title}}</span></div>
 {{if $.Writer}}<form method="post" action="{{$.URL "/status"}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="version" value="{{.Version}}"><button>{{if .Done}}重新打开{{else}}完成{{end}}</button><button formaction="{{$.URL "/delete"}}">删除</button></form>{{end}}</article>{{else}}<p>暂无事项</p>{{end}}</section>
 <details data-events="{{.URL "/events"}}" data-ws="{{.URL "/ws"}}" data-upload="{{.URL "/upload"}}" data-api="{{.URL "/api/issues"}}"><summary>共享附件</summary>{{if .Writer}}<p><label>选择替换文件（最多 32 MiB）<input type="file"></label></p><button type="button">上传并替换</button><output aria-live="polite"></output>{{end}}<p><a href="{{.URL "/download"}}">下载当前附件</a></p></details><p><button type="button" data-check="{{.Caption}}">检查实时连接</button> <output id="connection" aria-live="polite"></output></p><script defer src="{{.Script}}"></script>
-{{else}}<section><h2>登录事项应用</h2><p>使用本部署的演示口令。请勿输入控制台密码。</p><form method="post" action="{{.URL "/relay"}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="password" name="password" aria-label="演示口令" autocomplete="current-password" required><button type="submit" class="primary">登录</button></form><form aria-label="取消本页登录" method="post" action="{{.URL "/_starter/cancel-login"}}"><button type="submit">取消登录</button></form><p>直接关闭标签页将按短期过期处理。</p></section>{{end}}</main></html>`))
+{{else}}<section><h2 id="issues-signin">登录事项应用</h2>{{if .OIDC}}<p>前往身份提供方完成登录；已有登录会话可按组织策略继续使用。</p><form aria-labelledby="issues-signin" method="post" action="{{.URL "/relay"}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="primary">使用组织账号登录</button></form>{{else}}<p>使用本部署的演示口令。请勿输入控制台密码。</p><form aria-labelledby="issues-signin" method="post" action="{{.URL "/relay"}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="password" name="password" aria-label="演示口令" autocomplete="current-password" required><button type="submit" class="primary">登录</button></form>{{end}}<form aria-label="取消本页登录" method="post" action="{{.URL "/_starter/cancel-login"}}"><button type="submit">取消登录</button></form><p>直接关闭标签页将按短期过期处理。</p></section>{{end}}</main></html>`))

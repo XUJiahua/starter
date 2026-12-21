@@ -43,7 +43,7 @@ test('private source rejects symlink, hardlink, public mode and changed receipt 
 })
 test('candidate refuses ledger/grants/recipe changes before any stop or manager save',async()=>{
  const paths=[...tunnelFixtureFiles,'contracts/advanced/tunnel.json','scripts/runtime-env/tunnel-profile.mjs','scripts/runtime-env/tunnel-identity.mjs',...['environment','resources','materials','mounts','lifecycle'].map(n=>'scripts/runtime-env/tunnel-'+n+'.mjs')]
- const b={buildId:uuid(),source:{dirty:false,files:paths.map(path=>({path,mode:0o644,sha256:hash(path)}))},manifest:{migrations:{'0001.sql':hash('sql')},files:{starteredge:hash('edge'),'tunnel-fixture':hash('fixture'),'runtime-grants.sql':hash('runtime'),'tunnel-grants.sql':hash('tunnel')}}},d={state:'ready',build:b,tunnel:{fixtureBuild:b}}
+ const b={buildId:uuid(),source:{dirty:false,files:paths.map(path=>({path,mode:0o644,sha256:hash(path)}))},manifest:{migrations:{'0001.sql':hash('sql')},files:{starteredge:hash('edge'),'tunnel-fixture':hash('fixture'),'runtime-grants.sql':hash('runtime'),'tunnel-grants.sql':hash('tunnel')}}},d={fixture:'tunnel/v1',state:'ready',build:b,tunnel:{fixtureBuild:b}}
  assertTunnelCandidate(d,structuredClone(b))
  for(const mutation of ['ledger','grants','recipe','dirty']){
   const c=structuredClone(b)

@@ -1,0 +1,111 @@
+# P5 标准 HTTPS 共享入口原生 OIDC
+
+基线 `origin/main=e674ee9e3cf47e5aba3d1795c4002cb473cc00b3`；隔离分支
+`feat/tunnel-shared-native-oidc`。用户已授权按优先级实施、独立审阅和门禁通过后合并。
+当前 source385/build71 的人工 Demo、旧数据归档、DNS/connector、父 worktree 不改。
+
+## 范围与排除
+
+只扩展受审合作 Go 事项示例：标准 HTTPS、一个固定 Keycloak 26.8.3 Realm，control/A/B
+独立 client 与本地权限。浏览器直接访问原生 IdP，不代理登录 HTML、密码、OTP、Cookie，
+不建立服务端 KC SSO jar。Realm 浏览器 SSO 可被各 client 正常授权复用；不加 prompt=login、
+password grant、身份头、共享 token、第二 issuer 或匿名 gateway 路径。
+
+受限网络前通道已有阻断，本轮不运行、改名或换路重试；P6/restricted 的 AC54/61 不认领。
+普通独立 origin、P4 local、AC60 和主线 identity/tenant-owner 合同保持。只提供固定受审
+示例的 OIDC 模式，不将任意网站或未知主题自动纳入兼容支持。
+
+## 编号验收
+
+1. control 原生认证一次后，同一浏览器共享业务 origin 的 A/B 仍各完成自己的 code+S256、
+   nonce/state/issuer/aud/azp/subject/expiry 验证；正常 Realm 策略下不重复输密码。
+   记录实际 flow/password/OTP 次数，不强制跳过 reauth/consent/MFA。
+2. 每个应用配置独立 secret 与精确固定 callback；target 不从请求选择 issuer/client。
+   SDK 使用与主线同版本成熟 OAuth/OIDC/JOSE 库；固定有界 HTTPS、CA/SNI/DNS/实际
+   socket 校验，无环境代理/任意重定向。每个受保护目标请求保留 RFC7662 检查。
+3. 共享入口 operator 批准非秘密 issuer/client/route + 精确 build/script 摘要。只有正常
+   canonical auth/connect/device/fence 后的已绑定 app 登录响应能登记一次 pending；
+   回调在拨号前核 browser group+page proof、state、固定 callback 与 source/page/app/
+   routing/deployment/host/expiry，全部原 fence 保留；缺失/错误/过期/重放/取消拒绝。
+4. callback 不把 ctx 塞入通配 redirect URI：Keycloak 只登记固定站点路径，网关从已登记
+   的随机 state 找回服务器绑定页，再内部映射到该 RP 的固定消费入口；不信任查询身份。
+   flow 在所有 fence 后、首次拨号前原子消费，未知结果不自动重放。
+5. target 身份仅来自成熟 SDK 已验证 issuer/sub，目标本地角色由 operator 明确种入。
+   A 读写/B只读、未映射人员无业务权限；外部 role/email/username 不授本地权限。
+   A/B 并发反序、跨页/浏览器/client、取消/迟到回调、本地退出及远端 inactive 单独验证。
+6. 点击取消先禁用精确页、按原事务删除+审计确认；直接关闭 tab 仍短期 expiry。
+   新 pending 内嵌于原32页且每页至多一个，目标 pending≤8、session≤64；page/session
+   保留原≤5分钟，local/native pending 均≤原60秒，并受page/source期限夹紧。
+   不新增 worker/heartbeat/流量槽位/授权缓存或延长 deadline，秘密不出有限公开回执。
+7. 真实新 owned 标准 HTTPS/WSS/KC/Chromium shared 旅程先验证，再冻结候选；
+   exact-source full local +新 owned PG/适用专项/完整 CI/gate/独立 Standards/Spec 与体验
+   审阅通过后合并。旧失败/环境失败与本地、CI不同制品分别记录，不借旧绿或改断言。
+
+## 权限矩阵与 schema
+
+| 主体 | 可做 | 不可做 |
+| --- | --- | --- |
+| operator | 离线批准固定 shared entry 的 issuer、每 route client、callback、build；注入独立 secret/CA与精确 issuer/sub 本地角色 | HTTP 请求选 IdP/secret、扩大现有 connect/membership、隐式迁移旧 entry |
+| 来源用户 | 原 canonical 身份下打开已授权页、明确发起/取消本页登录 | 从 Cookie/ctx/query 提交身份、借其他 browser/page 的 pending 或私有 jar |
+| 目标 RP | 使用自身 client 验证其 code/ID token/introspection，按本地角色执行业务 | 接受 control token/外部角色作为本地授权、重用其他 client 的 code/session |
+| IdP | 按固定 Realm 策略原生认证并签发本 client 结果 | 经本适配模块访问管理接口/任意上游 |
+
+Schema 预期0：复用0024已有 operator JSON，新增可选且封闭的非秘密批准字段；空值旧编码
+不变，真实变更须重新 plan/apply 与 pin。历史0001–0024字节不改，无新表/grants/DB角色。
+网关 pending 为原页内存的一部分，随原取消/失效/重启/reset 生命周期消失，不恢复旧信任。
+
+## 实现 seam
+
+网关只做受信响应→随机 state→原页的往返关联，不验证/签发目标身份；目标示例自己组合
+成熟 SDK。认证 Location 仅在精确 relay 响应接受，严格核固定 issuer 的 auth endpoint、
+client、callback、code/S256、nonce/state 和封闭参数；不允许任意跳转。目标回调消费
+与 session 发布前重核页、flow 与期限；不在全局业务 mutex 中执行网络调用。
+同页重发起须作废旧 pending，反序旧响应不得覆盖新状态；不同页互不影响。
+已授权 relay 发出前由网关分配 attempt generation；仅仍为 current 的对应响应可登记，
+不以 RP 时间戳、响应先后或 state 排序决定新旧。callback claim 另有本请求标识，
+续验只认该请求，其他请求重放拒绝；未知拨号/换码结果不恢复 pending。
+网关清掉调用者副本后注入单一 attempt/deadline 排序元数据，目标本身拒绝旧代次，避免
+独立WSS请求反序到达RP时旧begin废弃新flow；该元数据不声明用户/权限，不代替CSRF、
+RP的完整OIDC校验或私有flow cookie。
+目标响应及Agent探测另核固定 authentication mode，批准native的入口不能展示local口令
+页面或反向降级。静态operator profile缓存同一完整批准配置，identity仍每请求live检查。
+generation 的唯一建立点是正常授权/fence 后、转发精确 POST /relay 前；pending 及已claim
+flow 同时绑定当前 generation、entry/config digest、完整 page/source/app。新 relay 同时作废
+两者；旧 callback 即使已在换码，返回的 jar/session Cookie 也不得写回。state 在同host/
+固定callback命名空间唯一，碰撞拒绝，不遍历后取首项。新固定 callback 独立进行有界
+闭集 query 解析，正确 state 绑定的 IdP error 也只消费一次并返回固定失败页；不得把
+KC code/iss/session_state 塞进原≤256字节的 local callback 解析器。
+网关 pending 截止在 relay 转发前取 `min(page/source expiry, now+60s)`，早于或等于
+目标本次60秒 flow 截止，不借目标响应延长时间。长于此期限的用户动作须明确重新发起。
+
+取消不联系目标或 IdP，只撤销本页网关能力。已经转发的 SDK 调用若在取消传播前完成，
+目标可能保留其自身原限额/短期内的孤立 session；网关锁内丢弃所有迟到 Cookie/jar/pending，
+不让取消页复活，不能把网关确认冒充目标/IdP session 已清零。RP 发布前仍须重核自身
+flow generation、期限和请求 context；另行检查、取消或删除目标状态不在本动作承诺内。
+配置 OIDC 后启动/发现失败即失败关闭，绝不回退演示口令。
+
+## 验证命令与证据
+
+新增fixture使用独立 `tunnel-shared-oidc/v1`（17个固定组件），不改原14/15/16组件profile。
+离线entry先批准未来站点UUID；浏览器真正完成control JIT并明确治理后，任务专用CLI才
+为该已认证账号按原Guard权限、在同事务创建这两个固定ID的站点与审计。没有预造外部账号、
+会话或fake浏览器identity，不修改已有owner；入口HTTP仍由原API办理setup/设备准入。
+两个目标各有独立0600配置与secret，分别仅接本站egress；原local profile拒绝这些IdP材料。
+该显式新夹具seed不会出现在生产命令或HTTP中。
+
+原发布分母core11/shared1/OIDC12保留；新增 shared native OIDC 单列完整分母，正常SSO、
+合成required-action/TOTP与并发负例按实际新增case统计，不能把合成OTP渠道说成真人方案。
+
+开发：真实 HTTP gateway 拨号计数、SQLite/新 owned PG/race 的 pending/fence/cancel
+负例；示例模块 race+成熟 OP/KC 测试；受影响 artifact/profile/material/fixture/脱敏 Node
+回归；原 P4 local 和独立 OIDC 保留。新增 shared native OIDC suite 独立分母与 case inventory，
+接入原 full CI 的发布制品和 suite-evidence，不把 mock/code-only 测试计为真实浏览器通过。
+
+最终：`bash scripts/verify.sh`，`STARTER_TEST_POSTGRES_DSN` 指向新一次性 PG；
+snapshot/grants/delivery/restore/OIDC/共享发布套件和完整 CI/starter-gate。具体私有 root、
+端口/预算、clean SHA/build/sourceHash、单次命令与环境恢复预算在执行前另记同任务。
+
+依据：[OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html)、
+[Keycloak redirect URI](https://www.keycloak.org/docs/latest/server_admin/index.html)、
+[go-oidc verifier](https://pkg.go.dev/github.com/coreos/go-oidc/v3/oidc)。
+精确 redirect 匹配不能用含动态 ctx 的通配替代；go-oidc Verify 不代验 nonce，由 RP 显式核验。

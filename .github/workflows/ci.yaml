@@ -1659,6 +1659,10 @@ jobs:
         run: node scripts/test-e2e.mjs --suite tunnel-oidc --artifact "$RUNNER_TEMP/shared-release/manifest.json"
       - name: Independently require complete declared suite receipts
         run: node scripts/ci-suite-evidence.mjs --fixture "$RUNNER_TEMP/tunnel-artifact.json" --source "$(git rev-parse HEAD)" --suite tunnel-oidc --match-build --out "$RUNNER_TEMP/tunnel-oidc-suite-evidence.json"
+      - name: Shared native Keycloak SSO and required actions with separate clients
+        run: node scripts/test-e2e.mjs --suite tunnel-shared-oidc --artifact "$RUNNER_TEMP/shared-release/manifest.json"
+      - name: Independently require complete shared native OIDC receipts
+        run: node scripts/ci-suite-evidence.mjs --fixture "$RUNNER_TEMP/tunnel-artifact.json" --source "$(git rev-parse HEAD)" --suite tunnel-shared-oidc --match-build --out "$RUNNER_TEMP/tunnel-shared-oidc-suite-evidence.json"
       - uses: ./.github/actions/preview-cleanup
         if: always()
       - uses: actions/upload-artifact@v4
@@ -1669,6 +1673,7 @@ jobs:
           path: |
             ${{ runner.temp }}/starter-preview-state/oidc-isolation-*/oidc-realm-result.json
             ${{ runner.temp }}/tunnel-oidc-suite-evidence.json
+            ${{ runner.temp }}/tunnel-shared-oidc-suite-evidence.json
             ${{ runner.temp }}/starter-preview-state/runs/**/public-service-*.log
             ${{ runner.temp }}/starter-preview-state/runs/**/index.json
             ${{ runner.temp }}/starter-preview-state/runs/**/result.json

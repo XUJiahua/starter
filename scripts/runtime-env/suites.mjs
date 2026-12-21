@@ -3,6 +3,7 @@ export const suites = Object.freeze({
  tunnel:{file:'tunnel',layer:'isolated-tunnel-e2e',kind:'artifact'},
  'tunnel-shared':{file:'tunnel-shared',layer:'isolated-tunnel-shared-e2e',kind:'artifact'},
  'tunnel-oidc':{file:'tunnel-oidc',layer:'isolated-tunnel-oidc-e2e',kind:'artifact'},
+ 'tunnel-shared-oidc':{file:'tunnel-shared-oidc',layer:'isolated-tunnel-shared-oidc-e2e',kind:'artifact'},
  app:{file:'starter',layer:'live-e2e',kind:'dev-fixture'},
  'frontend-integration':{file:'application',layer:'frontend-integration',kind:'dev-fixture'},
  presentation:{file:'presentation',layer:'frontend-integration',kind:'dev-fixture'},

@@ -35,6 +35,9 @@ type pageContext struct {
 	browserProof     string
 	cancelling       bool
 	cancelBusy       bool
+	oidcGeneration   uint64
+	oidcPending      *sharedOIDCFlow
+	oidcClaim        *sharedOIDCFlow
 	source           pageSource
 	// All mutable state is protected by the store lock.
 	sessionHash string
@@ -97,6 +100,7 @@ func (s *pageStore) removeLocked(p *pageContext) {
 	delete(s.pages, p.id)
 	p.token = ""
 	p.jar = nil
+	p.oidcPending, p.oidcClaim = nil, nil
 }
 func (s *pageStore) discard(p *pageContext) {
 	s.mu.Lock()

@@ -14,7 +14,7 @@ test('real OIDC tunnel remains an explicit independent suite with its IdP',()=>{
 
 import {tunnelProfile,tunnelFixtureProfile,isTunnelSuite} from './runtime-env/tunnel-profile.mjs'
 import {componentFilePolicy,requiredComponentFiles} from './runtime-env/tunnel-mounts.mjs'
-test('only the two finite profiles resolve and historical OIDC allocation keeps its shape',()=>{
+test('finite profiles resolve and historical OIDC allocation keeps its shape',()=>{
  assert.equal(tunnelProfile('tunnel').fixture,'tunnel-local/v1')
  assert.equal(tunnelFixtureProfile('tunnel/v1').authentication,'oidc')
  assert.equal(tunnelFixtureProfile('tunnel-local/v1').components.length,14)
@@ -23,6 +23,19 @@ test('only the two finite profiles resolve and historical OIDC allocation keeps 
   assert.equal(isTunnelSuite(name),false)
   assert.throws(()=>tunnelProfile(name),/explicit/)
   assert.throws(()=>tunnelFixtureProfile(name),/unknown/)
+ }
+})
+test('shared native OIDC has a separate finite fixture and private per-RP material',()=>{
+ const p=tunnelProfile('tunnel-shared-oidc')
+ assert.equal(p.fixture,'tunnel-shared-oidc/v1');assert.equal(p.authentication,'oidc');assert.equal(p.nativeOIDC,true);assert.equal(p.shared,true)
+ assert.equal(p.components.length,17);assert.equal(tunnelProfile('tunnel-shared').components.length,16)
+ assert.deepEqual(requiredImages('tunnel-shared-oidc'),['postgres','keycloak','browser'].map(fixtureImageReference))
+ for(const key of ['a','b']){
+  assert.equal(componentFilePolicy('issues-'+key,'native-oidc.json','oidc'),'secret:issues-native-'+key)
+  assert.equal(componentFilePolicy('issues-'+key,'native-oidc.json','local'),null)
+  assert.equal(componentFilePolicy('issues-'+key,'idp-ca.crt','local'),null)
+  assert.deepEqual(requiredComponentFiles('issues-'+key,'local'),[])
+  assert.equal(componentFilePolicy('starter-'+key,'native-oidc.json','oidc'),null)
  }
 })
 test('core compartment policy requires its TLS and code while refusing all IdP files',()=>{

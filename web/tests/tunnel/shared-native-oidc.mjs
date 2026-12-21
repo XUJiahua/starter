@@ -1,0 +1,109 @@
+import {expect} from '@playwright/test'
+import {strict as assert} from 'node:assert'
+import {deploySharedSite} from './shared-sites.mjs'
+import {humanRequest} from '../../../scripts/runtime-env/tunnel-local.mjs'
+import {submitFixtureOTP} from '../../../scripts/runtime-env/tunnel-keycloak-actions.mjs'
+
+import {observeSharedNative} from '../../../scripts/runtime-env/tunnel-shared-native-observer.mjs'
+
+async function seedSharedNativeSites(h){
+ const pg=h.d.tunnel.containers.find(ref=>ref.key==='pg-control')
+ const result=JSON.parse(await h.resources.exec(pg,['/release/tunnel-fixture','-identity-stdin'],{environment:{STARTER_DATABASE_DSN:h.c.databases.control.ownerDSN},input:JSON.stringify({mode:'identity',identity:{action:'shared-native-sites',component:'control',entryId:h.c.sharedEntry.id,issuer:h.c.issuer,externalSubject:h.c.people.alice.sub}})}))
+ assert.ok(result.postJIT===true&&result.owner===h.c.subjects.control.alice,'owned sites require real post-JIT subject')
+ for(const route of h.c.sharedEntry.shared.routes)assert.ok(result.sites[route.tenant]===route.siteId,'reserved site differs from approved entry')
+ h.steps.push({step:'real control JIT then explicit owned site seed for fixed offline-approved IDs',passed:true})
+}
+
+async function prepare(h){
+ await h.login()
+ await seedSharedNativeSites(h)
+ const deployed=[]
+ for(const [i,key]of ['a','b'].entries()){
+  const d=await deploySharedSite(h,key,h.c.sharedEntry.shared.routes[i])
+  await h.page.getByRole('combobox',{name:'当前空间',exact:true}).selectOption(d.tenant)
+  const verified=await humanRequest(h.page,'/api/starter/tenants/'+d.tenant+'/tunnel/agents/'+d.agent+'/verify','POST',{agentVersion:d.version,approvalVersion:0})
+  assert.equal(verified.status,200)
+  assert.equal(verified.body.data.state,'admitted')
+  deployed.push(d)
+ }
+ return deployed
+}
+
+async function open(h,d,key){
+ await h.page.getByRole('combobox',{name:'当前空间',exact:true}).selectOption(d.tenant)
+ await h.page.goto(h.c.origins.control+'/#/starter/tunnel/sites/'+d.site+'?tenant='+d.tenant)
+ const card=h.page.locator('.tunnel-card').filter({has:h.page.getByRole('heading',{name:h.c.issues[key].caption,exact:true})})
+ const pending=h.context.waitForEvent('page').then(value=>({value}),()=>({failed:true}))
+ const clicked=await card.getByRole('button',{name:'打开应用',exact:true}).click().then(()=>true,()=>false)
+ const opened=await pending
+ assert.ok(clicked&&!opened.failed,'shared native application launch failed')
+ const page=opened.value;h.owned.push(page)
+ await page.getByRole('button',{name:'使用组织账号登录',exact:true}).waitFor()
+ assert.equal(await page.getByLabel('演示口令').count(),0)
+ assert.ok(new URL(page.url()).origin===h.c.origins.shared,'shared entry origin changed')
+ return page
+}
+
+async function organizationLogin(page){
+ await page.getByRole('button',{name:'使用组织账号登录',exact:true}).click()
+ await page.getByRole('button',{name:'退出应用',exact:true}).waitFor()
+}
+
+async function permissions(a,b){
+ await a.getByRole('textbox',{name:'事项名称',exact:true}).fill('共享原生认证验收')
+ await a.getByRole('button',{name:'新增事项',exact:true}).click()
+ await a.getByText('共享原生认证验收',{exact:true}).waitFor()
+ await b.getByText('只读访问',{exact:true}).waitFor()
+ assert.equal(await b.getByRole('button',{name:'新增事项',exact:true}).count(),0)
+ const denied=await b.evaluate(async()=>{
+  const csrf=document.querySelector('input[name="csrf"]')?.value
+  const r=await fetch('/issues'+location.search,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf,title:'must be rejected'}),redirect:'manual'})
+  return r.status
+ })
+ assert.equal(denied,403)
+}
+
+export async function sharedNativeJourney(h,mode){
+ const observer=observeSharedNative(h.context,h.c)
+ let phase='control-and-sites'
+ try{
+  const deployments=await prepare(h)
+  phase='shared-native-pages'
+  const a=await open(h,deployments[0],'a'),b=await open(h,deployments[1],'b')
+  if(mode==='standard'){
+   phase='a-native-sso';await organizationLogin(a)
+   phase='b-native-sso';await organizationLogin(b)
+   phase='local-permissions';await permissions(a,b)
+   const cookies=await h.context.cookies(h.c.origins.shared)
+   assert.ok(cookies.filter(c=>c.name.startsWith('__Host-starter_page_')).length===2&&cookies.every(c=>!c.name.startsWith('issues_')),'RP jar leaked into browser')
+   phase='a-local-logout';await a.getByRole('button',{name:'退出应用',exact:true}).click()
+   await b.reload();await b.getByRole('button',{name:'退出应用',exact:true}).waitFor()
+   const fresh=await open(h,deployments[0],'a');await organizationLogin(fresh)
+   const cancel=await open(h,deployments[0],'a');await cancel.getByRole('button',{name:'取消登录',exact:true}).click()
+   await cancel.getByRole('heading',{name:'已取消本页登录',exact:true}).waitFor()
+   const result=observer.summary();assert.ok(result.passwordSubmits===1&&result.otpSubmits===0&&result.flows.length===4&&result.flows.every(f=>f.valid&&f.callbackObserved),'normal native SSO did not preserve independent code flows/one password')
+   h.steps.push({step:'control native login once; shared A/B independent code flows, A-write/B-deny, local logout and explicit page cancellation',passed:true,...result})
+  }else if(mode==='required-actions'){
+   phase='private-synthetic-required-actions'
+   await h.context.clearCookies({domain:new URL(h.c.origins.idp).hostname})
+   await a.getByRole('button',{name:'使用组织账号登录',exact:true}).click()
+   await a.locator('#username').fill(h.c.people.unbound.username);await a.locator('#password').fill(h.c.people.unbound.password);await a.locator('#kc-login').click()
+   const actions=new Set(['kc-passwd-update-form','kc-totp-settings-form']);let secret
+   while(actions.size){
+    const form=a.locator('#kc-passwd-update-form, #kc-totp-settings-form');await form.waitFor();const id=await form.getAttribute('id');assert.ok(actions.delete(id),'unexpected required action')
+    if(id==='kc-passwd-update-form'){
+     const password=h.c.people.unbound.password+'-changed'
+     await a.locator('#password-new').fill(password);await a.locator('#password-confirm').fill(password);await a.locator('button[type="submit"], input[type="submit"]').click()
+    }else{secret=await a.locator('#totpSecret').inputValue();await submitFixtureOTP(a,secret)}
+   }
+   await a.getByRole('button',{name:'退出应用',exact:true}).waitFor()
+   phase='b-native-sso-after-required-actions';await organizationLogin(b)
+   await permissions(a,b)
+   const result=observer.summary();assert.ok(result.passwordSubmits===2&&result.otpSubmits===1&&result.flows.every(f=>f.valid&&f.callbackObserved),'native required-action binding/SSO was not observed')
+   h.steps.push({step:'native Keycloak UPDATE_PASSWORD and CONFIGURE_TOTP; B reuses resulting SSO with own code/local readonly role despite external admin role',passed:true,simulatedOTP:true,...result})
+  }else{throw Error('unknown shared native journey')}
+ }catch{
+  h.attribution.push({case:'shared-native-'+mode,phase,status:'failed',...observer.summary()})
+  throw Error('shared native OIDC journey failed at '+phase)
+ }finally{observer.close()}
+}

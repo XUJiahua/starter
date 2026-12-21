@@ -79,7 +79,7 @@ type activeDevice struct {
 }
 
 type Module struct {
-	sharedBuilds    map[string]string
+	sharedProfiles  map[string]SharedProfile
 	pages           pageStore
 	service         *Service
 	broker          *remotedialer.Server
@@ -162,13 +162,13 @@ func NewModule(ctx context.Context, db *gorm.DB, options ModuleOptions) (*Module
 	m := &Module{options: options, devices: NewConnections(), root: root, cancel: cancel, requests: map[uint64]activeRequest{}, deviceRequests: map[uint64]activeDevice{}, deviceGate: make(chan struct{}, 2), perSite: map[string]int{}, streams: make(chan struct{}, 16), pending: make(chan struct{}, pendingRequestLimit), enrollment: make(chan struct{}, 4), verification: make(chan struct{}, 1), downloads: make(chan struct{}, 2), closed: make(chan struct{})}
 	m.service = NewService(db, ServiceOptions{SharedEntryDigests: options.SharedEntryDigests, ConsoleURL: options.ConsoleURL, AllowedHosts: options.ApplicationHosts, OnChange: m.changed})
 	m.service.catalog = catalog
-	m.sharedBuilds = map[string]string{}
-	if err := m.service.checkSharedEntries(ctx, m.sharedBuilds); err != nil {
+	m.sharedProfiles = map[string]SharedProfile{}
+	if err := m.service.checkSharedEntries(ctx, m.sharedProfiles); err != nil {
 		cancel()
 		return nil, err
 	}
-	for _, build := range m.sharedBuilds {
-		if build != options.SharedExampleHash {
+	for _, profile := range m.sharedProfiles {
+		if profile.Build != options.SharedExampleHash {
 			cancel()
 			return nil, ErrConflict
 		}
@@ -598,7 +598,7 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 		m.entry(admission, w, r)
 		return
 	}
-	if _, shared := m.sharedBuilds[r.Host]; shared && publicIssuesScript(w, r) {
+	if _, shared := m.sharedProfiles[r.Host]; shared && publicIssuesScript(w, r) {
 		return
 	}
 	if _, shared := m.options.SharedEntryDigests[r.Host]; shared && r.Method == "GET" && r.URL.RequestURI() == "/" {
@@ -642,15 +642,23 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 		consumeMu.Unlock()
 	}
 	var page *pageContext
+	var nativeCallback *sharedOIDCFlow
 	digest, shared := m.options.SharedEntryDigests[r.Host]
 	if shared {
-		page, token, e = m.pages.resolve(r, token)
+		if strings.HasPrefix(r.URL.Path, sharedOIDCCallbackPrefix) {
+			page, token, nativeCallback, e = m.pages.resolveOIDC(r, token, digest)
+		} else {
+			page, token, e = m.pages.resolve(r, token)
+		}
 		if e != nil {
 			m.gatewayReject(w, e, "gateway_cookie")
 			return
 		}
 	}
 	authenticate := func(check context.Context) (GatewayGrant, error) {
+		if nativeCallback != nil && !m.pages.oidcValid(page, nativeCallback, requestID) {
+			return GatewayGrant{}, ErrGatewayAuthentication
+		}
 		return m.authenticatePage(check, page, token, r.Host, digest)
 	}
 	var grant GatewayGrant
@@ -764,6 +772,28 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if nativeCallback != nil {
+		if e := m.pages.consumeOIDC(page, nativeCallback, requestID); e != nil {
+			m.gatewayReject(w, e, "shared_oidc_consume")
+			return
+		}
+		r = sharedOIDCForward(r, page)
+	}
+	var nativeRequest *sharedOIDCRequest
+	if shared && r.Method == http.MethodPost && r.URL.Path == "/relay" {
+		approval, err := m.service.sharedOIDCApproval(fenceContext, app)
+		if err != nil {
+			m.gatewayReject(w, err, "shared_oidc_configuration")
+			return
+		}
+		if approval != nil {
+			nativeRequest, e = m.pages.beginOIDC(page, *approval)
+			if e != nil {
+				m.gatewayReject(w, e, "shared_oidc_begin")
+				return
+			}
+		}
+	}
 	var observers []func(*http.Response) error
 	if r.Method == http.MethodPost && r.URL.Path == "/api/starter/auth/logout/unified" {
 		observers = append(observers, m.observeUnifiedLogoutResponse(lease.Context(), token, r.Host, app))
@@ -772,7 +802,7 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 	if shared {
 		brokerDial := dial
 		dial = func(ctx context.Context, network, address string) (net.Conn, error) {
-			if lease.Context().Err() != nil || !m.pages.matches(page, grant, digest) {
+			if lease.Context().Err() != nil || !m.pages.matches(page, grant, digest) || nativeCallback != nil && !m.pages.oidcValid(page, nativeCallback, requestID) || nativeRequest != nil && !m.pages.oidcRequestValid(page, nativeRequest) {
 				return nil, ErrGatewayAuthentication
 			}
 			m.pages.dials.Add(1)
@@ -796,7 +826,8 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 	}
 	forward := lease.Context()
 	if page != nil {
-		forward = context.WithValue(forward, sharedProxyKey{}, sharedProxy{&m.pages, page, m.service.db, m.sharedBuilds[r.Host]})
+		profile := m.sharedProfiles[r.Host]
+		forward = context.WithValue(forward, sharedProxyKey{}, sharedProxy{store: &m.pages, page: page, db: m.service.db, build: profile.Build, nativeRequired: profile.OIDCIssuer != "", native: nativeRequest, callback: nativeCallback, callbackRequestID: requestID})
 	}
 	proxy.ServeHTTP(w, r.WithContext(forward))
 }
