@@ -104,6 +104,14 @@ governance初始化、关闭连接后的空白平台SQLite字节（进程内≤1
 独立审阅未发现本批基线隔离或生命周期caller阻断。上述为冻结前开发结果，最终HEAD
 完整verify/新PG/实际发布浏览器及CI仍另行执行并绑定，不能把旧c029的成功job挪作新绿。
 
+968候选CI的fresh-verify在preview-tests失败，公开回执未保留原具体断言；使用该次实际
+下游source.bundle复现，普通022模式四文件全套通过，沿用CI诊断wrapper的077模式时
+既有lifecycle inventory负例在loader提前报artifact file mode mismatch。仅把新增extra.txt
+的实际mode明确设为其原manifest已声明的0644，保留严格loader接受自洽制品、原rollback
+pin拒绝变更与零资源操作断言。修后077的98项全部通过；这是确定性测试准备缺陷，
+不反推旧CI唯一根因、不改变原wrapper私有权限或生产loader。原CI自然终态和失败记录
+保留；旧本地full经官方runner取消并清理后停止，已通过阶段与取消分别记录，不记全绿。
+
 ## 实现 seam
 
 网关只做受信响应→随机 state→原页的往返关联，不验证/签发目标身份；目标示例自己组合

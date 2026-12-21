@@ -269,7 +269,12 @@ test('rollback reload rejects self-consistent changed old artifact or inventory 
   f.fault.rollback=false
   const operationId=f.d.tunnel.refreshJournal.operationId,path=join(f.A.releaseDirectory,'manifest.json'),manifest=JSON.parse(await fs.readFile(path)),inventory=f.d.tunnel.containers.map(r=>r.id)
   const name=kind==='server-bytes'?'starterd':kind==='other-file'?'assets.json':'extra.txt',bytes=kind==='other-file'?'{}\n':'different owned fixture bytes'
-  await fs.writeFile(join(f.A.releaseDirectory,name),bytes,{mode:0o644});if(kind==='inventory')manifest.modes[name]=0o644
+  await fs.writeFile(join(f.A.releaseDirectory,name),bytes,{mode:0o644})
+  if(kind==='inventory'){
+   // The fixture deliberately declares this new file as public artifact bytes;
+   // create it exactly even when the CI diagnostic wrapper uses umask 077.
+   await fs.chmod(join(f.A.releaseDirectory,name),0o644);manifest.modes[name]=0o644
+  }
   manifest.files[name]=hash(bytes);await write(path,manifest)
   // The original loader DOES accept this new self-consistent manifest. The
   // historical rollback pin, rather than relaxed loader validation, must refuse.
