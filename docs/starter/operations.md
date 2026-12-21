@@ -49,6 +49,43 @@ operator 执行离线迁移、基础 runtime grants 和独立 `tunnel-grants.sql
 目标可以是已有 HTTP/HTTPS 服务，不需另装 Starter；核心不要求 Keycloak。
 公网入口用 HTTPS，私网目标可用 HTTP；目标应用自己的登录与业务权限仍独立检查。
 
+## 人工预览架构与旧环境退役（2026-12-21）
+
+按用户本轮决定，后续人工预览统一采用[HTTP 内网应用架构](tunnel-http-demo.md)：
+公网 HTTPS/WSS、加密 Cloudflare Tunnel、同机 HTTP/WS 中控和 Keycloak、内网 HTTP
+目标，以及独立 PostgreSQL Unix socket + SCRAM。不创建持续预览私有 CA，也不把旧
+fixture 证书续签或旧数据迁移列为后续预览的前置。普通生产 TCP 数据库仍须 verify-full；
+一次性严格 TLS fixture 继续验证 CA/SNI/过期边界。
+
+PR #74 已合入 main（merge `ce2a5ee0034eeb8e2b587799b0d438a87dc2e0cc`）；该 merge
+的[自动 full CI](https://github.com/XUJiahua/starter/actions/runs/50716885935)为 30 job success、
+docs 按 full 规则 skipped、starter-gate success。操作时现行普通 Demo 仍绑定候选源
+`385da1f2c2d4e72a983f07274fab3ce86326c5d8` / build
+`71c40732-bd88-4735-b60b-624aaadd4cd3`，其 tree 与该 merge 相同；没有把 main SHA
+改写为已有二进制的构建身份。后续实际运行版本以私有 owner、发布 manifest 和运行校验为准。
+
+旧环境不再作为人工预览或回退目标。本轮使用已验收的 legacy driver `84150817...` 的
+官方 `retire-stop`，逐分配执行一次；它支持旧制品 protocol1 的验证，未给当前 protocol2
+制品验证器增加接受旧协议的例外。
+
+| 旧环境 | 本轮实际处置 | 保留与未完成项 |
+| --- | --- | --- |
+| FAA 7天环境 `da8d9970...` / `74edef92...` | `retired-stopped`，15/15 容器停止；operation `6c73c91b-3a7d-466f-97fd-76e64be99004` | 数据、7 网络、slot、材料、配置、原 lifecycle seal 与审计保留 |
+| 私有 OIDC `f191fc02...` / `ed63db32...` | `retired-stopped`，15/15 容器停止；operation `98b34f31-3576-4b14-a22a-ceb09b150312`；旧 8443 转发器与受管终端停止 | 同样保留数据/网络/slot/材料/证据；不是新公网 Demo 的 connector |
+| HTTP18290 replacement `e0b4fee5...` / `342e8819...` | 独立旧 HTTP adapter 与终端停止，18290 无监听；容器退役被 `registration-provenance-unknown` 拒绝 | 14 个旧容器仍运行，缺原注册证明，未写退役成功；数据保留 |
+| 更早 HTTP 分配 `d365337a...` / `f2014992...` | 原入口已退役；本轮官方容器退役同样因缺原注册证明拒绝 | 14 个旧容器仍运行，数据/材料/历史失败保留；不冒充已清理 |
+
+新架构 Demo 的 9 个容器、专用 connector、DNS/ingress 配置与共享服务不在旧环境停止范围。
+特别是 FAA 的旧 owner 可能引用已转交新 Demo 的 connector；只凭旧目录或 fallback 名称
+不能停它。操作必须核 PID/start/完整 argv/config SHA 和实际归属。旧 host adapter/forwarder
+在原进程、脚本、配置与监听归属核对后仅发送一次 SIGTERM；未强制结束容器或删除数据。
+
+上述两个成功退役的 allocation 都只证明 exact runtime 已停止并保留材料，
+`realmProof=not-observed`、`postStopLogicalRestoreVerified=false`。不声明逻辑恢复通过，
+也不把 28 个仍运行的旧 HTTP 容器或保留网络记为 cleanup0。缺失历史 provenance 的接口
+继续 fail closed，不用当前 credential/labels 补造历史证明，不手工绕过 guard。
+后文固定 168h 的预览/证书记载属于历史验收快照，不代表当前人工预览仍依赖这些环境。
+
 ## 验证时机
 
 默认执行节奏见根 `AGENTS.md` 的 Default execution workflow：开发期间运行受影响检查与已知失败复现，
@@ -161,7 +198,7 @@ front/backchannel 同步撤销，其他 RP 剩余有效期取决于逐请求 int
 tunnel-grants/schema/verify-delivery/restore/offline-reset 消费者也须同批升级（不改变历史
 0001–0022）；恢复/重置后旧 pending/consumed logout state 与旧 gateway pending 均不得复活。
 
-当前实际保留的两个 owned 人工预览（2026-12-19 运维交付快照，均按固定 168h 创建、不自动续期：
+以下两个 owned 人工预览是 2026-12-19 运维交付历史快照（已退出服务/回退选择；本轮实际停机与未完成项见上节；当时均按固定 168h 创建、不自动续期：
 HTTP 本地预览 18290 的保守最早到期为 `2026-12-24T21:45:30Z`；公网 OIDC 预览的保守最早到期为
 `2026-12-24T21:47:35Z`，逐组 CA/leaf 同窗口且链/SAN 已核验）分别绑定 PR #70 已合并的候选源
 `faa6b45f523b0077b9c348e505e2531ba8b0369e`（其与 main merge commit `feebbe14...` 的 tree 相同，
@@ -179,7 +216,7 @@ old af37 的 owner worktree 与 allocation source 的 browser helper pin 不一�
 过期 fixture IdP operator TLS 校验失败并留下 failed normal stop seal。这些记录没有被删除或重写，
 新的 `retire-stop` 也不是 normal-stop/TLS/realm 修复，不声称 logical restore。
 
-**当前处置（只读/退役证据，不改变上述历史）**：
+**较早一轮的处置快照（历史保留，不覆盖本页 2026-12-21 记录）**：
 - old af37：instance `6228ae1b-e611-4678-bc70-ba1345a67958` / allocation
   `6a3f0e6c-0db5-428b-a467-a886b08c9f34`，已由 clean driver `d3dc2489...` 的官方 `retire-stop`
   一次完成 retired-stopped（operation `d341942c-ab9b-4642-bc27-4fd40a7d4d4a`）；15 个精确容器全部停止

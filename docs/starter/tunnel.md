@@ -533,10 +533,15 @@ RSS与最终PG/fullgate验收，native升级/slot journal仍后续独立范围�
 | Schema / 升级 | 新库离线 install；已有当前库只按当前 catalog/官方离线计划追加 0017–0023 迁移、校验 ledger/checksum（含已合 AC60 的 `0022_oidc_logout_states.sql`、`0023_tunnel_logout_pending.sql`；历史迁移与旧 checksum 不改）；须按同源清单分别重授 `runtime-grants.sql`（含 `starter_oidc_logout_states` 等新表最小权限）与 `tunnel-grants.sql`（含 `starter_tunnel_logout_pending` 等新表最小权限），不漏迁移/漏 grant、不授多余权限 | 不接管旧身份 schema（0012 之外的旧库）、无自动 down/删表、无启动 AutoMigrate/seed |
 | 本地核心身份 | 主线本地账号/opaque 会话、实时授权与租约；核心不启动 Keycloak、无需 issuer/IdP secret | 远端 IdP 撤权时效不能等同本地 10 秒；OIDC 提供方必须按其 introspection/refresh 能力核对 |
 | 标准 HTTPS OIDC | 独立 client code flow、精确 issuer/sub、锁定/改密/TOTP 合成、逐请求 introspection（有端点时）、受控 refresh/CAS、client 换密/签名键轮换、本地退出与远端 disable 分别核对；已通过 PR #72 合入 main（merge `cc27488e...`, tree `19fc2c56...` 与已审 `a806` 完全一致）显式 RP-Initiated 统一退出（服务端单次 state、固定回跳、无 ID token hint、IdP 原生确认、事务精确清会话+审计）。当前 TOTP 以模拟合成验收，真实渠道未来生产边界另定 | 同入口一次认证 SSO（AC61）、front/backchannel 同步退出、需要 `id_token_hint` 的 provider、任意主题/任意 required action 均未支持或未证明；不扩大 P4/restricted P6/AC61/backchannel/≤10s；其他 Keycloak patch 未验证，当前固定 26.8.3/keycloak.v2 |
-| 受管预览（本地/owned 公网） | 同 manager/Environment/Dataset/Process、固定 Source/Build/instance/allocation 核验、URL/processes-ready/完整 ready/smoke 分立、失败保留旧服务、精确 cleanup；当前 owned 公网预览已按真实公网 DNS/TLS、source identity、四端状态、管理面 403 及三 RP/KC 旅程验收；证书 168h 固定、不自动续期，到期时刻由 owner/descriptor/seal 的保守最早值给出 | 公网一层域名/DNS/证书仍须 operator 显式提供和验证，不自动更新 DNS/信任；localhost/Host 直连不能冒充公网；不得接管现有 human allocation；旧入口退役不等于旧 allocation 数据删除；官方 stop guard 拒绝不得手工绕过 |
+| 人工预览 / 一次性受管验收 | 后续人工预览使用[公网 TLS + HTTP 内网应用](tunnel-http-demo.md)，无持续私有 CA 依赖；[旧环境退役与未完成清理](operations.md#人工预览架构与旧环境退役2026-12-21)分列。一次性严格 TLS fixture 仍按 manager/Source/Build/instance/allocation、URL/process/static/smoke 和固定证书窗口验收 | 公网一层域名/DNS/证书仍须 operator 显式提供和验证，不自动更新 DNS/信任；localhost/Host 直连不能冒充公网；不得接管现有 human allocation；旧入口退役不等于旧 allocation 数据删除；官方 stop guard 拒绝不得手工绕过 |
 | 共享业务入口 / 受限内网 HTTP | 未交付。共享入口 P4 已被排除；受限浏览器到 KC 的前通道受平台安全限制未实现 | 不提供同源 A/B page context/jar/relay、统一 SSO 或凭据中转；不把后通道/introspection 证据当作真实浏览器登录 |
 
-### 合并后交付台账（PR #70 实际合并与 owned 人工预览）
+### PR #70 合并与旧预览验收台账（历史快照）
+
+本节记录旧版验收事实；后续预览已统一为[新架构](tunnel-http-demo.md)，
+旧环境不再用于服务或回退，实际停机与仍被 guard 阻断的清理见
+[2026-12-21 操作记录](operations.md#人工预览架构与旧环境退役2026-12-21)。
+历史证书到期不是当前新架构的运行依赖。
 
 **基线与源身份**：PR #70 已合并到 main，merge commit 为 `feebbe14c96404ed66fa755617995ad24428be50`，
 其 tree 与候选 head `faa6b45f523b0077b9c348e505e2531ba8b0369e` 的 tree 相同
@@ -545,7 +550,7 @@ RSS与最终PG/fullgate验收，native升级/slot journal仍后续独立范围�
 Build `f55ea997-2caf-4af9-95a3-16c3f2415e5e`；main merge commit 不是已构建 artifact 的 source，
 未为新 merge commit 重跑 CI/构建。旧 b885/af37/e4 证据与其 OPEN 表只作历史，不再代表当前交付状态。
 `plans/012-INTEGRATION-DELIVERY.md` 的旧 b885 OPEN 表是本轮之前的集成草稿，不应被引用为 P4/P6
-完成证据；当前事实以本表、`plans/012-ACCEPTANCE.md` 及对应 PR/门禁记录为准。
+完成证据；编号验收范围以 `plans/012-ACCEPTANCE.md` 及对应 PR/门禁记录为准；当前运行与退役状态以上述操作记录为准。
 
 **本次集成准备时的仓库/运行版本快照**：PR #72（AC60）已合入 main，当时 main merge commit 为
 `cc27488e1de5693083071dba084b0bf127ca3e51`，其 tree `19fc2c56ec4d5b3061e0366ab6b5b042a2def071`
@@ -558,7 +563,7 @@ AC61/backchannel/≤10s。PR #71 文档 head `23e57e6a...`（docs CI `5056618239
 normal stop/TLS/realm，不承诺 logical restore；实际后续合并状态、发布源与预览身份以对应 PR、发布
 manifest 及运行 Source 身份为准，不得把本快照写成 main 已发布或已更新预览。
 
-**实际保留预览（均固定 168h、非自动续期）**：
+**当时的预览验收记录（历史；均固定 168h、非自动续期）**：
 - HTTP 本地 18290 replacement：新 owned allocation（instance `e0b4fee5-239b-48dd-8424-59eda1dd0514`，
   allocation `342e8819-45e8-4376-87a1-cc73c63f9a2f`），source/Build 同上，6 组 CA/leaf 全部 168h、
   链/SAN/descriptor/config/seal/routes 一致，保守最早到期 **`2026-12-24T21:45:30Z`**；真实 13-step
@@ -574,7 +579,7 @@ manifest 及运行 Source 身份为准，不得把本快照写成 main 已发布
   smoke 冒充公网。旧 af37 connector/旧入口退役，旧 15 容器/DNS 4 记录/tunnel/数据保留。切换时旧目标
   freshTLS 尚余 8615s 但采用 root 审阅的 retained-new-target-restartable 恢复策略，不将旧目标称持久
   fallback；同新目标精确重启 guard/停止步骤与私有合成账号/OTP 仅在任务私有 owner/helper（0600），不进库。
-本次文档更新仅只读核对两个当前 owned 预览的 owner descriptor/config/lifecycle seal：二者仍为 `state=ready`，
+当时文档更新仅只读核对两个 owned 预览的 owner descriptor/config/lifecycle seal：当时二者仍为 `state=ready`，
 绑定候选 `faa`/Build `f55ea997...`，保守 `certificateNotAfter` 仍分别为 `2026-12-24T21:45:30Z` 与
 `2026-12-24T21:47:35Z`；7 天是固定有效期而非自动续期，未更改时间/CA/数据/route/connector/host 进程，
 也未为文档更新执行浏览器或网络 smoke。
