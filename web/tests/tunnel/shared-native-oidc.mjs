@@ -4,6 +4,7 @@ import {deploySharedSite} from './shared-sites.mjs'
 import {humanRequest} from '../../../scripts/runtime-env/tunnel-local.mjs'
 import {submitFixtureOTP,realmOperator} from '../../../scripts/runtime-env/tunnel-keycloak-actions.mjs'
 
+import {callbackBarrier} from '../../../scripts/runtime-env/tunnel-shared-callback-barrier.mjs'
 import {observeSharedNative} from '../../../scripts/runtime-env/tunnel-shared-native-observer.mjs'
 
 async function seedSharedNativeSites(h){
@@ -68,42 +69,13 @@ async function permissions(a,b){
  }
 }
 
-// Test-only callback barriers exercise ordering without changing any RP/IdP
-// policy or production deadline. The ordinary SSO case never installs routes.
-async function callbackBarrier(h){
- const held=new Set(),waiters=new Map(),pattern=h.c.origins.shared+'/_starter/oidc/callback/**'
- const handler=route=>{
-  const request=route.request(),site=new URL(request.url()).pathname.split('/').at(-1),waiter=waiters.get(site)
-  if(request.isNavigationRequest()&&waiter){waiters.delete(site);clearTimeout(waiter.timer);held.add(route);waiter.resolve(route);return}
-  return route.continue()
- }
- await h.context.route(pattern,handler)
- return {
-  next(site){
-   const promise=new Promise((resolve,reject)=>{
-    assert.ok(!waiters.has(site),'duplicate callback barrier')
-    const timer=setTimeout(()=>{waiters.delete(site);reject(Error('native callback barrier not reached'))},10000)
-    waiters.set(site,{resolve,reject,timer})
-   })
-   promise.catch(()=>{}) // Preserve rejection for the awaited caller during cleanup.
-   return promise
-  },
-  async release(route){held.delete(route);await route.continue()},
-  async abort(route){held.delete(route);await route.abort('aborted')},
-  async close(){
-   for(const waiter of waiters.values()){clearTimeout(waiter.timer);waiter.reject(Error('native callback barrier closed'))}
-   for(const route of held)await route.abort('aborted').catch(()=>{})
-   await h.context.unroute(pattern,handler)
-  }
- }
-}
 async function interleaved(h,deployments,a,b){
- const barrier=await callbackBarrier(h)
+ const barrier=await callbackBarrier(h.context,h.c.origins.shared)
  const start=page=>page.getByRole('button',{name:'使用组织账号登录',exact:true}).click().then(()=>true,()=>false)
  const rejected=async(page,url)=>page.evaluate(async target=>(await fetch(target,{redirect:'manual'})).status,url)
  try{
-  const first=barrier.next(deployments[0].site),aClick=start(a),aRoute=await first
-  const second=barrier.next(deployments[1].site),bClick=start(b),bRoute=await second
+  const first=barrier.next(deployments[0].site),aClick=start(a),aRoute=await barrier.wait(first)
+  const second=barrier.next(deployments[1].site),bClick=start(b),bRoute=await barrier.wait(second)
   // B completes first while A's distinct real code remains held.
   await barrier.release(bRoute);assert.ok(await bClick)
   await b.getByRole('button',{name:'退出应用',exact:true}).waitFor()
@@ -116,7 +88,7 @@ async function interleaved(h,deployments,a,b){
   await permissions(a,b)
   // A third real flow is cancelled before its held callback can be forwarded.
   const cancelled=await open(h,deployments[0],'a')
-  const late=barrier.next(deployments[0].site),cancelClick=start(cancelled),lateRoute=await late
+  const late=barrier.next(deployments[0].site),cancelClick=start(cancelled),lateRoute=await barrier.wait(late)
   const lateURL=lateRoute.request().url()
   await cancelled.getByRole('button',{name:'取消登录',exact:true}).click()
   await cancelled.getByRole('heading',{name:'已取消登录',exact:true}).waitFor()
@@ -192,16 +164,18 @@ export async function sharedNativeJourney(h,mode){
    // One browser owns one Realm SSO identity. Required actions are account-
    // scoped: B completes them once, and native Keycloak may automatically
    // finish A. Hold only A's business callback to prove reverse RP completion.
-   const barrier=await callbackBarrier(h)
+   const barrier=await callbackBarrier(h.context,h.c.origins.shared)
    try{
     await beginRequired(a,h.c.people.unbound)
     await beginRequired(b,h.c.people.unbound)
     const pendingA=barrier.next(deployments[0].site)
     h.steps.push({step:'A/B native required actions overlap before B completion',passed:true})
     phase='required-actions-b-before-a';await completeRequired(b,h.c.people.unbound)
-    const aRoute=await pendingA
-    assert.equal(await a.getByRole('button',{name:'退出应用',exact:true}).count(),0)
-    phase='required-actions-a-native-completion';await barrier.release(aRoute)
+    h.steps.push({step:'B RP accepted before releasing A callback',passed:true})
+    phase='required-actions-a-native-completion';await a.bringToFront()
+    const aRoute=await barrier.wait(pendingA)
+    assert.equal(await a.getByRole('button',{name:'退出应用',exact:true}).count(),0,'A RP must remain pending until its held callback is released')
+    phase='required-actions-release-a';await barrier.release(aRoute)
     await a.getByRole('button',{name:'退出应用',exact:true}).waitFor()
    }finally{await barrier.close()}
    const subjects=await expectedNativeSubjects(h,h.c.people.unbound.sub,true)
@@ -212,7 +186,7 @@ export async function sharedNativeJourney(h,mode){
    h.steps.push({step:'overlapping native required actions; B completes account MFA once, A finishes by native SSO; reverse independent RP completion and expected subjects; fresh B reuses Realm SSO with local readonly role',passed:true,simulatedOTP:true,...subjects,...result})
   }else{throw Error('unknown shared native journey')}
  }catch(error){
-  h.attribution.push({case:'shared-native-'+mode,phase,status:'failed',error:finiteBrowserError(error),...observer.summary()})
+  h.attribution.push({case:'shared-native-'+mode,phase,status:'failed',error:finiteBrowserError(error),failureBoundary:error?.message==='native callback barrier not reached'?'callback-barrier':error?.code==='ERR_ASSERTION'?'assertion':'other',...observer.summary()})
   throw Error('shared native OIDC journey failed at '+phase)
  }finally{observer.close()}
 }

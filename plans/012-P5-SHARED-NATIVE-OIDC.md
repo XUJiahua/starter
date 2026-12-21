@@ -101,6 +101,8 @@ Keycloak按原生Realm SSO规则自动继续A；仅在测试中保持A业务call
 OTP状态，有限布尔发布；该只读核对复用私有fixture operator管理接缝，不是用户登录入口，
 不把管理令牌计为或代替原生用户flow；完成后新B以独立code验证SSO。不要求一个浏览器维持两套IdP
 身份或重复执行已完成的账号级MFA。早期两人员/双OTP测试假设及失败证据保留，不作通过。
+测试callback barrier的登记与有界等待分开：B动作前登记，B成功并切回A后才开始原10秒
+等待；等待超时仍保持迟到callback直到清理，不静默放行。生产flow原60秒截止不变。
 不能把合成OTP渠道说成真人方案。
 
 开发：真实 HTTP gateway 拨号计数、SQLite/新 owned PG/race 的 pending/fence/cancel
