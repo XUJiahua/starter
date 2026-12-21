@@ -1578,7 +1578,7 @@ jobs:
       - name: Verify source provenance and finite mount negatives
         run: |
           python3 scripts/verify-tunnel-provenance.py
-          node --test scripts/tunnel-mounts.test.mjs scripts/tunnel-subnets.test.mjs scripts/browser-apt.test.mjs scripts/tunnel-source.test.mjs scripts/tunnel-identity.test.mjs scripts/tunnel-attribution.test.mjs scripts/tunnel-profiles.test.mjs scripts/tunnel-health-proof.test.mjs scripts/tunnel-shared-native-observer.test.mjs scripts/tunnel-shared-callback-barrier.test.mjs
+          node --test scripts/tunnel-mounts.test.mjs scripts/tunnel-subnets.test.mjs scripts/browser-apt.test.mjs scripts/tunnel-source.test.mjs scripts/tunnel-identity.test.mjs scripts/tunnel-attribution.test.mjs scripts/tunnel-profiles.test.mjs scripts/tunnel-health-proof.test.mjs scripts/tunnel-shared-native-observer.test.mjs scripts/tunnel-shared-callback-barrier.test.mjs scripts/tunnel-images.test.mjs scripts/tunnel-auth-contract.test.mjs
           node scripts/verify-browser-apt-install.mjs
       - name: Preserve nested remotedialer race and vet checks
         working-directory: server/third_party/remotedialer

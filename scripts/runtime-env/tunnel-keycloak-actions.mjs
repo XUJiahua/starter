@@ -74,7 +74,7 @@ export async function clientOutage(h,a,b){
  h.steps.push({step:'disabled A denies introspection and login, B still reads, A logged out before restoration',passed:true})
 }
 
-export async function keycloakActions(h){
+export async function nativeCallbackCompatibility(h){
  const {people,origins}=h.c,page=h.page
  const login=()=>enterTunnelLogin(h.context,page,origins.control+'/#/login')
  async function credentials(person,password){
@@ -82,25 +82,12 @@ export async function keycloakActions(h){
   await page.locator('#password').fill(password)
   await page.locator('#kc-login').click()
  }
- await h.checkpoint('standard-password-lockout')
- await login()
- const locked=people.nomember
- for(let i=0;i<2;i++){
-  await credentials(locked,'invalid-fixture-input')
-  await page.locator('#kc-form-login [aria-invalid="true"]').first().waitFor()
- }
- const request=await realmOperator(h)
- const lock=await request('/attack-detection/brute-force/users/'+locked.sub)
- assert.ok(lock.status===200&&lock.body.disabled===true)
- await credentials(locked,locked.password)
- await page.locator('#kc-form-login [aria-invalid="true"]').first().waitFor()
- h.steps.push({step:'incorrect password and temporary lockout including correct password while locked',passed:true})
-
- await h.checkpoint('standard-required-actions')
+ // Keycloak owns its credential policies. Complete this fixture's native page
+ // once, then assert only our callback, identity and local authorization.
+ await h.checkpoint('standard-native-callback-compatibility')
  await login()
  const person=people.unbound,password=randomBytes(32).toString('hex')
  await credentials(person,person.password)
- let seed,enrolledStep
  const pending=new Set(['kc-passwd-update-form','kc-totp-settings-form'])
  while(pending.size){
   const action=page.locator('#kc-passwd-update-form, #kc-totp-settings-form')
@@ -114,8 +101,8 @@ export async function keycloakActions(h){
    await page.locator('#kc-submit').click()
   }else{
    await h.checkpoint('standard-configure-totp')
-   seed=await page.locator('#totpSecret').inputValue()
-   enrolledStep=await submitFixtureOTP(page,seed)
+   const seed=await page.locator('#totpSecret').inputValue()
+   await submitFixtureOTP(page,seed)
   }
  }
  await h.checkpoint('standard-required-actions-callback')
@@ -124,14 +111,5 @@ export async function keycloakActions(h){
  assert.equal(first.status,200)
  assert.deepEqual((await humanRequest(page,'/api/starter/capabilities')).body.data.spaces,[])
  assert.equal((await humanRequest(page,'/api/starter/tenants/alpha/tunnel/sites')).status,403)
- await h.checkpoint('standard-otp-challenge')
- await login()
- await credentials(person,password)
- await page.locator('#otp').fill('invalid')
- await page.locator('#kc-login').click()
- await page.locator('#otp[aria-invalid="true"]').waitFor()
- await submitFixtureOTP(page,seed,enrolledStep)
- await waitForTunnelControlCallback(page,origins.control)
- assert.equal((await humanRequest(page,'/api/starter/me')).body.data.account.id,first.body.data.account.id)
- h.steps.push({step:'UPDATE_PASSWORD, CONFIGURE_TOTP, invalid and valid OTP, external realm role grants no membership',passed:true})
+ h.steps.push({step:'native authentication compatibility: callback accepted; bare local account and no implicit membership from external realm role',passed:true,simulatedOTP:true})
 }

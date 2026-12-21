@@ -144,7 +144,7 @@ async function signingKey(h,pages){
  h.steps.push({step:'RS256 overlap, premature retirement denies A, original B and control live, A recovered',passed:true})
 }
 
-async function remoteRevocation(h,pages,mode){
+export async function remoteRevocation(h,pages,mode){
  await h.checkpoint('remote-'+mode)
  const request=await realmOperator(h),person=h.c.people.alice,path='/users/'+person.sub
  const user=await request(path)
@@ -171,9 +171,8 @@ async function remoteRevocation(h,pages,mode){
   const remaining=await sessions()
   h.steps.push({step:'Keycloak user '+mode+' denied control on next request',observedMs,remainingSessions:remaining.length,passed:true})
   if(mode==='disable'){
-   // A disabled user can still have a listed SSO session on this patch.
-   // Explicitly terminate it before re-enabling the account.
-   assert.ok(remaining.length===1&&remaining[0].id===before[0].id)
+   // Session retention is the IdP's implementation detail, not our contract.
+   // Explicitly terminate any surviving SSO before re-enabling the account.
    assert.equal((await request(path+'/logout',{method:'POST'})).status,204)
    assert.equal((await sessions()).length,0)
   }else assert.equal(remaining.length,0)

@@ -9,6 +9,7 @@ import { join,resolve } from 'node:path'
 import { selectSuites,suites,moduleSuite,suiteDirectory } from './runtime-env/suites.mjs'
 import { Environment,describe } from './runtime-env/environment.mjs'
 import {isTunnelSuite,tunnelProfile} from './runtime-env/tunnel-profile.mjs'
+import {verifyFixtureImage} from './runtime-env/tunnel-images.mjs'
 import {gatewayProxyEvidence} from './runtime-env/tunnel-proxy-evidence.mjs'
 import { home,uuid,run,write,json,hash,fail,installCancellation,withCleanup } from './runtime-env/core.mjs'
 import { build as buildArtifact } from './runtime-env/build.mjs'
@@ -75,6 +76,10 @@ async function main(){
  }
  try{
   if(artifact&&(await fingerprint(worktree)).sourceHash!==artifact.source.sourceHash)fail('artifact source does not match exact case checkout')
+  const imageKeys=new Set(selected.filter(isTunnelSuite).flatMap(suite=>tunnelProfile(suite).images))
+  if(imageKeys.size)await timed('fixture-image-preparation','preparation',async()=>{
+   for(const name of imageKeys)await verifyFixtureImage(worktree,name)
+  })
   if(selected.some(s=>definitions[s].kind==='artifact')&&!artifact){const dir=join(root,'artifacts');await fs.mkdir(dir,{mode:0o700});artifact=await buildArtifact(manager.root,worktree,dir,{clean:true})}
   if(selected.some(s=>definitions[s].kind==='artifact'))browserSourceRef=await prepareBrowserSource(manager,worktree,artifact.source,runId)
   for(const suite of selected){

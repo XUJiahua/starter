@@ -1,5 +1,5 @@
 // One browser context, three public HTTPS origins. Keep protocol values out of reports.
-import {clientOutage,keycloakActions} from './tunnel-keycloak-actions.mjs'
+import {clientOutage,nativeCallbackCompatibility} from './tunnel-keycloak-actions.mjs'
 import assert from 'node:assert/strict'
 import {acceptJITPersona} from './tunnel-personas.mjs'
 import {waitForTunnelControlCallback} from './tunnel-login.mjs'
@@ -87,5 +87,5 @@ export async function standardOIDC(h){
  await clientOutage(h,pages.a,pages.b)
  await signIn(h,'a',pages.a)
  assert.equal((await humanRequest(pages.a,projects)).status,200)
- await keycloakActions(h)
+ await nativeCallbackCompatibility(h)
 }

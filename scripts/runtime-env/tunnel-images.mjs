@@ -28,7 +28,11 @@ export function fixtureImageReference(name){
  const d=definitions[name];if(!d)fail('unknown tunnel fixture image')
  return d.repository+'@sha256:'+(d.executeChild?d.child:d.index)
 }
-export async function verifyFixtureImage(source,name){
+// A verifier belongs to this runner process, never to a persistent host cache.
+// Each use still reads the frozen source and inspects the actual local image.
+export function createFixtureImageVerifier(execute=run){
+ const prepared=new Map(),localIdentities=new Map()
+ return async function verifyFixtureImage(source,name){
  const d=definitions[name];if(!d)fail('unknown tunnel fixture image')
  const directory=join(source,'contracts/advanced',d.directory),raw={}
  for(const [file,digest] of [['index',d.index],['amd64-manifest',d.child],['config',d.config]]){
@@ -38,25 +42,39 @@ export async function verifyFixtureImage(source,name){
  const index=JSON.parse(raw.index),manifest=JSON.parse(raw['amd64-manifest']),config=JSON.parse(raw.config)
  const children=index.manifests.filter(item=>item.platform?.os==='linux'&&item.platform?.architecture==='amd64'&&!item.platform?.variant)
  if(children.length!==1||children[0].digest!=='sha256:'+d.child||children[0].size!==raw['amd64-manifest'].length||manifest.config.digest!=='sha256:'+d.config||manifest.config.size!==raw.config.length||config.os!=='linux'||config.architecture!=='amd64')fail('public image platform/config chain mismatch')
- // Each allocation verifies the remote immutable manifests. Config is the exact
- // committed raw blob addressed by that verified child, not inspect's projection.
- for(const [digest,file] of [[d.index,'index'],[d.child,'amd64-manifest']]){
-  const remote=await run('docker',['buildx','imagetools','inspect',d.repository+'@sha256:'+digest,'--raw'])
-  if(remote.length>1024**2||hash(remote)!==digest||!remote.equals(raw[file]))fail('remote immutable image manifest mismatch')
+ // Merge concurrent preparation of the same fixed pin. A failed preparation
+ // supplies no proof; a later explicit invocation must verify it again.
+ let proof=prepared.get(name)
+ if(!proof){
+  proof=(async()=>{
+   for(const [digest,file] of [[d.index,'index'],[d.child,'amd64-manifest']]){
+    const remote=await execute('docker',['buildx','imagetools','inspect',d.repository+'@sha256:'+digest,'--raw'])
+    if(remote.length>1024**2||hash(remote)!==digest||!remote.equals(raw[file]))fail('remote immutable image manifest mismatch')
+   }
+   return new Date().toISOString()
+  })()
+  prepared.set(name,proof)
+  void proof.catch(()=>{if(prepared.get(name)===proof)prepared.delete(name)})
  }
+ const remoteVerifiedAt=await proof
  const reference=d.repository+'@sha256:'+(d.executeChild?d.child:d.index)
  let local
- try{local=JSON.parse(await run('docker',['image','inspect',reference]))[0]}catch(e){
+ try{local=JSON.parse(await execute('docker',['image','inspect',reference]))[0]}catch(e){
   if(!fixtureImageMissing(e,reference))throw e
-  await run('docker',['pull','--platform','linux/amd64',reference])
-  local=JSON.parse(await run('docker',['image','inspect',reference]))[0]
+  await execute('docker',['pull','--platform','linux/amd64',reference])
+  local=JSON.parse(await execute('docker',['image','inspect',reference]))[0]
  }
  const rootfsMatched=isDeepStrictEqual(local.RootFS?.Layers,config.rootfs.diff_ids)
  const fields=['Env','Entrypoint','Cmd','WorkingDir','User','ExposedPorts','Labels','StopSignal']
  const configMatched=fields.every(key=>isDeepStrictEqual(local.Config[key]??null,config.config[key]??null))
  // Docker's familiar-name form for this single official library repository.
  const aliases=['postgres','postgres16'].includes(name)?[reference,reference.replace('docker.io/library/','')]:[reference]
- if(!local.RepoDigests?.some(value=>aliases.includes(value))||!rootfsMatched||!configMatched||local.Os!=='linux'||local.Architecture!=='amd64')fail('exact public image local identity mismatch')
- return {reference,imageId:local.Id,indexSHA256:d.index,childSHA256:d.child,configSHA256:d.config,rootfsMatched,configFieldsMatched:fields,verifiedAt:new Date().toISOString(),source:'remote immutable public registry manifests plus raw content-addressed config'}
+ // Docker image stores can report an index or config identity. Keep the exact
+ // identity first verified in this runner, in addition to the manifest chain.
+ if(!/^sha256:[a-f0-9]{64}$/.test(local.Id||'')||localIdentities.has(name)&&localIdentities.get(name)!==local.Id||!local.RepoDigests?.some(value=>aliases.includes(value))||!rootfsMatched||!configMatched||local.Os!=='linux'||local.Architecture!=='amd64')fail('exact public image local identity mismatch')
+ localIdentities.set(name,local.Id)
+ return {reference,imageId:local.Id,indexSHA256:d.index,childSHA256:d.child,configSHA256:d.config,rootfsMatched,configFieldsMatched:fields,remoteVerifiedAt,verifiedAt:new Date().toISOString(),source:'process-prepared remote immutable manifests plus fresh local image identity and raw content-addressed config'}
+ }
 }
+export const verifyFixtureImage=createFixtureImageVerifier()
 export const verifyTunnelImage=verifyFixtureImage

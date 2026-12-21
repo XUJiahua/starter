@@ -72,7 +72,7 @@
 | AC42 | 两tab同ID/不同标记交错查/新增/状态改/刷新/前后退、复制tab/收藏深链正确；固定标题/租户；无ctx只根入口选择，其余拒绝 | 真实受保护CRUD与持久结果、history不重放写入，不靠最后tenantCookie |
 | AC43 | 源cookie仅证明身份；A/B同名Cookie/CSRF隔离私有jar，目标只收自己的凭据；跨client/source/另一个网站不泄漏 | 目标收到的白名单标记/计数和浏览器cookie名/有限摘要；不导出原Cookie/token |
 | AC44 | 缺/未知/替换context、错来源会话/同人另一会话/用户/入口/部署/版本/过期撤销在业务拨号前拒绝 | 精确forward/dial counter与时间；auth后端校验调用不误报为“无任何网络” |
-| AC45 | 并发A/B登录与TOTP/requiredaction反序完成，state/nonce/PKCE/client/callback/context逐项绑定；重复/迟到/重放拒绝；用户明确取消并获确认后立即拒绝新请求/迟到回调，直接关闭tab按原短期过期处理（不保证关闭通知） | 真KC专项；local core用其独立fixture流程，不把mock当KC |
+| AC45 | 并发A/B原生登录回调反序完成，state/nonce/PKCE/client/callback/context逐项绑定；重复/迟到/重放拒绝；用户明确取消并获确认后立即拒绝新请求/迟到回调，直接关闭tab按原短期过期处理（不保证关闭通知） | 真KC专项；local core用其独立fixture流程，不把mock当KC；MFA仅作回调兼容冒烟，不重验IdP多标签策略 |
 | AC46 | A刷新/refresh锁/失败/应用退出/撤权仅影响A；B仍读写；来源退出/账号停用影响其全部context，不误伤另一个来源session | API/原生旧form/长流≤10秒、B真实写入；恢复显式重建不重放 |
 | AC47 | API、原生表单、redirect、relay、OAuth callback、页面导航、公开固定静态/私有文件分别有helper/绑定契约 | 应用实际调用点清单+静态版本例外；无任意HTML/JS重写；未支持路径明确拒绝 |
 | AC48 | 原生WS/SSE、流式上传/下载在A/B交错真实传输，字节/文件摘要对应部署；撤权/退出结束旧流，B继续；不能缓冲/预读body找ctx | 新Go示例有限真实流/上传/下载端点，经实际Agent/WSS；源实现不存在的路径不能假称N/A躲避本次要求 |
@@ -88,13 +88,13 @@
 | AC53 | 登录唯一按钮，trusted配置选择公网标准或内网HTTP代理；伪Host/Forwarded/query不选issuer/profile，不按公网失败fallback | 真浏览器两profile、受信配置匹配与错误入口拒绝 |
 | AC54 | restricted：浏览器、应用/网关的模拟公网KC直连TCP确实失败，只有Agent成功HTTPS；所有浏览器登录/资源/表单/回调都在可达原origin | network inspect+socket负测+真实浏览器；无DNS/hosts/PAC/路由/浏览器改动、手机/第二设备或skipTLS |
 | AC55 | 原issuer/JWKS/签名/expiry/aud/azp/subject/nonce/state/S256/callback严格验证；错CA/SNI/hostname和cross-client/callback/code replay均拒绝 | 成熟SDK负测+真实KC；不重写token、不接受第二issuer/设备身份当用户 |
-| AC56 | 密码错误/锁定、正确密码/TOTP、错误OTP、首次改密、OTP注册CONFIGURE_TOTP和所选必要actions完成或明确拒绝；不跳策略 | 标明每action主题/版本/真实步骤；实际无安装/无手机的用户OTP来源设计先解决，测试worker不冒充真人方案 |
+| AC56 | 原生IdP负责密码、MFA、注册与必要动作；本项目不代理认证页面、不绕过组织策略；代表性原生认证后回调、bare JIT及本地权限正确，未认证不产生业务访问 | 一条固定fixture原生动作兼容冒烟；不把KC锁定阈值、OTP算法/设备/取码渠道当隧道自研能力或完成前置 |
 | AC57 | 连接器按批准调用者/部署/client/flow准入；禁止任意上游/管理端点/URL/CONNECT/重定向；认证和业务凭据不互授 | 未批准来源/错key/其他Realm/client、正文/headers/path limits、私有secret泄露负测 |
 | AC58 | flow/SSO/jar容量/TTL/取消/退出/进程终止主动销毁；过期/重放/迟到callback拒绝；饱和失败可恢复，无认证正文入日志/普通证据 | 真实认证+边界测试，源session/client/context绑定和sourceChanged检查 |
 | AC59 | Agent、应用到Agent、KC出口分别断开：新登录/introspection/refresh失败关闭；未知refresh结果不重放，恢复原client显式新登录、不改租户/身份 | 各阶段受控断路和实际业务拒绝/恢复、旧flow/session不复活 |
 | AC60 | A本地退出/来源退出/KC远端disable/统一logout分别声明和实测；introspection逐请求、refresh/CAS/轮换/client停用/key轮换按主线语义 | backchannel若未提供反向路径明确unsupported/实际剩余期，不把本地≤10秒当远端保证 |
 | AC61 | 同一受信入口一次Realm规定认证后A/B正常进入不重复输密码，除策略要求reauth；每client各自code flow/权限仍在；错用户/source不得借KC SSO容器 | 公网及承诺的受限同入口矩阵分别统计密码/MFA次数；移除不必要prompt=login、避免g重复；未证明则SSO未完成，不接受三次为最终 |
-| AC62 | KC固定patch/theme/支持action与升级矩阵、client秘密轮换/版本回退、受限与公网profile差异明确；公网默认安全不因HTTP关闭 | 真实支持集回归；Passkey/外部IdP/邮件/任意主题未支持时准入失败/说明，不宽松继承或降级 |
+| AC62 | 固定IdP/SDK版本作为集成复现基线；本项目正确处理client秘密轮换、签名键更新/退役和故障恢复，受限与公网profile差异明确；公网默认安全不因HTTP关闭 | 保留本地拒绝/隔离/恢复与实际SDK校验；主题和认证策略由IdP负责，其独立功能矩阵不作为隧道门禁；不据此宣称受限前通道已兼容 |
 
 ## G. 稳定人工预览（P3/P7）
 
@@ -172,6 +172,7 @@ release/strictTLS/preview integration/交付恢复按[operations](../docs/starte
 | [tunnel](../web/tests/tunnel.spec.js) | 11 | 0/11 | tunnel，5 个单例（含接入旅程、容量）及 6 个撤销模式，无 KC |
 | [tunnel-shared](../web/tests/tunnel-shared.spec.js) | 1 | 0/1 | tunnel，两个示例部署的同源旅程和共享容量合为一例，本地认证 |
 | [tunnel-oidc](../web/tests/tunnel-oidc.spec.js) | 12 | 0/12 | tunnel-oidc，KC 冷启动、7 个撤销模式、独立站点业务身份、标准 HTTPS 独立client、本地/远端退出生命周期、统一退出三RP |
+| [tunnel-shared-oidc](../web/tests/tunnel-shared-oidc.spec.js) | 3 | 0/3 | tunnel-oidc，共享原生SSO、一次MFA回调兼容、反序/跨client/重放/取消边界 |
 
 两个 job 均依赖 changes 和 release。使用同一 clean SHA 的同一发布制品，各 job
 独立准备私有环境。下列命令沿用 CI 变量，先在各 job 核制品，再执行对应组。
@@ -194,9 +195,13 @@ node scripts/ci-suite-evidence.mjs --fixture "$fixture" --source "$sha" --suite 
 # tunnel-oidc job，在该 job 自己的制品核验后执行。
 node scripts/test-e2e.mjs --suite tunnel-oidc --artifact "$manifest"
 node scripts/ci-suite-evidence.mjs --fixture "$fixture" --source "$sha" --suite tunnel-oidc --match-build --out "$RUNNER_TEMP/tunnel-oidc-suite-evidence.json"
+node scripts/test-e2e.mjs --suite tunnel-shared-oidc --artifact "$manifest"
+node scripts/ci-suite-evidence.mjs --fixture "$fixture" --source "$sha" --suite tunnel-shared-oidc --match-build --out "$RUNNER_TEMP/tunnel-shared-oidc-suite-evidence.json"
 ```
 
-三套共 21 例。准备失败、仅发现用例、显式 `--case` 选择均不能计为完整套件通过。
+四套共27例。按用户追加要求，测试验证本项目能力，不重复认证KC的锁定阈值、错误OTP、
+设备注册或禁用用户后的内部会话保留方式；旧复杂MFA实验及失败作为历史保留，不改记通过。
+准备失败、仅发现用例、显式 `--case` 选择均不能计为完整套件通过。
 逐项列出未执行项，保留原失败和 unknown。最终仍需同一 HEAD 的完整本地验收、
 全部适用 CI、starter-gate 和独立审阅。
 
