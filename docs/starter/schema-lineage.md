@@ -70,3 +70,10 @@ offline `ResetGatewaySessions` 清除消费者同步，不改变历史 0001–00
 `runtime-grants.sql` 最小增补该表 SELECT/INSERT/UPDATE/DELETE；reset 锁并清除旧 pending/consumed，
 恢复后材料不能复活；catalog/delivery/restore 表清单同步。DDL/约束组合与 PG/PG 并发 barrier 测试见
 [AC60 设计](../../plans/012-AC60-UNIFIED-LOGOUT.md)。
+
+`0024_tunnel_shared.sql` 保留旧入口的 independent 约束列，追加受审 profile、固定站点
+路由与构建清单、应用 shared 标识、一次性 ticket 的 page_revision。历史应用均为独立
+站点，不能靠 legacy 映射切换 profile。独立站点仍按 hostname 唯一，共享部署按入口和
+租户唯一，两者共用原 hostname 唯一的 operator 登记。目录仍仅离线写，runtime 仅
+SELECT。没有新表或新增 grants。原 reset 清 ticket、gateway session 和机器批准，内存
+页与私有 jar 不做迁移或恢复。见 [P4 实施记录](../../plans/012-P4-EXECUTION.md)。

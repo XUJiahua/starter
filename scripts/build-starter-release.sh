@@ -66,7 +66,10 @@ release_phase agent-stamp
 edge_stamp=$("$out/starterctl" agent-build-stamp -revision "$revision" -source-hash "$STARTER_SOURCE_HASH" -build-id "$STARTER_BUILD_ID")
 edge_flags="-X $edge_package.Revision=$revision -X $edge_package.BuildID=$STARTER_BUILD_ID -X $edge_package.SourceHash=$STARTER_SOURCE_HASH -X $edge_package.ReleaseStamp=$edge_stamp"
 release_phase go-control
-(cd server && go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X main.revision=$revision $edge_flags -X $meta_package.Revision=$revision -X $meta_package.BuildID=$STARTER_BUILD_ID -X $meta_package.SourceHash=$STARTER_SOURCE_HASH -X $meta_package.AssetManifestHash=$asset_hash" -o "$out/starterd" ./cmd/starterd)
+# Separate disposable application, never installed in the controller or Agent.
+(cd examples/tunnel-issues && go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "$out/tunnel-issues" .)
+issues_hash=$(sha256sum "$out/tunnel-issues" | cut -d' ' -f1)
+(cd server && go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X main.revision=$revision $edge_flags -X $meta_package.Revision=$revision -X $meta_package.BuildID=$STARTER_BUILD_ID -X $meta_package.SourceHash=$STARTER_SOURCE_HASH -X $meta_package.AssetManifestHash=$asset_hash -X $meta_package.SharedExampleHash=$issues_hash" -o "$out/starterd" ./cmd/starterd)
 release_phase go-edge
 (cd server && go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X main.revision=$revision $edge_flags" -o "$out/starteredge" ./cmd/starteredge)
 release_phase go-fixture
@@ -133,8 +136,9 @@ out=Path(os.environ['OUT'])
 manifest={'format':'starter-release/v1','fixtureStorage':'private-dataset/v1','revision':os.environ['REVISION'],'sourceDateEpoch':int(os.environ['SOURCE_DATE_EPOCH']),'buildId':os.environ['STARTER_BUILD_ID'],'sourceHash':os.environ['STARTER_SOURCE_HASH'],'toolchain':{k:__import__('subprocess').check_output(cmd,cwd=wd,text=True).strip() for k,cmd,wd in [('go',['go','version'],'server'),('node',['node','--version'],'web'),('pnpm',['corepack','pnpm','--version'],'web')]},'lockSHA256':hashlib.sha256(Path('web/pnpm-lock.yaml').read_bytes()).hexdigest(),'target':'linux/amd64','files':{},'modes':{},'migrations':{}}
 for p in sorted(out.iterdir()):
     if p.is_file() and p.name not in ('manifest.json','SHA256SUMS'):
-        mode=0o755 if p.name in ['starterd','starterctl','starteredge','tunnel-fixture'] else 0o644
+        mode=0o755 if p.name in ['starterd','starterctl','starteredge','tunnel-fixture','tunnel-issues'] else 0o644
         p.chmod(mode);manifest['modes'][p.name]=mode;manifest['files'][p.name]=hashlib.sha256(p.read_bytes()).hexdigest()
+manifest['sharedExample']={'adapter':'example-shared-v1','sha256':manifest['files']['tunnel-issues'],'scriptSHA256':hashlib.sha256(Path('server/internal/starter/tunnel/issues.js').read_bytes()).hexdigest()}
 for p in sorted(Path('server/internal/starter/migrate/sql').rglob('*.sql')):manifest['migrations'][str(p.relative_to('server/internal/starter/migrate/sql'))]=hashlib.sha256(p.read_bytes()).hexdigest()
 (out/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
 files=[p for p in sorted(out.iterdir()) if p.is_file() and p.name!='SHA256SUMS']

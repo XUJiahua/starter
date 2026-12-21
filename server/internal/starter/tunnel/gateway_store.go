@@ -23,6 +23,7 @@ type Launch struct {
 // GatewayGrant is private runtime state, never an HTTP response or log payload.
 // Reference must be verified by the trusted runtime before authorizing its owner.
 type GatewayGrant struct {
+	Authority   string
 	Application Application
 	Reference   SessionReference
 	OwnerID     string
@@ -46,7 +47,7 @@ func minTime(a, b time.Time) time.Time {
 	}
 	return b
 }
-func authorizedApplication(ctx context.Context, db *gorm.DB, tenant, id, action string, lock bool) (Application, access.Decision, error) {
+func (s *Service) authorizedApplication(ctx context.Context, db *gorm.DB, tenant, id, action string, lock bool) (Application, access.Decision, error) {
 	if action != "connect" && action != "probe" && action != "diagnostics" {
 		return Application{}, access.Decision{}, ErrInvalid
 	}
@@ -75,13 +76,13 @@ func authorizedApplication(ctx context.Context, db *gorm.DB, tenant, id, action 
 			return row, d, notFound(e)
 		}
 	}
-	if e = entryAdmitted(db, row); e != nil {
+	if e = s.entryAdmitted(db, row); e != nil {
 		return row, d, e
 	}
 	return row, d, nil
 }
 func (s *Service) ApplicationAccess(ctx context.Context, tenant, id, action string) (Application, error) {
-	row, _, e := authorizedApplication(ctx, s.db.WithContext(ctx), tenant, id, action, false)
+	row, _, e := s.authorizedApplication(ctx, s.db.WithContext(ctx), tenant, id, action, false)
 	return row, e
 }
 func (s *Service) Launch(ctx context.Context, tenant, id string, version int64, ref SessionReference) (Launch, error) {
@@ -101,7 +102,7 @@ func (s *Service) Launch(ctx context.Context, tenant, id string, version int64, 
 		if e = lockOwnerQuota(tx, p.Subject); e != nil {
 			return e
 		}
-		app, d, e := authorizedApplication(ctx, tx, tenant, id, "connect", true)
+		app, d, e := s.authorizedApplication(ctx, tx, tenant, id, "connect", true)
 		if e != nil {
 			return e
 		}
@@ -120,7 +121,11 @@ func (s *Service) Launch(ctx context.Context, tenant, id string, version int64, 
 		}
 		now := time.Now().UTC()
 		expiry := minTime(now.Add(30*time.Second), ref.ExpiresAt)
-		row := ticket{TokenHash: tokenHash("entry", token), TenantID: tenant, OwnerID: d.Principal().Subject, ApplicationID: id, ApplicationVersion: app.RoutingRevision, PublicHost: app.PublicHost, SessionKind: ref.Kind, SessionReference: ref.Reference, SessionCipher: ref.Cipher, SessionExpiresAt: ref.ExpiresAt, ExpiresAt: expiry, CreatedAt: now}
+		revision, err := s.pageRevision(tx, app, d)
+		if err != nil {
+			return err
+		}
+		row := ticket{PageRevision: revision, TokenHash: tokenHash("entry", token), TenantID: tenant, OwnerID: d.Principal().Subject, ApplicationID: id, ApplicationVersion: app.RoutingRevision, PublicHost: app.PublicHost, SessionKind: ref.Kind, SessionReference: ref.Reference, SessionCipher: ref.Cipher, SessionExpiresAt: ref.ExpiresAt, ExpiresAt: expiry, CreatedAt: now}
 		if e = tx.Create(&row).Error; e != nil {
 			return e
 		}
@@ -162,6 +167,9 @@ func (s *Service) EntryReference(ctx context.Context, token, host string) (Sessi
 	return referenceFromTicket(row), nil
 }
 func (s *Service) ConsumeEntry(ctx context.Context, token, host string) (string, error) {
+	return s.consumeEntry(ctx, token, host, nil)
+}
+func (s *Service) consumeEntry(ctx context.Context, token, host string, binding *pageBinding) (string, error) {
 	if !validToken(token) {
 		return "", ErrGatewayAuthentication
 	}
@@ -183,7 +191,7 @@ func (s *Service) ConsumeEntry(ctx context.Context, token, host string) (string,
 		if e := tx.Where("token_hash = ? AND public_host = ? AND owner_id = ? AND consumed = ? AND expires_at > ? AND session_expires_at > ?", tokenHash("entry", token), host, p.Subject, false, time.Now().UTC(), time.Now().UTC()).Take(&row).Error; e != nil {
 			return gatewayError(e)
 		}
-		app, _, e := authorizedApplication(ctx, tx, row.TenantID, row.ApplicationID, "connect", true)
+		app, decision, e := s.authorizedApplication(ctx, tx, row.TenantID, row.ApplicationID, "connect", true)
 		if e != nil {
 			return e
 		}
@@ -202,6 +210,20 @@ func (s *Service) ConsumeEntry(ctx context.Context, token, host string) (string,
 		}
 		now := time.Now().UTC()
 		session := gatewaySession{TokenHash: tokenHash("gateway", secret), TenantID: row.TenantID, OwnerID: row.OwnerID, ApplicationID: row.ApplicationID, ApplicationVersion: row.ApplicationVersion, PublicHost: row.PublicHost, SessionKind: row.SessionKind, SessionReference: row.SessionReference, SessionCipher: row.SessionCipher, SessionExpiresAt: row.SessionExpiresAt, ExpiresAt: minTime(now.Add(15*time.Minute), row.SessionExpiresAt), CreatedAt: now}
+		if app.Shared != (binding != nil) {
+			return ErrGatewayAuthentication
+		}
+		if app.Shared {
+			authority, err := s.pageRevision(tx, app, decision)
+			if err != nil {
+				return err
+			}
+			if authority != row.PageRevision {
+				return ErrGatewayAuthentication
+			}
+			session.ExpiresAt = minTime(now.Add(pageTTL).Truncate(time.Microsecond), row.SessionExpiresAt).UTC()
+			*binding = pageBinding{*app.EntryID, app.ID, app.TenantID, authority, s.options.SharedEntryDigests[host], app.RoutingRevision, session.ExpiresAt}
+		}
 		r := tx.Model(&ticket{}).Where("token_hash = ? AND consumed = ? AND expires_at > ?", row.TokenHash, false, now).Update("consumed", true)
 		if r.Error != nil {
 			return r.Error
@@ -242,7 +264,7 @@ func (s *Service) AuthorizeGateway(ctx context.Context, token, host string) (Gat
 	if e = s.db.WithContext(ctx).Where("token_hash = ? AND public_host = ? AND owner_id = ? AND expires_at > ? AND session_expires_at > ?", tokenHash("gateway", token), host, p.Subject, time.Now().UTC(), time.Now().UTC()).Take(&row).Error; e != nil {
 		return GatewayGrant{}, gatewayError(e)
 	}
-	app, _, e := authorizedApplication(ctx, s.db.WithContext(ctx), row.TenantID, row.ApplicationID, "connect", false)
+	app, decision, e := s.authorizedApplication(ctx, s.db.WithContext(ctx), row.TenantID, row.ApplicationID, "connect", false)
 	if e != nil {
 		return GatewayGrant{}, e
 	}
@@ -252,7 +274,14 @@ func (s *Service) AuthorizeGateway(ctx context.Context, token, host string) (Gat
 	if _, e = s.applicationTarget(ApplicationInput{PublicHost: app.PublicHost, TargetURL: app.TargetURL}); e != nil {
 		return GatewayGrant{}, e
 	}
-	return GatewayGrant{Application: app, Reference: referenceFromSession(row), OwnerID: row.OwnerID, ExpiresAt: row.ExpiresAt}, nil
+	var authority string
+	if app.Shared {
+		authority, e = s.pageRevision(s.db.WithContext(ctx), app, decision)
+		if e != nil {
+			return GatewayGrant{}, e
+		}
+	}
+	return GatewayGrant{Authority: authority, Application: app, Reference: referenceFromSession(row), OwnerID: row.OwnerID, ExpiresAt: row.ExpiresAt}, nil
 }
 
 // The only query-string secret supported by this module is a one-time entry.

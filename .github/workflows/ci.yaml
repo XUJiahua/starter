@@ -299,6 +299,12 @@ jobs:
         run: python3 scripts/verify-readme.py --out "$RUNNER_TEMP/starter-readme"
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: web
+      - name: Check local target interaction binding
+        working-directory: examples/tunnel-issues
+        run: go test -race -count=1 ./...
+      - name: Shared HTTPS example with two real WSS Agents and the built console
+        working-directory: server
+        run: STARTER_SHARED_BROWSER=1 go test -count=1 -race ./internal/starter/runtime -run '^TestSharedBrowser$'
       - run: pnpm run test:e2e
         working-directory: web
       - run: pnpm run test:e2e
@@ -1586,6 +1592,10 @@ jobs:
         run: node scripts/test-e2e.mjs --suite tunnel --artifact "$RUNNER_TEMP/shared-release/manifest.json"
       - name: Independently require complete declared suite receipts
         run: node scripts/ci-suite-evidence.mjs --fixture "$RUNNER_TEMP/tunnel-artifact.json" --source "$(git rev-parse HEAD)" --suite tunnel --match-build --out "$RUNNER_TEMP/tunnel-suite-evidence.json"
+      - name: Shared deployment journey and capacity on the release topology
+        run: |
+          node scripts/test-e2e.mjs --suite tunnel-shared --artifact "$RUNNER_TEMP/shared-release/manifest.json"
+          node scripts/ci-suite-evidence.mjs --fixture "$RUNNER_TEMP/tunnel-artifact.json" --source "$(git rev-parse HEAD)" --suite tunnel-shared --match-build --out "$RUNNER_TEMP/tunnel-shared-suite-evidence.json"
       - uses: ./.github/actions/preview-cleanup
         if: always()
       - uses: actions/upload-artifact@v4
@@ -1595,6 +1605,7 @@ jobs:
           retention-days: 7
           path: |
             ${{ runner.temp }}/tunnel-suite-evidence.json
+            ${{ runner.temp }}/tunnel-shared-suite-evidence.json
             ${{ runner.temp }}/starter-preview-state/runs/**/public-service-*.log
             ${{ runner.temp }}/starter-preview-state/runs/**/index.json
             ${{ runner.temp }}/starter-preview-state/runs/**/result.json

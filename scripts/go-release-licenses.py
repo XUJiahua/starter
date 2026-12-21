@@ -62,9 +62,25 @@ def collect(server):
     return inventory, ''.join(sections)
 
 
+def require_example_inventory(info, inventory):
+    # The standalone example is built in another module. Check the linked
+    # versions, including transitive dependencies, against retained texts.
+    if info['Path'] != 'example.org/tunnel-issues':
+        raise RuntimeError('unexpected shared example binary')
+    covered = {(m['module'], m['version']) for m in inventory
+               if m['texts'] and 'reviewedLocalPatch' not in m}
+    for dep in info['Deps']:
+        if dep.get('Replace') or (dep['Path'], dep['Version']) not in covered:
+            raise RuntimeError('uncovered shared example dependency: ' + dep['Path'])
+
+
 def main():
     out = Path(os.environ['STARTER_RELEASE_DIR'])
-    inventory, texts = collect(Path(__file__).resolve().parents[1] / 'server')
+    server = Path(__file__).resolve().parents[1] / 'server'
+    inventory, texts = collect(server)
+    binary = (out / 'tunnel-issues').absolute()
+    info = json.loads(subprocess.check_output(['go', 'version', '-m', '-json', str(binary)], cwd=server))
+    require_example_inventory(info, inventory)
     # Fail rather than overwrite retained release evidence on repeated invocation.
     with (out / 'go-dependencies.json').open('x') as target:
         target.write(json.dumps({'format': 'starter-go-licenses/v1', 'dependencies': inventory}, indent=2) + '\n')

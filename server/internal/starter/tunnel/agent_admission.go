@@ -96,7 +96,7 @@ func (s *Service) captureApprovalTx(ctx context.Context, tx *gorm.DB, tenant, id
 		if _, err = s.applicationTarget(ApplicationInput{PublicHost: app.PublicHost, TargetURL: app.TargetURL}); err != nil {
 			return out, err
 		}
-		if err = entryAdmitted(tx, app); err != nil {
+		if err = s.entryAdmitted(tx, app); err != nil {
 			return out, err
 		}
 	}

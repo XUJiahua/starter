@@ -153,7 +153,7 @@ func parseUnifiedLogoutResponse(raw []byte, host string, now time.Time) (string,
 	return q.Get("state"), issued, expires, true
 }
 
-func logoutPendingApplication(tx *gorm.DB, session gatewaySession, host string) (Application, error) {
+func (s *Service) logoutPendingApplication(tx *gorm.DB, session gatewaySession, host string) (Application, error) {
 	var app Application
 	// The gateway session belongs to the authorized launcher; a tenant-scoped
 	// connect grant may target an application owned by a different account.
@@ -167,7 +167,7 @@ func logoutPendingApplication(tx *gorm.DB, session gatewaySession, host string) 
 	if e := tx.Where("id=? AND enabled=? AND deleted=?", app.SiteID, true, false).Take(&site).Error; e != nil {
 		return Application{}, ErrGatewayAuthentication
 	}
-	if e := entryAdmitted(tx, app); e != nil {
+	if e := s.entryAdmitted(tx, app); e != nil {
 		return Application{}, ErrGatewayAuthentication
 	}
 	return app, nil
@@ -198,7 +198,7 @@ func (s *Service) RecordGatewayLogoutPending(ctx context.Context, gatewayToken, 
 		if session.ApplicationID != app.ID || session.ApplicationVersion != app.RoutingRevision || session.PublicHost != host || session.TenantID != app.TenantID {
 			return ErrGatewayAuthentication
 		}
-		current, e := logoutPendingApplication(tx, session, host)
+		current, e := s.logoutPendingApplication(tx, session, host)
 		if e != nil {
 			return e
 		}
@@ -261,7 +261,7 @@ func (s *Service) VerifyGatewayLogoutPending(ctx context.Context, gatewayToken, 
 			return ErrGatewayAuthentication
 		}
 		var e error
-		app, e = logoutPendingApplication(tx, session, host)
+		app, e = s.logoutPendingApplication(tx, session, host)
 		if e != nil {
 			return e
 		}
@@ -302,7 +302,7 @@ func (s *Service) ConsumeGatewayLogoutPending(ctx context.Context, gatewayToken,
 		if e := tx.Where("token_hash = ? AND public_host = ? AND expires_at > ? AND session_expires_at > ?", tokenHash("gateway", gatewayToken), host, now, now).Take(&session).Error; e != nil {
 			return ErrGatewayAuthentication
 		}
-		app, e := logoutPendingApplication(tx, session, host)
+		app, e := s.logoutPendingApplication(tx, session, host)
 		if e != nil {
 			return e
 		}
@@ -319,7 +319,7 @@ func (s *Service) ConsumeGatewayLogoutPending(ctx context.Context, gatewayToken,
 		if e := tx.Where("token_hash = ? AND public_host = ? AND expires_at > ? AND session_expires_at > ?", session.TokenHash, host, now, now).Take(&live).Error; e != nil {
 			return ErrGatewayAuthentication
 		}
-		app, e = logoutPendingApplication(tx, live, host)
+		app, e = s.logoutPendingApplication(tx, live, host)
 		if e != nil {
 			return e
 		}

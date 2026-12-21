@@ -30,6 +30,7 @@ type Agent struct {
 func (Agent) TableName() string { return "starter_tunnel_agents" }
 
 type Application struct {
+	Shared  bool    `json:"shared,omitempty"`
 	EntryID *string `json:"entryId,omitempty"`
 	Record
 	RoutingRevision int64  `json:"routingRevision" gorm:"default:1"`
@@ -88,6 +89,7 @@ type SessionReference struct {
 	ExpiresAt time.Time `json:"-"`
 }
 type ticket struct {
+	PageRevision                                 string
 	TokenHash                                    string `gorm:"primaryKey"`
 	TenantID, OwnerID, ApplicationID             string
 	ApplicationVersion                           int64

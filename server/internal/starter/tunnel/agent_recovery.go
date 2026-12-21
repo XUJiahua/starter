@@ -59,7 +59,7 @@ func (s *Service) captureRecoveryTx(ctx context.Context, tx *gorm.DB, binding co
 		if _, err := s.applicationTarget(ApplicationInput{PublicHost: app.PublicHost, TargetURL: app.TargetURL}); err != nil {
 			return out, err
 		}
-		if err := entryAdmitted(tx, app); err != nil {
+		if err := s.entryAdmitted(tx, app); err != nil {
 			return out, err
 		}
 	}
