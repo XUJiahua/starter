@@ -77,7 +77,7 @@
 | AC47 | API、原生表单、redirect、relay、OAuth callback、页面导航、公开固定静态/私有文件分别有helper/绑定契约 | 应用实际调用点清单+静态版本例外；无任意HTML/JS重写；未支持路径明确拒绝 |
 | AC48 | 原生WS/SSE、流式上传/下载在A/B交错真实传输，字节/文件摘要对应部署；撤权/退出结束旧流，B继续；不能缓冲/预读body找ctx | 新Go示例有限真实流/上传/下载端点，经实际Agent/WSS；源实现不存在的路径不能假称N/A躲避本次要求 |
 | AC49 | Agent断线/连接重建、admission后授权变化、global16/edge8/16pending/2秒总截止、慢body/超限/取消/Close与资源预算不变 | 原两edge冷启动/RSS/p95/worker与新shared重测；已发送请求不重放 |
-| AC50 | independent hostname普通网站、原身份头过滤/SecureCookie/publicHTTPS、原 tunnel 11、tunnel-oidc 9 均保留，另计 tunnel-shared 1；不把同origin当恶意JS边界 | 原套件+固定受审阅应用兼容清单；对不可信JS拒绝shared配置 |
+| AC50 | independent hostname普通网站、原身份头过滤/SecureCookie/publicHTTPS、原 tunnel 11、tunnel-oidc 12 均保留，另计 tunnel-shared 1；不把同origin当恶意JS边界 | 原套件+固定受审阅应用兼容清单；对不可信JS拒绝shared配置 |
 
 ## F. 统一认证、受限网络与SSO边界（P5/P6）
 
@@ -171,7 +171,7 @@ release/strictTLS/preview integration/交付恢复按[operations](../docs/starte
 | --- | ---: | ---: | --- |
 | [tunnel](../web/tests/tunnel.spec.js) | 11 | 0/11 | tunnel，5 个单例（含接入旅程、容量）及 6 个撤销模式，无 KC |
 | [tunnel-shared](../web/tests/tunnel-shared.spec.js) | 1 | 0/1 | tunnel，两个示例部署的同源旅程和共享容量合为一例，本地认证 |
-| [tunnel-oidc](../web/tests/tunnel-oidc.spec.js) | 9 | 0/9 | tunnel-oidc，KC 冷启动、7 个撤销模式、独立站点业务身份 |
+| [tunnel-oidc](../web/tests/tunnel-oidc.spec.js) | 12 | 0/12 | tunnel-oidc，KC 冷启动、7 个撤销模式、独立站点业务身份、标准 HTTPS 独立client、本地/远端退出生命周期、统一退出三RP |
 
 两个 job 均依赖 changes 和 release。使用同一 clean SHA 的同一发布制品，各 job
 独立准备私有环境。下列命令沿用 CI 变量，先在各 job 核制品，再执行对应组。
