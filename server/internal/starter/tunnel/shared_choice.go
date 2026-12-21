@@ -22,10 +22,15 @@ func (m *Module) choosePage(ctx context.Context, w http.ResponseWriter, r *http.
 		token string
 	}
 	var candidates []candidate
+	proofs, proofErr := pageProofCookies(r)
+	if proofErr != nil {
+		m.gatewayReject(w, proofErr, "page_cookie")
+		return
+	}
 	if cookie, err := gatewayCookie(r); err == nil {
 		m.pages.mu.Lock()
 		for _, p := range m.pages.pages {
-			if p.source.host == r.Host && p.sourceCookie == cookie && p.token != "" {
+			if m.pages.activeLocked(p) && proofs[p.id] == p.browserProof && p.source.host == r.Host && p.sourceCookie == cookie {
 				candidates = append(candidates, candidate{p, p.token})
 			}
 		}

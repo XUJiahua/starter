@@ -12,6 +12,8 @@ PR61 `b6f16d57`，不改写旧提交。下文旧执行结果仅为各自旧 sour
 语义，不声称隔离同 origin 恶意脚本。只做受审合作 Go 示例，不重试 restricted IdP
 前通道、不改当前公网 Demo、旧数据、DNS、connector。现有预算/授权/TLS 不放宽。
 
+当前已建立独立开发PG：task `starter-p4-dev-20261221`、loopback41000，凭据只在私有0600文件；与当前9容器Demo完全分离。开发入口编译/迁移/原shared、SQLite及真实PG shared/logoutpending/grants race已通过，最终门禁尚未启动。
+
 ## 编号验收
 
 1. 同一来源的两个浏览器各持不同合法 ticket 只能打开自己的新 context/jar；错、缺、
@@ -43,6 +45,31 @@ PR61 `b6f16d57`，不改写旧提交。下文旧执行结果仅为各自旧 sour
 完整交付用 `bash scripts/verify.sh` + disposable `STARTER_TEST_POSTGRES_DSN`；原
 `tunnel`/`tunnel-shared`/`tunnel-oidc` 发布制品套件、grants/restore/native及完整CI。
 具体候选/新资源绑定在启动前登记。不得复用当前 Demo 数据或改其9个容器/connector。
+
+## 本轮开发反馈与候选验证计划
+
+- 正常merge整合提交d4c22e56，四个真实冲突按意图保留；compile/migrate/e2e配置/
+  shared/AC60定向通过，历史0001–0023逐字节未改，P4仅新增0024。
+- 跨浏览器回归在原d4实现实证红：相同canonical来源、不同合法ticket能枚举原页；
+  每ctx proof修正后同浏览器复制/并行first-entry可用，错缺重复proof在真实HTTP
+  gateway调用canonical verifier前拒绝，目标cookie不出私有jar。
+- SQLite shared/race、真实新owned PG shared/logoutpending/grants/migrate与新取消
+  边界均通过；取消审计失败删除回滚，页保持禁用，满载先禁用不增额度。
+- 独立Standards风险切片无阻断；Spec发现503重试HTML的no-referrer会破坏严格
+  原生POST Origin，固定结果HTML改same-origin，其余Origin规则不变。
+- 实际runtime/两个示例进程/真实WSS/Chromium旅程14.48秒通过：独立浏览器隔离、
+  一次test-owned取消审计失败503→原生按钮显式重试200、取消后迟到callback401、
+  B继续、原CRUD/复制/历史/WS/SSE/文件和320/390/1440；root已查看窄屏及取消页。
+  两次此前失败原日志保留：第一回新增“取消登录”使旧name登录模糊selector冲突，
+  第二回增加有限状态记录定位后改exact selector，无产品写入自动重放。
+- 发布拓扑容量probe原只携带group cookie，已同步精确的本页proof；slow-reader
+  producer封闭接受独立模式一枚cookie、共享模式指定两枚，拒其他/重放重复字段。
+- 受影响Node185项+75项、示例race、web build/lint、license6项通过；最终full尚未
+  启动，旧证据不作新HEAD交付证明。候选冻结后新短root `/tmp/p4f-20261221`、
+  独占fresh PG loopback41000、slots41001/41003（backend41101/41103、CDP41201/41203），
+  创建前再次核空闲；disk模式、CI=true，完整verify+snapshot/PG/grants/restore/发布
+  tunnel/shared/OIDC/native/CI/gate，顺序执行浏览器与Docker网络生命周期。
+  所有新临时资源精确清理；当前Demo9容器/connector/旧数据不动。最终结果记同PR。
 
 ---
 

@@ -3,7 +3,7 @@ import { enterLocalTunnelLogin, humanRequest } from '../../../scripts/runtime-en
 import * as https from 'node:https'
 import { chromium } from '@playwright/test'
 import { strict as assert } from 'node:assert'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
@@ -11,12 +11,20 @@ import { resolve } from 'node:path'
 export async function sharedJourney(input, harness) {
 let stage = 'browser'
 let browser
+const navigation=[]
 try {
   if (!harness) browser = await chromium.launch({ args: [`--ignore-certificate-errors-spki-list=${input.pin}`] })
   const context = harness?.context ?? await browser.newContext()
   if (!harness) context.setDefaultTimeout(4500)
   await configureTunnelPresentation(context,{control:input.console})
   const control=harness?.page ?? await context.newPage()
+  context.on('response',response=>{
+    const u=new URL(response.url())
+    if(u.origin===input.origin && ['/_starter/entry','/','/_starter/cancel-login'].includes(u.pathname)) {
+      navigation.push({path:u.pathname,status:response.status()})
+      if(navigation.length>32)navigation.shift()
+    }
+  })
   const origin=input.origin
   const fixture={c:{origins:{control:input.console},people:{alice:{username:input.username,password:input.password}}}}
   let foreign = false
@@ -96,7 +104,11 @@ try {
   await b.reload()
   await b.getByText('#1 · 待处理').waitFor()
   assert.equal(await b.getByText('甲的交付').count(),0)
-  assert.deepEqual((await context.cookies(origin)).map(c=>c.name),['__Host-starter_gateway'])
+  const pageCookies=await context.cookies(origin)
+  assert.equal(pageCookies.filter(c=>c.name==='__Host-starter_gateway').length,1)
+  assert.equal(pageCookies.filter(c=>c.name.startsWith('__Host-starter_page_')).length,2)
+  assert.ok(pageCookies.every(c=>c.name==='__Host-starter_gateway'||c.name.startsWith('__Host-starter_page_')))
+  assert.ok(pageCookies.every(c=>c.httpOnly&&c.secure&&c.sameSite==='Lax'))
   stage='target-authorization'
   const submit=async(p,path,fields,csrf)=>p.evaluate(async({path,fields,csrf})=>{
     const url=new URL(location.href)
@@ -108,17 +120,55 @@ try {
   assert.equal(await submit(a,'/issues',{title:'不应新增'},bCSRF),403)
   assert.equal(await submit(a,'/delete',{id:'1',version:'1'}),409)
   const reader=await launch(0,false)
+  stage='reader-target-login'
   await reader.getByLabel('演示口令').fill('incorrect-fixture')
-  await reader.getByRole('button',{name:'登录'}).click()
+  await reader.getByRole('button',{name:'登录',exact:true}).click()
   await reader.getByRole('heading',{name:'操作未完成'}).waitFor()
   await reader.getByRole('link',{name:'返回事项应用'}).click()
   await reader.getByLabel('演示口令').fill(input.readers[0])
-  await reader.getByRole('button',{name:'登录'}).click()
+  await reader.getByRole('button',{name:'登录',exact:true}).click()
   await reader.getByText('只读访问').waitFor()
   assert.equal(await submit(reader,'/issues',{title:'只读写入'}),403)
   await reader.getByRole('button',{name:'退出应用'}).click()
   await reader.getByText(/已退出/).waitFor()
   await reader.close()
+  stage='independent-browser-page-proof'
+  const isolated=await (browser??harness.browser).newContext()
+  try{
+    const d=input.deployments[0]
+    const fresh=await humanRequest(control,'/api/starter/tenants/'+d.tenant+'/tunnel/applications/'+d.application+'/launch','POST',{version:d.applicationVersion})
+    assert.equal(fresh.status,200)
+    const separate=await isolated.newPage()
+    await separate.goto(fresh.body.data.entryURL)
+    await separate.getByLabel('演示口令').waitFor()
+    assert.equal((await separate.goto(a.url())).status(),401)
+    await separate.goto(origin)
+    assert.equal(await separate.getByRole('link',{name:'甲站 · alpha'}).count(),1)
+    await separate.getByRole('link',{name:'甲站 · alpha'}).click()
+    await separate.getByLabel('演示口令').waitFor()
+    await separate.getByRole('button',{name:'取消登录',exact:true}).click()
+    if(input.cancelAuditFailure){
+      await separate.getByRole('heading',{name:'请确认取消结果',exact:true}).waitFor()
+      await separate.getByRole('button',{name:'重试确认取消',exact:true}).click()
+    }
+    await separate.getByRole('heading',{name:'已取消登录',exact:true}).waitFor()
+  }finally{await isolated.close()}
+  stage='explicit-cancel-abandoned-callback'
+  const abandoned=await launch(0,false)
+  await abandoned.getByLabel('演示口令').fill(input.passwords[0])
+  const [pending]=await Promise.all([
+    abandoned.waitForResponse(r=>new URL(r.url()).pathname==='/relay'),
+    abandoned.evaluate(async()=>{const f=document.querySelector('form');await fetch(f.action,{method:'POST',body:new URLSearchParams(new FormData(f)),redirect:'manual'})})
+  ])
+  assert.equal(pending.status(),303)
+  const abandonedCallback=new URL(await pending.headerValue('location'),origin)
+  await abandoned.getByRole('button',{name:'取消登录',exact:true}).click()
+  await abandoned.getByRole('heading',{name:'已取消登录',exact:true}).waitFor()
+  if(input.evidence)await abandoned.screenshot({path:input.evidence+'/cancelled-login.png'})
+  assert.equal((await abandoned.goto(abandonedCallback.href)).status(),401)
+  await abandoned.close()
+  await b.reload()
+  await b.getByText('乙的交付',{exact:true}).waitFor()
   stage='negative binding'
   const denied=await context.newPage()
   await denied.setExtraHTTPHeaders({'X-Test-Rejected':'1'})
@@ -214,9 +264,9 @@ try {
     // Chromium limits HTTP/1.1 connections per origin. Keep the genuine
     // browser WS/SSE consumers active and use independent TLS sockets to
     // measure contention for the same exact URL, cookie and certificate.
-    const [source]=await context.cookies(origin)
+    const browserCookies=await context.cookies(origin)
     const api=p=>new URL('/api/issues'+new URL(p.url()).search,origin)
-    const options={ca:input.ca,agent:false,headers:{Cookie:source.name+'='+source.value}}
+    const options={ca:input.ca,agent:false,headers:{Cookie:browserCookies.map(c=>c.name+'='+c.value).join('; ')}}
     const probe=p=>new Promise((resolve,reject)=>{
       const start=performance.now()
       const request=https.get(api(p),{...options,signal:AbortSignal.timeout(5000)},res=>{
@@ -342,7 +392,7 @@ try {
   await add(b,'退出后仍可写')
   const reopened=await launch(0,false)
   await reopened.getByLabel('演示口令').fill(input.passwords[0])
-  await reopened.getByRole('button',{name:'登录'}).click()
+  await reopened.getByRole('button',{name:'登录',exact:true}).click()
   await reopened.getByText('甲的交付',{exact:true}).waitFor()
   await attachStreams(reopened,0)
   stage='withdrawal'
@@ -386,6 +436,7 @@ try {
   }
   assert.equal(foreign,false)
 } catch (error) {
+  if(input.evidence)writeFileSync(input.evidence+'/finite-browser-result.json',JSON.stringify({stage,errorClass:error.name,operation:String(error.message).match(/^[A-Za-z.]+(?=:)/)?.[0]??null,networkCode:String(error.message).match(/(?:net::)?ERR_[A-Z0-9_]+/)?.[0]??null,navigation},{},2),{mode:0o600})
   const category=error instanceof assert.AssertionError?'assertion':error.name==='TimeoutError'?'timeout':'browser'
   const status=typeof error.actual==='number' && error.actual>=100 && error.actual<=599?error.actual:null
   throw new Error([stage,category,status].filter(Boolean).join(' '),{cause:error})

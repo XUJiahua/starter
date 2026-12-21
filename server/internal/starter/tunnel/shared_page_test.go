@@ -212,6 +212,9 @@ func TestSharedCatalogCannotReviveOldGrant(t *testing.T) {
 			}
 			r := httptest.NewRequest("GET", w.Header().Get("Location"), nil)
 			r.Host = app.PublicHost
+			for _, c := range w.Result().Cookies() {
+				r.AddCookie(c)
+			}
 			p, token, err := m.pages.resolve(r, w.Result().Cookies()[0].Value)
 			if err != nil {
 				t.Fatal(err)
@@ -313,7 +316,9 @@ func TestSharedRejectedBeforeBusinessDial(t *testing.T) {
 				t.Fatal("create request")
 			}
 			r.Host = host
-			r.AddCookie(w.Result().Cookies()[0])
+			for _, c := range w.Result().Cookies() {
+				r.AddCookie(c)
+			}
 			before := m.SharedDialCount()
 			res, err := srv.Client().Do(r)
 			if err != nil {

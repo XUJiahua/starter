@@ -173,7 +173,7 @@ async function fillSharedPages(h, original) {
    for(let n=0;n<count;n++){
     assert.equal((await enter()).status(),200)
     await tab.getByLabel('演示口令').fill(h.c.issues.a.reader)
-    await tab.getByRole('button',{name:'登录'}).click()
+    await tab.getByRole('button',{name:'登录',exact:true}).click()
     await tab.getByText('只读访问').waitFor()
     if(i===0 && n===0)assert.equal((await tab.goto(original.url())).status(),401)
    }
@@ -262,9 +262,9 @@ export async function sharedCapacity(h, a, b, consumers) {
   checkUpload(await transfer(b,1024),1024)
   assert.equal(await fileCount(),1)
   const publicPeer=(await h.resources.endpoints(ref('front'))).find(p=>p.networkId===network('public').id)
-  const cookie=(await h.context.cookies(h.c.origins.shared)).find(c=>c.name==='__Host-starter_gateway')
+  const cookies=await h.context.cookies(h.c.origins.shared)
   const q=new URL(a.url()).searchParams
-  const input=JSON.stringify({mode:'slow-client',targets:[publicPeer.ipv4+':8443'],hosts:['issues.tunnel.test'],cookie:cookie.name+'='+cookie.value,probeId:h.d.allocationId,pageContext:q.get('ctx'),deployment:q.get('deployment')})
+  const input=JSON.stringify({mode:'slow-client',targets:[publicPeer.ipv4+':8443'],hosts:['issues.tunnel.test'],cookie:['__Host-starter_gateway','__Host-starter_page_'+q.get('ctx')].map(name=>{const c=cookies.find(c=>c.name===name);assert.ok(c);return c.name+'='+c.value}).join('; '),probeId:h.d.allocationId,pageContext:q.get('ctx'),deployment:q.get('deployment')})
   await h.checkpoint('shared slow reader and two streamed uploads')
   slow=h.resources.exec(ref('browser'),['/release/tunnel-fixture','-request-stdin'],{input})
   const [read,{gatewayP95,addedP95}]=await withSharedSlowReader(slow,async reader=>{

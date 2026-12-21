@@ -72,7 +72,7 @@
 | AC42 | 两tab同ID/不同标记交错查/新增/状态改/刷新/前后退、复制tab/收藏深链正确；固定标题/租户；无ctx只根入口选择，其余拒绝 | 真实受保护CRUD与持久结果、history不重放写入，不靠最后tenantCookie |
 | AC43 | 源cookie仅证明身份；A/B同名Cookie/CSRF隔离私有jar，目标只收自己的凭据；跨client/source/另一个网站不泄漏 | 目标收到的白名单标记/计数和浏览器cookie名/有限摘要；不导出原Cookie/token |
 | AC44 | 缺/未知/替换context、错来源会话/同人另一会话/用户/入口/部署/版本/过期撤销在业务拨号前拒绝 | 精确forward/dial counter与时间；auth后端校验调用不误报为“无任何网络” |
-| AC45 | 并发A/B登录与TOTP/requiredaction反序完成，state/nonce/PKCE/client/callback/context逐项绑定；重复/迟到/关闭tab/取消/重放拒绝 | 真KC专项；local core用其独立fixture流程，不把mock当KC |
+| AC45 | 并发A/B登录与TOTP/requiredaction反序完成，state/nonce/PKCE/client/callback/context逐项绑定；重复/迟到/重放拒绝；用户明确取消并获确认后立即拒绝新请求/迟到回调，直接关闭tab按原短期过期处理（不保证关闭通知） | 真KC专项；local core用其独立fixture流程，不把mock当KC |
 | AC46 | A刷新/refresh锁/失败/应用退出/撤权仅影响A；B仍读写；来源退出/账号停用影响其全部context，不误伤另一个来源session | API/原生旧form/长流≤10秒、B真实写入；恢复显式重建不重放 |
 | AC47 | API、原生表单、redirect、relay、OAuth callback、页面导航、公开固定静态/私有文件分别有helper/绑定契约 | 应用实际调用点清单+静态版本例外；无任意HTML/JS重写；未支持路径明确拒绝 |
 | AC48 | 原生WS/SSE、流式上传/下载在A/B交错真实传输，字节/文件摘要对应部署；撤权/退出结束旧流，B继续；不能缓冲/预读body找ctx | 新Go示例有限真实流/上传/下载端点，经实际Agent/WSS；源实现不存在的路径不能假称N/A躲避本次要求 |

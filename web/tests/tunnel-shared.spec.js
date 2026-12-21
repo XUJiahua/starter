@@ -59,7 +59,7 @@ async function deploy(h, key, route) {
     return status.online
   }, { timeout: 10000 }).toBe(true)
   assert.equal(status.approvalVersion, 0)
-  return { tenant, site: siteId, agent: view.agent.id, version: status.agentVersion }
+  return { tenant, site: siteId, agent: view.agent.id, version: status.agentVersion, application: view.application.id, applicationVersion: view.application.version }
 }
 
 test('shared HTTPS two isolated deployments, canonical tabs and live WSS revocation', async ({ playwright }) => {

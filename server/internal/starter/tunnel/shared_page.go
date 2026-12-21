@@ -32,12 +32,16 @@ type pageSource struct {
 }
 type pageContext struct {
 	id, sourceCookie string
+	browserProof     string
+	cancelling       bool
+	cancelBusy       bool
 	source           pageSource
 	// All mutable state is protected by the store lock.
-	token   string
-	binding pageBinding
-	jar     map[string]http.Cookie
-	timer   *time.Timer
+	sessionHash string
+	token       string
+	binding     pageBinding
+	jar         map[string]http.Cookie
+	timer       *time.Timer
 }
 type pageBinding struct {
 	entry, deployment, tenant, authority, digest string
@@ -51,6 +55,10 @@ func (s *pageStore) reserve(src pageSource) (*pageContext, error) {
 		return nil, err
 	}
 	cookie, err := randomToken()
+	if err != nil {
+		return nil, err
+	}
+	proof, err := randomToken()
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +83,7 @@ func (s *pageStore) reserve(src pageSource) (*pageContext, error) {
 	if s.pages == nil {
 		s.pages = make(map[string]*pageContext)
 	}
-	p := &pageContext{id: id, source: src, sourceCookie: cookie}
+	p := &pageContext{id: id, source: src, sourceCookie: cookie, browserProof: proof}
 	s.pages[id] = p
 	return p, nil
 }
@@ -128,20 +136,28 @@ func (s *pageStore) publish(ctx context.Context, p *pageContext, token string, b
 		return ErrGatewayAuthentication
 	}
 	p.token = token
+	p.sessionHash = tokenHash("gateway", token)
 	p.binding = b
 	s.timers.Add(1)
 	p.timer = time.AfterFunc(time.Until(b.expires), func() { defer s.timers.Done(); s.discard(p) })
 	return nil
+}
+func (s *pageStore) activeLocked(p *pageContext) bool {
+	return p != nil && s.pages[p.id] == p && p.token != "" && !p.cancelling && time.Now().Before(p.binding.expires)
 }
 func (s *pageStore) resolve(r *http.Request, cookie string) (*pageContext, string, error) {
 	q, ok := issuesRequest(r.Method, r.URL)
 	if !ok || len(r.Trailer) > 0 || len(r.Header.Values("Origin")) > 1 || r.Header.Get("Service-Worker") != "" || (r.URL.Path == "/ws") != (r.Header.Get("Upgrade") != "") {
 		return nil, "", ErrGatewayAuthentication
 	}
+	proofs, err := pageProofCookies(r)
+	if err != nil {
+		return nil, "", err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.pages[q.Get("ctx")]
-	if p == nil || p.token == "" || p.sourceCookie != cookie || p.source.host != r.Host || p.binding.deployment != q.Get("deployment") || !time.Now().Before(p.binding.expires) {
+	if !s.activeLocked(p) || proofs[p.id] != p.browserProof || p.sourceCookie != cookie || p.source.host != r.Host || p.binding.deployment != q.Get("deployment") || !time.Now().Before(p.binding.expires) {
 		return nil, "", ErrGatewayAuthentication
 	}
 	return p, p.token, nil
@@ -153,7 +169,7 @@ func (s *pageStore) matches(p *pageContext, g GatewayGrant, digest string) bool 
 	if p == nil {
 		return !a.Shared
 	}
-	return s.pages[p.id] == p && a.Shared && a.EntryID != nil && p.source == (pageSource{a.PublicHost, g.OwnerID, g.Reference.Kind, g.Reference.Reference, g.Reference.ExpiresAt.UnixMicro()}) &&
+	return s.activeLocked(p) && a.Shared && a.EntryID != nil && p.source == (pageSource{a.PublicHost, g.OwnerID, g.Reference.Kind, g.Reference.Reference, g.Reference.ExpiresAt.UnixMicro()}) &&
 		p.binding == (pageBinding{*a.EntryID, a.ID, a.TenantID, g.Authority, digest, a.RoutingRevision, g.ExpiresAt.UTC()}) && time.Now().Before(p.binding.expires)
 }
 
@@ -204,7 +220,7 @@ func issuesRequest(method string, u *url.URL) (url.Values, bool) {
 	case "GET /callback":
 		return q, len(q) == 3 && len(q["state"]) == 1 && validToken(q.Get("state"))
 	case "GET /", "GET /api/issues", "GET /events", "GET /ws", "GET /download",
-		"POST /relay", "POST /logout", "POST /issues", "POST /status", "POST /delete", "POST /upload":
+		"POST /_starter/cancel-login", "POST /relay", "POST /logout", "POST /issues", "POST /status", "POST /delete", "POST /upload":
 		return q, len(q) == 2
 	}
 	return nil, false

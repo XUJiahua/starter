@@ -610,7 +610,7 @@ PR #75/#76 仅更新文档与旧资源处置记录，没有重建或重标运行
 | AC22、AC36（原生 systemd 安装/人工升级回退） | Linux/amd64 独占 CI runner 原生验收已实际通过 | source385 初始 native、platform、upgrade 均通过；升级 case 实际 ran，包含两构建候选切换和 previous 回退验证；未在共享宿主 /etc 安装，其他 OS/arch 不冒充实机支持 |
 | AC31–AC34、AC38–AC40（维护/健康/历史/升级） | 已合入范围通过固定门禁；适用预览验证 | 含真实 WSS/取消、健康/历史/权限合同；不等同 SLA 或完整七天实测 |
 | AC37（整库恢复/信任隔离） | 已合入范围通过固定门禁与 release 专项 | delivery/restore/evolution 的独立源绑定证明；旧数据归档不是 logical restore 通过 |
-| AC41–AC50（P4 共享业务入口/WSS 页面隔离） | **blocked，未交付** | 唯一未合并 PR #61 保持 Draft；会话/Cookie、授权、网关信任发现未关闭，旧 CI 绿不能替代 |
+| AC41–AC50（P4 共享业务入口/WSS 页面隔离） | **修订开发中，尚未交付** | 从当前 main 整合旧 PR #61；本轮确认并修复跨浏览器 page 持有关系与显式取消，canonical 授权/fence 保留；最终 exact HEAD 全门禁与独立审查仍须另核，旧 CI 绿不能替代 |
 | AC51、AC52、AC55、AC56（标准 HTTPS OIDC/绑定/锁定/改密/TOTP 合成） | 已合入范围通过固定门禁；当前普通公网三 RP 旅程通过 | 三个独立 origin/client 的正常 Realm SSO；本次真实浏览器旅程未执行 MFA，TOTP 仍仅有合成 fixture 证据 |
 | AC53、AC54（P6 受限网络真实浏览器/前通道） | **blocked/未完成** | 保留原平台限制，不绕过或改名重试，不把公网/后通道当受限浏览器证据 |
 | AC57–AC59（连接器授权/flow 生命周期/断路） | 已合入范围通过固定门禁 | 受限真实浏览器前通道仍 blocked，不扩大承诺 |
@@ -754,3 +754,19 @@ SSE 站点名，获得一次结果或超时即关闭连接。未登录时使用�
 发布回归使用原独立测试入口 `node scripts/test-e2e.mjs --suite tunnel-shared --artifact /absolute/release/manifest.json`。
 它需要与 core 同样的签名浏览器依赖和两个独立站点，增加两个可丢弃的事项进程。
 共享兼容范围仅为当前 release 的受审示例。未提供公共路由时仅作私网 HTTPS 验收。
+
+
+### P4 修订开发边界（尚未完成最终交付）
+
+共享页的来源 cookie 不是其他页的持有证明；每 ctx 另需独立 HttpOnly/Secure/
+SameSite=Lax 的 `__Host-starter_page_<ctx>`。不同 ticket 仅创建新页，不授予同来源
+其他浏览器已有页或其目标登录态；同浏览器复制深链仍沿用同一逻辑页。
+普通请求保留 canonical live auth、connect、device、watch/fence 和预算。
+
+登录页提供原生“取消登录”：固定同源空体 POST `/_starter/cancel-login`，验证精确
+host/Origin/ctx/deployment 与两份 cookie，只撤销该服务器绑定能力、不访问目标。
+先禁用该页并清私有 jar，持久删除精确 gateway session 与能力取消审计同事务后才确认。
+满载/DB失败显示未确认及显式重试；旧页仍禁用，保留原 TTL 与额度，不自动重试。
+确认成功后清该页 cookie；重复提交返回 gone，不冒充再次完成清理。
+直接关闭 tab 仅按既有短期限，既有流仍按原 ≤10秒 lease 结束，已提交写入不回滚。
+这不是 IdP/目标会话主动注销、任意同 origin 脚本隔离或 restricted 前通道支持。

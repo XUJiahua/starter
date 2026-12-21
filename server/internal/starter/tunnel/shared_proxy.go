@@ -46,6 +46,9 @@ func (p sharedProxy) attach(r *http.Request) {
 			delete(r.Header, k)
 		}
 	}
+	if !p.store.activeLocked(p.page) {
+		return
+	}
 	r.Header.Set("X-Starter-Issues-Script", issuesScriptPath)
 	r.Trailer = nil
 	for _, c := range p.page.jar {
@@ -95,7 +98,7 @@ func (p sharedProxy) receive(response *http.Response) (result error) {
 		}
 	}()
 	now := time.Now()
-	if p.page.token == "" || !now.Before(p.page.binding.expires) {
+	if !p.store.activeLocked(p.page) {
 		return ErrGatewayAuthentication
 	}
 	jar := map[string]http.Cookie{}
@@ -146,6 +149,7 @@ func (p sharedProxy) receive(response *http.Response) (result error) {
 	if response.Request.URL.Path == "/logout" && response.StatusCode == http.StatusOK {
 		retired = tokenHash("gateway", p.page.token)
 		p.store.removeLocked(p.page)
+		h.Add("Set-Cookie", expiredPageCookie(p.page.id).String())
 	}
 	return nil
 }

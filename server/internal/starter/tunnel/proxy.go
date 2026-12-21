@@ -379,6 +379,9 @@ func (c *requestConn) Close() error {
 	return c.err
 }
 func reservedCookie(name string) bool {
+	if strings.HasPrefix(name, pageCookiePrefix) {
+		return true
+	}
 	switch name {
 	case "__Host-starter_control_oidc", "starter_control_oidc", "__Host-starter_control_oidc_flow", "starter_control_oidc_flow", "__Host-starter_gateway", "starter_gateway", "x-token":
 		return true

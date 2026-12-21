@@ -581,6 +581,10 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 	defer pendingGuard()
 	admission, cancelAdmission := context.WithDeadline(ctx, admissionDeadline)
 	defer cancelAdmission()
+	if _, shared := m.options.SharedEntryDigests[r.Host]; shared && r.URL.Path == pageCancelPath {
+		m.cancelSharedPage(admission, w, r)
+		return
+	}
 	release, e := m.acquireGateway(admission)
 	if e != nil {
 		if admission.Err() != nil && ctx.Err() == nil {
@@ -827,6 +831,10 @@ func (m *Module) entry(ctx context.Context, w http.ResponseWriter, r *http.Reque
 	var page *pageContext
 	var binding *pageBinding
 	if _, shared := m.options.SharedEntryDigests[r.Host]; shared {
+		if _, e = pageProofCookies(r); e != nil {
+			gatewayFailure(w, e)
+			return
+		}
 		page, e = m.pages.reserve(pageSource{r.Host, principal.Subject, ref.Kind, ref.Reference, ref.ExpiresAt.UnixMicro()})
 		if e != nil {
 			gatewayFailure(w, e)
@@ -848,6 +856,7 @@ func (m *Module) entry(ctx context.Context, w http.ResponseWriter, r *http.Reque
 			return
 		}
 		http.SetCookie(w, &http.Cookie{Name: "__Host-starter_gateway", Value: page.sourceCookie, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: 300})
+		m.setPageProof(w, r, page)
 		http.Redirect(w, r, "/?ctx="+page.id+"&deployment="+binding.deployment, http.StatusSeeOther)
 		return
 	}

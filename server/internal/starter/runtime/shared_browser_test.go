@@ -9,7 +9,10 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/audit"
+	"gorm.io/gorm"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +21,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -113,6 +117,15 @@ func TestSharedBrowser(t *testing.T) {
 	build.Stderr = os.Stderr
 	require(build.Run())
 	f := newAdminFixture(t, false)
+	var cancelFault atomic.Bool
+	const cancelHook = "shared-browser-one-cancel-audit-failure"
+	require(f.db.Callback().Create().Before("gorm:create").Register(cancelHook, func(tx *gorm.DB) {
+		if event, ok := tx.Statement.Dest.(*audit.Event); ok && event.Action == "tunnel.pages.cancel" && cancelFault.CompareAndSwap(false, true) {
+			tx.AddError(errors.New("synthetic cancellation audit failure"))
+		}
+	}))
+	t.Cleanup(func() { _ = f.db.Callback().Create().Remove(cancelHook) })
+
 	actor := identity.WithPrincipal(ctx, identity.Principal{Subject: f.subject})
 	// Test-process compatibility identity only. Release verification uses the
 	// signed artifact and never these synthetic linker values.
@@ -217,12 +230,12 @@ func TestSharedBrowser(t *testing.T) {
 		view, err := service.CreateSetup(actor, route.Tenant, tunnel.SetupInput{RequestID: uuid.NewString(), EntryID: entry.ID, Title: names[i], SiteID: route.SiteID, ParentVersion: 1, TargetURL: route.TargetURL})
 		require(err)
 		version := sharedEdge(t, service, actor, console, view, pem)
-		deployments = append(deployments, map[string]any{"tenant": route.Tenant, "site": route.SiteID, "agent": view.Agent.ID, "version": version})
+		deployments = append(deployments, map[string]any{"tenant": route.Tenant, "site": route.SiteID, "agent": view.Agent.ID, "version": version, "application": view.Application.ID, "applicationVersion": view.Application.Version})
 	}
 	leaf, err := x509.ParseCertificate(cert.Certificate[0])
 	require(err)
 	pin := sha256.Sum256(leaf.RawSubjectPublicKeyInfo)
-	data, err := json.Marshal(map[string]any{"pin": base64.StdEncoding.EncodeToString(pin[:]), "console": console, "origin": "https://" + host, "username": user, "password": password, "deployments": deployments, "names": names, "passwords": passwords, "readers": readers, "ca": string(pem), "evidence": os.Getenv("STARTER_SHARED_EVIDENCE")})
+	data, err := json.Marshal(map[string]any{"cancelAuditFailure": true, "pin": base64.StdEncoding.EncodeToString(pin[:]), "console": console, "origin": "https://" + host, "username": user, "password": password, "deployments": deployments, "names": names, "passwords": passwords, "readers": readers, "ca": string(pem), "evidence": os.Getenv("STARTER_SHARED_EVIDENCE")})
 	require(err)
 	browser := exec.CommandContext(ctx, "node", "tests/tunnel/shared-journey.mjs")
 	browser.Dir = filepath.Join(root, "web")

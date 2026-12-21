@@ -88,13 +88,8 @@ func slowClient(c configuration) error {
 		return errors.New("unexpected shared binding")
 	}
 
-	if !validCapacityID(c.ProbeID) || len(c.Targets) != 1 || !(c.Hosts != nil && len(c.Hosts) == 1 && (c.Hosts[0] == "stream-a.tunnel.test" || c.Hosts[0] == "stream-b.tunnel.test" || shared)) || !strings.HasPrefix(c.Cookie, "__Host-starter_gateway=") || len(c.Cookie) != len("__Host-starter_gateway=")+43 {
+	if !validCapacityID(c.ProbeID) || len(c.Targets) != 1 || !(c.Hosts != nil && len(c.Hosts) == 1 && (c.Hosts[0] == "stream-a.tunnel.test" || c.Hosts[0] == "stream-b.tunnel.test" || shared)) || !validSlowClientCookies(c.Cookie, c.PageContext, shared) {
 		return errors.New("invalid finite slow-client fixture")
-	}
-	for _, v := range strings.TrimPrefix(c.Cookie, "__Host-starter_gateway=") {
-		if !(v >= 'a' && v <= 'z' || v >= 'A' && v <= 'Z' || v >= '0' && v <= '9' || v == '_' || v == '-') {
-			return errors.New("invalid slow-client cookie")
-		}
 	}
 	host, port, err := net.SplitHostPort(c.Targets[0])
 	ip := net.ParseIP(host)
@@ -191,6 +186,35 @@ func validCapacityID(id string) bool {
 				return false
 			}
 		} else if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// The slow reader carries exactly its existing source credential plus, only
+// in the shared profile, the proof for this precise logical page. Never copy
+// all browser cookies into a fixture command or accept arbitrary pairs.
+func validSlowClientCookies(raw, page string, shared bool) bool {
+	parts := strings.Split(raw, "; ")
+	count := 1
+	if shared {
+		count = 2
+	}
+	if len(parts) != count {
+		return false
+	}
+	names := []string{"__Host-starter_gateway"}
+	if shared {
+		names = append(names, "__Host-starter_page_"+page)
+	}
+	for i, part := range parts {
+		name, value, ok := strings.Cut(part, "=")
+		if !ok || name != names[i] {
+			return false
+		}
+		decoded, err := base64.RawURLEncoding.DecodeString(value)
+		if err != nil || len(decoded) != 32 || base64.RawURLEncoding.EncodeToString(decoded) != value {
 			return false
 		}
 	}
