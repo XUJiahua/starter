@@ -143,6 +143,13 @@ front/browser 无OOM。此结果支持隔离测试操作员上下文，不能唯
   额外development runtime整包使用自设180s超时，在既有CustomerPolicyMatrix中
   耗尽，未出现产品断言失败，不能记为通过；改用受影响tunnel装配子集race5.697s
   通过。最终候选仍须原canonical full/backend超时与完整CI，不挪用b872门禁。
+  `3ffd4a39` 首次formal local在environment缺少新owned state/build目录时零产品用例
+  失败，保留后做一次有界准备恢复；随后在module-install真实失败：新增配置文件字节
+  未同步固定SUPPORTED_WIRING与结构fixture。集中同步两份已审配置的固定SHA及
+  fixture原字节，原安装plan/patch/doctor/未知wiring拒绝测试2/2通过，不改生产
+  gateway实现或授权。失败local后继未执行，专属PG/volume/临时密码文件已精确删除。
+  `3ffd`远端run50854209739保持自然运行，不由下一次push自动取消；后续冻结修订
+  必须重新完成本地/PG与自动full CI，不能将3ffd或b872的结果挪作新HEAD。
 
 1. 从“接入内网应用”选择空间、批准入口、目标 HTTP 地址和已有/新站点。
 2. 在实际 Agent 主机确认准确 ACL，领取同源安装材料，注册并运行 Agent。
