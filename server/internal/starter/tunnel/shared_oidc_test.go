@@ -295,3 +295,37 @@ func TestSharedNativeOIDCErrorConsumesOnceAndRedactsDescription(t *testing.T) {
 		t.Fatal("error callback replay accepted")
 	}
 }
+
+func TestSharedNativeOIDCStateCollisionWithPendingOrClaimedPage(t *testing.T) {
+	s, first, approval := nativePage(t)
+	second, err := s.reserve(first.source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.publish(t.Context(), second, "second-session", pageBinding{tenant: "beta", deployment: uuid.NewString(), expires: time.Now().Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.discard(second) })
+	one, _ := s.beginOIDC(first, approval)
+	two, _ := s.beginOIDC(second, approval)
+	state := strings.Repeat("e", 42) + "A"
+	s.mu.Lock()
+	err = s.recordOIDCLocked(first, one, state)
+	s.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, claimed := range []bool{false, true} {
+		if claimed {
+			if err = s.consumeOIDC(first, first.oidcPending, "first-request"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s.mu.Lock()
+		err = s.recordOIDCLocked(second, two, state)
+		s.mu.Unlock()
+		if err == nil || second.oidcPending != nil {
+			t.Fatal("duplicate state could select a different pending or claimed page")
+		}
+	}
+}

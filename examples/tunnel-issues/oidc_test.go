@@ -162,6 +162,48 @@ func nativeCompleteRequest(h *nativeHarness, l links, f *nativeAttempt) *http.Re
 	return r
 }
 
+func TestNativeOIDCFlowAndSessionCapacityFailClosed(t *testing.T) {
+	t.Run("pending", func(t *testing.T) {
+		h := nativeTestHarness(t)
+		for i := range 8 {
+			nativeStart(t, h, links{"page-" + strconv.Itoa(i), "deployment"})
+		}
+		// Reinitializing an existing page replaces one slot; a ninth distinct
+		// page must not allocate a flow or publish a redirect/flow cookie.
+		nativeStart(t, h, links{"page-0", "deployment"})
+		pre := token()
+		r := httptest.NewRequest("POST", links{"overflow", "deployment"}.URL("/relay"), strings.NewReader(url.Values{"csrf": {pre}}.Encode()))
+		r.Host = "issues.test"
+		r.Header.Set("Origin", h.app.origin)
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("X-Starter-Issues-OIDC-Attempt", "100;"+strconv.FormatInt(time.Now().Add(time.Minute).UnixMicro(), 10))
+		r.AddCookie(&http.Cookie{Name: "issues_pre", Value: pre})
+		w := httptest.NewRecorder()
+		h.app.ServeHTTP(w, r)
+		if w.Code != 429 || len(h.client.flows) != 8 || w.Header().Get("Location") != "" || len(w.Result().Cookies()) != 0 {
+			t.Fatal("flow capacity overflow published an authentication capability")
+		}
+	})
+	t.Run("sessions", func(t *testing.T) {
+		h := nativeTestHarness(t)
+		l := links{"page", "deployment"}
+		_, flow := nativeStart(t, h, l)
+		for i := range 64 {
+			h.app.sessions[strconv.Itoa(i)] = session{expires: time.Now().Add(time.Minute)}
+		}
+		w := httptest.NewRecorder()
+		h.app.ServeHTTP(w, nativeCompleteRequest(h, l, flow))
+		if w.Code != 503 || len(h.app.sessions) != 64 || len(h.client.flows) != 0 {
+			t.Fatal("successful SDK response exceeded the local session limit")
+		}
+		for _, cookie := range w.Result().Cookies() {
+			if cookie.Name == "issues_session" {
+				t.Fatal("overflow published a session cookie")
+			}
+		}
+	})
+}
+
 func TestNativeOIDCCodeFlowAndInactiveSession(t *testing.T) {
 	h := nativeTestHarness(t)
 	l := links{"page", "deployment"}
