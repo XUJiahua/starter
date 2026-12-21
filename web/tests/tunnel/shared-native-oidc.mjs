@@ -4,7 +4,7 @@ import {deploySharedSite} from './shared-sites.mjs'
 import {humanRequest} from '../../../scripts/runtime-env/tunnel-local.mjs'
 import {submitFixtureOTP} from '../../../scripts/runtime-env/tunnel-keycloak-actions.mjs'
 
-import {observeSharedNative} from '../../../scripts/runtime-env/tunnel-shared-native-observer.mjs'
+import {observeSharedNative,nativeActionFailure} from '../../../scripts/runtime-env/tunnel-shared-native-observer.mjs'
 
 async function seedSharedNativeSites(h){
  const pg=h.d.tunnel.containers.find(ref=>ref.key==='pg-control')
@@ -123,7 +123,8 @@ async function actionView(h,page,key,action){
   signedIn:[...document.querySelectorAll('button')].some(button=>button.textContent==='退出应用'),
   ready:document.readyState
  }))
- h.steps.push({step:'native required-action boundary',key,action,...view})
+ const origin=new URL(page.url()).origin
+ h.steps.push({step:'native required-action boundary',key,action,origin:origin===h.c.origins.idp?'idp':origin===h.c.origins.shared?'business':'other',...view})
 }
 async function beginRequired(h,page,person,key){
  await page.getByRole('button',{name:'使用组织账号登录',exact:true}).click()
@@ -132,6 +133,7 @@ async function beginRequired(h,page,person,key){
  await actionView(h,page,key,'both-pending')
 }
 async function completeRequired(h,page,person,key){
+ try{
  const actions=new Set(['kc-passwd-update-form','kc-totp-settings-form'])
  while(actions.size){
   await actionView(h,page,key,'before-next-action')
@@ -143,6 +145,11 @@ async function completeRequired(h,page,person,key){
   await actionView(h,page,key,id==='kc-passwd-update-form'?'password-submitted':'otp-submitted')
  }
  await page.getByRole('button',{name:'退出应用',exact:true}).waitFor()
+ }catch(error){
+  await actionView(h,page,key,'action-failed').catch(()=>h.steps.push({step:'native required-action boundary',key,action:'action-failed-view-unavailable'}))
+  h.attribution.push({case:'native-required-action-failure',key,...nativeActionFailure(error)})
+  throw error
+ }
 }
 
 export async function sharedNativeJourney(h,mode){
