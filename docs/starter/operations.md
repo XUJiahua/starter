@@ -72,8 +72,8 @@ docs 按 full 规则 skipped、starter-gate success。操作时现行普通 Demo
 | --- | --- | --- |
 | FAA 7天环境 `da8d9970...` / `74edef92...` | `retired-stopped`，15/15 容器停止；operation `6c73c91b-3a7d-466f-97fd-76e64be99004` | 数据、7 网络、slot、材料、配置、原 lifecycle seal 与审计保留 |
 | 私有 OIDC `f191fc02...` / `ed63db32...` | `retired-stopped`，15/15 容器停止；operation `98b34f31-3576-4b14-a22a-ceb09b150312`；旧 8443 转发器与受管终端停止 | 同样保留数据/网络/slot/材料/证据；不是新公网 Demo 的 connector |
-| HTTP18290 replacement `e0b4fee5...` / `342e8819...` | 独立旧 HTTP adapter 与终端停止，18290 无监听；容器退役被 `registration-provenance-unknown` 拒绝 | 14 个旧容器仍运行，缺原注册证明，未写退役成功；数据保留 |
-| 更早 HTTP 分配 `d365337a...` / `f2014992...` | 原入口已退役；本轮官方容器退役同样因缺原注册证明拒绝 | 14 个旧容器仍运行，数据/材料/历史失败保留；不冒充已清理 |
+| HTTP18290 replacement `e0b4fee5...` / `342e8819...` | 独立旧 HTTP adapter 与终端已停；在官方退役拒绝之后，用户明确授权清理本分配，14/14 容器正常停机并删除、逐 ID 确认不存在 | 3 个 PG bind 数据目录、7 网络、配置/材料/原 lifecycle seal 与失败证据保留；不是受信 `retired-stopped` 收据 |
+| 更早 HTTP 分配 `d365337a...` / `f2014992...` | 原入口已退役；在官方退役拒绝之后，用户明确授权清理本分配，14/14 容器正常停机并删除、逐 ID 确认不存在 | 同样保留 3 个 PG bind 数据目录、7 网络、配置/材料/原 lifecycle seal 与失败证据；不是受信 `retired-stopped` 收据 |
 
 新架构 Demo 的 9 个容器、专用 connector、DNS/ingress 配置与共享服务不在旧环境停止范围。
 特别是 FAA 的旧 owner 可能引用已转交新 Demo 的 connector；只凭旧目录或 fallback 名称
@@ -82,9 +82,23 @@ docs 按 full 规则 skipped、starter-gate success。操作时现行普通 Demo
 
 上述两个成功退役的 allocation 都只证明 exact runtime 已停止并保留材料，
 `realmProof=not-observed`、`postStopLogicalRestoreVerified=false`。不声明逻辑恢复通过，
-也不把 28 个仍运行的旧 HTTP 容器或保留网络记为 cleanup0。缺失历史 provenance 的接口
-继续 fail closed，不用当前 credential/labels 补造历史证明，不手工绕过 guard。
-后文固定 168h 的预览/证书记载属于历史验收快照，不代表当前人工预览仍依赖这些环境。
+也不把保留网络、slot 与数据记为 cleanup0。缺失历史 provenance 的官方接口继续 fail closed，
+最初对两个旧 HTTP 分配的 `registration-provenance-unknown` 拒绝及其回执保留。
+
+随后用户针对这两个旧 Starter HTTP 分配的 **28 个容器明确授权全部清理**。这次是
+owner 授权的操作系统资源清理，范围仅限这两个 instance/allocation 的原 28 个完整容器 ID：
+在两个原 manager 的实例锁内，先核对全部 ID、task/manager/allocation/instance 标签、不可变
+image、原 command/env/mount recipe 和网络归属；通过后逆序正常停机，再仅删除已停止的
+精确容器。停止使用 `docker stop --time -1`，删除使用不带 force/volumes 的 `docker rm`，
+逐个确认不存在，并确认两个 allocation 的容器清单为空。6 个 PG 数据目录及 marker、
+14 个网络、原配置/材料/审计/lifecycle seal 保留；新 Demo 的 9 个容器、配置与 connector
+前后身份一致。未执行数据库查询、迁移、注册或信任恢复。
+
+这次清理不补造历史注册证明，也不把原 manager descriptor 改写成正常 stop/destroy 或
+受信 `retired-stopped`；原 guard/代码未改。两个旧 root 仅作为 data/evidence archive，
+不再作为预览/回退或可恢复服务。旧 HTTP 容器未清理项现为 **0/28**；删除完成不等于
+数据已删除或逻辑恢复已验证。后文固定 168h 的预览/证书记载属于历史验收快照，不代表
+当前人工预览仍依赖这些环境。
 
 ## 验证时机
 
