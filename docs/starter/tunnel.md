@@ -611,7 +611,7 @@ PR #75/#76 仅更新文档与旧资源处置记录，没有重建或重标运行
 | AC31–AC34、AC38–AC40（维护/健康/历史/升级） | 已合入范围通过固定门禁；适用预览验证 | 含真实 WSS/取消、健康/历史/权限合同；不等同 SLA 或完整七天实测 |
 | AC37（整库恢复/信任隔离） | 已合入范围通过固定门禁与 release 专项 | delivery/restore/evolution 的独立源绑定证明；旧数据归档不是 logical restore 通过 |
 | AC41–AC50（P4 共享业务入口/WSS 页面隔离） | **blocked，未交付** | 唯一未合并 PR #61 保持 Draft；会话/Cookie、授权、网关信任发现未关闭，旧 CI 绿不能替代 |
-| AC51、AC52、AC55、AC56（标准 HTTPS OIDC/绑定/锁定/改密/TOTP 合成） | 已合入范围通过固定门禁；当前普通公网三 RP 旅程通过 | 三个独立 origin/client 的正常 Realm SSO；当前真人操作未用 MFA，TOTP 仍仅有合成 fixture 证据 |
+| AC51、AC52、AC55、AC56（标准 HTTPS OIDC/绑定/锁定/改密/TOTP 合成） | 已合入范围通过固定门禁；当前普通公网三 RP 旅程通过 | 三个独立 origin/client 的正常 Realm SSO；本次真实浏览器旅程未执行 MFA，TOTP 仍仅有合成 fixture 证据 |
 | AC53、AC54（P6 受限网络真实浏览器/前通道） | **blocked/未完成** | 保留原平台限制，不绕过或改名重试，不把公网/后通道当受限浏览器证据 |
 | AC57–AC59（连接器授权/flow 生命周期/断路） | 已合入范围通过固定门禁 | 受限真实浏览器前通道仍 blocked，不扩大承诺 |
 | AC60（统一退出/远端撤销语义） | **已合入的标准 HTTPS 切片通过；完整扩展范围仍部分** | 服务端单次 state/固定回跳、无 ID token hint、IdP 原生确认、当前 RP 事务删除与审计；实际 B direct RP401与gateway401分列；远端撤销是后续请求 introspection/到期边界，不是 backchannel 或统一≤10s保证 |
