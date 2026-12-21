@@ -195,9 +195,9 @@ PostgreSQL专用一次性集群中，账号需CREATE SCHEMA，各例创建/删�
 python3 scripts/verify-snapshot-mutant.py --out /absolute/new-external-report-directory
 ```
 
-执行前显式设置STARTER_TEST_POSTGRES_DSN；PG双连接barrier无sleep，验证单快照与split-key mutant，
-15分钟是每个测试包的整包执行上限；用例内截止及生产请求、认证、租约预算不变。
+执行前显式设置STARTER_TEST_POSTGRES_DSN；PG双连接barrier无sleep，验证单快照、split-key mutant
 以及last-admin竞争。未设DSN不能用SQLite结果宣称PG通过。SQLite真入口还验证每连接FK、连接回收/事务孤儿拒绝。
+15分钟是每个测试包的整包执行上限；用例内截止及生产请求、认证、租约预算不变。
 
 浏览器使用同一 Environment/Process 生命周期；先按根 README 预置专属持久 state
 和专属构建目录，再从干净 linked worktree 执行；本地磁盘使用[显式 disk 模式](preview.md)
