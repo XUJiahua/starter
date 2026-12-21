@@ -1,4 +1,5 @@
-package webui
+// Package httpencoding handles the two fixed representations of trusted build bytes.
+package httpencoding
 
 import (
 	"bytes"
@@ -7,9 +8,9 @@ import (
 	"strings"
 )
 
-// fixedGzip is computed once from trusted build bytes, never from request data.
+// Gzip is computed once from trusted build bytes, never from request data.
 // Keep only representations that reduce storage and transport size.
-func fixedGzip(data []byte) []byte {
+func Gzip(data []byte) []byte {
 	var b bytes.Buffer
 	w := gzip.NewWriter(&b)
 	if _, err := w.Write(data); err != nil {
@@ -21,10 +22,10 @@ func fixedGzip(data []byte) []byte {
 	return b.Bytes()
 }
 
-// staticEncoding selects between gzip and identity per RFC 9110 section 12.5.3.
+// SelectGzip selects between gzip and identity per RFC 9110 section 12.5.3.
 // Absent/empty headers retain the original representation. Invalid or duplicate
 // coding weights cannot override an explicit exclusion.
-func staticEncoding(h http.Header, available bool) (encoded, acceptable bool) {
+func SelectGzip(h http.Header, available bool) (encoded, acceptable bool) {
 	weights := map[string]int{}
 	for _, line := range h.Values("Accept-Encoding") {
 		for _, item := range strings.Split(line, ",") {

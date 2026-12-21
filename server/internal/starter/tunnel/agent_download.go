@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/httpencoding"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentartifact"
 )
 
@@ -61,11 +62,24 @@ func (m *Module) serveAgentArtifact(w http.ResponseWriter, r *http.Request, tena
 	}
 	defer guard()
 	descriptor := m.options.AgentBundle.Descriptor()
+	reader, size := m.options.AgentBundle.Open(), descriptor.Size
+	compressed, compressedSize := m.options.AgentBundle.Gzip()
+	w.Header().Add("Vary", "Accept-Encoding")
+	encoded, acceptable := httpencoding.SelectGzip(r.Header, compressed != nil)
+	if !acceptable {
+		noStore(w)
+		w.WriteHeader(http.StatusNotAcceptable)
+		return nil
+	}
+	if encoded {
+		reader, size = compressed, compressedSize
+		w.Header().Set("Content-Encoding", "gzip")
+	}
 	noStore(w)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", `attachment; filename="starteredge"`)
-	w.Header().Set("Content-Length", strconv.FormatInt(descriptor.Size, 10))
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.Header().Set("X-Starter-Artifact-SHA256", descriptor.SHA256)
-	_, err = io.Copy(w, &cancelReader{ctx: check, reader: m.options.AgentBundle.Open()})
+	_, err = io.Copy(w, &cancelReader{ctx: check, reader: reader})
 	return err
 }

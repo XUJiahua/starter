@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/httpencoding"
 	"github.com/gin-gonic/gin"
 )
 
@@ -67,7 +68,7 @@ func Register(e *gin.Engine, routes map[string][]byte) {
 		var compressed []byte
 		ext := strings.ToLower(path.Ext(name))
 		if ext == ".js" || ext == ".css" {
-			compressed = fixedGzip(data)
+			compressed = httpencoding.Gzip(data)
 		}
 		handler := func(c *gin.Context) {
 			c.Header("X-Content-Type-Options", "nosniff")
@@ -88,7 +89,7 @@ func Register(e *gin.Engine, routes map[string][]byte) {
 			body := data
 			if ext == ".js" || ext == ".css" {
 				c.Writer.Header().Add("Vary", "Accept-Encoding")
-				encoded, acceptable := staticEncoding(c.Request.Header, compressed != nil)
+				encoded, acceptable := httpencoding.SelectGzip(c.Request.Header, compressed != nil)
 				if !acceptable {
 					c.Status(http.StatusNotAcceptable)
 					return

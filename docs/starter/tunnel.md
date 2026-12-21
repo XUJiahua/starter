@@ -493,6 +493,16 @@ manifest批准的starteredge精确SHA。原完整Bundle校验逐份执行，不�
 sidecar/SHA/stamp/实际Go平台/toolchain任一不符即拒。最多两份，每份16MiB、合计32MiB，
 快照只加载一次，不按下载请求复制完整二进制。元数据摘要不是签名或远程attestation。
 
+安装包下载按客户端 `Accept-Encoding` 协商 identity/gzip；gzip在可信制品通过验证后
+仅预计算一次，只有比原文件小时才保留。每份额外表示小于其原16MiB快照，目录两份
+原文件合计仍≤32MiB，额外压缩快照合计<32MiB；请求只创建小reader，不重复整包压缩。
+描述清单的大小与SHA始终指解码后的原二进制，HTTP长度指所选表示，响应带
+`Vary: Accept-Encoding` 和 `no-store`。浏览器正常解码后仍核原大小/摘要；原生HTTP客户端
+须正常处理Content-Encoding或明确请求identity，不能把压缩字节当可执行文件。
+此优化只用于固定批准安装包，不压缩用户资料/令牌/API；原权限、两下载槽、15秒预算、
+Range/查询拒绝和取消join不变。受限链路仍无法在预算内交付时，可由有权同事从同一
+受信发布包校验后在Agent主机安装，不能忽略校验、反复消费材料或自动延长预算。
+
 离线命令 `starterctl tunnel-agent-catalog-plan -driver pgsql -plan /private/catalog.json`
 只输出有限plan SHA/revision/目录digest/份数；apply另需 `-ack-stopped -plan-sha256 REVIEWED_SHA`。
 先停全部deployment进程再操作，不能对live preview执行。apply与全部旧批准失效/audit一个

@@ -83,6 +83,30 @@ OIDC12/shared-native3 共27例、27个独立 Dataset 全通过且清理成功。
 - 优先复用已批准域名/专属 tunnel，不新增 DNS 平台。固定路由、realm/client 允许范围、
   账号和本地角色由 operator 明确配置，秘密仅存新 owned 私有目录。
 
+#### C 阶段反馈：安装包公网传输（2026-12-21）
+
+lead 在 `5eecac81` / build `1eb0817d...` 的真实公网安装页面取得一次有效失败：
+12,234,876 字节 Agent 下载返回200，但只收到部分正文，浏览器拒绝完成校验；
+控制端该请求15.006秒结束，与现有固定15秒下载/socket预算一致。保留原失败，
+不重试整条旅程、不扩大预算。相同批准二进制的gzip表示为4,829,813字节。
+A/B实际注册、准入、原生SSO、A写入/附件/WS/SSE及B后端写拒绝已有分列反馈，
+不因此把失败下载记绿；后续仍须完成最终版本实际体验与维护链。
+
+本次集中修复范围仅为可信固定安装包增加预计算、只在更小时保留的gzip表示；
+复用现有静态资产的编码协商实现，不压缩令牌、用户数据或动态API。原无编码客户端
+继续得到原始二进制。安装权限、tenant/owner、原16MiB原始制品上限、两下载槽、
+15秒预算、Range/查询拒绝、SHA/Source/Build/平台/字节校验与取消join均保留。
+每个bundle至多保留一个小于原文件的gzip快照，无逐请求整包压缩/复制。
+权限矩阵沿本任务的 `agents.artifact`；Schema0、无迁移/依赖/授权/IdP策略变更。
+
+- D09：真实下载handler在固定线字节预算下由红转绿；gzip解码后大小/SHA与原批准
+  二进制一致，响应长为实际表示长度，正确Vary，明确排除/不可接受编码不被忽略。
+- D10：原静态JS/CSS编码消费者与原下载授权/容量/取消合同回归通过；最终新HEAD
+  完整local/PG、full CI/starter-gate及独立review；用对应新制品重新完成公网安装下载。
+- 验证入口：`go test -race -count=1 ./internal/starter/tunnel/agentartifact ./internal/starter/webui`、
+  `go test -race -count=1 ./internal/starter/tunnel -run 'TestAgentDownload'`，随后冻结候选
+  执行原完整 `bash scripts/verify.sh` 与既有适用矩阵。旧5ee验收单独保留。
+
 #### C. 用户首先能完成的旅程
 
 1. 从“接入内网应用”选择空间、批准入口、目标 HTTP 地址和已有/新站点。
