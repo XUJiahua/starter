@@ -178,11 +178,16 @@ export async function prepareDemo({configFile,artifactFile,output}){
   const raw=await fs.readFile(join(artifact.releaseDirectory,name))
   if(digest(raw)!==expected)refuse('release changed during deployment copy')
   const mode=artifact.manifest.modes?.[name]??(await fs.stat(join(artifact.releaseDirectory,name))).mode&0o777
-  await fs.writeFile(join(stagedRelease,name),raw,{mode,flag:'wx'})
+  const target=join(stagedRelease,name)
+  const file=await fs.open(target,'wx',mode)
+  try{await file.writeFile(raw);await file.chmod(mode)}finally{await file.close()}
+  // Private umask must protect secrets, but must not silently change the
+  // verified public release's executable/data modes.
  }
  const manifestRaw=await fs.readFile(artifactFile)
  if(JSON.stringify(JSON.parse(manifestRaw))!==JSON.stringify(artifact.manifest))refuse('release manifest changed during deployment copy')
- await fs.writeFile(join(stagedRelease,'manifest.json'),manifestRaw,{mode:0o644,flag:'wx'})
+ const manifest=await fs.open(join(stagedRelease,'manifest.json'),'wx',0o644)
+ try{await manifest.writeFile(manifestRaw);await manifest.chmod(0o644)}finally{await manifest.close()}
  await loadArtifact(join(stagedRelease,'manifest.json'))
  for(const path of plan.directories)await fs.mkdir(join(output,path),{mode:0o700})
  for(const [path,raw]of Object.entries(plan.files))await fs.writeFile(join(output,path),raw,{mode:0o600,flag:'wx'})

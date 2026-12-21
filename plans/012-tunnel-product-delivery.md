@@ -199,6 +199,10 @@ owner 指派与两个真实站点创建；无 DB/fixture seed，无公网切换�
 新增实际 CLI/private IO/Compose、超限零输出、immutable 子目录下一次绑定回归。
 新增用例同时接入原 verify.sh 与 CI 的 tunnel-http-demo stage，不仅本地单跑。
 尚未将开发制品/初步建站结果当成 C 的完整公网 native 体验验收。
+实际准备进一步暴露原 producer 在 umask077 下复制发布文件为700/600、与 manifest 的
+755/644 不符的问题（启动前失败，无新 runtime）。已用真实 CLI 一次红→绿回归，
+对新建副本的 exclusive file descriptor 显式恢复已验证 public release mode；
+不改源制品、host umask、私有目录0700/秘密0600或 artifact 校验合同。
 
 ### 7. 后续扩展，不阻断当前主线
 
