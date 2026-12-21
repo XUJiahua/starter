@@ -2,6 +2,7 @@ package edge
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
@@ -224,6 +225,61 @@ func TestReadCatalogCancellationDeadlineAndTLSFailureRetainCauseWithoutDetails(t
 			case <-done:
 			case <-time.After(time.Second):
 				t.Fatal("owned request did not cancel/join")
+			}
+		})
+	}
+}
+
+type cancelAfterCatalogResponse struct {
+	transport http.RoundTripper
+	cancel    context.CancelFunc
+}
+
+func (t cancelAfterCatalogResponse) RoundTrip(r *http.Request) (*http.Response, error) {
+	response, err := t.transport.RoundTrip(r)
+	if err == nil {
+		t.cancel()
+	}
+	return response, err
+}
+
+func TestCatalogHTTPCompletionRetainsCancellationBeforeValidation(t *testing.T) {
+	for _, valid := range []bool{false, true} {
+		name := "empty-protocol-response"
+		if valid {
+			name = "valid-protocol-response"
+		}
+		t.Run(name, func(t *testing.T) {
+			var body []byte
+			cfg, credential := catalogClientFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				if valid {
+					w.Header().Set("Cache-Control", "no-store")
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write(body)
+				} else {
+					w.WriteHeader(http.StatusOK)
+				}
+			})
+			if valid {
+				body = clientCatalogResponse(t, credential)
+			}
+			roots, err := roots(cfg.CAFile)
+			if err != nil {
+				t.Fatal("owned fixture roots unavailable")
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			transport := &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}, DisableKeepAlives: true}
+			defer transport.CloseIdleConnections()
+			client := &http.Client{Transport: cancelAfterCatalogResponse{transport, cancel}, Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, cfg.ControlURL+"/api/starter/tunnel/agent/catalog", nil)
+			if err != nil {
+				t.Fatal("owned fixture request unavailable")
+			}
+			req.Header.Set("Authorization", "Bearer "+credential.Secret)
+			observation, err := readCatalogHTTP(ctx, client, req, credential)
+			if observation != nil || !errors.Is(err, ErrCatalogRead) || !errors.Is(err, context.Canceled) || err.Error() != ErrCatalogRead.Error() {
+				t.Fatal("HTTP completion before cancellation dropped the cause or returned usable observation")
 			}
 		})
 	}

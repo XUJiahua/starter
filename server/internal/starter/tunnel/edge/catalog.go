@@ -69,6 +69,21 @@ func ReadCatalog(ctx context.Context, cfg Config) (*CatalogObservation, error) {
 	transport := &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}, DisableKeepAlives: true}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return readCatalogHTTP(ctx, client, req, credential)
+}
+
+// The public entry constructs the fixed trusted transport. Keep completion,
+// protocol validation and decoding in one private request-context boundary.
+func readCatalogHTTP(ctx context.Context, client *http.Client, req *http.Request, credential Credential) (observation *CatalogObservation, result error) {
+	// A response can win net/http's completion race with cancellation. Normalize
+	// at the public operation boundary, including after protocol validation and
+	// Body.Close, preserving the original private cause and the fixed message.
+	defer func() {
+		if cause := ctx.Err(); cause != nil {
+			observation = nil
+			result = &catalogReadFailure{errors.Join(result, cause)}
+		}
+	}()
 	response, err := client.Do(req)
 	if err != nil {
 		return nil, &catalogReadFailure{err}
@@ -80,7 +95,7 @@ func ReadCatalog(ctx context.Context, cfg Config) (*CatalogObservation, error) {
 	if response.StatusCode != http.StatusOK || response.Header.Get("Cache-Control") != "no-store" || response.Header.Get("Content-Type") != "application/json" {
 		return nil, ErrCatalogRead
 	}
-	raw, err = io.ReadAll(io.LimitReader(response.Body, agentartifact.CatalogResponseLimit+1))
+	raw, err := io.ReadAll(io.LimitReader(response.Body, agentartifact.CatalogResponseLimit+1))
 	if err != nil {
 		return nil, &catalogReadFailure{err}
 	}

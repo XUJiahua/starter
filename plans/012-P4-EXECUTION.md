@@ -71,6 +71,23 @@ PR61 `b6f16d57`，不改写旧提交。下文旧执行结果仅为各自旧 sour
   tunnel/shared/OIDC/native/CI/gate，顺序执行浏览器与Docker网络生命周期。
   所有新临时资源精确清理；当前Demo9容器/connector/旧数据不动。最终结果记同PR。
 
+## 正式门禁反馈后的集中修复范围
+
+3f83dfbe 的本地 full 在 backend 失败：四个PG辅助连接消费者要求URL DSN，任务误用
+驱动支持的keyword DSN，已只修私有环境并在原四case真实PG/race通过；不修改产品或
+消费者接受面。原CI50734951363的postgres在既有ReadCatalog取消case失败，保留日志。
+目标仅修正该只读调用在“HTTP已返回、后续校验前取消”竞争中丢失context cause的问题。
+不改TLS/CA/SNI、凭据、SSRF、代理、两秒预算、重试次数、目录/升级准入或schema。
+
+开发单次原cancel case100次未复现，不能据后续绿称历史flake；私有test-owned overlay
+在真实TLS ReadCatalog的Do返回后、协议校验前保持barrier，取消后释放，确定性红：
+responseReturned=true/doError=false/parentCancelled=true/readSentinel=true/cancel=false/
+fixedMessage=true。只证明当前可重复缺口，与CI有限字段相符，不反推旧历史唯一根因。
+修复前新增同HTTP消费边界回归：只提取私有HTTP完成/解析函数用于真实TLS客户端测试，
+不暴露自定义transport配置；统一在调用返回前保留原cause并合并已观察到的context cause，
+错误公开文本保持固定、取消后不返回可用Observation。先红后绿并回归原四类错误路径，
+随后集中新exact HEAD full/PG/发布拓扑/CI；不重跑原CI或自动重放产品写入。
+
 ---
 
 # 012 P4 共享业务入口
