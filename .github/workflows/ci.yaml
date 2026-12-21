@@ -299,6 +299,9 @@ jobs:
         run: python3 scripts/verify-readme.py --out "$RUNNER_TEMP/starter-readme"
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: web
+      - name: Verify the native callback test barrier across actual browser redirects
+        working-directory: web
+        run: node --test scripts/test-shared-native-redirect.mjs
       - name: Check local target interaction binding
         working-directory: examples/tunnel-issues
         run: go test -race -count=1 ./...
@@ -1575,7 +1578,7 @@ jobs:
       - name: Verify source provenance and finite mount negatives
         run: |
           python3 scripts/verify-tunnel-provenance.py
-          node --test scripts/tunnel-mounts.test.mjs scripts/tunnel-subnets.test.mjs scripts/browser-apt.test.mjs scripts/tunnel-source.test.mjs scripts/tunnel-identity.test.mjs scripts/tunnel-attribution.test.mjs scripts/tunnel-profiles.test.mjs scripts/tunnel-health-proof.test.mjs
+          node --test scripts/tunnel-mounts.test.mjs scripts/tunnel-subnets.test.mjs scripts/browser-apt.test.mjs scripts/tunnel-source.test.mjs scripts/tunnel-identity.test.mjs scripts/tunnel-attribution.test.mjs scripts/tunnel-profiles.test.mjs scripts/tunnel-health-proof.test.mjs scripts/tunnel-shared-native-observer.test.mjs scripts/tunnel-shared-callback-barrier.test.mjs scripts/tunnel-images.test.mjs scripts/tunnel-auth-contract.test.mjs
           node scripts/verify-browser-apt-install.mjs
       - name: Preserve nested remotedialer race and vet checks
         working-directory: server/third_party/remotedialer
@@ -1659,6 +1662,10 @@ jobs:
         run: node scripts/test-e2e.mjs --suite tunnel-oidc --artifact "$RUNNER_TEMP/shared-release/manifest.json"
       - name: Independently require complete declared suite receipts
         run: node scripts/ci-suite-evidence.mjs --fixture "$RUNNER_TEMP/tunnel-artifact.json" --source "$(git rev-parse HEAD)" --suite tunnel-oidc --match-build --out "$RUNNER_TEMP/tunnel-oidc-suite-evidence.json"
+      - name: Shared native Keycloak SSO and required actions with separate clients
+        run: node scripts/test-e2e.mjs --suite tunnel-shared-oidc --artifact "$RUNNER_TEMP/shared-release/manifest.json"
+      - name: Independently require complete shared native OIDC receipts
+        run: node scripts/ci-suite-evidence.mjs --fixture "$RUNNER_TEMP/tunnel-artifact.json" --source "$(git rev-parse HEAD)" --suite tunnel-shared-oidc --match-build --out "$RUNNER_TEMP/tunnel-shared-oidc-suite-evidence.json"
       - uses: ./.github/actions/preview-cleanup
         if: always()
       - uses: actions/upload-artifact@v4
@@ -1669,6 +1676,7 @@ jobs:
           path: |
             ${{ runner.temp }}/starter-preview-state/oidc-isolation-*/oidc-realm-result.json
             ${{ runner.temp }}/tunnel-oidc-suite-evidence.json
+            ${{ runner.temp }}/tunnel-shared-oidc-suite-evidence.json
             ${{ runner.temp }}/starter-preview-state/runs/**/public-service-*.log
             ${{ runner.temp }}/starter-preview-state/runs/**/index.json
             ${{ runner.temp }}/starter-preview-state/runs/**/result.json

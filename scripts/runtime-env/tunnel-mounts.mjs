@@ -23,6 +23,7 @@ function policies(){
   policies['agent-'+key]={'edge.json':'config:agent-'+key,'tls/ca.crt':'ca:front','enrollment.json':'enrollment:'+key}
   policies['edge-tls-'+key]={'front.json':'config:edge-tls-'+key,'tls/server.crt':'leaf:edge-'+key,'tls/server.key':'leaf-key:edge-'+key}
   policies['echo-'+key]={'echo.json':'config:echo-'+key}
+  policies['issues-'+key]={'native-oidc.json':'secret:issues-native-'+key,'idp-ca.crt':'ca:idp'}
  }
  for(const key of ['control','a','b']){
   policies['pg-'+key]={'tls/ca.crt':'ca:pg-'+key,'tls/server.crt':'leaf:pg-'+key,'tls/server.key':'leaf-key:pg-'+key}
@@ -90,7 +91,7 @@ export async function verifyHistoricalSourceMaterial(d,{id,owner,kind,path,bytes
  return {material:{id,owner,kind,path,sha256:manifest.sha256,bytes:manifest.size,mode:manifest.mode},proof:computed}
 }
 export function componentFilePolicy(component,name,authentication='oidc'){
- if(authentication==='local'&&(component==='idp'||name==='idp-ca.crt'||name==='tls/idp-ca.crt'||name==='oidc.json'))return null
+ if(authentication==='local'&&(component==='idp'||name==='idp-ca.crt'||name==='tls/idp-ca.crt'||name==='oidc.json'||name==='native-oidc.json'))return null
  if(!componentKeys.has(component))return null
  if(component==='pg-control'&&name==='entry-catalog.json')return 'seed:pg-control:entry-catalog.json'
  if(component.startsWith('pg-')){const key=component.slice(3);if(new RegExp('^'+key+'-(account-[a-z]+|access-(alpha|beta))\\.json$').test(name))return 'seed:'+component+':'+name}
@@ -98,6 +99,7 @@ export function componentFilePolicy(component,name,authentication='oidc'){
 }
 export const requiredComponentFiles=(component,authentication='oidc')=>Object.keys(filePolicies[component]||{}).filter(name=>name!=='enrollment.json'&&componentFilePolicy(component,name,authentication))
 function privateOwner(component,id){
+ if(id==='secret:issues-native-a'||id==='secret:issues-native-b')return component==='issues-'+id.at(-1)
  if(id==='realm:idp')return component==='idp'
  if(id.startsWith('enrollment:'))return component==='agent-'+id.slice('enrollment:'.length)
  if(id.startsWith('leaf-key:')){
@@ -112,7 +114,7 @@ export class TunnelMounts {
  }
  async origin(id,owner,kind,path,options={}){
   if(this.materials.has(id)||!['public','config','source','seed',...privateKinds].includes(kind))fail('duplicate/unknown material origin')
-  const expected=id.startsWith('leaf-key:')?'leaf-key':id.startsWith('realm:')?'realm':id.startsWith('enrollment:')?'enrollment':id.startsWith('operator:')?'operator':/^(ca|leaf|bundle):/.test(id)?'public':id.startsWith('source:')?'source':id.startsWith('config:')?'config':id.startsWith('seed:')?'seed':null
+  const expected=['secret:issues-native-a','secret:issues-native-b'].includes(id)?'secret':id.startsWith('leaf-key:')?'leaf-key':id.startsWith('realm:')?'realm':id.startsWith('enrollment:')?'enrollment':id.startsWith('operator:')?'operator':/^(ca|leaf|bundle):/.test(id)?'public':id.startsWith('source:')?'source':id.startsWith('config:')?'config':id.startsWith('seed:')?'seed':null
   if(kind!==expected)fail('material ID/classification mismatch')
   path=resolve(path);const s=await fs.lstat(path)
   if(await fs.realpath(path)!==path||!s.isFile()||s.isSymbolicLink()||s.uid!==process.getuid()||s.size>2*1024**2||privateKinds.has(kind)&&s.mode&0o077)fail('unsafe material origin')
@@ -179,7 +181,7 @@ export class TunnelMounts {
    for(const other of this.materials.values())if(privateKinds.has(other.kind)&&other.owner!==component&&hash(bytes)===other.sha256)fail('foreign private material fingerprint')
    // The provider necessarily imports each RP's own client secret; this sole
    // protocol sharing exception applies only to its exact owned realm material.
-   for(const secret of this.secrets.values())if(secret.owner!==component&&!(component==='idp'&&expected.id==='realm:idp'&&/^oidc-client:(control|a|b)$/.test(secret.id))&&bytes.includes(Buffer.from(secret.value)))fail('foreign secret embedded in component config')
+   for(const secret of this.secrets.values())if(secret.owner!==component&&!(component==='idp'&&expected.id==='realm:idp'&&/^oidc-client:(control|a|b|issues-a|issues-b)$/.test(secret.id))&&bytes.includes(Buffer.from(secret.value)))fail('foreign secret embedded in component config')
    if(hash(bytes)!==material.sha256||privateKinds.has(material.kind)&&s.mode&0o077)fail('component material bytes/mode drift')
    seen.push({name,id:expected.id,owner:material.owner,kind:material.kind,uid:s.uid,gid:s.gid,mode:s.mode&0o777,sha256:material.sha256})
   }

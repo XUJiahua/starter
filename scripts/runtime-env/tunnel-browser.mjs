@@ -24,12 +24,14 @@ export class TunnelBrowser {
  attribution=[]
  privateFailures=[]
  static async connect(target,chromium,evidence){
-  if(target.mode!=='test'||target.state!=='ready'||target.targetKind!=='tunnel-topology'||!['tunnel/v1','tunnel-local/v1','tunnel-shared/v1'].includes(target.dataset?.fixtureVersion))fail('fresh owned tunnel test Dataset required')
+  if(target.mode!=='test'||target.state!=='ready'||target.targetKind!=='tunnel-topology')fail('fresh owned tunnel test Dataset required')
+  const profile=tunnelFixtureProfile(target.dataset?.fixtureVersion)
+  if(target.fixture!==profile.fixture)fail('fresh owned tunnel test Dataset profile mismatch')
   const manager=new Environment(),d=await manager.select(target.instanceId)
   for(const key of ['instanceId','allocationId','managerId','task','runId'])assert.equal(d[key],target[key])
   assert.equal(d.source.sourceHash,target.source.sourceHash);assert.equal(d.build.buildId,target.build.buildId)
   assert.equal(d.tunnel.browserEndpoint,`http://127.0.0.1:${d.slot+200}`)
-  const profile=tunnelFixtureProfile(d.fixture)
+  assert.equal(d.fixture,profile.fixture)
   assert.deepEqual(d.tunnel.containers.map(r=>r.key).sort(),[...profile.components].sort())
   assert.equal(d.tunnel.preflights.length,profile.components.length);assert.equal(d.tunnel.beforeLoginMaterialProof.length,profile.components.length);assert.equal(d.tunnel.preflightNegatives.length,5)
   for(const ref of d.tunnel.containers)assert.ok(d.tunnel.processIdentityProofs.some(proof=>proof.containerId===ref.id&&proof.component===ref.key&&proof.phase==='started'))

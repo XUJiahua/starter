@@ -57,6 +57,7 @@ func (m *Module) cancelSharedPage(ctx context.Context, w http.ResponseWriter, r 
 	// Deny before admission. A full gateway cannot keep this page usable.
 	p.cancelling = true
 	p.jar = nil
+	p.oidcPending, p.oidcClaim = nil, nil
 	if p.cancelBusy {
 		m.pages.mu.Unlock()
 		m.cancelPageResult(w, r, http.StatusServiceUnavailable, true)

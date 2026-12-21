@@ -100,14 +100,15 @@ master 仅用于一次性环境管理。真实部署替换为组织管理的稳�
 | 场景 | 适用范围 |
 | --- | --- |
 | 普通密码 | 同一 Chromium 上下文，控制台 → A → B，逐端授权，统计密码与 OTP 提交，验证 A 退出及显式返回 |
-| 必需动作 | 固定主题的 UPDATE_PASSWORD、CONFIGURE_TOTP，30 秒、6 位、HmacSHA1。合成测试进程处理注册材料，禁止公开 seed 或验证码接口 |
-| 强制 MFA | 启用前须落实组织批准的 OTP 注册、取码和恢复渠道。无手机、无需安装的终端方案仍未验收，缺少渠道时停止准入，保留组织策略 |
+| 原生认证兼容 | 固定fixture一次完成IdP原生必要动作，检查本项目回调、bare JIT及本地权限；测试进程处理合成材料，禁止公开seed或验证码接口。不重复验收KC锁定阈值、改密及错误OTP策略 |
+| 强制 MFA | MFA、注册、取码和恢复由组织的IdP方案负责；本项目保留正常原生交互和组织策略，不实现其算法或终端渠道，也不把渠道建设当作隧道功能待办 |
 | 其他策略 | 自定义主题、Passkey、外部联邦、邮件验证或恢复、其他 required actions、动作中途取消与过期均未认证兼容。要求这些能力时先在隔离环境扩充验证 |
 | 生命周期 | Keycloak 每请求 introspection，无静默 refresh。连接异常拒绝当前请求，恢复后仍有效的会话可重新检查。inactive 会撤本地会话。无端点 refresh/轮换由独立 ZITADEL OP 验证 |
 | 退出与吊销 | 本端退出、控制台退出、统一退出、远端人员停用和 Realm 全局退出是不同操作。统一退出（RP-Initiated Logout）只对发现并校验 `end_session_endpoint` 且显式登记固定回跳 URI 的 provider 提供；Keycloak 原生确认页/无 `id_token_hint` 行为以真实三 RP 测试为准，其他 provider 或需要 hint 的情况明确 unsupported/fail-closed。未提供 front/backchannel logout，其他 RP 既有会话剩余期取决于逐请求 introspection/本地到期，不承诺十秒全局退出 |
 
 升级时核对新补丁公告和主题动作，更新镜像 digest 与原始元数据，在一次性 Realm 重跑
-`oidc`、`oidc-embedded`、`tunnel-oidc` 及 Go 身份测试。任何必需动作失败均阻止切换。
+   `oidc`、`oidc-embedded`、`tunnel-oidc` 及 Go 身份测试。认证回调、本地身份/权限、
+   SDK校验或撤销集成失败会阻止切换；IdP独立策略回归不替代本项目验收。
 回退前确认旧补丁仍满足安全要求，从升级前备份恢复匹配版本的隔离实例验证后再切换，
 不得直接用旧二进制连接升级后的数据库。
 

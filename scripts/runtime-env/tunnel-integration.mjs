@@ -62,7 +62,8 @@ export async function verifyTunnelLifecycle(artifact,candidateArtifact,originsFi
  if(!artifact||!candidateArtifact)fail('tunnel integration requires two complete immutable artifacts')
  const build=await loadArtifact(artifact),candidate=await loadArtifact(candidateArtifact)
  assert.notEqual(build.buildId,candidate.buildId,'independent actual Build identities required')
- assertTunnelCandidate({build,tunnel:{fixtureBuild:build}},candidate)
+ const fixture='tunnel-local/v1'
+ assertTunnelCandidate({fixture,build,tunnel:{fixtureBuild:build}},candidate)
  const manager=new Environment();await manager.init()
  const runId=uuid(),root=join(manager.root,'integration',runId),worktree=join(root,'tunnel-source'),checks=[]
  await fs.mkdir(root,{recursive:true,mode:0o700})
@@ -70,7 +71,7 @@ export async function verifyTunnelLifecycle(artifact,candidateArtifact,originsFi
  const result={format:'starter-preview-integration/v1',profile:'tunnel',runId,source:build.source.commit,sourceHash:build.source.sourceHash,buildId:build.buildId,candidate:{buildId:candidate.buildId,sourceHash:candidate.source.sourceHash},publicOriginsConfigured:Boolean(originsFile),status:'failed',checks}
  try{
   await checkoutSource(process.cwd(),worktree,build.source.commit,build.source);started=true
-  d=await manager.prepareRun(build,'tunnel-local/v1',{worktree,clean:true,build,suite:'tunnel',targetKind:'tunnel-topology',runId,...(originsFile?{originsFile}:{})})
+  d=await manager.prepareRun(build,fixture,{worktree,clean:true,build,suite:'tunnel',targetKind:'tunnel-topology',runId,...(originsFile?{originsFile}:{})})
   const first=await manager.select(d.instanceId)
   assert.equal(first.tunnel.readiness.static,'ready');assert.equal(first.tunnel.readiness.smoke,'not-run');assert.equal((await manager.routes(d.instanceId)).public.status,originsFile?'configured':'not-configured');if(originsFile)assert.equal((await manager.routes(d.instanceId)).public.url,first.tunnel.origins.control)
   source=await prepareBrowserSource(manager,worktree,build.source,runId)

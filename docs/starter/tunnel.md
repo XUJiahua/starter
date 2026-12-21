@@ -786,3 +786,41 @@ host/Origin/ctx/deployment 与两份 cookie，只撤销该服务器绑定能力�
 确认成功后清该页 cookie；重复提交返回 gone，不冒充再次完成清理。
 直接关闭 tab 仅按既有短期限，既有流仍按原 ≤10秒 lease 结束，已提交写入不回滚。
 这不是 IdP/目标会话主动注销、任意同 origin 脚本隔离或 restricted 前通道支持。
+
+### 共享示例的标准原生 OIDC 模式
+
+这是合作示例的固定 Keycloak 26.8.3 适配合同；本轮新切片的实际验收与未完成项另记于
+[P5 执行计划](../../plans/012-P5-SHARED-NATIVE-OIDC.md)，不能从配置说明推定完整 AC45/61
+或受限网络前通道通过。原 local 模式仍无需 Keycloak，普通网站仍使用独立 hostname。
+
+operator 可在同一离线 entry 的 `shared` 追加 `oidcIssuer`（固定 HTTPS business Realm），
+并为每个 route 配置不同的 `oidcClientId`；缺省都为空时沿原本地模式，部分配置、重复 client、
+master Realm、非 HTTPS 或与业务/控制台同 hostname 的 issuer 拒绝。变更须重新 plan/apply
+与 `sharedEntryDigests` 批准，不从 Host/query/目标响应选择 IdP。每个 client 精确登记
+`https://<shared authority>/_starter/oidc/callback/<该 route 的 siteId>`，不使用动态 ctx 通配。
+
+各事项进程通过 `ISSUES_OIDC_CONFIG` 显式读取本端0600私有JSON：`issuer`、`clientId`、
+独立 `clientSecret`、精确 `callbackURL`、`allowedIPs`（固定 IdP DNS 全部结果和 socket pin）、
+`subjects`（精确 issuer 下的 sub→writer布尔，本端明确读写/只读授权）；可选 `caFile` 仅用于
+指定 IdP 信任，缺省系统根。该文件不进 Git、发布制品或公开回执；native模式不同时接受
+`ISSUES_WRITER/ISSUES_READER`。配置/发现失败停止启动，探测及网关响应还核准 authentication
+mode，不回退本地演示口令。仍验证 CA/SNI，不自动使用环境代理或跟随后通道重定向。
+
+登录按钮原生 POST 后，浏览器直达已批准 IdP 的原生页面，凭据不交给网关；已有 Realm SSO
+可按策略供 A/B 各自完成新 code/S256/nonce/state 流程，不强制重复密码，也不跳过 IdP
+要求的重新认证、MFA 或必需动作。目标使用成熟 SDK 完整验证 issuer、签名、aud/azp、sub、
+nonce/expiry，并逐请求 introspection；外部角色/邮箱/用户名不授本地权限，目标 session
+只在进程内持有 access token，最多64个且≤5分钟，不共享给其他 client。
+
+网关仅从正常授权/fence后的绑定目标 relay 响应登记随机 state 与原页的关联，绑定双方
+同代次、entry pin、固定 client/callback。回调仍须原 group+page proof、canonical live auth、
+connect/device/watch/fence；首次拨号前原子消费，旧/错/取消/过期/重放拒绝，不重放未知换码。
+仅此固定 callback 使用闭集、有界 code/state/iss/session_state 或 error 解析，原业务 query
+限制不变。网关生成的 attempt/deadline 元数据只用于请求排序，不声明身份；迟到响应不能
+覆盖新 jar。local/native flow均沿原60秒并受来源/页期限夹紧，无新增槽位/worker/heartbeat。
+取消只撤销网关页能力，不承诺已转发工作的目标/IdP session 已清零。
+
+MFA/OTP由Keycloak实现，隧道不实现或认证其算法、设备注册及多标签策略。本切片最多做
+一次原生MFA页面后的回调兼容性冒烟；主验收是每页/应用隔离、独立code flow与回调绑定、
+本地权限、取消、过期及重放拒绝。按用户追加范围，AC45专注原生flow反序和页面绑定，
+不再以KC复杂并发MFA策略作为隧道待办；旧实验失败和unknown保留，不改记通过。

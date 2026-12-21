@@ -2,6 +2,7 @@
 package testutil
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -15,8 +16,29 @@ import (
 
 func Open(t *testing.T) *gorm.DB {
 	t.Helper()
+	return open(t, nil)
+}
+
+// OpenSQLiteSnapshot copies an immutable, test-owned baseline into a fresh
+// database before opening it. Open itself always keeps its empty-DB contract.
+func OpenSQLiteSnapshot(t *testing.T, snapshot []byte) *gorm.DB {
+	t.Helper()
+	if os.Getenv("STARTER_TEST_POSTGRES_DSN") != "" || !bytes.HasPrefix(snapshot, []byte("SQLite format 3\x00")) {
+		t.Fatal("owned SQLite snapshot required")
+	}
+	return open(t, snapshot)
+}
+
+func open(t *testing.T, snapshot []byte) *gorm.DB {
+	t.Helper()
 	dsn := os.Getenv("STARTER_TEST_POSTGRES_DSN")
-	var dialect gorm.Dialector = starterdb.SQLite(filepath.Join(t.TempDir(), "starter.sqlite"))
+	path := filepath.Join(t.TempDir(), "starter.sqlite")
+	if snapshot != nil {
+		if err := os.WriteFile(path, snapshot, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var dialect gorm.Dialector = starterdb.SQLite(path)
 	if dsn != "" {
 		dialect = postgres.Open(dsn)
 	}

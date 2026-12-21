@@ -18,11 +18,13 @@ type SharedProfile struct {
 	Adapter      string        `json:"adapter"`
 	Build        string        `json:"build"`
 	Routes       []SharedRoute `json:"routes"`
+	OIDCIssuer   string        `json:"oidcIssuer,omitempty"`
 }
 type SharedRoute struct {
-	Tenant    string `json:"tenant"`
-	SiteID    string `json:"siteId"`
-	TargetURL string `json:"targetURL"`
+	Tenant       string `json:"tenant"`
+	SiteID       string `json:"siteId"`
+	TargetURL    string `json:"targetURL"`
+	OIDCClientID string `json:"oidcClientId,omitempty"`
 }
 
 func (v EntryDefinition) profile() string {
@@ -48,6 +50,10 @@ func (v EntryDefinition) validProfile(console string) bool {
 		return false
 	}
 	seen := map[string]bool{}
+	clients := map[string]bool{}
+	if p.OIDCIssuer != "" && !validSharedIssuer(p.OIDCIssuer, v.PublicHost, console) {
+		return false
+	}
 	for _, r := range p.Routes {
 		if !access.ValidTenant(r.Tenant) || seen[r.Tenant] || !validID(r.SiteID) {
 			return false
@@ -56,6 +62,16 @@ func (v EntryDefinition) validProfile(console string) bool {
 			return false
 		}
 		seen[r.Tenant] = true
+		if p.OIDCIssuer == "" {
+			if r.OIDCClientID != "" {
+				return false
+			}
+		} else {
+			if !validSharedClient(r.OIDCClientID) || clients[r.OIDCClientID] {
+				return false
+			}
+			clients[r.OIDCClientID] = true
+		}
 	}
 	return true
 }
@@ -105,7 +121,7 @@ func (s *Service) entryAdmitted(tx *gorm.DB, app Application) error {
 
 // Pins are operator input. Refuse a missing or mismatched registration and
 // any legacy row occupying an approved shared cookie hostname.
-func (s *Service) checkSharedEntries(ctx context.Context, builds map[string]string) error {
+func (s *Service) checkSharedEntries(ctx context.Context, profiles map[string]SharedProfile) error {
 	db := s.db.WithContext(ctx)
 	var rows []Entry
 	if err := db.Where("enabled = ? AND profile = ?", true, sharedProfile).Limit(257).Find(&rows).Error; err != nil {
@@ -118,12 +134,12 @@ func (s *Service) checkSharedEntries(ctx context.Context, builds map[string]stri
 		if !s.trustedEntry(row) || row.PublicHostname != hostname(row.PublicHost) {
 			return ErrConflict
 		}
-		if builds != nil {
+		if profiles != nil {
 			var profile SharedProfile
 			if err := json.Unmarshal([]byte(row.Routes), &profile); err != nil {
 				return ErrConflict
 			}
-			builds[row.PublicHost] = profile.Build
+			profiles[row.PublicHost] = profile
 		}
 		var conflicts int64
 		if err := db.Model(&Application{}).Where("public_hostname = ? AND deleted = ? AND (shared = ? OR entry_id <> ? OR public_host <> ?)", row.PublicHostname, false, false, row.ID, row.PublicHost).Count(&conflicts).Error; err != nil {

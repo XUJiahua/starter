@@ -99,7 +99,7 @@ func TestSharedCancelAuditFailureDeniesUntilExplicitRetry(t *testing.T) {
 		t.Fatal("failed cleanup revived page")
 	}
 	proxy := sharedProxy{store: &m.pages, page: p, db: f.db, build: strings.Repeat("a", 64)}
-	late := &http.Response{StatusCode: 200, Header: http.Header{"X-Issues-Build": {proxy.build}, "X-Issues-Tenant": {app.TenantID}}, Request: r}
+	late := &http.Response{StatusCode: 200, Header: http.Header{"X-Issues-Build": {proxy.build}, "X-Issues-Tenant": {app.TenantID}, "X-Issues-Authentication": {"local"}}, Request: r}
 	if e := proxy.receive(late); e == nil || p.jar != nil {
 		t.Fatal("late response revived cancelled jar")
 	}

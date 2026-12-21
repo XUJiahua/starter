@@ -31,7 +31,7 @@ stage environment preparation node "$setup_script" --suite app,frontend-integrat
 stage backend-format test bash scripts/verify-backend.sh --format-only
 stage ci-wiring-tests test node --test scripts/ci-lanes.test.mjs scripts/ci-suite-evidence.test.mjs
 stage verification-tests test node --test scripts/local-verification.test.mjs
-stage preview-tests test node --test scripts/preview.test.mjs
+stage preview-tests test node --test scripts/preview.test.mjs scripts/tunnel-images.test.mjs scripts/tunnel-auth-contract.test.mjs scripts/tunnel-lifecycle.test.mjs
 stage tunnel-http-demo test node --test scripts/tunnel-http-demo.test.mjs
 stage module-install test python3 scripts/module-install.test.py
 stage release-licenses test python3 -m unittest discover -s scripts/tests -p test_release_licenses.py
@@ -44,7 +44,7 @@ stage release-licenses test python3 -m unittest discover -s scripts/tests -p tes
   stage browser-check preparation corepack pnpm exec node --input-type=module -e 'import {chromium} from "@playwright/test"; const browser=await chromium.launch(); await browser.close()'
   stage backend test bash ../scripts/verify-backend.sh
   stage build preparation corepack pnpm run build
-  stage tunnel-components test node --test --test-concurrency=1 scripts/test-tunnel-material.mjs scripts/test-quality-navigation.mjs scripts/test-native-browser-temp.mjs scripts/native-browser-process.test.mjs scripts/test-tunnel-focus.mjs scripts/test-tunnel-login.mjs
+  stage tunnel-components test node --test --test-concurrency=1 scripts/test-tunnel-material.mjs scripts/test-quality-navigation.mjs scripts/test-native-browser-temp.mjs scripts/native-browser-process.test.mjs scripts/test-tunnel-focus.mjs scripts/test-tunnel-login.mjs scripts/test-shared-native-redirect.mjs
   stage e2e-dev-suites test corepack pnpm run test:e2e --suite app,frontend-integration,presentation,product-experience,roles,workorders,admin-boundary,members,attachments,provisioning,customers
 )
 stage generated test bash scripts/verify-generated.sh

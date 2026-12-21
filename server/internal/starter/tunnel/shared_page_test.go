@@ -17,8 +17,8 @@ func sharedFixture(t *testing.T) (*serviceFixture, *Module, Application) {
 	t.Helper()
 	f := setupService(t)
 	site := createSite(t, f, f.alice, "alpha")
-	route := SharedRoute{"alpha", site.ID, "http://private.example:8080"}
-	entry := EntryDefinition{ID: uuid.NewString(), PublicHost: "edge.example", Shared: &SharedProfile{issuesScriptHash, sharedProfile, strings.Repeat("a", 64), []SharedRoute{route}}}
+	route := SharedRoute{Tenant: "alpha", SiteID: site.ID, TargetURL: "http://private.example:8080"}
+	entry := EntryDefinition{ID: uuid.NewString(), PublicHost: "edge.example", Shared: &SharedProfile{ScriptSHA256: issuesScriptHash, Adapter: sharedProfile, Build: strings.Repeat("a", 64), Routes: []SharedRoute{route}}}
 	catalog := EntryCatalog{ConsoleURL: f.s.options.ConsoleURL, Entries: []EntryDefinition{entry}}
 	plan, err := PlanEntries(t.Context(), f.db, catalog)
 	if err != nil {

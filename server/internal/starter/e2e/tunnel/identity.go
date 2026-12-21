@@ -11,6 +11,9 @@ import (
 	"os"
 	"time"
 
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access"
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/audit"
+	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identityadmin"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/migrate"
@@ -21,6 +24,7 @@ import (
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/providers"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testfixture"
 	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel"
+	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -36,6 +40,7 @@ type identityConfiguration struct {
 	ProviderID      string          `json:"providerId"`
 	ClientID        string          `json:"clientId"`
 	Policy          oidchttp.Policy `json:"policy"`
+	EntryID         string          `json:"entryId"`
 }
 
 func identityFixture(c configuration) error {
@@ -61,6 +66,60 @@ func identityFixture(c configuration) error {
 	catalog := modules.Catalog()
 	admin := identityadmin.New(db, catalog, "mixed", true)
 	switch in.Action {
+	case "shared-native-sites":
+		// Explicit disposable seed after actual JIT and governance. Only the
+		// already operator-approved IDs are reserved before controller startup;
+		// no human identity/account/session is manufactured by this command.
+		if in.Component != "control" || in.EntryID == "" || in.Issuer == "" || in.ExternalSubject == "" {
+			return errors.New("owned post-JIT shared fixture required")
+		}
+		var external identitystore.ExternalIdentity
+		if e = db.WithContext(ctx).Where("issuer=? AND external_subject=? AND link_state='bound' AND authenticated_at IS NOT NULL", in.Issuer, in.ExternalSubject).Take(&external).Error; e != nil {
+			return e
+		}
+		if external.AccountID == nil {
+			return errors.New("real JIT account required")
+		}
+		principal, e := identity.FromContext(testfixture.Actor("gva:" + *external.AccountID))
+		if e != nil {
+			return e
+		}
+		actor := identity.WithPrincipal(ctx, principal)
+		sites := map[string]string{}
+		e = identitystore.Locked(actor, db, func(tx *gorm.DB) error {
+			var entry tunnel.Entry
+			if err := tx.Where("id=? AND enabled=? AND profile=?", in.EntryID, true, "example-shared-v1").Take(&entry).Error; err != nil {
+				return err
+			}
+			var profile tunnel.SharedProfile
+			if json.Unmarshal([]byte(entry.Routes), &profile) != nil || profile.OIDCIssuer != in.Issuer || len(profile.Routes) != 2 {
+				return errors.New("exact native shared fixture approval required")
+			}
+			for _, route := range profile.Routes {
+				id, err := uuid.Parse(route.SiteID)
+				if err != nil || id.String() != route.SiteID || (route.Tenant != "alpha" && route.Tenant != "beta") || sites[route.Tenant] != "" || route.OIDCClientID == "" {
+					return errors.New("fixed shared site seed mismatch")
+				}
+				d, err := access.NewGuard(tx, tunnel.Spec).AuthorizeAll(actor, route.Tenant, []string{"tunnel.sites.create"})
+				if err != nil {
+					return err
+				}
+				now := time.Now().UTC().Truncate(time.Microsecond)
+				site := tunnel.Site{Record: tunnel.Record{ID: route.SiteID, TenantID: route.Tenant, OwnerID: d.Principal().Subject, Title: "事项站点 · " + route.Tenant, Enabled: true, Version: 1, CreatedAt: now, UpdatedAt: now}, SafetyRevision: 1}
+				if err := tx.Create(&site).Error; err != nil {
+					return err
+				}
+				if err := tx.Create(&audit.Event{ID: uuid.NewString(), TenantID: route.Tenant, Actor: d.Principal().Subject, Action: "tunnel.sites.create", ResourceID: site.ID, CreatedAt: now}).Error; err != nil {
+					return err
+				}
+				sites[route.Tenant] = site.ID
+			}
+			return nil
+		})
+		if e != nil {
+			return e
+		}
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"sites": sites, "postJIT": true, "owner": principal.Subject})
 	case "shared-sites":
 		// Create both parents before the offline operator pins their actual IDs.
 		// Obtain the actor via the same local login service as the control plane.

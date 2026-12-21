@@ -14,7 +14,7 @@ test('real OIDC tunnel remains an explicit independent suite with its IdP',()=>{
 
 import {tunnelProfile,tunnelFixtureProfile,isTunnelSuite} from './runtime-env/tunnel-profile.mjs'
 import {componentFilePolicy,requiredComponentFiles} from './runtime-env/tunnel-mounts.mjs'
-test('only the two finite profiles resolve and historical OIDC allocation keeps its shape',()=>{
+test('finite profiles resolve and historical OIDC allocation keeps its shape',()=>{
  assert.equal(tunnelProfile('tunnel').fixture,'tunnel-local/v1')
  assert.equal(tunnelFixtureProfile('tunnel/v1').authentication,'oidc')
  assert.equal(tunnelFixtureProfile('tunnel-local/v1').components.length,14)
@@ -23,6 +23,19 @@ test('only the two finite profiles resolve and historical OIDC allocation keeps 
   assert.equal(isTunnelSuite(name),false)
   assert.throws(()=>tunnelProfile(name),/explicit/)
   assert.throws(()=>tunnelFixtureProfile(name),/unknown/)
+ }
+})
+test('shared native OIDC has a separate finite fixture and private per-RP material',()=>{
+ const p=tunnelProfile('tunnel-shared-oidc')
+ assert.equal(p.fixture,'tunnel-shared-oidc/v1');assert.equal(p.authentication,'oidc');assert.equal(p.nativeOIDC,true);assert.equal(p.shared,true)
+ assert.equal(p.components.length,17);assert.equal(tunnelProfile('tunnel-shared').components.length,16)
+ assert.deepEqual(requiredImages('tunnel-shared-oidc'),['postgres','keycloak','browser'].map(fixtureImageReference))
+ for(const key of ['a','b']){
+  assert.equal(componentFilePolicy('issues-'+key,'native-oidc.json','oidc'),'secret:issues-native-'+key)
+  assert.equal(componentFilePolicy('issues-'+key,'native-oidc.json','local'),null)
+  assert.equal(componentFilePolicy('issues-'+key,'idp-ca.crt','local'),null)
+  assert.deepEqual(requiredComponentFiles('issues-'+key,'local'),[])
+  assert.equal(componentFilePolicy('starter-'+key,'native-oidc.json','oidc'),null)
  }
 })
 test('core compartment policy requires its TLS and code while refusing all IdP files',()=>{
@@ -41,4 +54,23 @@ test('offline onboarding catalogue is confined to the control database fixture',
   for(const component of ['browser','starter-control','starter-a','pg-a','agent-a'])assert.equal(componentFilePolicy(component,'entry-catalog.json',authentication),null)
   for(const name of ['../entry-catalog.json','other-catalog.json'])assert.equal(componentFilePolicy('pg-control',name,authentication),null)
  }
+})
+
+import {TunnelBrowser} from './runtime-env/tunnel-browser.mjs'
+import {Environment} from './runtime-env/environment.mjs'
+test('actual browser connector accepts only matching finite test Dataset profiles',async()=>{
+ const original=Environment.prototype.select,sentinel=Error('owned select boundary'),calls=[]
+ Environment.prototype.select=async function(id){calls.push(id);throw sentinel}
+ try{
+  for(const suite of ['tunnel','tunnel-shared','tunnel-oidc','tunnel-shared-oidc']){
+   const fixture=tunnelProfile(suite).fixture
+   const target={mode:'test',state:'ready',targetKind:'tunnel-topology',fixture,dataset:{fixtureVersion:fixture},instanceId:'owned-test-instance'}
+   await assert.rejects(TunnelBrowser.connect(target,{},'/unused'),e=>e===sentinel)
+   const before=calls.length
+   for(const altered of [{mode:'preview'},{fixture:'tunnel/v1-other'},{dataset:{fixtureVersion:'unknown/v1'}}]){
+    await assert.rejects(TunnelBrowser.connect({...target,...altered},{},'/unused'),e=>e!==sentinel)
+    assert.equal(calls.length,before)
+   }
+  }
+ }finally{Environment.prototype.select=original}
 })

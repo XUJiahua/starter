@@ -28,7 +28,7 @@ func TestSharedCookieBoundaryAndClosedPage(t *testing.T) {
 	}
 	cookie := (&http.Cookie{Name: "issues_session", Value: secret, MaxAge: 300, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode}).String()
 	response := func(lines ...string) *http.Response {
-		h := http.Header{"Set-Cookie": lines, "X-Issues-Build": {proxy.build}, "X-Issues-Tenant": {"alpha"}, "Clear-Site-Data": {"*"}, "X-User": {"forged"}}
+		h := http.Header{"Set-Cookie": lines, "X-Issues-Build": {proxy.build}, "X-Issues-Tenant": {"alpha"}, "X-Issues-Authentication": {"local"}, "Clear-Site-Data": {"*"}, "X-User": {"forged"}}
 		return &http.Response{StatusCode: 200, Header: h, Request: &http.Request{URL: &url.URL{Path: "/callback"}}}
 	}
 	for _, lines := range [][]string{

@@ -45,7 +45,7 @@ func TestNativeFormRejectsExtraAndRepeatedFields(t *testing.T) {
 			before := slices.Clone(a.issues)
 			cookies := []*http.Cookie{{Name: "issues_pre", Value: "c"}}
 			if tc.path != "/relay" {
-				a.sessions["s"] = session{"c", true, time.Now().Add(time.Minute)}
+				a.sessions["s"] = session{csrf: "c", writer: true, expires: time.Now().Add(time.Minute)}
 				cookies = []*http.Cookie{{Name: "issues_session", Value: "s"}, {Name: "issues_csrf", Value: "c"}}
 			}
 			count := len(a.sessions)

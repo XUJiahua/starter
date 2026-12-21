@@ -51,7 +51,7 @@ func (a *app) callback(w http.ResponseWriter, r *http.Request, l links, now time
 		return
 	}
 	id := token()
-	s := session{token(), f.writer, now.Add(5 * time.Minute)}
+	s := session{csrf: token(), writer: f.writer, expires: now.Add(5 * time.Minute)}
 	a.sessions[id] = s
 	cookie(w, "issues_session", id)
 	cookie(w, "issues_csrf", s.csrf)

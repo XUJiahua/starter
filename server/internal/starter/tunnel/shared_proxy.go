@@ -5,6 +5,7 @@ import (
 	"net/http/httptrace"
 	"net/textproto"
 	"net/url"
+	"strconv"
 	"time"
 
 	"gorm.io/gorm"
@@ -30,10 +31,14 @@ func (t issuesTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 type sharedProxyKey struct{}
 type sharedProxy struct {
-	store *pageStore
-	page  *pageContext
-	db    *gorm.DB
-	build string
+	store             *pageStore
+	page              *pageContext
+	db                *gorm.DB
+	build             string
+	native            *sharedOIDCRequest
+	callback          *sharedOIDCFlow
+	callbackRequestID string
+	nativeRequired    bool
 }
 
 func (p sharedProxy) attach(r *http.Request) {
@@ -46,10 +51,16 @@ func (p sharedProxy) attach(r *http.Request) {
 			delete(r.Header, k)
 		}
 	}
-	if !p.store.activeLocked(p.page) {
+	if !p.store.activeLocked(p.page) || p.native != nil && (p.native.generation != p.page.oidcGeneration || !time.Now().Before(p.native.expires)) || p.callback != nil && !p.store.oidcValidLocked(p.page, p.callback, p.callbackRequestID) {
 		return
 	}
 	r.Header.Set("X-Starter-Issues-Script", issuesScriptPath)
+	if p.native != nil {
+		r.Header.Set("X-Starter-Issues-OIDC-Attempt", strconv.FormatUint(p.native.generation, 10)+";"+strconv.FormatInt(p.native.expires.UnixMicro(), 10))
+	} else if p.callback != nil {
+		f := p.callback.request
+		r.Header.Set("X-Starter-Issues-OIDC-Attempt", strconv.FormatUint(f.generation, 10)+";"+strconv.FormatInt(f.expires.UnixMicro(), 10))
+	}
 	r.Trailer = nil
 	for _, c := range p.page.jar {
 		if time.Now().Before(c.Expires) {
@@ -59,7 +70,7 @@ func (p sharedProxy) attach(r *http.Request) {
 }
 func (p sharedProxy) receive(response *http.Response) (result error) {
 	h := response.Header
-	if p.build == "" || len(h.Values("X-Issues-Tenant")) != 1 || h.Get("X-Issues-Tenant") != p.page.binding.tenant || len(h.Values("X-Issues-Build")) != 1 || h.Get("X-Issues-Build") != p.build {
+	if p.build == "" || len(h.Values("X-Issues-Tenant")) != 1 || h.Get("X-Issues-Tenant") != p.page.binding.tenant || len(h.Values("X-Issues-Build")) != 1 || h.Get("X-Issues-Build") != p.build || !sharedAuthenticationMode(h, p.nativeRequired) {
 		return ErrGatewayAuthentication
 	}
 	raw := h.Values("Set-Cookie")
@@ -79,14 +90,25 @@ func (p sharedProxy) receive(response *http.Response) (result error) {
 	if (response.StatusCode >= 300 && response.StatusCode < 400) != (h.Get("Location") != "") {
 		return ErrGatewayAuthentication
 	}
+	nativeState := ""
 	if loc := h.Get("Location"); loc != "" {
 		u, err := url.Parse(loc)
-		if err != nil || response.StatusCode != http.StatusSeeOther || loc != u.RequestURI() {
+		if err != nil || response.StatusCode != http.StatusSeeOther {
 			return ErrGatewayAuthentication
 		}
-		q, ok := issuesRequest("GET", u)
-		if !ok || (u.Path != "/" && (u.Path != "/callback" || response.Request.URL.Path != "/relay")) || q.Get("ctx") != p.page.id || q.Get("deployment") != p.page.binding.deployment {
-			return ErrGatewayAuthentication
+		if u.IsAbs() {
+			if p.native == nil || response.Request.URL.Path != "/relay" {
+				return ErrGatewayAuthentication
+			}
+			nativeState, err = p.native.redirect(loc)
+			if err != nil {
+				return err
+			}
+		} else {
+			q, ok := issuesRequest("GET", u)
+			if loc != u.RequestURI() || !ok || (u.Path != "/" && (u.Path != "/callback" || response.Request.URL.Path != "/relay" || p.native != nil)) || q.Get("ctx") != p.page.id || q.Get("deployment") != p.page.binding.deployment {
+				return ErrGatewayAuthentication
+			}
 		}
 	}
 	p.store.mu.Lock()
@@ -99,6 +121,10 @@ func (p sharedProxy) receive(response *http.Response) (result error) {
 	}()
 	now := time.Now()
 	if !p.store.activeLocked(p.page) {
+		return ErrGatewayAuthentication
+	}
+	if p.native != nil && (p.native.generation != p.page.oidcGeneration || !now.Before(p.native.expires)) ||
+		p.callback != nil && !p.store.oidcValidLocked(p.page, p.callback, p.callbackRequestID) {
 		return ErrGatewayAuthentication
 	}
 	jar := map[string]http.Cookie{}
@@ -145,6 +171,14 @@ func (p sharedProxy) receive(response *http.Response) (result error) {
 	if len(jar) > 8 || size > 8192 {
 		return ErrCapacity
 	}
+	if nativeState != "" {
+		if jar["issues_flow"].Value == "" {
+			return ErrGatewayAuthentication
+		}
+		if err := p.store.recordOIDCLocked(p.page, p.native, nativeState); err != nil {
+			return err
+		}
+	}
 	p.page.jar = jar
 	if response.Request.URL.Path == "/logout" && response.StatusCode == http.StatusOK {
 		retired = tokenHash("gateway", p.page.token)
@@ -152,4 +186,12 @@ func (p sharedProxy) receive(response *http.Response) (result error) {
 		h.Add("Set-Cookie", expiredPageCookie(p.page.id).String())
 	}
 	return nil
+}
+
+func sharedAuthenticationMode(h http.Header, native bool) bool {
+	expected := "local"
+	if native {
+		expected = "native-oidc"
+	}
+	return len(h.Values("X-Issues-Authentication")) == 1 && h.Get("X-Issues-Authentication") == expected
 }

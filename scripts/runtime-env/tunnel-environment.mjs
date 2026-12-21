@@ -89,19 +89,24 @@ export async function startTunnel(manager,d,request){
  d.tunnel.certificateNotAfter=certificateValidity.certificateNotAfter
  const people={};for(const name of ['alice','reader','manager','connector','foreignowner','operator','nomember','unbound','governor',...(!oidc?['preparer','registrar']:[])])people[name]={sub:uuid(),username:'tunnel-'+name,password:random()}
  const config={runtimeEnvironments:{},format:'starter-tunnel-private/v1',authentication:profile.authentication,instanceId:d.instanceId,allocationId:d.allocationId,source:d.source,buildId:b.buildId,origins,...(originsSource?{originsSource}:{}),certificateValidityHours:certificateValidity.certificateValidityHours,certificateNotAfter:certificateValidity.certificateNotAfter,people,clients:{},databases:{},subjects:{control:{},a:{},b:{}},fixtureOperators:{}}
+ if(profile.nativeOIDC){
+  const sites={alpha:uuid(),beta:uuid()}
+  config.sharedOIDC={sites,clients:Object.fromEntries(['a','b'].map(key=>[key,{id:uuid(),clientId:'starter-issues-'+key,secret:random(),origin:origins.shared,callback:origins.shared+'/_starter/oidc/callback/'+sites[key==='a'?'alpha':'beta']}]))}
+ }
  if(oidc){
  Object.assign(config,{realm:'tunnel-'+d.dataset.datasetId,realmId:uuid(),idpAdmin:{username:'task-admin',password:random()}})
  const {realm,realmId}=config,issuer=origins.idp+'/realms/'+realm;config.issuer=issuer
  const clients=config.clients;for(const key of ['control','a','b'])clients[key]={id:uuid(),clientId:'starter-tunnel-'+key,secret:random(),origin:origins[key],providerId:uuid()}
+ if(profile.nativeOIDC)for(const [key,client]of Object.entries(config.sharedOIDC.clients))materials.secret('oidc-client:issues-'+key,'issues-'+key,client.secret)
  for(const [key,client]of Object.entries(clients))materials.secret('oidc-client:'+key,'starter-'+key,client.secret)
  const templates=join(d.worktree,'server/internal/starter/e2e/keycloak'),realmConfig=await json(join(templates,'realm.json')),clientTemplate=(await json(join(templates,'clients.json')))[0]
  Object.assign(realmConfig,{
   realm,id:realmId,sslRequired:'all',loginTheme:'keycloak.v2',
   bruteForceProtected:true,failureFactor:2,waitIncrementSeconds:60,quickLoginCheckMilliSeconds:0,
   otpPolicyType:'totp',otpPolicyAlgorithm:'HmacSHA1',otpPolicyDigits:6,otpPolicyPeriod:30,
-  clients:Object.values(clients).map(client=>({
+  clients:[...Object.values(clients),...Object.values(config.sharedOIDC?.clients||{})].map(client=>({
    ...clientTemplate,id:client.id,clientId:client.clientId,secret:client.secret,
-   redirectUris:[client.origin+'/api/starter/auth/oidc/'+client.providerId+'/callback'],webOrigins:[client.origin],
+   redirectUris:[client.callback||client.origin+'/api/starter/auth/oidc/'+client.providerId+'/callback'],webOrigins:[client.origin],
    attributes:{...(clientTemplate.attributes||{}),'post.logout.redirect.uris':client.origin+'/api/starter/auth/logout/callback'},
    protocolMappers:clientTemplate.protocolMappers.map(mapper=>({...mapper,config:{...mapper.config,'included.client.audience':client.clientId}}))
   })),
@@ -159,10 +164,10 @@ export async function startTunnel(manager,d,request){
   if(profile.shared&&key==='control'){
    // Obtain real site IDs and use the existing offline plan/apply boundary
    // before the controller starts. The target credentials never enter PG.
-   const sites=JSON.parse(await resources.exec(ref,['/release/tunnel-fixture','-identity-stdin'],{environment:{STARTER_DATABASE_DSN:ownerDSN,FIXTURE_PERSONA_PASSWORD:people.alice.password},input:JSON.stringify({mode:'identity',identity:{component:'control',action:'shared-sites'}})}))
-   const routes=['alpha','beta'].map((tenant,i)=>({tenant,siteId:sites[tenant],targetURL:'http://issues-'+(i?'b':'a')+'.internal:8082'}))
+   const sites=profile.nativeOIDC?config.sharedOIDC.sites:JSON.parse(await resources.exec(ref,['/release/tunnel-fixture','-identity-stdin'],{environment:{STARTER_DATABASE_DSN:ownerDSN,FIXTURE_PERSONA_PASSWORD:people.alice.password},input:JSON.stringify({mode:'identity',identity:{component:'control',action:'shared-sites'}})}))
+   const routes=['alpha','beta'].map((tenant,i)=>({tenant,siteId:sites[tenant],targetURL:'http://issues-'+(i?'b':'a')+'.internal:8082',...(profile.nativeOIDC?{oidcClientId:config.sharedOIDC.clients[i?'b':'a'].clientId}:{})}))
    const {adapter,sha256,scriptSHA256}=b.manifest.sharedExample
-   config.sharedEntry={id:uuid(),publicHost:new URL(origins.shared).host,shared:{adapter,build:sha256,scriptSHA256,routes}}
+   config.sharedEntry={id:uuid(),publicHost:new URL(origins.shared).host,shared:{adapter,build:sha256,scriptSHA256,routes,...(profile.nativeOIDC?{oidcIssuer:config.issuer}:{})}}
    const path='/tmp/shared-entries.json',environment={STARTER_DATABASE_DSN:ownerDSN}
    await resources.exec(ref,['sh','-ec','umask 077; set -C; cat > /tmp/shared-entries.json'],{input:JSON.stringify({consoleURL:origins.control,entries:[...entries,config.sharedEntry],mappings:[]})})
    const plan=JSON.parse(await resources.exec(ref,['/release/starterctl','tunnel-entry-plan','-plan',path],{environment}))
@@ -171,8 +176,8 @@ export async function startTunnel(manager,d,request){
    config.sharedEntryDigests=plan.sharedEntryDigests
    config.issues={}
    for(const name of ['a','b']){
-    const target=config.issues[name]={reader:random(),writer:random(),caption:name==='a'?'甲站':'乙站'}
-    for(const role of ['reader','writer'])materials.secret('issues-'+name+':'+role,'issues-'+name,target[role])
+    const target=config.issues[name]={caption:name==='a'?'甲站':'乙站',...(!profile.nativeOIDC?{reader:random(),writer:random()}:{})}
+    if(!profile.nativeOIDC)for(const role of ['reader','writer'])materials.secret('issues-'+name+':'+role,'issues-'+name,target[role])
    }
   }
   await write(join(privateRoot,'config.json'),config)
@@ -294,9 +299,15 @@ exec setpriv --reuid=${owner.uid} --regid=${owner.gid} --clear-groups --bounding
   const rules=[{cidr:networks['edge-'+key].subnet,host:'app-'+key+'.internal',ports:[8444]},{cidr:networks['edge-'+key].subnet,host:'echo-'+key+'.internal',ports:[8081]}]
   if(profile.shared){
    const component='issues-'+key,network=networks['edge-'+key],target=config.issues[key]
-   const environment={ISSUES_PRIVATE_IP:resources.ip(network,8),ISSUES_TENANT:key==='a'?'alpha':'beta',ISSUES_CAPTION:target.caption,ISSUES_ORIGIN:origins.shared,ISSUES_WRITER:target.writer,ISSUES_READER:target.reader}
-   const environmentResources={ISSUES_WRITER:component+':writer',ISSUES_READER:component+':reader'}
-   await resources.container(component,{image:images.postgres.reference,network,offset:8,aliases:[component+'.internal'],environment,environmentResources,args:[...common(component),...noAnonymousPGVolume,'--memory=128m','--entrypoint','/release/tunnel-issues'],command:['serve']})
+   const environment={ISSUES_PRIVATE_IP:resources.ip(network,8),ISSUES_TENANT:key==='a'?'alpha':'beta',ISSUES_CAPTION:target.caption,ISSUES_ORIGIN:origins.shared,...(profile.nativeOIDC?{ISSUES_OIDC_CONFIG:'/fixture/native-oidc.json'}:{ISSUES_WRITER:target.writer,ISSUES_READER:target.reader})}
+   const environmentResources=profile.nativeOIDC?{}:{ISSUES_WRITER:component+':writer',ISSUES_READER:component+':reader'}
+   if(profile.nativeOIDC){
+    const client=config.sharedOIDC.clients[key]
+    await materials.stage(component,'idp-ca.crt','ca:idp')
+    await materials.config(component,'native-oidc.json','secret:issues-native-'+key,{issuer:config.issuer,clientId:client.clientId,clientSecret:client.secret,callbackURL:client.callback,caFile:'/fixture/idp-ca.crt',allowedIPs:[resources.ip(networks['egress-'+key],7)],subjects:{[people.alice.sub]:key==='a',[people.unbound.sub]:key==='a'}},'secret')
+   }
+   const issues=await resources.container(component,{image:images.postgres.reference,network,offset:8,aliases:[component+'.internal'],environment,environmentResources,args:[...common(component),...noAnonymousPGVolume,'--memory=128m','--entrypoint',profile.nativeOIDC?'sh':'/release/tunnel-issues'],command:profile.nativeOIDC?['-c','trap "exit 0" TERM INT; while [ ! -e /tmp/start-issues ]; do sleep .1; done; exec /release/tunnel-issues serve']:['serve']})
+   if(profile.nativeOIDC){await resources.connect(issues,networks['egress-'+key],8);await resources.exec(issues,['touch','/tmp/start-issues'])}
    rules.push({cidr:network.subnet,host:component+'.internal',ports:[8082]})
   }
   await materials.config('agent-'+key,'edge.json','config:agent-'+key,{controlURL:origins.control,caFile:'/fixture/tls/ca.crt',credentialFile:'/agent-state/credential.json',rules})
