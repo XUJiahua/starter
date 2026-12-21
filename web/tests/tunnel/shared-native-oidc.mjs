@@ -70,11 +70,16 @@ async function permissions(a,b){
 }
 
 async function interleaved(h,deployments,a,b){
+ await h.checkpoint('shared native callback barrier initialization')
  const barrier=await callbackBarrier(h.context,h.c.origins.shared,{pages:[a,b]})
+ await h.checkpoint('shared native callback barrier initialized')
+ let primaryError,cleanupError
  const start=page=>page.getByRole('button',{name:'使用组织账号登录',exact:true}).click().then(()=>true,()=>false)
  const rejected=async(page,url)=>page.evaluate(async target=>(await fetch(target,{redirect:'manual'})).status,url)
  try{
+  await h.checkpoint('shared native hold A callback')
   const first=barrier.next(deployments[0].site),aClick=start(a),aRoute=await barrier.wait(first)
+  await h.checkpoint('shared native hold B callback')
   const second=barrier.next(deployments[1].site),bClick=start(b),bRoute=await barrier.wait(second)
   // B completes first while A's distinct real code remains held.
   await barrier.release(bRoute);assert.ok(await bClick)
@@ -86,6 +91,7 @@ async function interleaved(h,deployments,a,b){
   await a.getByRole('button',{name:'退出应用',exact:true}).waitFor()
   assert.equal(await rejected(b,aURL),401)
   await permissions(a,b)
+  await h.checkpoint('shared native reverse callbacks accepted; cancel late callback')
   // A third real flow is cancelled before its held callback can be forwarded.
   const cancelled=await open(h,deployments[0],'a');await barrier.attach(cancelled)
   const cancelButton=await cancelled.getByRole('button',{name:'取消登录',exact:true}).boundingBox();assert.ok(cancelButton)
@@ -96,7 +102,10 @@ async function interleaved(h,deployments,a,b){
   await barrier.abort(lateRoute);await cancelClick
   assert.equal(await rejected(b,lateURL),401)
   await b.reload();await b.getByRole('button',{name:'退出应用',exact:true}).waitFor()
- }finally{await barrier.close()}
+ }catch(error){primaryError=error}
+ finally{try{await barrier.close()}catch(error){cleanupError=error;if(primaryError)h.attribution.push({case:'shared-native-barrier-cleanup',status:'failed',error:finiteBrowserError(error)})}}
+ if(primaryError)throw primaryError
+ if(cleanupError)throw cleanupError
 }
 
 async function beginRequired(page,person){
@@ -116,7 +125,7 @@ async function completeRequired(page,person){
  await page.getByRole('button',{name:'退出应用',exact:true}).waitFor()
 }
 
-async function expectedNativeSubjects(h,expected,requiredActions=false){
+async function expectedNativeSubjects(h,expected){
  // Read only this new owned Realm. The result is projected to finite booleans;
  // no token, subject, response body or new production observer is published.
  const request=await realmOperator(h),checks={}
@@ -124,12 +133,7 @@ async function expectedNativeSubjects(h,expected,requiredActions=false){
   const response=await request('/clients/'+h.c.sharedOIDC.clients[key].id+'/user-sessions?first=0&max=4')
   checks[key+'SubjectExpected']=response.status===200&&Array.isArray(response.body)&&response.body.length===1&&response.body.every(session=>session.userId===expected)
  }
- if(requiredActions){
-  const person=await request('/users/'+expected),credentials=await request('/users/'+expected+'/credentials')
-  checks.accountActionsComplete=person.status===200&&Array.isArray(person.body.requiredActions)&&person.body.requiredActions.length===0
-  checks.oneOTPCredential=credentials.status===200&&Array.isArray(credentials.body)&&credentials.body.filter(credential=>credential.type==='otp').length===1
- }
- assert.ok(Object.values(checks).every(Boolean),'accepted native client subject/actions do not match the owned persona')
+ assert.ok(Object.values(checks).every(Boolean),'accepted native client subject does not match the owned persona')
  return checks
 }
 
@@ -159,32 +163,18 @@ export async function sharedNativeJourney(h,mode){
    const subjects=await expectedNativeSubjects(h,h.c.people.alice.sub)
    const result=observer.summary();assert.ok(result.passwordSubmits===1&&result.otpSubmits===0&&result.flows.length===4&&result.flows.every(f=>f.valid&&f.callbackObserved),'interleaved native flow boundaries were not observed')
    h.steps.push({step:'real A/B callbacks complete in reverse order; cross-client/replay/late-cancel rejected; B remains usable',passed:true,...subjects,...result})
-  }else if(mode==='required-actions'){
+  }else if(mode==='mfa-compatibility'){
    phase='private-synthetic-required-actions'
    await h.context.clearCookies({domain:new URL(h.c.origins.idp).hostname})
-   // One browser owns one Realm SSO identity. Required actions are account-
-   // scoped: B completes them once, and native Keycloak may automatically
-   // finish A. Hold only A's business callback to prove reverse RP completion.
-   const barrier=await callbackBarrier(h.context,h.c.origins.shared,{pages:[a,b]})
-   try{
-    await beginRequired(a,h.c.people.unbound)
-    await beginRequired(b,h.c.people.unbound)
-    const pendingA=barrier.next(deployments[0].site)
-    h.steps.push({step:'A/B native required actions overlap before B completion',passed:true})
-    phase='required-actions-b-before-a';await completeRequired(b,h.c.people.unbound)
-    h.steps.push({step:'B RP accepted before releasing A callback',passed:true})
-    phase='required-actions-a-native-completion';await a.bringToFront()
-    const aRoute=await barrier.wait(pendingA)
-    assert.equal(await a.getByRole('button',{name:'退出应用',exact:true}).count(),0,'A RP must remain pending until its held callback is released')
-    phase='required-actions-release-a';await barrier.release(aRoute)
-    await a.getByRole('button',{name:'退出应用',exact:true}).waitFor()
-   }finally{await barrier.close()}
-   const subjects=await expectedNativeSubjects(h,h.c.people.unbound.sub,true)
-   const freshB=await open(h,deployments[1],'b');await organizationLogin(freshB)
-   await freshB.getByText('只读访问',{exact:true}).waitFor()
+   // Compatibility only: native Keycloak owns MFA. The tunnel preserves the
+   // RP callback; B subsequently obtains its own code through normal Realm SSO.
+   phase='mfa-compatibility-a';await beginRequired(a,h.c.people.unbound)
+   await completeRequired(a,h.c.people.unbound)
+   phase='mfa-compatibility-b-sso';await organizationLogin(b)
+   const subjects=await expectedNativeSubjects(h,h.c.people.unbound.sub)
    await permissions(a,b)
-   const result=observer.summary();assert.ok(result.passwordSubmits===3&&result.otpSubmits===1&&result.flows.length===4&&result.flows.every(f=>f.valid&&f.callbackObserved),'native required-action binding/SSO was not observed')
-   h.steps.push({step:'overlapping native required actions; B completes account MFA once, A finishes by native SSO; reverse independent RP completion and expected subjects; fresh B reuses Realm SSO with local readonly role',passed:true,simulatedOTP:true,...subjects,...result})
+   const result=observer.summary();assert.ok(result.passwordSubmits===2&&result.otpSubmits===1&&result.flows.length===3&&result.flows.every(f=>f.valid&&f.callbackObserved),'native MFA compatibility callback was not preserved')
+   h.steps.push({step:'compatibility smoke only: native Keycloak owns required actions/TOTP; A callback preserved, B independent code and expected subject/local readonly role',passed:true,simulatedOTP:true,...subjects,...result})
   }else{throw Error('unknown shared native journey')}
  }catch(error){
   h.attribution.push({case:'shared-native-'+mode,phase,status:'failed',error:finiteBrowserError(error),failureBoundary:error?.message==='native callback barrier not reached'?'callback-barrier':error?.code==='ERR_ASSERTION'?'assertion':'other',...observer.summary()})

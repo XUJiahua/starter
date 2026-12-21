@@ -55,3 +55,26 @@ test('only the exact discarded-interception error reconciles an already cancelle
   assert.equal(h.unrouted(),true)
  }
 })
+
+test('second page initialization failure cleans every session already created',async()=>{
+ const pages=[{},{}],sessions=pages.map(()=>new EventEmitter()),calls=[]
+ const original=Error('second page initialization failed')
+ for(const [i,session]of sessions.entries()){
+  session.send=async method=>{calls.push([i,method]);if(i===1&&method==='Fetch.enable')throw original}
+  session.detach=async()=>calls.push([i,'detach'])
+ }
+ await assert.rejects(callbackBarrier({async newCDPSession(page){return sessions[pages.indexOf(page)]}},'https://shared.test',{pages}),e=>e===original)
+ for(const i of [0,1]){assert.ok(calls.some(row=>row[0]===i&&row[1]==='Fetch.disable'));assert.ok(calls.some(row=>row[0]===i&&row[1]==='detach'))}
+})
+
+test('one detach failure never skips cleanup of later owned sessions',async()=>{
+ const pages=[{},{}],sessions=pages.map(()=>new EventEmitter()),calls=[]
+ for(const [i,session]of sessions.entries()){
+  session.send=async method=>{calls.push([i,method])}
+  session.detach=async()=>{calls.push([i,'detach']);if(i===0)throw Error('first detach failed')}
+ }
+ const barrier=await callbackBarrier({async newCDPSession(page){return sessions[pages.indexOf(page)]}},'https://shared.test',{pages})
+ await assert.rejects(barrier.close())
+ assert.ok(calls.some(row=>row[0]===1&&row[1]==='Fetch.disable'))
+ assert.ok(calls.some(row=>row[0]===1&&row[1]==='detach'))
+})

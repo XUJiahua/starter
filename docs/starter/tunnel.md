@@ -819,3 +819,7 @@ connect/device/watch/fence；首次拨号前原子消费，旧/错/取消/过期
 限制不变。网关生成的 attempt/deadline 元数据只用于请求排序，不声明身份；迟到响应不能
 覆盖新 jar。local/native flow均沿原60秒并受来源/页期限夹紧，无新增槽位/worker/heartbeat。
 取消只撤销网关页能力，不承诺已转发工作的目标/IdP session 已清零。
+
+MFA/OTP由Keycloak实现，隧道不实现或认证其算法、设备注册及多标签策略。本切片最多做
+一次原生MFA页面后的回调兼容性冒烟；主验收是每页/应用隔离、独立code flow与回调绑定、
+本地权限、取消、过期及重放拒绝。复杂并发MFA矩阵仍未验证，不能据此认领完整AC45。

@@ -94,14 +94,15 @@ flow generation、期限和请求 context；另行检查、取消或删除目标
 该显式新夹具seed不会出现在生产命令或HTTP中。
 
 原发布分母core11/shared1/OIDC12保留；新增 shared native OIDC 单列完整分母，正常SSO、
-合成required-action/TOTP与并发负例单列3个case：standard、required-actions、interleaved。
-required-actions使用同一合成人员的两个原生flow并保持动作重叠。B先完成账号级改密/TOTP，
-Keycloak按原生Realm SSO规则自动继续A；仅在测试中保持A业务callback，待B的RP确认后
-释放，证明反序独立消费。只读核对新owned Realm的两client session subject与账号动作/
-OTP状态，有限布尔发布；该只读核对复用私有fixture operator管理接缝，不是用户登录入口，
-不把管理令牌计为或代替原生用户flow；完成后新B以独立code验证SSO。不要求一个浏览器维持两套IdP
-身份或重复执行已完成的账号级MFA。早期两人员/双OTP测试假设及失败证据保留，不作通过。
-测试callback barrier的登记与有界等待分开：B动作前登记，B成功并切回A后才开始原10秒
+合成MFA兼容性冒烟与隧道并发负例单列3个case：standard、mfa-compatibility、interleaved。
+用户于本轮进一步明确：MFA是Keycloak能力，不应作为隧道自研功能。mfa-compatibility仅
+保留一条原生页面→共享RP回调兼容性冒烟：A完成Keycloak自己的必要动作，B再以独立code
+复用Realm SSO。只读核对新owned Realm的client subject，不实现/重验OTP算法、
+设备注册或Keycloak的多标签策略。普通standard仍要求一次密码，兼容性冒烟的额外认证
+另列。未完成的并发MFA复杂矩阵（AC45相关部分）继续标为未验证，不并入本切片完成声明；
+普通flow并发/反序、state/nonce/PKCE绑定、跨页/浏览器/来源、取消/重放/过期仍为必过项。
+早期实验性required-actions stress case及所有失败/unknown保留，不能以新冒烟通过改写它。
+测试callback barrier的登记与有界等待分开：普通flow触发前登记，触发后开始原10秒
 等待；等待超时仍保持迟到callback直到清理，不静默放行。生产flow原60秒截止不变。
 Playwright route仅处理重定向链首个URL，故测试只对已owned的A/B页面用Chromium Fetch
 Request阶段保持业务callback，原URL/headers/body不改，IdP密码/OTP页面不拦截；会话均
