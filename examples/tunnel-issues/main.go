@@ -117,16 +117,28 @@ func validFormFields(path string, form url.Values) bool {
 	return true
 }
 
+// The immutable operator configuration selects the mode for both HTTP and
+// hijacked WebSocket responses. It never comes from a browser header.
+func (a *app) authenticationMode() string {
+	if a.oidc != nil {
+		return "native-oidc"
+	}
+	return "local"
+}
+
 func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Issues-Build", a.build)
 	w.Header().Set("X-Issues-Tenant", a.tenant)
-	mode := "local"
+	w.Header().Set("X-Issues-Authentication", a.authenticationMode())
+	formAction := "'self'"
 	if a.oidc != nil {
-		mode = "native-oidc"
+		// Startup has already validated this exact HTTPS issuer. Native form
+		// redirects may reach only its origin, never a request-selected IdP.
+		issuer, _ := url.Parse(a.oidc.config.Issuer)
+		formAction += " " + issuer.Scheme + "://" + issuer.Host
 	}
-	w.Header().Set("X-Issues-Authentication", mode)
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; worker-src 'none'; connect-src 'self' "+"wss://"+r.Host+"; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; worker-src 'none'; connect-src 'self' "+"wss://"+r.Host+"; style-src 'unsafe-inline'; form-action "+formAction+"; base-uri 'none'; frame-ancestors 'none'")
 	if "https://"+r.Host != a.origin || len(r.Cookies()) != len(r.CookiesNamed("issues_flow"))+len(r.CookiesNamed("issues_pre"))+len(r.CookiesNamed("issues_session"))+len(r.CookiesNamed("issues_csrf")) {
 		w.WriteHeader(421)
 		return

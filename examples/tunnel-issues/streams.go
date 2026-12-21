@@ -102,7 +102,7 @@ func (a *app) stream(w http.ResponseWriter, r *http.Request, id string, s sessio
 	}
 	if r.URL.Path == "/ws" {
 		up := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == a.origin }}
-		c, err := up.Upgrade(w, r, http.Header{"X-Issues-Build": {a.build}, "X-Issues-Tenant": {a.tenant}})
+		c, err := up.Upgrade(w, r, http.Header{"X-Issues-Build": {a.build}, "X-Issues-Tenant": {a.tenant}, "X-Issues-Authentication": {a.authenticationMode()}})
 		if err != nil {
 			return
 		}

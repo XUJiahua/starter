@@ -60,6 +60,11 @@ async function permissions(a,b){
   return r.status
  })
  assert.equal(denied,403)
+ for(const [page,count]of [[a,2],[b,1]]){
+  const caption=await page.locator('[data-check]').getAttribute('data-check')
+  await page.getByRole('button',{name:'检查实时连接',exact:true}).click()
+  await page.locator('#connection').getByText(caption+'连接正常，共 '+count+' 项。',{exact:true}).waitFor()
+ }
 }
 
 export async function sharedNativeJourney(h,mode){
