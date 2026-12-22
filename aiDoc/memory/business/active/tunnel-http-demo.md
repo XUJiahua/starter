@@ -18,8 +18,21 @@ HTTP/WS；Keycloak 使用固定公网 HTTPS issuer；内网业务目标 HTTP；�
 浏览器直接访问公开Keycloak；“只有Agent能访问IdP、浏览器也不可达”的P6单列后续，
 不再阻断当前主线。IdP算法/复杂MFA策略和旧预览私有CA续期不作项目待办。
 
-PR80已交付标准共享原生OIDC代码并通过完整门禁；持续普通Demo的shared/native部署
-接线与当前版本真实体验尚需完成。普通制品已含`tunnel-issues`；优先扩已有生成器与
-批准配置，不引入另一套管理器、测试producer或目标Starter/DB运行依赖。
-当前执行顺序与完成标准：[012当前计划](../../../../plans/012-tunnel-product-delivery.md)。
-旧架构/旧范围/失败与未验证事实作为历史保留，不改记通过。
+PR80的标准共享原生OIDC代码已由PR81补齐普通Demo正式接线、实际体验与维护收口；
+沿原生成器、普通发布制品和批准配置交付七服务，不依赖另一套管理器、测试producer
+或目标Starter/DB。当前主线A–E已完成，旧架构/范围/失败与未验证事实保留，不改记通过。
+
+## 已交付状态（2026-12-22）
+
+[PR81](https://github.com/XUJiahua/starter/pull/81)已合入main64964e9a，与验收源f65cf327同tree；
+[PR CI](https://github.com/XUJiahua/starter/actions/runs/50861371980)及
+[main CI](https://github.com/XUJiahua/starter/actions/runs/50875436069)均成功、starter-gate通过。
+本地17阶段/60例、同源发布27例、native初装/升级2例与独立源码/体验审阅完成。
+实际公网接入、裸JIT后本地授权、A/B原生SSO与读写隔离、附件/WS/SSE、取消、诊断恢复
+和维护后再使用通过；读超时恢复与原始失败分别保留，不承诺全程无中断或完整逻辑恢复。
+
+预览保持已验收f65普通发布build ef896d93，不把merge SHA重标为运行制品；私有owner、
+账号、停止/恢复与本轮闲置资源清理见[运维交接](../../../../docs/starter/operations.md#当前主线与共享原生sso交付收口2026-12-22)。
+固定版本、实际证据与后续边界见[012收口](../../../../plans/012-tunnel-product-delivery.md#当前交付收口2026-12-22)
+及[最终验收](../../../../plans/012-ACCEPTANCE.md#当前主线最终验收状态2026-12-22)。
+P6受限变体与AC73–AC78仍为后续扩展，不列当前主线功能待办；本记忆保留为现行架构参考。

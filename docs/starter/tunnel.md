@@ -607,10 +607,19 @@ manifest 及运行 Source 身份为准，不得把本快照写成 main 已发布
 `2026-12-24T21:47:35Z`；7 天是固定有效期而非自动续期，未更改时间/CA/数据/route/connector/host 进程，
 也未为文档更新执行浏览器或网络 smoke。
 
-### 当前验收台账（2026-12-21）
+### 当前验收台账（2026-12-22）
 
-本表替代旧 faa/PR #70 的“当前”状态；旧旅程、失败与候选记录仅作其对应版本的历史证据。
-运行中的普通 HTTP 架构 Demo 绑定 source `385da1f2...` / local build `71c40732...`，
+当前标准公网主线已由[PR81](https://github.com/XUJiahua/starter/pull/81)交付，main
+`64964e9a…`与验收源`f65cf327…`同tree；[PR CI](https://github.com/XUJiahua/starter/actions/runs/50861371980)
+及[main CI](https://github.com/XUJiahua/starter/actions/runs/50875436069)均30success/docs skipped/gate success。
+本地17阶段/60例、发布11+1+12+3共27例、native初装+升级2例、实际公网主旅程/维护与
+独立审阅已完成。[当前计划](../../plans/012-tunnel-product-delivery.md#当前交付收口2026-12-22)、
+[完整证据](../../plans/012-SOURCES.md#当前主线交付证据2026-12-22)与
+[运行交接](operations.md#当前主线与共享原生sso交付收口2026-12-22)分别记录源码、制品和预览；
+预览快照为f65源/build ef896d93、七服务，未把merge SHA重标为已构建制品。
+
+下列source385普通预览段落是PR81之前的历史证据，后面的AC状态表已按当前交付更新。
+当时普通HTTP架构Demo绑定source `385da1f2...` / local build `71c40732...`，
 本地 sourceHash `f1d404ba...`；对应代码经 PR #74 合入 main `ce2a5ee0...`，其后
 PR #75/#76 仅更新文档与旧资源处置记录，没有重建或重标运行二进制。
 
@@ -622,28 +631,28 @@ PR #75/#76 仅更新文档与旧资源处置记录，没有重建或重标运行
   local build `71c40732...` / sourceHash `f1d404ba...` 分开绑定，不挪用 SHA、build 或源码模式。
   CI 实际 tunnel 11/11、tunnel-oidc 12/12（12 个独立 Dataset）、native original+upgrade
   2 个实际 case 均通过，cleanup 回执匹配；不是用 skipped 或 prepare-only 计数。
-- 当前 source385 普通公网旅程一次执行 **15/15 步通过**：7 个有效 code/PKCE flow、2 次密码提交、0 次 OTP、0 个静态资源失败；A 写200、B写403，A列表与B列表/刷新稳定无 skeleton/busy；本地退出隔离、统一退出 KC1→0 与 actual B RP401、重新登录保留原账号和权限均通过。本轮浏览器、等待器、3 个本地管理会话及7个 IdP operator会话全部清理，原 IdP配置及9个运行容器/connector未变。
+- 当时source385普通公网旅程一次执行 **15/15 步通过**：7个有效code/PKCE flow、2次密码提交、0次OTP、0个静态资源失败；A写200、B写403，列表/刷新稳定；退出隔离、统一退出KC1→0及actual B RP401、重新登录权限保持。该轮浏览器、等待器、3个本地管理会话及7个IdP operator会话清理，原9容器/connector未变；不是PR81新预览的验收回执。
   浏览器/服务端 OIDC/Agent WSS 使用既有显式代理；正常公网 DNS/TLS、系统信任、原 20s
   认证动作/60s 静态等待预算保持，不声称无代理直连问题已解决。
 
 | AC | 当前状态 | 证据/边界 |
 | --- | --- | --- |
-| AC01–AC20（P1 接入/权限/事务/向导） | 已合入切片通过固定门禁；现行普通公网接入/权限旅程通过 | source385 的本地/CI 与当前运行制品分别绑定；旧 b885 OPEN 表不作为当前状态 |
+| AC01–AC20（P1 接入/权限/事务/向导） | 已合入范围通过固定门禁及实际共享原生主旅程 | f65本地/PR CI、main649 CI与运行制品分列；旧b885 OPEN表不作为当前状态 |
 | AC21、AC23–AC30、AC35（安装材料/诊断/本机配置） | 已合入范围通过固定门禁及适用专项 | Source/Build、平台/protocol/capability/SHA 和本机 ACL/诊断边界保留，不扩大实际平台支持 |
-| AC22、AC36（原生 systemd 安装/人工升级回退） | Linux/amd64 独占 CI runner 原生验收已实际通过 | source385 初始 native、platform、upgrade 均通过；升级 case 实际 ran，包含两构建候选切换和 previous 回退验证；未在共享宿主 /etc 安装，其他 OS/arch 不冒充实机支持 |
+| AC22、AC36（原生 systemd 安装/人工升级回退） | Linux/amd64 独占CI runner原生验收已实际通过 | f65 initial/platform/upgrade与cleanup通过；升级、回退、淘汰旧槽及再准备/取消后访问保持；未在共享宿主/etc安装，不扩大其他平台实机支持 |
 | AC31–AC34、AC38–AC40（维护/健康/历史/升级） | 已合入范围通过固定门禁；适用预览验证 | 含真实 WSS/取消、健康/历史/权限合同；不等同 SLA 或完整七天实测 |
 | AC37（整库恢复/信任隔离） | 已合入范围通过固定门禁与 release 专项 | delivery/restore/evolution 的独立源绑定证明；旧数据归档不是 logical restore 通过 |
-| AC41–AC50（共享入口/WSS页面隔离） | 合作示例local与标准HTTPS native范围已合入并验收 | PR #78与#80；每页证明、私有jar、取消、回调反序与原授权/fence/容量保持。新CI core11/shared1/OIDC12/shared-native3全部通过；不要求IdP复杂并发MFA策略认证 |
-| AC51、AC52、AC55、AC56（标准原生OIDC/绑定/本地权限） | 当前标准接入范围已合入并验收 | 独立origin与共享入口分别验证每client code flow、原生认证后回调与本地权限；MFA仅必要接入冒烟，公开Demo更新另记 |
+| AC41–AC50（共享入口/WSS页面隔离） | 合作示例local/native及正式共享部署已交付 | PR78/80能力由PR81装配并实际验证；每页证明/jar/取消/回调/fence保持，准入默认2秒、可信operator显式2..5秒共用截止，lease检查仍2秒；11/1/12/3发布例全部通过 |
+| AC51、AC52、AC55、AC56（标准原生OIDC/绑定/本地权限） | 当前标准接入与实际共享公网旅程完成 | 一次密码、裸JIT后明确本地授权，每client独立code flow，A写/B实际403及隔离；不认证IdP内部策略 |
 | AC53、AC54（配置选择/受限前通道） | 标准配置范围已交付；P6受限变体单列后续 | 保留历史隔离/平台阻断记录，不绕过、不改记通过；不再作为当前HTTP应用接入交付前置 |
 | AC57–AC59（连接器/flow生命周期/断路） | 已合入范围通过固定门禁 | 保留批准、隔离、取消、过期及故障恢复边界；P6额外受限交互不由这些结果推定完成 |
 | AC60（统一退出/远端撤销语义） | **已合入的标准 HTTPS 切片通过；完整扩展范围仍部分** | 服务端单次 state/固定回跳、无 ID token hint、IdP 原生确认、当前 RP 事务删除与审计；实际 B direct RP401与gateway401分列；远端撤销是后续请求 introspection/到期边界，不是 backchannel 或统一≤10s保证 |
-| AC61（同入口SSO一次认证） | 标准HTTPS合作示例已由PR80交付；受限变体后续 | 同一入口A/B各自client新code flow，正常Realm策略下不重复密码；不同入口/用户/页面不共享本地权限。持续公网Demo仍需正式部署及体验验证 |
+| AC61（同入口SSO一次认证） | 标准HTTPS合作示例及持续公网部署已完成；受限变体后续 | PR81实际一次密码后A/B独立client正常SSO，维护后的新使用也无需新密码；不跨入口/用户/页面共享本地权限 |
 | AC62（IdP/SDK集成复现与恢复） | 当前标准接入范围通过 | 固定KC26.8.3与成熟SDK；本项目换密、签名键更新、隔离及恢复留门禁；不认证任意主题、OTP设备/渠道或其他版本的IdP内部功能 |
-| AC63–AC65、AC67、AC68（预览/身份/清理） | 普通Demo和一次性fixture已交付范围通过；shared/native持续部署接线待完成 | 当前人工Demo使用普通制品+Compose+exact owner，无持续私有CA；按当前计划补部署和owner/停止/回退，不扩成通用restricted管理器。旧28容器清理与保留数据分列 |
+| AC63–AC65、AC67、AC68（预览/身份/清理） | 当前标准共享native持续预览及交接清理完成 | 普通制品+Compose+exact owner、七服务、无持续私有CA；真实重启/原凭据恢复/下一次使用与私有交接均记录，不宣称完整restricted管理器或所有历史资源cleanup0 |
 | AC66（公网固定 route/Source 身份） | 当前新架构 owned 公网预览已验证 | 保留明确域名/ingress/source/build身份；不代表其他公网路由或通用生产部署自动通过 |
-| AC69–AC70（最终门禁/构建身份/专项） | PR80精确候选本地及完整PR CI通过 | 验收源ab1a6101、merge f1d52e79同tree；CI50789776136为30success/docs跳过/gate成功，浏览器27例及native初始+升级实际通过；新main制品与实际运行源单独核对 |
-| AC71–AC72（完整交付/体验与review） | 代码切片已审；当前剩余正式部署、真实用户/维护旅程与交付收口 | P6不再阻断当前主线；技术绿与体验通过分别记录，不把私有fixture或旧公网旅程当新版本持续Demo已上线 |
+| AC69–AC70（最终门禁/构建身份/专项） | PR81精确候选本地与PR/main完整CI通过 | f65/649同tree；两个CI均30success/docs跳过/gate成功，本地17阶段/60例，发布27例与native2例；不混用不同source/build证据 |
+| AC71–AC72（完整交付/体验与review） | 当前标准公网主线A–E已交付 | 技术、实际公网体验、独立审阅、运维下一次使用和清理分列完成；保留读超时/UI恢复及原失败，不扩大P6或以手工重启冒逻辑恢复 |
 
 ### 旧 allocation 处置历史
 

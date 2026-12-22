@@ -2,7 +2,7 @@
 
 ## Active
 
-- [HTTP 内网应用人工 Demo](active/tunnel-http-demo.md)：公网HTTPS/WSS、内网HTTP/PG socket；普通Demo已交付，下一步shared/native正式部署、真实用户及维护旅程收口。P6受限浏览器场景单列后续。
+- [HTTP 内网应用人工 Demo](active/tunnel-http-demo.md)：当前主线A–E已交付，PR81/main64964e9a及PR/main完整CI通过；共享native七服务预览、实际用户/维护旅程与交接清理完成。此项作为现行架构参考保留，P6受限变体单列后续。
 
 - [身份体系替换复盘](active/starter-identity-tenancy-retro.md)：退役守卫已实施；Linux本地入口、脚本类型检查、CI脱敏摘要待单独任务。
 

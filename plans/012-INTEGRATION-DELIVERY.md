@@ -1,6 +1,11 @@
-# 012 剩余交付集成记录（integration/starter-remaining-delivery）
+# 012 历史剩余交付集成记录（integration/starter-remaining-delivery）
 
-状态：**集成候选验证中，Draft PR；不合并、不部署、不改现有用户人验。**
+本页保留早期集成分支的原始范围、候选、blocked与未执行记录，不是当前待办清单。
+当前标准公网主线A–E已由[PR81收口](012-tunnel-product-delivery.md#当前交付收口2026-12-22)，
+源码/PR及main CI、实际预览与保留边界见[最终证据](012-SOURCES.md#当前主线交付证据2026-12-22)。
+P4共享入口和标准同入口SSO已后续交付；P6受限变体仍列后续，原blocked不改写为通过。
+
+当时状态：**集成候选验证中，Draft PR；当时不合并、不部署、不改现有用户人验。**
 本记录只覆盖把已验收且无开放阻断的 PR 代码整理为可审阅集成候选、普通集成修复、
 真实用户验证和门禁；不重开历史 PR 验收，不新增第二套流程/报告体系。
 实施 worktree：`/home/jiahua/.paseo/worktrees/11my3o3u/starter-remaining-deepseek`，
