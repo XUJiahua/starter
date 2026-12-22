@@ -1,6 +1,8 @@
 # Starter 身份与授权语言
 
-本地与外部登录共享应用身份；操作授权与数据范围、授权委派分别表达。
+本地与外部登录共享应用身份；当前模型为账号、租户、成员、角色和分配。
+运行规则以 [架构](docs/starter/architecture.md)、[成员](docs/starter/members.md)、
+[角色](docs/starter/roles.md) 与 [OIDC](docs/starter/oidc.md) 为准。
 
 ## Language
 
@@ -10,32 +12,35 @@ _Avoid_: 外部角色、当前角色
 **Permission key**：开发定义的稳定业务动作名称，与菜单、URL和角色显示名分开。
 _Avoid_: 菜单权限、路径通配授权
 
-**Data range**：某一个permission key允许触及的资源范围，为own或tenant；没有允许项即none。
+**Data range**：某一个permission key允许触及的资源范围；业务键为own或tenant，平台治理键使用platform；没有允许项即none。
 _Avoid_: 整个角色的数据范围
 
-**Membership**：账号与特定租户的关系及业务数据范围上限，不因持有角色自动产生。
+**Account**：全局 UUID 账号；用户名属于本地密码凭据，精确 issuer/sub 标识外部身份。显示名和邮箱不用于关联身份或授予权限。
+_Avoid_: 用户名就是账号ID、邮箱自动绑定
+
+**Tenant**：以不可变可读 ID 标识的业务空间；平台治理与租户业务授权独立。
+_Avoid_: 平台管理员默认进入所有租户
+
+**Membership**：账号与特定租户的关系，包含启停、版本和来源，不含数据范围上限。停用暂停分配，启用重新检查后恢复；移除删除分配。
 _Avoid_: 租户管理员角色
 
-**Role**：在同一platform或同一tenant作用域内的一组permission key与各自范围允许项。
+**Role**：在同一platform或同一tenant作用域内的一组permission key与各自范围允许项。当前平台内置固定管理员，租户内置所有者并可创建自定义角色。
 _Avoid_: 超级身份、活动角色
 
-**Administrative role**：显式承载Grant authority的角色；普通permission的持有者不因此成为可委派的管理员。
-_Avoid_: 管理permission就是授权资格
-
-**Namespace**：platform全局或一个精确tenant的授权作用域，角色与分配不得跨域混用。
+**Space**：`starter-capabilities/v4` 中的平台或精确租户空间，提供该空间最终 permissions/actions；角色与分配不得跨域混用。
 _Avoid_: 当前角色上下文
 
-**Role binding**：将角色分配给本地Principal的作用域内关联。
+**Assignment**：将角色分配给平台账号或租户成员的关联；成员分配受启停状态约束，不是登录时切换活动角色。
 _Avoid_: 登录会话角色切换
 
-**Grant authority**：可以向谁授予哪些permission key及范围的独立委派资格，不等于本人能执行这些动作。
-_Avoid_: 有权限就能授权
+**Governance permission**：执行账号、租户、成员、角色或分配管理所需的明确权限。管理动作通过 requiredKeys 检查；创建、编辑、分配与撤销涉及的完整角色还须在操作者自身逐键范围内，且不能修改自己的分配。
+_Avoid_: 持有任意业务权限就能管理或授权
 
-**Manager grant**：对指定租户成员关系的显式管理委派，不由普通角色或外部角色推断。
-_Avoid_: 业务数据管理员
-
-**External-role mapping**：将指定外部客户端角色映射到本地角色的可选集成规则，区别于OIDC登录与本地角色分配。
+**OIDC identity**：按精确 issuer/sub 关联的外部登录证明；首次登录仅创建裸账号，业务角色另行显式分配。当前不从外部角色映射本地权限。
 _Avoid_: OIDC自动管理员
+
+旧行政 profile、Manager、成员 scope 上限、generation 与独立 Grant authority 已退役。
+隧道中的设备 generation、认证/健康 profile 和 OIDC 的 profile scope 属于不同概念，不是旧授权模型。
 
 
 # 应用接入语言

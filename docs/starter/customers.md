@@ -16,7 +16,7 @@ API为`/starter/tenants/:tenantID/customers`：GET列表（limit1..100、offset0
 两字段均不默默trim，UI编辑框提交时明确trim。phone是可选联系方式文本，不声称验证真实手机号。
 服务端赋UUID/tenant/owner与版本；修改/删除当前version不匹配409，不覆盖较新记录。
 
-每次服务调用检查Principal、唯一启用未删除账号及本地role requiredKeys与实时membership上限。范围外ID返回404，未授权tenant403，认证无效401。
+每次服务调用检查Principal、唯一启用未删除账号、启用租户/成员及本地角色。AuthorizeAll在单一SQL快照内逐键取允许范围并集，再按requiredKeys取交集；成员关系不含数据范围上限。范围外ID返回404，未授权tenant403，认证无效401。
 写操作要求显式 `x-token` header 或通过 Origin 验证的 OIDC 会话。业务变更及actor审计同事务，审计故障全部回滚。
 姓名/电话不进入审计、URL或SQL参数日志；HTTP仅向授权范围返回它们。表格与确认框按文本展示。
 删除保留tombstone和原字段，不是物理擦除；没有恢复入口。备份和历史页的保留/销毁仍由部署策略决定。
@@ -82,4 +82,4 @@ SQLite和PG16均验证。客户浏览器套件使用真实计划导入的初始�
 真实Keycloak额外验证客户Cookie操作和Origin拒绝。原套件、生成重放与全部Go/lint/build继续进入starter-gate。
 
 当前业务角色/动作依赖与数据硬上限见 [角色](roles.md)。update/delete 均要求read，最终范围同快照取交集，不能通过返回旧记录泄露phone/metadata。
-离线导入是operator显式数据映射；它不授业务role、member或Manager，不恢复旧管理产品。
+离线导入是operator显式数据映射；它不创建成员或授予业务角色，成员与分配须另行在线治理，不恢复旧管理产品。

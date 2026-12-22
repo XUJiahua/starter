@@ -11,25 +11,26 @@ gzip 表示，按 `Accept-Encoding` 协商并返回 `Vary: Accept-Encoding`；�
 JS 闭包至多4个，为有界网关的CSS与bootstrap API保留余量；分包不改变实时鉴权、
 准入时限或slot数量。构建保留源执行顺序，浏览器另验匿名加载无提前业务请求。
 
-入口 `/#/starter`，五业务模块及 `/#/starter/access` 静态角色入口在同一Vue共享布局。
+入口 `/#/starter`，业务、成员、角色与平台治理入口在同一Vue共享布局；角色页为 `/#/starter/access`，平台账号/租户/provider页面位于 `/#/starter/platform/*`。
 `web/src/starter/modules/index.js` 显式导入本地descriptor，一份声明派生路由、导航、工作台与标题。
-代码声明不是授权：server capabilities 给出逐namespace最终 E(key)、依赖交集动作、委派profile和管理资格。
-entry只投影最终动作；不从membership scope、旧authority、manager提示或角色名字猜权限。
-零数据member仍可有管理入口，platform角色可无tenant；平台权限不会产生tenant数据入口。
+代码声明不是授权：`starter-capabilities/v4` 给出 `spaces`、`enabledModules` 和 `fingerprint`；每个 space 包含平台/租户身份、最终逐键 permissions 与依赖交集 actions。
+entry只投影该空间的最终动作，不从成员关系、外部角色、旧authority或角色名字猜权限。
+零数据成员仍可有明确管理权限；平台账号可无租户成员关系，平台权限不会产生租户业务入口。
 
 唯一当前生成格式是starter-bundle/v5、startergen/v5、tenant-permissions-v2；没有旧reader/receipt兼容。
 安装还需显式Go Catalog/registry/config、starterd模块列表与PG grant。权限不因生成或导航安装自动授予。
 当前各CRUD页面分别按read/create/update/delete最终范围控制，不把可更新等同可删除。
-角色编辑用逐key矩阵与完整holder预览，binding未改项保留，dormant重审批显式选择；行政profile只读。
+角色编辑使用逐key矩阵与受影响成员预览；编辑比较完整旧/新矩阵，分配仅检查 changed 项的完整角色，均不得超出操作者自身范围。
+内置角色不可编辑，持有角色（含暂停分配）不能修改矩阵、启停或删除；不能修改自己的分配。成员停用暂停分配，启用重新检查后恢复，移除删除分配。版本与保护规则见 [角色](roles.md) 和 [成员](members.md)。
 
 session/controller是唯一凭据写入口；业务client独立于旧Axios singleton。外部Cookie无效不回退；
 任何同session迟到401整体失效，旧session响应不能写token/清新会话，非401迟到view响应丢弃。
 未知退出结果锁定请求并串行重试，不能自动发替代认证；保留原unknown-auth恢复流程。
 
-/me与/capabilities共同提交。普通刷新/改名不重挂载；实际权限/动作范围/委派fingerprint变化清除保护视图。
+/me与/capabilities共同提交。普通刷新/改名不重挂载；实际权限/动作范围fingerprint或enabledModules变化清除保护视图。
 503/网络失败保留草稿并锁定提交；409保留输入，用户刷新再预览。mutation不自动重放。
-导航守卫在dirty确认后才共同提交URL/tenant/history/tabs/storage，tenant来自有效namespace动作投影。
-角色页namespace选择同样经过导航守卫，无第二套active-role。标签保留入口，不缓存业务数据。
+导航守卫在dirty确认后才共同提交URL/tenant/history/tabs/storage，当前空间来自有效spaces动作投影。
+角色页租户选择同样经过导航守卫，无第二套active-role。标签保留入口，不缓存业务数据。
 
 原动态菜单、active-role、旧插件/API页面及旧布局链已删除；共享frame/header/aside/tabs已提取到真实消费者。
 许可证、署名、上游品牌与固定版权浮条不再是项目级不可改保护项，web/openDocument.js也不因此永久锁定；后续按用户任务维护。历史签收哈希保留，不为调整这些内容重连旧产品。

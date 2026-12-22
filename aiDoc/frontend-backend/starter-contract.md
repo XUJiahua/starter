@@ -1,12 +1,12 @@
 # Starter 接口契约维护
 
 适用于 `/starter` 业务 API、对应 Vue 页面/接口封装与离线生成模板。
-legacy 接口继续遵循既有分页和 Swagger 规范；本规则不改变现有 HTTP 行为。
+旧动态管理接口与 Swagger 链已退役；当前 Starter 接口以维护文档、源码和实际 HTTP 验收为准。
 
 ## 已实现的公共协议
 
 - 路由可带 router-prefix，专用 starterd 固定 `/api`；示例路径省略该前缀。
-- JSON 响应沿用 `{ code, data, msg }`；成功 code=0，列表的 data 直接为数组，不包含 total/page/pageSize。
+- JSON 响应沿用 `{ code, data, msg }`；成功 code=0，列表的 data 直接为数组。有限查询列表在顶层追加 `meta={limit,offset,hasMore,count,countCapped}`，不使用旧 total/page/pageSize；治理接口按其真实 DTO 返回。
 - 列表使用 limit（默认20，1–100）、offset（默认0，0–100000），SQL scope 在分页前生效。
 - 服务端指派 tenant/owner；请求显式 DTO，拒绝未知字段与多段 JSON。各模块的重复键、大小、类型和校验要求以其 adapter/契约为准。
 - 更新/删除必须带 version；冲突使用 HTTP 409，权限与数据错误使用真实 HTTP 状态码。
@@ -20,15 +20,15 @@ Starter 当前不以 legacy Swagger 扫描结果作为业务接口目录，不�
 
 | 模块 | 接口/安全说明 | 自动化证据 |
 | --- | --- | --- |
-| projects 与 /me | docs/starter/operations.md、architecture.md | internal/starter/runtime/starter_test.go、internal/starter/identityhttp/auth_test.go、projects/service_test.go、web/tests/starter.spec.js |
+| projects 与 /me | docs/starter/operations.md、architecture.md | server/internal/starter/runtime/identity_redesign_test.go、server/internal/starter/identityhttp/auth_test.go、server/internal/starter/projects/service_test.go、web/tests/starter.spec.js |
 | 生成工单 | docs/starter/generator.md、contracts/modules/workorders.json | acceptance/workorders_test.go、verifier、web/tests/generated.spec.js |
 | 成员与 capabilities | docs/starter/members.md | internal/starter/runtime/starter_members_test.go、web/tests/members.spec.js |
 | 客户 | docs/starter/customers.md | internal/starter/runtime/starter_customers_test.go、web/tests/customers.spec.js |
 | 附件 | docs/starter/attachments.md | internal/starter/runtime/starter_attachments_test.go、web/tests/attachments.spec.js |
-| 外部认证 | docs/starter/oidc.md | externalauth/auth_test.go、web/tests/oidc.spec.js |
+| 外部认证 | docs/starter/oidc.md | server/internal/starter/oidcauth/service_test.go、server/internal/starter/oidcclient/client_test.go、web/tests/oidc.spec.js |
 
 变更 API 的 PR 必须同步说明：功能、HTTP 方法/路径、路径/查询/body 参数及类型、响应与错误码、身份来源、
-tenant/owner 或 manager 权限、Cookie 写操作 Origin、版本冲突、大小限制和迁移/兼容影响。
+tenant/owner 或平台/租户治理权限及可授范围、Cookie 写操作 Origin、版本冲突、大小限制和迁移/兼容影响。
 生成模块还须更新 manifest（仅含实际支持字段）、模板、精确重放与独立验收，不以生成器自身测试代替权限测试。
 文档与实现不一致必须在 PR 中解决，不能仅更新前端调用方式。
 
@@ -37,11 +37,12 @@ tenant/owner 或 manager 权限、Cookie 写操作 Origin、版本冲突、大�
 生产不开放 Swagger UI 不影响将来离线发布定义。
 
 
-## 当前 Starter application v3
+## 当前 Starter capabilities v4
 
-`/starter/me` 与 `/starter/capabilities` 返回 `Cache-Control: no-store`。后者追加
-`enabledModules: string[]`（实际静态启用的模块 ID）；保留 memberManagement/managedTenants/
-attachments/customers 字段。两条请求均成功后才提交上下文；它们不是权限凭证或线性一致快照。
+`/starter/me` 与 `/starter/capabilities` 返回 `Cache-Control: no-store`。
+`/me` 返回当前账号及成员资料；capabilities 的 `format=starter-capabilities/v4`，包含
+`enabledModules: string[]`（实际静态启用的模块 ID）、`spaces` 和 `fingerprint`，不再使用
+旧 memberManagement/managedTenants/attachments/customers 能力字段。两条请求均成功后才提交上下文；它们不是权限凭证或线性一致快照。
 Starter 客户端独立于 legacy Axios 副作用；sessionEpoch 裁决凭据/401，viewEpoch 裁决业务视图。
 静态 descriptor 和模块显式安装不改变服务实时 tenant/owner/role 授权。
 
@@ -52,7 +53,8 @@ capabilities format=starter-capabilities/v4，spaces 包含平台或租户空间
 
 ## 当前产品查询与详情
 
-GET `/starter/tenants/:tenantID/customers` 保持data数组，顶层追加meta={limit,offset,hasMore}，无total。
+GET `/starter/tenants/:tenantID/customers` 保持data数组，顶层追加meta={limit,offset,hasMore,count,countCapped}，无total。
+count仅为当前授权且过滤后的最多1000行计数，countCapped表示超出上限；翻页依据hasMore，不能将count当精确全表总数。
 limit默认20/1–100，offset默认0/0–100000；q默认空、1–100Unicode码点、UTF8、无控制符/边缘空白，字面子串仅搜索name，区分大小写；SQLite instr/PostgreSQL strpos同义。
 sort允许id（默认）/name/createdAt/updatedAt；direction只asc（默认）/desc；非id排序追加同向id。
 未知/重复query与非法值HTTP400；不接受tenant/owner提示。授权Decision及tenant/owner过滤先于查询/limit+1，hasMore不能包含不可见记录。

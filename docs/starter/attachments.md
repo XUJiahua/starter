@@ -121,6 +121,6 @@ metadata/blob/import ledger/audit 整批同一事务；PG用事务 advisory lock
 `keycloak`job额外验证Cookie上传下载和Origin拒绝。所有业务附件验证纳入 `starter-gate`。
 
 当前业务角色/动作依赖与数据硬上限见 [角色](roles.md)。update/delete 均要求read，最终范围同快照取交集，不能通过返回旧记录泄露phone/metadata。
-离线导入是operator显式数据映射；它不授业务role、member或Manager，不恢复旧管理产品。
+离线导入是operator显式数据映射；它不创建成员或授予业务角色，成员与分配须另行在线治理，不恢复旧管理产品。
 
 页面支持拖拽与多选上传：文件按顺序逐个上传，每个显示进度与结果；空文件、超过 5 MiB 与不合规文件名在发送前拒绝，上传中切换租户则停止剩余文件。图片在页面内弹窗预览，PDF 在新标签页由浏览器查看器打开；预览字节经带令牌的请求取得后以 blob URL 显示，不暴露公开地址。

@@ -1,6 +1,9 @@
 # 当前下游创建与演进
 
-只有当前foundation/receipt/lock格式（v3，tenant-permissions-v2），不承诺旧未使用产品兼容。
+只接受当前契约：foundation 为 `starter-foundation/v3`（compatibilityMajor=5），base lock 为 `starter-base-lock/v3`，
+模块为 `starter-crud/v2` / `tenant-permissions-v2`，生成器/候选为 `startergen/v5` / `starter-bundle/v5`，
+独立报告为 `starter-verification/v2`。各格式版本独立，不统称“v3 receipt”；以 `contracts/starter.json`、
+`scripts/starter-app.py` 和 [生成契约](generator.md) 为准。不承诺旧未使用产品兼容。
 没有membership-v1/adopt/历史生成器/旧receipt-reader/历史零业务diff升级实验。
 保留普通Git共同历史和Go module名称；许可证、署名与品牌按当前任务维护，不设项目级不可改保护。复制不会自动开户、赋权、改schema或部署。
 
@@ -33,7 +36,8 @@ python3 /path/to/starter/scripts/starter-app.py record-base --repo "$PWD" --targ
 ## 可复现演练
 
 `STARTER_EVOLUTION_REPORT_DIR=/absolute/new-reports python3 scripts/verify-evolution.py --target-commit FULL_CURRENT_SHA`
-创建仓储/服务两个当前下游，使用当前生成器/唯一完整receipt，各跑固定28+独立14（共84）。
+创建仓储/服务两个当前下游，使用当前生成器/唯一完整receipt，各跑固定28+独立14（演进报告此项共84）。
+同轮独立验证还要求每个候选的query12通过；84是脚本现有CRUD/角色汇总口径，不代表查询断言未执行或全部检查总数。
 每个下游显式初始化账户/角色，真实创建自身及peer数据，再普通业务diff新增activate权限/单Decision服务与追加列。
 缺新key403，审阅role赋新key后成功；read-own/activate-tenant不能越owner，审计失败全回滚，stale409。
 保留既有行、所有旧审计、旧迁移checksum，做显式Git更新/lock记录，再跑全部Go vet/race/build与当前pnpm Vue build。

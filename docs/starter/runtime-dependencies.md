@@ -1,6 +1,10 @@
 # 依赖整改与旧在线工具退役
 
-## 身份体系依赖变化（实施中）
+当前版本以 [server/go.mod](../../server/go.mod)、[web/package.json](../../web/package.json) 与唯一 pnpm 锁为准：
+Go最低1.27.2、Node24、pnpm10.34.8。下列身份选型与清理测量是指定日期/提交的历史快照，
+其中的依赖版本、包体与audit计数不代表当前HEAD；当前扫描从该HEAD的dependencies CI原始报告核对。
+
+## 身份体系依赖变化（2026-12-10选型记录）
 
 选型与维护/许可核实日期为 2026-12-10，来源见 [设计第14节](identity-design.md#14-库选型)。优先复用现有库，未新增 npm 依赖。
 
@@ -18,7 +22,7 @@
 coreos/go-oidc v3.22.0、Gin v1.10.0、GORM v1.31.1 保持原版本。删除未再被源码导入的 JWT v5.2.2；新身份入口只接受 opaque 本地会话。tidy 同时删除旧 kr/pretty、go-difflib、go-internal 的显式 indirect 要求；go-internal v1.14.1 仍属于依赖测试闭包的 go.sum 校验项。没有执行全局升级或修改共享 node_modules。
 `go.mod/go.sum` 补齐后使用默认或 `-mod=readonly` 检查，不再使用 `-mod=mod`；最终 PR 必须列出变化和实际测试结果。上面的兼容性说明是验证目标，未完成的专项不得混称通过。
 
-## 当前独立Starter实测
+## 独立Starter清理实测（2026-12-06历史快照）
 
 2026-12-06用`scripts/measure-cleanup.py`对PR19最终91a0feaf与当前实现0a9d7d2b的精确Git archive分别构建：
 同Go1.26.10、Node24.22.0、pnpm10.34.8，按各提交冻结锁安装，production Vue实际嵌入starterd，

@@ -11,9 +11,9 @@
 | --- | --- |
 | 认证、租户/owner与事务审计 | [架构](architecture.md)、[OIDC](oidc.md) |
 | 身份与页面规则 | [已确认设计](identity-design.md) |
-| 开户/授权/迁移 | [操作](operations.md)、[账号计划](account-provision.md)、[当前schema](schema-lineage.md) |
+| 在线开户/授权、离线首位管理员初始化与迁移 | [操作](operations.md)、[账号创建与初始化](account-provision.md)、[当前schema](schema-lineage.md) |
 | 静态应用与五模块 | [前端应用](frontend-application.md)、[成员](members.md)、[客户](customers.md)、[附件](attachments.md) |
-| 离线生成、固定28项与独立14项角色验收 | [生成](generator.md) |
+| 离线生成、CRUD 28项/角色14项/查询12项独立验收 | [生成](generator.md) |
 | 历史字节证明与显式业务导入 | [SQL存档](legacy-schema.md)、[数据归属](legacy-data-inventory.md) |
 | 角色、矩阵与受限委派 | [角色](roles.md) |
 | 独立下游与底座升级 | [演进](evolution.md) |
