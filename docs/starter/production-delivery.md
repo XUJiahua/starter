@@ -29,7 +29,7 @@ Host/Origin 并支持 WSS/WS/SSE 和流式传输。TLS 可以在部署入口终�
 HTTP 目标的 Agent 到应用这一段仍是明文。目标自身登录方式及公网 base/回调
 需另核对，尤其是网关过滤 `Authorization`/`x-token` 的适配限制，见[目标应用登录](tunnel.md#目标应用与独立登录)。
 
-启用当前版本还需追加离线迁移 0017–0023、单独执行 `deploy/starter/tunnel-grants.sql`（及
+启用当前版本还需按当前 catalog 追加离线迁移至 `0024_tunnel_shared.sql`（0017–0024），并按同源清单重授基础 `runtime-grants.sql` 与独立 `deploy/starter/tunnel-grants.sql`（及
 入口 catalog、新增角色键/健康委托等显式 operator plan/apply），并完成
 [责任分工、兼容边界、升级/回退/备份恢复与人工验收步骤](tunnel.md#首期可交付范围的责任人与人工验收)。
 恢复备份到独立目标后必须先执行 `starterctl tunnel-restore-reset` 再启用服务；共享入口的受审合作应用与标准公网 native SSO 已提供，部署与范围见

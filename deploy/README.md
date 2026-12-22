@@ -1,6 +1,7 @@
 # 部署入口
 
-本项目只交付 `starterd`：Vue 生产 dist 嵌入 Go 二进制，由同一个 HTTP 服务提供 UI 与 API。
+默认业务进程为 `starterd`：Vue 生产 dist 嵌入 Go 二进制，由同一个 HTTP 服务提供 UI 与 API。
+可选边缘隧道另提供独立 `starteredge` Agent；目标内网应用无需安装 Starter 或数据库。模块默认关闭，启用与部署见 [隧道手册](../docs/starter/tunnel.md)。
 镜像定义位于 `deploy/starter/Dockerfile`，以 `starter-release/` 为构建上下文。
 
 ```bash

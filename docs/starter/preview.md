@@ -238,11 +238,11 @@ without implicit account fixtures. Explicit reset changes the Dataset and, when
 configured, its dedicated realm/client while preserving the instance CA/origin.
 The old realm/container stays stopped and owned with a verified stop proof until
 exact purge. Offline migration/reset refuses outstanding test replica leases.
-The replica helper is the finite password-JWT delivery revocation control, not
+The replica helper is the finite local opaque-session delivery revocation control, not
 a shared TLS/OIDC service.
 
-README development replay also uses Environment/Process ownership: original
-offline account/access commands run in a private snapshot, SQLite data/credentials
+README development replay also uses Environment/Process ownership: the documented
+offline install/init and local login/password-rotation flow run in a private snapshot, SQLite data/credentials
 stay outside build scratch, and readiness checks the actual owned process group
 that holds each listening socket plus real API/HTML/JS. It reports documentation
 development evidence separately from embedded production acceptance.

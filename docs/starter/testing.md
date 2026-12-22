@@ -282,9 +282,12 @@ git commit --allow-empty -m 'ci: rerun selected jobs' -m 'ci-lanes: frontend,pro
 - Docker Desktop的host网络位于Linux VM内；Mac主机curl不一定能访问容器loopback。生产容器验证须用本任务独占探针加入精确容器network namespace，仍分别检查`/api/health`与`/readyz`，不只验证容器running。CA证书文件路径也与Linux不同；本地构建调用适配不能替代Linux原制品/TLS/backup/restore流程。
 - Linux `/proc`进程身份、flock、GNU `du -sb`/bounded tmpfs预算、非法UTF-8文件名检查无法作为macOS等价结果；非法文件名会EILSEQ，完整manager/runtime/lifecycle及对应CI lane交Linux验证。逐项报告未覆盖，不跳过断言换绿。
 
-### 用独占 Linux 容器复现 CI lane
+### 历史独占 Linux 容器复现记录（旧工具链）
 
-以下是本任务的操作命令，供后续 `make verify-linux` 入口收敛；本 PR 不新增另一套测试调度器。以 `.github/workflows/ci.yaml` 及两个 preview composite action 的实际命令为准，不能把私有 macOS adapter 的结果标为完整 lane 通过。先在旧 SHA 的干净副本复现失败，再在固定候选上运行；结果、架构和未覆盖项记现有任务/PR。
+以下命令保留旧身份重构任务的容器复现语境及当时 Go1.26.10/Node24.22.0 的下载与校验值，**不是当前工具链准备步骤，不应直接复制执行**。
+当前 Go 最低版本为 `server/go.mod` 的1.27.2，pnpm为 `web/package.json` 的10.34.8，Node为24；
+应按当前 `.github/workflows/ci.yaml` 与 `.github/actions/preview-setup/action.yml` 的准备和验证入口，在本任务独占环境中核对实际工具链。
+不据此增加 `make verify-linux` 等新入口，也不能把私有 macOS adapter 的结果标为完整 lane 通过。下列容器、镜像、端口和哈希仅描述旧任务，不能作为接管当前资源的依据。
 
 宿主只准备独立快照与有归属的容器，不安装工具、不共享 node_modules/Go 缓存/Docker socket、不发布任何宿主端口：
 

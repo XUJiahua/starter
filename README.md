@@ -11,7 +11,7 @@
 
 ## 本地启动
 
-要求 Go 1.26.10+、Node 24、pnpm 10.34.8、Python 3。仅操作全新临时 SQLite 数据库，从仓库根用 bash 执行：
+要求 Go 1.27.2+（以 `server/go.mod` 为准）、Node 24、pnpm 10.34.8（以 `web/package.json` 为准）、Python 3。仅操作全新临时 SQLite 数据库，从仓库根用 bash 执行：
 
 ```bash
 cd web

@@ -22,7 +22,7 @@ explicit scope and `aiDoc/relations/licensing-and-branding.md` for these changes
   The offline startergen templates and fixed verifier implement the Starter contract;
   retired legacy online templates are not a supported development path.
 - Select final local acceptance using the matrix below and in `docs/starter/operations.md`.
-  Full local acceptance uses `bash scripts/verify.sh` (Go 1.26.10+, Node 24, pnpm 10.34.8,
+  Full local acceptance uses `bash scripts/verify.sh` (Go 1.27.2+ per server/go.mod, Node 24, pnpm 10.34.8 per web/package.json,
   Playwright Chromium installed), plus applicable specialist checks, including PostgreSQL
   via `STARTER_TEST_POSTGRES_DSN` as described in operations.md.
 - Report commit SHA, commands/results, CI links, uncovered criteria and risks. A green
