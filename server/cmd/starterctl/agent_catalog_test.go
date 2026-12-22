@@ -15,9 +15,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testfixture"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentartifact"
+	"github.com/XUJiahua/starter/server/internal/starter/testfixture"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentartifact"
 )
 
 func TestOfflineAgentCatalogCLIUsesCompleteBundleAndOneBoundedJSON(t *testing.T) {
@@ -30,10 +30,10 @@ func TestOfflineAgentCatalogCLIUsesCompleteBundleAndOneBoundedJSON(t *testing.T)
 	if err := agentBuildStamp([]string{"-revision", info.Revision, "-source-hash", info.SourceHash, "-build-id", info.BuildID}, &stampBuf); err != nil {
 		t.Fatal(err)
 	}
-	pkg := "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
+	pkg := "github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 	flags := "-s -w -buildid= -X " + pkg + ".Revision=" + info.Revision + " -X " + pkg + ".SourceHash=" + info.SourceHash + " -X " + pkg + ".BuildID=" + info.BuildID + " -X " + pkg + ".ReleaseStamp=" + string(stampBuf.Bytes()[:stampBuf.Len()-1])
 	binary := filepath.Join(dir, "starteredge")
-	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags="+flags, "-o", binary, "github.com/flipped-aurora/gin-vue-admin/server/cmd/starteredge")
+	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags="+flags, "-o", binary, "github.com/XUJiahua/starter/server/cmd/starteredge")
 	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0")
 	if err := cmd.Run(); err != nil {
 		t.Fatal("owned marked test binary preparation failed")

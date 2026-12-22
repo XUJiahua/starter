@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/transportevent"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/transportevent"
 	"github.com/rancher/remotedialer"
 )
 

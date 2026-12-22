@@ -1,7 +1,7 @@
 package identityhttp
 
 import (
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/passwordauth"
+	"github.com/XUJiahua/starter/server/internal/starter/passwordauth"
 	"sync"
 	"time"
 )

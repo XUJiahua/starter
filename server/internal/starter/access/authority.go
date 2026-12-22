@@ -8,7 +8,7 @@ import (
 	"io"
 	"sort"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
 )
 
 var ErrAuthorityVersionLimit = errors.New("authorization version exceeds capture budget")

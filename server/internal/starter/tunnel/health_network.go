@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/requestmeta"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/healthprofile"
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/requestmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/healthprofile"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/audit"
+	"github.com/XUJiahua/starter/server/internal/starter/audit"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )

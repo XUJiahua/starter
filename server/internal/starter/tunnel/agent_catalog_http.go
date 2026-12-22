@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentartifact"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentartifact"
 )
 
 // This machine read supplies current operator acceptance, not business proof.

@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentartifact"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/edge"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentartifact"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/edge"
 )
 
 type ACLAdvice struct {

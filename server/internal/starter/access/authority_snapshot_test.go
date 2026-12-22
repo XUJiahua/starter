@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
 )
 
 func BenchmarkAuthoritySnapshot(b *testing.B) {

@@ -2,7 +2,7 @@ package config
 
 import (
 	"fmt"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/oidchttp"
+	"github.com/XUJiahua/starter/server/internal/starter/oidchttp"
 	"net"
 	"net/url"
 	"strings"

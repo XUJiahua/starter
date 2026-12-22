@@ -45,7 +45,7 @@ def install_frontend(repo, lock):
 
 def integrate(repo, name):
     registry=repo/'server/internal/starter/modules/registry.go'
-    source=registry.read_text().replace('"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/modules/workorders"','"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/modules/workorders"\n"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/modules/'+name+'"')
+    source=registry.read_text().replace('"github.com/XUJiahua/starter/server/internal/starter/modules/workorders"','"github.com/XUJiahua/starter/server/internal/starter/modules/workorders"\n"github.com/XUJiahua/starter/server/internal/starter/modules/'+name+'"')
     source=source.replace('name != "workorders" || seen[name]','(name != "workorders" && name != "'+name+'") || seen[name]')
     source=source.replace('case "workorders":','case "'+name+'":\nroutes=append(routes,'+name+'.Routes('+name+'.New(db))...)\ncase "workorders":')
     source=source.replace('catalog.Modules = append(catalog.Modules, workorders.Spec, tunnel.Spec)','catalog.Modules = append(catalog.Modules, workorders.Spec, tunnel.Spec, '+name+'.Spec)')
@@ -58,7 +58,7 @@ def integrate(repo, name):
 
 def harness(name):
     return '''package main
-import("context";"encoding/json";"os";"errors";"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/dbopen";"gorm.io/gorm";"gorm.io/gorm/logger";"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access";"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity";candidate "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/modules/'''+name+'''")
+import("context";"encoding/json";"os";"errors";"github.com/XUJiahua/starter/server/internal/starter/dbopen";"gorm.io/gorm";"gorm.io/gorm/logger";"github.com/XUJiahua/starter/server/internal/starter/access";"github.com/XUJiahua/starter/server/internal/starter/identity";candidate "github.com/XUJiahua/starter/server/internal/starter/modules/'''+name+'''")
 func main(){db,e:=gorm.Open(dbopen.SQLite(os.Getenv("STARTER_DATABASE_DSN")),&gorm.Config{Logger:logger.Discard});if e!=nil{panic(e)};ctx:=identity.WithPrincipal(context.Background(),identity.Principal{Subject:os.Getenv("STARTER_FIXTURE_SUBJECT")});s:=candidate.New(db);var row candidate.Record
 switch os.Getenv("STARTER_FIXTURE_MODE"){
 case "get":row,e=s.Get(ctx,"alpha",os.Getenv("STARTER_FIXTURE_ID"))
@@ -80,7 +80,7 @@ def evolve_business(repo, module, boolean_field, boolean_json, sequence):
  return spec
 }}()'''))
     command='''package MODULE
-import("context";"errors";"time";authz "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access";"gorm.io/gorm";"gorm.io/gorm/clause")
+import("context";"errors";"time";authz "github.com/XUJiahua/starter/server/internal/starter/access";"gorm.io/gorm";"gorm.io/gorm/clause")
 func(s *Service)Activate(ctx context.Context,tenant,id string,version int64)(Record,error){
  var row Record
  err:=s.db.WithContext(ctx).Transaction(func(tx *gorm.DB)error{

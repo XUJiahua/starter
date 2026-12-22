@@ -6,7 +6,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/audit"
+	"github.com/XUJiahua/starter/server/internal/starter/audit"
 )
 
 // This restores one old row to expose the trust hazard. It is deliberately not

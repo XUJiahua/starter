@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/egressproxy"
+	"github.com/XUJiahua/starter/server/internal/starter/egressproxy"
 	"github.com/gorilla/websocket"
 )
 

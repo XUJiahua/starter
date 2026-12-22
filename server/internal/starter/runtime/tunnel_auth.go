@@ -3,11 +3,11 @@ package runtime
 import (
 	"context"
 	"errors"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identityhttp"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/oidcclient"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel"
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
+	"github.com/XUJiahua/starter/server/internal/starter/identityhttp"
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/oidcclient"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel"
 	"net/http"
 )
 

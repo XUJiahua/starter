@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 )
 
 func TestCatalogResponseExactIdentityCanonicalDigestAndBoundedDescriptors(t *testing.T) {

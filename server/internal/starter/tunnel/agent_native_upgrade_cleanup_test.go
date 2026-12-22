@@ -16,9 +16,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/httpinput"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentartifact"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/httpinput"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentartifact"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 )
 
 type nativeUpgradeNamespace struct {

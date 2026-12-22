@@ -55,7 +55,7 @@ export function nativeUpgradeInvocation(env,a,b,report,binding){
 export function nativeUpgradeExecution(raw){
  const invalid=()=>({caseCount:null,caseCountState:'invalid'})
  if(!Buffer.isBuffer(raw)&&typeof raw!=='string')return invalid()
- const pkg='github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel'
+ const pkg='github.com/XUJiahua/starter/server/internal/starter/tunnel'
  const actions=new Set(['start','run','pause','cont','pass','bench','fail','output','skip','build-output','build-fail'])
  let count=0,terminal=false,packageTerminal=false
  try{
@@ -115,7 +115,7 @@ export function requireNativeUpgradeEvidence(r,raw,binding){
  requireNativeFailureRecovery(r.failureRecovery,r,fail)
  const ns=['parent','instance','deployment','config','ca','journalDirectory','journal']
  for(const k of ['namespaceBefore','namespacePrepared','namespaceAfter'])if(!exact(r[k],ns)||!ns.every(n=>r[k][n]===(k==='namespacePrepared'?'verified-owned':'absent')))fail()
- const pkg='github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel'
+ const pkg='github.com/XUJiahua/starter/server/internal/starter/tunnel'
  const events=raw.toString().split('\n').filter(Boolean).map(s=>JSON.parse(s)),results=events.filter(e=>e.Test===upgradeTestName&&['pass','fail','skip'].includes(e.Action)),packages=events.filter(e=>!e.Test&&['pass','fail','skip'].includes(e.Action))
  const execution=nativeUpgradeExecution(raw)
  if(execution.caseCount!==1||execution.caseCountState!=='ran'||results.length!==1||results[0].Action!=='pass'||results[0].Package!==pkg||packages.length!==1||packages[0].Action!=='pass'||packages[0].Package!==pkg||events.some(e=>e.Action==='fail'||e.Action==='skip'||e.Test&&e.Test!==upgradeTestName))fail()

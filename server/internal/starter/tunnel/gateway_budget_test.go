@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
 )
 
 // The actual gateway invokes two live checks around its watcher registration.

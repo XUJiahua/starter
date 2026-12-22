@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/audit"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/audit"
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )

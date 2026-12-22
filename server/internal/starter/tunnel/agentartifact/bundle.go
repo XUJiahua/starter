@@ -14,16 +14,16 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/httpencoding"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/httpinput"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/httpencoding"
+	"github.com/XUJiahua/starter/server/internal/starter/httpinput"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 )
 
 const MaxSize int64 = 16 << 20
 const binaryName = "starteredge"
 const manifestName = "starteredge-artifact.json"
-const metadataPackage = "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
-const commandPackage = "github.com/flipped-aurora/gin-vue-admin/server/cmd/starteredge"
+const metadataPackage = "github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
+const commandPackage = "github.com/XUJiahua/starter/server/cmd/starteredge"
 
 var ErrArtifact = errors.New("approved agent artifact unavailable")
 
@@ -192,7 +192,7 @@ func validateBytes(b []byte, d Descriptor) error {
 		return ErrArtifact
 	}
 	info, err := buildinfo.Read(bytes.NewReader(b))
-	if err != nil || info.Path != commandPackage || info.Main.Path != "github.com/flipped-aurora/gin-vue-admin/server" || info.GoVersion != d.GoVersion {
+	if err != nil || info.Path != commandPackage || info.Main.Path != "github.com/XUJiahua/starter/server" || info.GoVersion != d.GoVersion {
 		return ErrArtifact
 	}
 	settings := map[string]string{}

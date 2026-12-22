@@ -5,7 +5,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 	"github.com/gorilla/websocket"
 	"github.com/rancher/remotedialer"
 )

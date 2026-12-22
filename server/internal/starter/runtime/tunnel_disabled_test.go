@@ -2,7 +2,7 @@ package runtime
 
 import (
 	"context"
-	"github.com/flipped-aurora/gin-vue-admin/server/config"
+	"github.com/XUJiahua/starter/server/config"
 	"go.uber.org/zap"
 	"net/http/httptest"
 	"testing"

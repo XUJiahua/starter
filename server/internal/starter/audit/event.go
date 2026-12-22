@@ -2,7 +2,7 @@
 package audit
 
 import (
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/requestmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/requestmeta"
 	"gorm.io/gorm"
 	"time"
 )

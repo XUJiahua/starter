@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access"
+	"github.com/XUJiahua/starter/server/internal/starter/access"
 	"gorm.io/gorm"
 )
 

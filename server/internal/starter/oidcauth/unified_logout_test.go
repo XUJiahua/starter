@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/oidcclient"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/oidcfixture"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/passwordauth"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/providers"
+	"github.com/XUJiahua/starter/server/internal/starter/access"
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/oidcclient"
+	"github.com/XUJiahua/starter/server/internal/starter/oidcfixture"
+	"github.com/XUJiahua/starter/server/internal/starter/passwordauth"
+	"github.com/XUJiahua/starter/server/internal/starter/providers"
 )
 
 func TestUnifiedLogoutRequiresValidatedCallbackAndDeletesBoundSession(t *testing.T) {

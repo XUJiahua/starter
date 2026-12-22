@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/customers"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
+	"github.com/XUJiahua/starter/server/internal/starter/customers"
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
 )
 
 // Product query coverage is additional to the original customer policy matrix.

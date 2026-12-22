@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentartifact"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentartifact"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 )
 
 func ownedDownloadBundle(t *testing.T) *agentartifact.Bundle {
@@ -33,10 +33,10 @@ func ownedDownloadBundleInfo(t *testing.T, info agentmeta.Info) *agentartifact.B
 	if os.Chmod(dir, 0700) != nil {
 		t.Fatal("owned bundle root unavailable")
 	}
-	pkg := "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
+	pkg := "github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 	flags := "-s -w -buildid= -X " + pkg + ".Revision=" + info.Revision + " -X " + pkg + ".SourceHash=" + info.SourceHash + " -X " + pkg + ".BuildID=" + info.BuildID + " -X " + pkg + ".ReleaseStamp=" + agentmeta.IdentityStamp(info)
 	binary := filepath.Join(dir, "starteredge")
-	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags="+flags, "-o", binary, "github.com/flipped-aurora/gin-vue-admin/server/cmd/starteredge")
+	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags="+flags, "-o", binary, "github.com/XUJiahua/starter/server/cmd/starteredge")
 	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0")
 	if cmd.Run() != nil {
 		t.Fatal("owned actual agent artifact build failed")

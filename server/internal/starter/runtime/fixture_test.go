@@ -2,11 +2,11 @@ package runtime
 
 import (
 	"context"
-	"github.com/flipped-aurora/gin-vue-admin/server/config"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/migrate"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/modules"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testfixture"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testutil"
+	"github.com/XUJiahua/starter/server/config"
+	"github.com/XUJiahua/starter/server/internal/starter/migrate"
+	"github.com/XUJiahua/starter/server/internal/starter/modules"
+	"github.com/XUJiahua/starter/server/internal/starter/testfixture"
+	"github.com/XUJiahua/starter/server/internal/starter/testutil"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"go.uber.org/zap"

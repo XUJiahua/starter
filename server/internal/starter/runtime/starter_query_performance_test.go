@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/customers"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
+	"github.com/XUJiahua/starter/server/internal/starter/customers"
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
 	"github.com/google/uuid"
 )
 

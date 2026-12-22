@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/migrate"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testutil"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel"
+	"github.com/XUJiahua/starter/server/internal/starter/migrate"
+	"github.com/XUJiahua/starter/server/internal/starter/testutil"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel"
 	"github.com/google/uuid"
 )
 

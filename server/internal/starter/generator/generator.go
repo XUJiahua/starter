@@ -16,7 +16,7 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/modulecontract"
+	"github.com/XUJiahua/starter/server/internal/starter/modulecontract"
 )
 
 //go:embed templates/*

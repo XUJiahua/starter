@@ -1,6 +1,6 @@
 package tunnel
 
-import "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access"
+import "github.com/XUJiahua/starter/server/internal/starter/access"
 
 var Spec = permissionSpec()
 

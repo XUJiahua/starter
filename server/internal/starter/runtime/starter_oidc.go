@@ -6,13 +6,13 @@ import (
 	"os"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identityadmin"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identityhttp"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/modules"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/oidcauth"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/passwordauth"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/providers"
+	"github.com/XUJiahua/starter/server/internal/starter/identityadmin"
+	"github.com/XUJiahua/starter/server/internal/starter/identityhttp"
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/modules"
+	"github.com/XUJiahua/starter/server/internal/starter/oidcauth"
+	"github.com/XUJiahua/starter/server/internal/starter/passwordauth"
+	"github.com/XUJiahua/starter/server/internal/starter/providers"
 )
 
 func vaultFromEnv(name string, required bool) (*identitystore.Vault, error) {

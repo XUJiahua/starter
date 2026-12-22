@@ -16,7 +16,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 )
 
 func TestBundleUsesOneVerifiedImmutableSnapshotOfActualGoExecutable(t *testing.T) {
@@ -28,7 +28,7 @@ func TestBundleUsesOneVerifiedImmutableSnapshotOfActualGoExecutable(t *testing.T
 	binary := filepath.Join(dir, binaryName)
 	// One actual native artifact for all cases. Synthetic metadata tests binding;
 	// final release Source/Build and native service acceptance are separate.
-	formatter := exec.Command("go", "run", "github.com/flipped-aurora/gin-vue-admin/server/cmd/starterctl", "agent-build-stamp", "-revision", info.Revision, "-source-hash", info.SourceHash, "-build-id", info.BuildID)
+	formatter := exec.Command("go", "run", "github.com/XUJiahua/starter/server/cmd/starterctl", "agent-build-stamp", "-revision", info.Revision, "-source-hash", info.SourceHash, "-build-id", info.BuildID)
 	formatted, err := formatter.Output()
 	if err != nil || strings.TrimSpace(string(formatted)) != agentmeta.IdentityStamp(info) {
 		t.Fatal("actual builder formatter drifted from canonical Info encoding")

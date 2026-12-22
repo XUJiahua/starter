@@ -17,9 +17,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/XUJiahua/starter/server/internal/starter/oidcclient"
+	"github.com/XUJiahua/starter/server/internal/starter/oidchttp"
 	core "github.com/coreos/go-oidc/v3/oidc"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/oidcclient"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/oidchttp"
 	jose "github.com/go-jose/go-jose/v4"
 )
 

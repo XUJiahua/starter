@@ -58,8 +58,8 @@ for p in source.iterdir():
 PY
 release_phase ctl-formatter
 asset_hash=$(sha256sum "$out/assets.json" | cut -d' ' -f1)
-meta_package=github.com/flipped-aurora/gin-vue-admin/server/internal/starter/buildmeta
-edge_package=github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta
+meta_package=github.com/XUJiahua/starter/server/internal/starter/buildmeta
+edge_package=github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta
 # Build the formatter from this frozen source; no generated source is written.
 (cd server && go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "$out/starterctl" ./cmd/starterctl)
 release_phase agent-stamp

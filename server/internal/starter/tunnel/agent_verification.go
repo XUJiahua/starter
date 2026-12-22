@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/requestmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/requestmeta"
 	"github.com/google/uuid"
 )
 

@@ -5,7 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/transportevent"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/transportevent"
 	"io"
 	"log"
 	"net"

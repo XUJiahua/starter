@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/edgeservice"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/edgeservice"
 )
 
 func TestCommandOptionsDoNotEchoUntrustedArguments(t *testing.T) {

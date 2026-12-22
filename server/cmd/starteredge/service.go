@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/edgeservice"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/edgeservice"
 )
 
 func serviceCommand(args []string, output io.Writer) error {

@@ -3,8 +3,8 @@ package oidcauth
 import (
 	"context"
 	"errors"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/passwordauth"
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/passwordauth"
 	"testing"
 )
 

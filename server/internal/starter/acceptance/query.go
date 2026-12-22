@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/listquery"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/modulecontract"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testfixture"
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
+	"github.com/XUJiahua/starter/server/internal/starter/listquery"
+	"github.com/XUJiahua/starter/server/internal/starter/modulecontract"
+	"github.com/XUJiahua/starter/server/internal/starter/testfixture"
 	"gorm.io/gorm"
 )
 

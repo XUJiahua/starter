@@ -2,7 +2,7 @@ package main
 
 import (
 	"encoding/base64"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
 	"os"
 	"path/filepath"
 	"strings"

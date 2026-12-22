@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 )
 
 // A build-only formatter, before any database/config access. Release and

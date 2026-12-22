@@ -13,7 +13,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/httpinput"
+	"github.com/XUJiahua/starter/server/internal/starter/httpinput"
 	"github.com/google/uuid"
 )
 

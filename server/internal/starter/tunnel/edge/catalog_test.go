@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentartifact"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentartifact"
 )
 
 func catalogClientFixture(t *testing.T, handler http.HandlerFunc) (Config, Credential) {

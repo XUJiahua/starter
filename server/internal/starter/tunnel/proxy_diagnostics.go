@@ -6,7 +6,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/transportevent"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/transportevent"
 )
 
 func diagnosticContextState(ctx context.Context) string {

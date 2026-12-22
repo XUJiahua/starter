@@ -5,8 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	starteraudit "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/audit"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/projects"
+	starteraudit "github.com/XUJiahua/starter/server/internal/starter/audit"
+	"github.com/XUJiahua/starter/server/internal/starter/projects"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )

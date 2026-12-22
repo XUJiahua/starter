@@ -5,7 +5,7 @@ import (
 	"errors"
 	"math"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 )
 
 const journalFormat = "starter-edge-upgrade-journal/v1"

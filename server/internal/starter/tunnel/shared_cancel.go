@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
 	"gorm.io/gorm"
 )
 

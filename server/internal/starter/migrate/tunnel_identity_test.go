@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testutil"
+	"github.com/XUJiahua/starter/server/internal/starter/testutil"
 )
 
 func TestOpaqueTunnelMigrationInvalidatesOnlyTransientTrust(t *testing.T) {

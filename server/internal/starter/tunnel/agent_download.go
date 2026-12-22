@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/httpencoding"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentartifact"
+	"github.com/XUJiahua/starter/server/internal/starter/httpencoding"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentartifact"
 )
 
 type cancelReader struct {
