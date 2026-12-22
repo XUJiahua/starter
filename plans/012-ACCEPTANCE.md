@@ -1,12 +1,45 @@
 # 012 全局验收、执行入口与证据矩阵
 
+## 当前主线最终验收状态（2026-12-22）
+
+**当前计划 A–E 已完成。** [PR81](https://github.com/XUJiahua/starter/pull/81) 的验收源
+`f65cf327bd5e8299eb39a9bbf6ce545b99648640` 已合入 main
+`64964e9ac16658f3a5045eace0f251691f3a6f37`，tree 相同；
+[PR CI](https://github.com/XUJiahua/starter/actions/runs/50861371980) 与
+[main CI](https://github.com/XUJiahua/starter/actions/runs/50875436069) 均成功，
+各 30 jobs success、docs skipped、starter-gate success。具体源/制品与私有报告归属见
+[Sources](012-SOURCES.md#当前主线交付证据2026-12-22)。
+
+| 当前范围 | 验收结果与实际边界 |
+| --- | --- |
+| 接入、安装、注册与准入 | 两个真实 Agent；安装包原大小/SHA/版本校验，两个 Agent 在线时也完成下载。两次公网只读超时通过现有 UI 刷新恢复，未重放注册/写入或轮换凭据，不称全程无中断 |
+| 标准共享原生 SSO 与权限 | 一次密码、裸 JIT 后显式本地授权、每 RP 独立 code flow；A 创建/更新、B 实际403及隔离；真实 WS/SSE、1204字节附件 SHA、刷新/深链与1440/390/320呈现 |
+| 本页取消与恢复 | 明确取消后的同一上下文正常页面 GET401，其他 A/B 页面仍可用；原 observer 在取消页被严格 CSP 拒绝的失败保留，没有再取消一次来补证 |
+| 诊断、维护与下一次使用 | 目标不可达区分/纠正/显式验证、原凭据重连、改名不改路由；control+PG 重启后记录的账号/站点/应用/凭据保留，随后原生 SSO 再使用无需新密码。手工重启不充作整库逻辑恢复证明 |
+| 原生安装/升级与回退 | 同源 CI 的 initial+upgrade 共2例；实际升级/回退、淘汰旧槽、下一候选准备/取消及受控失败恢复，凭据/安全/访问保持；不扩张为所有平台实机支持 |
+| 最终技术与体验门禁 | 本地17/17阶段、60/60开发浏览器及清理通过；三个生成形状各28/28、roles14/14、query12/12，精确回放及三类策略变异拒绝通过；真实PG snapshot mutant拒绝；独立Spec/Standards和实际体验审阅完成 |
+| 交接与清理 | 七服务普通发布预览、私有账号与精确owner/停止恢复交接已记录；本轮闲置HTTP runtime及临时验证库清理，持久数据/原失败证据保留，不宣称所有历史保留资源 cleanup0 |
+
+发布浏览器证据明确来自验收源 f65cf327 的同一 PR CI 普通制品：
+
+| 套件 | 实际通过 / 分母 | Dataset / 清理 |
+| --- | ---: | --- |
+| tunnel | 11/11 | 11个独立Dataset，全部success |
+| tunnel-shared | 1/1 | 1个独立Dataset，success |
+| tunnel-oidc | 12/12 | 12个独立Dataset，全部success |
+| tunnel-shared-oidc | 3/3 | 3个独立Dataset，全部success |
+
+以下 AC 编号保留为需求与历史证据索引，不把一个 AC 内未做的变体整体勾选通过。
+AC53/54/61 的受限浏览器变体、完整 restricted manager profile 及 AC73–AC78 单列后续，
+不阻断当前主线。IdP 内部算法/策略不是本项目完成项；历史 blocked、零执行和失败均保留。
+
 > 2026-12-21范围更新：执行以[当前计划](012-tunnel-product-delivery.md)为准。
 > 标准公网/共享原生OIDC已由PR80交付；AC53/54/61中的受限浏览器变体、完整restricted
 > manager profile及AC73–AC78属于后续扩展，不再阻断当前主线。保留全部编号和历史结果，
 > 不把未做的受限验证记为通过。AC56/62只验本项目接入/隔离/恢复，IdP内部功能由IdP负责。
 
 
-所属：[完整产品计划](012-tunnel-product-delivery.md)。基线与源码/历史实验归属见 [Sources](012-SOURCES.md)。**以下为验收要求。旧75/31项、开发记录、套件注册和文档检查均不能证明最终 HEAD 通过。** AC01–AC72是首期范围，AC73–AC78是明确后续触发项。一个AC内的子检查均需有证据，不能只完成一部分就勾整项。
+所属：[完整产品计划](012-tunnel-product-delivery.md)。基线与源码/历史实验归属见 [Sources](012-SOURCES.md)。**以下为验收要求。旧75/31项、开发记录、套件注册和文档检查均不能证明最终 HEAD 通过。** AC01–AC72保留原始编号，按上述当前范围与后移变体分列；AC73–AC78是后续触发项。一个AC内的子检查均需有证据，不能只完成一部分就勾整项。
 
 统一fixture：全新owned Dataset，A/B两租户、不同owner、nomember、readonly、缺credential/probe/connect的分权人员、平台管理员无租户授权；同一用户可加入A/B。两个真正独立Go事项进程/数据（ID1有不同标记）、独立应用权限/client。源身份走main canonical；实际Agent WSS。local核心不启动KC，OIDC/受限网络各用自己一次性Realm和客户端，不复用用户验收中的human allocation。所有公网/模拟/本机证据分开。
 
@@ -82,7 +115,7 @@
 | AC46 | A刷新/refresh锁/失败/应用退出/撤权仅影响A；B仍读写；来源退出/账号停用影响其全部context，不误伤另一个来源session | API/原生旧form/长流≤10秒、B真实写入；恢复显式重建不重放 |
 | AC47 | API、原生表单、redirect、relay、OAuth callback、页面导航、公开固定静态/私有文件分别有helper/绑定契约 | 应用实际调用点清单+静态版本例外；无任意HTML/JS重写；未支持路径明确拒绝 |
 | AC48 | 原生WS/SSE、流式上传/下载在A/B交错真实传输，字节/文件摘要对应部署；撤权/退出结束旧流，B继续；不能缓冲/预读body找ctx | 新Go示例有限真实流/上传/下载端点，经实际Agent/WSS；源实现不存在的路径不能假称N/A躲避本次要求 |
-| AC49 | Agent断线/连接重建、admission后授权变化、global16/edge8/16pending/2秒总截止、慢body/超限/取消/Close与资源预算不变 | 原两edge冷启动/RSS/p95/worker与新shared重测；已发送请求不重放 |
+| AC49 | Agent断线/连接重建、admission后授权变化；global16/edge8/16pending保持；整体准入默认2000ms，可信operator显式2000..5000ms仍为单一绝对截止；lease初次/续验各2秒及原慢body/超限/取消/Close预算保持 | PR81/D12真实WSS、默认拒绝/显式有限成功、fence拒绝、续验重叠与join；已发送请求不重放 |
 | AC50 | independent hostname普通网站、原身份头过滤/SecureCookie/publicHTTPS、原 tunnel 11、tunnel-oidc 12 均保留，另计 tunnel-shared 1；不把同origin当恶意JS边界 | 原套件+固定受审阅应用兼容清单；对不可信JS拒绝shared配置 |
 
 ## F. 统一认证、受限网络与SSO边界（P5/P6）
@@ -120,7 +153,7 @@
 | AC69 | 最终clean SHA完整verify/PG/离线迁移+最小权限+备份恢复、同source artifact/receipt；fixture/环境失败、断言失败和cleanup分别报告 | 实际命令退出/JSON/CI链接，无旧source结果挪用；新增grants/表/reset均在门禁 |
 | AC70 | 本地核心tunnel不启动KC/不需要issuer/IdP secrets；真实KC统一认证和shared/restricted专项独立登记完整case分母及CI required jobs | core单跑证据+各专项新Dataset，不删除原case/只跑partial换绿 |
 | AC71 | 完整首期旅程：接入→安装→上线准入→真实业务→故障定位→权限撤销/恢复→历史→人工升级回退→整库恢复→稳定预览 | 一个具名故事串联但每专门oracle独立；发布/部署权限另行，不自动上线 |
-| AC72 | 最终HEAD全部适用完整CI/starter-gate与独立源码review、兼容/安装/运维/风险/未支持/资源保留状态均完整 | 独立review不是实现agent自检；无链接/未执行不能写passed；本轮不执行 |
+| AC72 | 最终HEAD全部适用完整CI/starter-gate与独立源码review、兼容/安装/运维/风险/未支持/资源保留状态均完整 | 独立review不是实现agent自检；无链接/未执行不能写passed；当前结果按页首固定源读取，不改写原计划轮次的未执行事实 |
 | AC73 | 后续：同站点多Agent独立凭据/验证等价ACL，新TCP受控选择，单实例故障不伤其余、写入不重放 | **P8，非首期**；先单站点冗余SLO+容量重审/追加迁移，不能只删active-agent唯一 |
 | AC74 | 后续扩展：多个连接下严格pin指定待验证新Agent，禁复用其他设备transport；最终重新核目标集/代次/config/owner权限，未验证不路由 | **P8，非首期多Agent扩展**；首期单Agent版本已由AC19覆盖 |
 | AC75 | 后续：本机显式opt-in远程收紧，本地∩远程同DNS/IP/port，空策略拒绝，版本/失效时限/断流可观测，离线不无限缓存 | **P8**；当前只有交集原语，先定义SLO与恢复/权限，不把参考约38秒等同本地撤权10秒 |
@@ -171,9 +204,10 @@ release/strictTLS/preview integration/交付恢复按[operations](../docs/starte
 [注册表](../scripts/runtime-env/suites.mjs)、[拓扑](../scripts/runtime-env/tunnel-profile.mjs)
 与 [CI](../.github/workflows/ci.yaml) 对应如下。分母按 spec 展开，实际执行须核对
 每套的 `case-inventory.json`、`selection.json`、逐例结果、清理与独立收据。
-[本次限定维护](012-P4-EXECUTION.md) 未启动任何发布用例，表中均为未执行。
+[当时限定维护](012-P4-EXECUTION.md) 未启动任何发布用例，以下0例列只记录该历史轮次；
+当前已完成的11/1/12/3发布验收见页首，不将后续成功写成当时已执行。
 
-| 注册名与 spec | 完整分母 | 本次执行 | CI job 与范围 |
+| 注册名与 spec | 完整分母 | 该历史维护轮次执行 | CI job 与范围 |
 | --- | ---: | ---: | --- |
 | [tunnel](../web/tests/tunnel.spec.js) | 11 | 0/11 | tunnel，5 个单例（含接入旅程、容量）及 6 个撤销模式，无 KC |
 | [tunnel-shared](../web/tests/tunnel-shared.spec.js) | 1 | 0/1 | tunnel，两个示例部署的同源旅程和共享容量合为一例，本地认证 |

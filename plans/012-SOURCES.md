@@ -1,6 +1,36 @@
 # 012 源码核对、历史证据与本轮检查
 
-所属：[主计划](012-tunnel-product-delivery.md)、[验收矩阵](012-ACCEPTANCE.md)。这些是本轮**只读调查**，不等于运行源码测试。没有执行参考项目的安装/运行/清理指令。记录日期2026-12-13。
+所属：[主计划](012-tunnel-product-delivery.md)、[验收矩阵](012-ACCEPTANCE.md)。
+
+## 当前主线交付证据（2026-12-22）
+
+| 对象 | 固定身份与已核结果 |
+| --- | --- |
+| 功能交付 | [PR81](https://github.com/XUJiahua/starter/pull/81)，验收源 `f65cf327bd5e8299eb39a9bbf6ce545b99648640`；main `64964e9ac16658f3a5045eace0f251691f3a6f37`，tree均为 `5835cadbe6608414ddddcbcbe03baf277f670b61` |
+| 最终PR CI | [50861371980](https://github.com/XUJiahua/starter/actions/runs/50861371980)，pull_request/attempt1/full，30 success、docs skipped、starter-gate success；实际发布浏览器11+1+12+3共27例，native initial+upgrade共2例，均passed/cleanup success |
+| 合并后main CI | [50875436069](https://github.com/XUJiahua/starter/actions/runs/50875436069)，push/attempt1，HEAD64964e9a，completed/success，30 success、docs skipped、starter-gate `157065745233` success；不把PR制品冒称main构建 |
+| 普通发布制品/预览 | PR CI artifact `17463394632`，build `ef896d93-a413-4802-8c9a-19d213c97589`；sourceHash `20554e86103899a0630237d464d777396148b19a993359f35f272bfaf288334a`；starterd artifactSHA `741755fcf08e7947787c91428430a205947dbce26b451c75938fe48bf85623a0`；verify-artifact通过，预览如实保持f65源 |
+| 本地最终验收 | `/tmp/hed-1222/report/local-full-summary.json`：同源clean f65、sourceHash同上、verify.sh exit0/17阶段、60/60开发浏览器及cleanup success；三生成形状各28/28、roles14/14、query12/12，回放manual edits0，owner/read-dependency/role变异均拒绝 |
+| 独立PG证据 | `/tmp/hec-1222/report/snapshot-mutant/report.json`：同源f65，真实双PG连接/barrier，baseline passed与splitSnapshotMutantRejected；最终backend亦使用新owned PG16.16；不是用SQLite结果代替PG |
+| 实际体验与运维 | 私有 `/tmp/starter-current-delivery-20261221/budget/`：operator-completion、mainline-experience-closeout、explicit-cancel-same-operation-completion、maintenance-resume、persistent-control-final-read、next-use-native-reauth-completion及独立体验审阅；具体能力/证据边界见验收页首 |
+| 原生升级/回退 | PR CI artifact `17464507350`，initial/platform/upgrade与三项cleanup evidence成功；五份native收据SHA及三项cleanup SHA逐项匹配；升级、回退、淘汰旧槽及再准备/取消后访问/安全/凭据保持 |
+| 保留边界 | 上传的发布结构化archive缺discovery/raw inventory，不能在本机完整重放requireSuiteEvidence；CI内原consumer已成功。previous native manifest内容未上传，仅保留有限hash绑定收据，不补造缺失内容 |
+
+主旅程先证明裸JIT，再显式授本地四个read/connect权限；实际A写/B403、隔离、WS/SSE、
+附件SHA、刷新/深链与三宽度通过。操作员两次公网只读超时经UI刷新恢复，无注册/写入重放，
+不能称无中断。取消页CSP拒绝原observer fetch，保留其失败；同一已取消上下文正常页面GET401
+和其他页仍可用完成补证，没有重复取消。手工control+PG重启只证明记录的数据/凭据保留，
+不充作完整逻辑恢复；后续SSO再使用无需新密码。Spec/Standards与实际体验审阅分开完成。
+
+原始module-install固定摘要失败、Go默认600秒整包超时和hec本地59/60结果保留。
+hec失败trace为模块加载`ERR_NETWORK_CHANGED`，与并行Agent停机时间重合；原用例在安静
+诊断中通过，hed完整恢复未并行执行手工生命周期操作且60/60通过，不据此唯一归因或称flake。
+本轮闲置HTTP runtime清理30容器/16空网络；临时验证PG/volume/秘密环境文件删除，
+数据与失败证据保留；示例内存事项行不称持久保留。此前历史retained资源按各自记录保留，
+不冒cleanup0。当前七服务owner/停止恢复/私有账号路径见操作手册。
+
+下文是2026-12-13原计划阶段的**只读调查快照**，当时未运行的事实不因上述交付而改写，
+也不代表当前功能仍未实现。参考项目安装/运行/清理指令未因本次文档收口而执行。
 
 ## 1. 实际来源与漂移
 

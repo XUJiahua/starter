@@ -51,6 +51,9 @@ operator 执行离线迁移、基础 runtime grants 和独立 `tunnel-grants.sql
 
 ## 人工预览架构与旧环境退役（2026-12-21）
 
+当前交付状态见[PR81主线收口](#当前主线与共享原生sso交付收口2026-12-22)。本节较早
+source385/9容器、FAA与HTTP18290记载均保留其当时语境，不代表现行运行版本或待续期服务。
+
 按用户本轮决定，后续人工预览统一采用[HTTP 内网应用架构](tunnel-http-demo.md)：
 公网 HTTPS/WSS、加密 Cloudflare Tunnel、同机 HTTP/WS 中控和 Keycloak、内网 HTTP
 目标，以及独立 PostgreSQL Unix socket + SCRAM。不创建持续预览私有 CA，也不把旧
@@ -68,7 +71,7 @@ docs 按 full 规则 skipped、starter-gate success。操作时现行普通 Demo
 code/PKCE flow、2次密码提交、0次OTP、0个静态资源失败；A写200/B写403，项目列表
 与刷新稳定。本地退出、放弃/确认统一退出、实际 B direct RP401 与重新登录权限保持
 均有实测；本轮会话/浏览器/等待器清理成功，原配置与运行实例未变。既有显式代理是
-本次验证前提，不声称无代理直连已修复；源/制品和完整范围见[当前验收台账](tunnel.md#当前验收台账2026-12-21)。
+本次验证前提，不声称无代理直连已修复；源/制品和完整范围见[当前验收台账](tunnel.md#当前验收台账2026-12-22)。
 
 ### 共享入口本地核心交付（PR #78）
 
@@ -88,25 +91,45 @@ tree 与验收源 `0a6a7d25...` 相同；[full CI](https://github.com/XUJiahua/s
 不自动重放；直接关闭标签页按原短期限失效，不保证浏览器发出关闭通知。既有流按原租约
 收尾，已提交业务写入不回滚。该规则不等于主动注销 IdP/目标会话。
 
-本轮临时PG、容器、网络、卷与秘密环境文件已精确清理，报告保留。当前人工 Demo 仍是
-source385/build71 的9容器新HTTP架构与原专用connector，本次没有更新运行预览。
+PR78该轮临时PG、容器、网络、卷与秘密环境文件已精确清理，报告保留；当时人工Demo为
+source385/build71的9容器与原专用connector，该轮没有更新预览。后续替换见下节。
 
-### 当前主线与共享原生SSO部署接线（2026-12-21）
+### 当前主线与共享原生SSO交付收口（2026-12-22）
 
 [PR #80](https://github.com/XUJiahua/starter/pull/80)已合入main，merge
 `f1d52e79...`与验收源`ab1a6101...`同tree；[完整PR CI](https://github.com/XUJiahua/starter/actions/runs/50789776136)
 30 jobs success、docs跳过、starter-gate成功，core11/shared1/OIDC12/shared-native3共27例
-全通过且清理成功。该事实不表示现行source385/build71人工Demo已自动更新。
+全通过且清理成功。持续Demo的正式装配与真实体验随后由
+[PR81](https://github.com/XUJiahua/starter/pull/81)完成，已合入main
+`64964e9ac16658f3a5045eace0f251691f3a6f37`，与验收源`f65cf327…`同tree。
+[PR完整CI](https://github.com/XUJiahua/starter/actions/runs/50861371980)及
+[合并后main CI](https://github.com/XUJiahua/starter/actions/runs/50875436069)均成功：
+各30 jobs success、docs skipped、starter-gate success；本地17阶段/60例通过。
+发布27例、native初装/升级2例与独立源码/体验审阅分列见
+[最终验收矩阵](../../plans/012-ACCEPTANCE.md#当前主线最终验收状态2026-12-22)。
 
-下一步按[当前执行计划](../../plans/012-tunnel-product-delivery.md)补普通Demo的shared/native
-正式配置与服务装配、实际RP出口检查、新owned预览与完整用户/维护旅程。
-普通发布包已含`tunnel-issues`，不直接使用`tunnel-fixture`作为持续部署工具。
-新配置必须明确每client/callback、本地角色、entry/build批准与私有secret归属；
-现行中控OIDC代理不会自动作用于新增示例RP，不能以浏览器/宿主探针代替应用内检查。
+交付时运行快照为七服务普通发布build `ef896d93-a413-4802-8c9a-19d213c97589`，源
+`f65cf327bd5e8299eb39a9bbf6ce545b99648640`，根目录
+`/tmp/starter-http-demo-5s-20261222`；没有把已有制品重标为merge SHA。
+控制台为 `https://oidc-control.cubbber.dev:8443/`，共享入口为
+`https://oidc-a.cubbber.dev:8443/`；从控制台选择Alpha/Beta站点打开应用。
+版本/摘要见[交付证据](../../plans/012-SOURCES.md#当前主线交付证据2026-12-22)。
 
-本轮只维护计划与台账，不运行构建、fixture、迁移、切换或清理命令；当前服务归属保持。
-P6的“浏览器也不能访问公网IdP”与IdP内部MFA策略均不作当前主线交付前置。
-正式实施时技术/体验验收及owner/停止/回退/闲置runtime清理按计划分列。
+私有 `candidate/demo-account.json`（0600）提供已轮换的本地合成治理账号及原生IdP账号，
+不在文档输出口令。`candidate/runtime-owner.json`、`connector-full-owner.json`和
+`HANDOFF.md`记录exact资源、配置/进程绑定与停止后再启动步骤。运行前仍核实际owner与
+当前状态，不从本条快照自动推定后续ready。仅运行
+`python3 candidate/stop-current-preview.py`是只读预检；明确停止用其`--execute`，
+先核并正常停专属connector、观察退出，再逐精确容器正常停止，保留数据/容器/网络。
+该脚本只读预检已通过，未为文档收口在活预览重演停止动作。
+
+实际接入/原生SSO、A写/B403、附件/WS/SSE、取消隔离、诊断恢复、原凭据重连及
+control+PG重启后的再使用均完成。公网读超时的UI恢复与原失败保留，不承诺无中断；
+示例事项是内存合成数据，手工重启不作整库逻辑恢复证明。
+本次交付清理闲置HTTP运行态30容器/16空网络，临时验证PG/volume/秘密环境文件删除，
+持久数据和失败证据保留；此前retained资源不冒cleanup0。
+完整[A–E计划](../../plans/012-tunnel-product-delivery.md#当前交付收口2026-12-22)已收口；
+P6受限浏览器场景及IdP内部策略不作本主线待办。本次文档更新不执行构建、fixture、数据库或生命周期动作。
 
 ### 旧环境处置记录
 
@@ -121,7 +144,8 @@ P6的“浏览器也不能访问公网IdP”与IdP内部MFA策略均不作当前
 | HTTP18290 replacement `e0b4fee5...` / `342e8819...` | 独立旧 HTTP adapter 与终端已停；在官方退役拒绝之后，用户明确授权清理本分配，14/14 容器正常停机并删除、逐 ID 确认不存在 | 3 个 PG bind 数据目录、7 网络、配置/材料/原 lifecycle seal 与失败证据保留；不是受信 `retired-stopped` 收据 |
 | 更早 HTTP 分配 `d365337a...` / `f2014992...` | 原入口已退役；在官方退役拒绝之后，用户明确授权清理本分配，14/14 容器正常停机并删除、逐 ID 确认不存在 | 同样保留 3 个 PG bind 数据目录、7 网络、配置/材料/原 lifecycle seal 与失败证据；不是受信 `retired-stopped` 收据 |
 
-新架构 Demo 的 9 个容器、专用 connector、DNS/ingress 配置与共享服务不在旧环境停止范围。
+当时新架构Demo的9个容器、专用connector、DNS/ingress与共享服务不在该轮停止范围；
+后续PR81替换及清理按上面的当前收口记录分列。
 特别是 FAA 的旧 owner 可能引用已转交新 Demo 的 connector；只凭旧目录或 fallback 名称
 不能停它。操作必须核 PID/start/完整 argv/config SHA 和实际归属。旧 host adapter/forwarder
 在原进程、脚本、配置与监听归属核对后仅发送一次 SIGTERM；未强制结束容器或删除数据。
