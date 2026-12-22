@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/XUJiahua/starter/server/internal/starter/buildmeta"
+	starterdb "github.com/XUJiahua/starter/server/internal/starter/dbopen"
 	"github.com/XUJiahua/starter/server/internal/starter/migrate"
 	"github.com/XUJiahua/starter/server/internal/starter/runtime"
 	"github.com/gin-gonic/gin"
@@ -39,7 +40,13 @@ func run() (err error) {
 		return fmt.Errorf("logger initialization failed")
 	}
 	defer func() { _ = log.Sync() }()
-	db, err := gorm.Open(postgres.Open(cfg.DSN), &gorm.Config{Logger: logger.Discard})
+	var dialector gorm.Dialector
+	if cfg.Driver == "sqlite" {
+		dialector = starterdb.SQLite(cfg.DSN)
+	} else {
+		dialector = postgres.Open(cfg.DSN)
+	}
+	db, err := gorm.Open(dialector, &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		return fmt.Errorf("database connection unavailable")
 	}
@@ -52,7 +59,10 @@ func run() (err error) {
 	sqlDB.SetMaxIdleConns(5)
 	sqlDB.SetConnMaxLifetime(15 * time.Minute)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	err = runtimeRole(ctx, db)
+	// The role check reads PostgreSQL catalogs; SQLite has no roles to constrain.
+	if cfg.Driver == "pgsql" {
+		err = runtimeRole(ctx, db)
+	}
 	if err == nil {
 		err = migrate.Check(ctx, db)
 	}

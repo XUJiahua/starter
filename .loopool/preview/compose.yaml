@@ -1,12 +1,13 @@
-# 演示环境：starterdev（临时 SQLite）+ Vite 开发服务，仅用于演示，不是生产部署。
+# 演示环境：starterd 使用 SQLite，数据库类型由 STARTER_DATABASE_DRIVER 控制。不是生产部署。
 x-loopool-preview:
   service: starter
-  port: 28187
+  port: 8080
 services:
   starter:
     build:
       context: ../..
       dockerfile: .loopool/preview/Dockerfile
     environment:
-      STARTER_WEB_PORT: "28187"
-      STARTER_BACKEND_PORT: "18891"
+      STARTER_PORT: "8080"
+      STARTER_DATABASE_DRIVER: sqlite
+      STARTER_PUBLIC_URL: https://pe-956c40987b.preview.agenzo.com
