@@ -1,11 +1,12 @@
 # 演示环境：starterdev（临时 SQLite）+ Vite 开发服务，仅用于演示，不是生产部署。
+x-loopool-preview:
+  service: starter
+  port: 28187
 services:
   starter:
     build:
       context: ../..
       dockerfile: .loopool/preview/Dockerfile
-    ports:
-      - "28187:28187"
     environment:
       STARTER_WEB_PORT: "28187"
       STARTER_BACKEND_PORT: "18891"
