@@ -11,7 +11,6 @@ import './core/gin-vue-admin'
 import router from '@/router/index'
 import '@/permission'
 import run from '@/core/gin-vue-admin.js'
-import clickOutSide from '@/directive/clickOutSide'
 import { store } from '@/pinia'
 import App from './App.vue'
 
@@ -23,7 +22,6 @@ app
   .use(run)
   .use(ElementPlus)
   .use(store)
-  .use(clickOutSide)
   .use(router)
   .mount('#app')
 export default app
