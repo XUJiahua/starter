@@ -162,6 +162,26 @@ func TestSelfResetIsRefused(t *testing.T) {
 	}
 }
 
+func TestSelfDisableIsRefused(t *testing.T) {
+	f := setup(t)
+	_, err := f.s.SetAccountEnabled(ctx(f.platform), f.platform.ID, AccountStateInput{Version: f.platform.Version, Enabled: false, Reason: "self"})
+	if access.ReasonCode(err) != "self_disable" || !errors.Is(err, access.ErrForbidden) {
+		t.Fatalf("self disable: %v", err)
+	}
+	// A stale version must not mask the guard.
+	_, err = f.s.SetAccountEnabled(ctx(f.platform), f.platform.ID, AccountStateInput{Version: f.platform.Version + 9, Enabled: false, Reason: "self"})
+	if access.ReasonCode(err) != "self_disable" {
+		t.Fatalf("stale self disable: %v", err)
+	}
+	// Keeping yourself enabled and disabling someone else are unchanged.
+	if _, err = f.s.SetAccountEnabled(ctx(f.platform), f.platform.ID, AccountStateInput{Version: f.platform.Version, Enabled: true, Reason: "keep"}); err != nil {
+		t.Fatalf("self enable: %v", err)
+	}
+	if _, err = f.s.SetAccountEnabled(ctx(f.platform), f.limited.ID, AccountStateInput{Version: f.limited.Version, Enabled: false, Reason: "other"}); err != nil {
+		t.Fatalf("disable other: %v", err)
+	}
+}
+
 func TestAuditSnapshotsFollowRoleVisibility(t *testing.T) {
 	f := setup(t)
 	// Pause the limited member, then appoint it owner: the restored custom role is recorded.
