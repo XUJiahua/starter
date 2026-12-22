@@ -1,8 +1,8 @@
 # Agent-native Enterprise Starter
 
-本仓库交付 Go/Gin/GORM + Vue 3/Element Plus 的独立 Starter。保留上游
-`github.com/flipped-aurora/gin-vue-admin/server` module 名称。
-许可证、署名、上游品牌及固定版权浮条按用户任务维护，不是项目级不可变保护项。
+本仓库交付 Go/Gin/GORM + Vue 3/Element Plus 的独立 Starter，Go module 名称为
+`github.com/XUJiahua/starter/server`。
+许可证、署名、品牌及固定版权浮条按用户任务维护，不是项目级不可变保护项。
 
 先读 `AGENTS.md`、`docs/starter/README.md`、`architecture.md`、`operations.md`。
 认证变更还须读 `docs/starter/oidc.md`。业务参考实现是

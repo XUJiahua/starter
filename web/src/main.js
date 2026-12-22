@@ -9,7 +9,7 @@ import 'element-plus/dist/index.css'
 // 引入封装的router
 import router from '@/router/index'
 import '@/permission'
-import run from '@/core/gin-vue-admin.js'
+import run from '@/core/bootstrap.js'
 import { store } from '@/pinia'
 import App from './App.vue'
 

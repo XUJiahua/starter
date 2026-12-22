@@ -5,9 +5,9 @@ adds the Starter delivery and security contract; see also
 `aiDoc/modules/starter-boundary.md` and `aiDoc/frontend-backend/starter-contract.md`.
 
 Read `docs/starter/README.md`, `architecture.md` and `operations.md` before changing this fork.
-Keep the upstream Go module name. The stack is
+Keep the repository Go module name (`github.com/XUJiahua/starter/server`). The stack is
 Go/Gin/GORM + Vue 3/Element Plus; do not introduce a replacement frontend framework.
-License text, attribution, upstream branding and persistent copyright banners are
+License text, attribution, branding and persistent copyright banners are
 editable task content, not immutable project-protected items. Follow the user's
 explicit scope and `aiDoc/relations/licensing-and-branding.md` for these changes.
 
@@ -20,7 +20,7 @@ explicit scope and `aiDoc/relations/licensing-and-branding.md` for these changes
   sources, migration files and explicit seed commands. Never point development tooling at production.
 - Use `server/internal/starter/projects` and `web/src/view/starter` as the business example.
   The offline startergen templates and fixed verifier implement the Starter contract;
-  retired upstream online templates are not a supported development path.
+  retired legacy online templates are not a supported development path.
 - Select final local acceptance using the matrix below and in `docs/starter/operations.md`.
   Full local acceptance uses `bash scripts/verify.sh` (Go 1.26.10+, Node 24, pnpm 10.34.8,
   Playwright Chromium installed), plus applicable specialist checks, including PostgreSQL

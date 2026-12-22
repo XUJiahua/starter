@@ -89,7 +89,7 @@ UI 阶段 3–6 已实现：
 - 角色与授权：长说明收进“使用说明”；预览与行政角色以可读列表展示（模块 · 动作：范围，附权限键），不显示 JSON 与成员代次；打开矩阵时滚动并聚焦标题；窄屏角色表为卡片。
 - 附件：文件大小用 KB/MB；重命名成功提示“已重命名”；图片预览有最小展示区并显示原始尺寸。窄屏导航按钮为三线图标。
 
-008-B应用与登录共用StarterViewport，使用完整100dvh的业务滚动port，不再接入gva-vite-svg生产版权浮条或专属brand clearance观察器。普通焦点滚动让整个动作进入视口，表单和确认框按动态视口限制高度。没有按文案删除DOM、透明遮挡或伪造授权码。按钮高度/间距只作用于公开el-button和自有控件，避免改变EP内部关闭按钮尺寸。
+008-B应用与登录共用StarterViewport，使用完整100dvh的业务滚动port，不再接入旧版权浮条注入或专属 brand clearance 观察器。普通焦点滚动让整个动作进入视口，表单和确认框按动态视口限制高度。没有按文案删除DOM、透明遮挡或伪造授权码。按钮高度/间距只作用于公开el-button和自有控件，避免改变EP内部关闭按钮尺寸。
 
 `style/starter-application.scss`只在`.starter-application`内提供语义tokens和Element公开变量；header自然高度，不以固定顶栏或隐藏页面横溢修复布局。PageContainer有标题、说明、actions和实际filters slot。辅助动作使用IconAction（必需label/静态icon，至少44px，hover和focus提示）；关键业务动作保留文字。StatusBadge只接label和五种有限tone，状态含义来自业务声明，不从颜色推断。EntityId默认显示首8/尾6的紧凑摘要，键盘展开完整值并复制原字节；浏览器拒绝复制时提供已聚焦、全选的只读原值文本框。
 

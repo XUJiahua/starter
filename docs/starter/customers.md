@@ -17,7 +17,7 @@ API为`/starter/tenants/:tenantID/customers`：GET列表（limit1..100、offset0
 服务端赋UUID/tenant/owner与版本；修改/删除当前version不匹配409，不覆盖较新记录。
 
 每次服务调用检查Principal、唯一启用未删除账号及本地role requiredKeys与实时membership上限。范围外ID返回404，未授权tenant403，认证无效401。
-写操作要求显式GVA header或通过Origin验证的OIDC会话。业务变更及actor审计同事务，审计故障全部回滚。
+写操作要求显式 `x-token` header 或通过 Origin 验证的 OIDC 会话。业务变更及actor审计同事务，审计故障全部回滚。
 姓名/电话不进入审计、URL或SQL参数日志；HTTP仅向授权范围返回它们。表格与确认框按文本展示。
 删除保留tombstone和原字段，不是物理擦除；没有恢复入口。备份和历史页的保留/销毁仍由部署策略决定。
 

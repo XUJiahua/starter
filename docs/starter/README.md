@@ -1,6 +1,6 @@
 # Agent-native Enterprise Starter
 
-独立 Go/Gin/GORM + Vue 3/Element Plus Starter，源自 gin-vue-admin，保留上游 Go module 名称。许可证、署名与应用品牌按[当前维护规则](../../aiDoc/relations/licensing-and-branding.md)及用户任务维护，不设项目级原样保留或必须展示保护。
+独立 Go/Gin/GORM + Vue 3/Element Plus Starter。许可证、署名与应用品牌按[当前维护规则](../../aiDoc/relations/licensing-and-branding.md)及用户任务维护，不设项目级原样保留或必须展示保护。
 提供项目、工单、客户、私有附件与成员管理，使用一套代码声明导航。账号、租户、成员、角色（权限→范围）与分配在页面管理，实时查库授权。
 
 从仓库根 [README](../../README.md) 的临时本地启动流程开始。

@@ -1,6 +1,6 @@
 # 架构与边界
 
-生产入口 server/cmd/starterd，本地 server/cmd/starterdev；internal/starter/runtime 组合服务、认证和 HTTP。没有 initialize/global/系统服务聚合器，离线 starterctl/startergen/starterverify 不作为 HTTP 工具暴露。栈和上游 Go module 名称不变。
+生产入口 server/cmd/starterd，本地 server/cmd/starterdev；internal/starter/runtime 组合服务、认证和 HTTP。没有 initialize/global/系统服务聚合器，离线 starterctl/startergen/starterverify 不作为 HTTP 工具暴露。技术栈与仓库 Go module 名称不变。
 
 五个身份概念：UUID 账号、可读 ID 租户、成员、角色（权限→范围）、分配。平台内置平台管理员，租户内置所有者和自定义角色；账号与租户在线创建，只有空库第一位平台管理员离线 init。详见 [身份设计](identity-design.md)。
 

@@ -9,7 +9,7 @@
 代码与验证基线：`b1fe4e6f28c833450c38dcab9b7f9512b0cf4eaa`；这是已合并 PR #20 的 main。此处记录代码状态，不表示已部署。
 
 - #1–#13、#15、#16、#19、#20 已合并。#19 提供统一业务应用，#20 提供独立运行时与受限本地 RBAC。
-- [该 main 的实际 CI](https://github.com/XUJiahua/gin-vue-admin-v2/actions/runs/47656515587)：**14/14 成功**。main 受保护，必须通过 starter-gate。
+- [该 main 的实际 CI](https://github.com/XUJiahua/starter/actions/runs/47656515587)：**14/14 成功**。main 受保护，必须通过 starter-gate。
 - 工具链：Go 1.27.2+、Node 24、pnpm 10.34.8；唯一当前锁为 pnpm-lock.yaml。
 - 已有项目、工单、客户、私有附件、成员、角色与授权 UI。导航静态声明，服务端实时授权。
 - starterd 独立运行并嵌入 Vue；starterdev + Vite 用于开发。旧后台聚合器、Casbin/active-role、动态菜单、插件及旧在线生成/MCP 产品已退役。
@@ -19,7 +19,7 @@
 
 ## 目标、背景与职责
 
-基于 gin-vue-admin，使用 Go/Gin/GORM + Vue 3/Element Plus 和上游 Go module 名称，交付方便开发者和 Coding Agent 使用的企业应用底座。许可证、署名与应用品牌按用户任务维护，不设项目级不可改或必须展示保护。普通源码、显式权限、追加迁移、Git/PR/CI 是交付载体。
+独立 Starter，使用 Go/Gin/GORM + Vue 3/Element Plus，交付方便开发者和 Coding Agent 使用的企业应用底座。许可证、署名与应用品牌按用户任务维护，不设项目级不可改或必须展示保护。普通源码、显式权限、追加迁移、Git/PR/CI 是交付载体。
 
 远期体验可以是业务人员对话表达需求、查看预览并批准发布。**完整对话平台并非当前已批准的下一阶段建设任务，也不是 Starter 的交付前置。** 用户提出了其复杂度疑问；当前建议先复用已有对话/Coding Agent 工具和代码托管/CI流程，保留技术人员审阅与部署职责，再用真实试点判断哪些步骤值得自动化。此建议尚不表示平台建设授权。
 
@@ -34,12 +34,12 @@ Starter 负责业务运行时、业务权限/审计、离线工具和验证/交�
 5. 唯一当前安装模型、离线开户/身份绑定/授权/追加迁移；无历史产品接管、旧角色导入或旧 receipt/lock 兼容承诺，不自动 drop。
 6. 真 PostgreSQL/Keycloak/浏览器、有效 receipt 的 owner/漏 read/漏 role 缺陷对照、并发授权反例、非 root 只读容器、最小 PG 权限与独立库恢复演练。
 
-文档入口：[总览](https://github.com/XUJiahua/gin-vue-admin-v2/blob/b1fe4e6f28c833450c38dcab9b7f9512b0cf4eaa/docs/starter/README.md)、[角色](https://github.com/XUJiahua/gin-vue-admin-v2/blob/b1fe4e6f28c833450c38dcab9b7f9512b0cf4eaa/docs/starter/roles.md)、[演进](https://github.com/XUJiahua/gin-vue-admin-v2/blob/b1fe4e6f28c833450c38dcab9b7f9512b0cf4eaa/docs/starter/evolution.md)、[生产交付](https://github.com/XUJiahua/gin-vue-admin-v2/blob/b1fe4e6f28c833450c38dcab9b7f9512b0cf4eaa/docs/starter/production-delivery.md)。
+文档入口：[总览](https://github.com/XUJiahua/starter/blob/b1fe4e6f28c833450c38dcab9b7f9512b0cf4eaa/docs/starter/README.md)、[角色](https://github.com/XUJiahua/starter/blob/b1fe4e6f28c833450c38dcab9b7f9512b0cf4eaa/docs/starter/roles.md)、[演进](https://github.com/XUJiahua/starter/blob/b1fe4e6f28c833450c38dcab9b7f9512b0cf4eaa/docs/starter/evolution.md)、[生产交付](https://github.com/XUJiahua/starter/blob/b1fe4e6f28c833450c38dcab9b7f9512b0cf4eaa/docs/starter/production-delivery.md)。
 
 ## 证据能证明什么、不能证明什么
 
 - 当前两个下游有真实业务代码/新权限/追加列迭代；用于底座更新的 fixture 只增加说明文档。不能据此宣称任意核心/schema 升级零业务 diff。历史 112/112、7 文件、membership-v1 与旧 npm 数字不作为当前指标。
-- [独立库存实验 #18](https://github.com/XUJiahua/gin-vue-admin-v2/pull/18) 仍为 Draft / DO NOT MERGE，非当前 main 成果：冻结 80 项，3/80 → 79/80 → 80/80，用满两轮修复；缺陷对照检出 1/1。该实验整体 [CI](https://github.com/XUJiahua/gin-vue-admin-v2/actions/runs/47538671320) 实际 12/14 失败（evolution、starter-gate）。不证明首轮稳定、无人交付或生产效率。
+- [独立库存实验 #18](https://github.com/XUJiahua/starter/pull/18) 仍为 Draft / DO NOT MERGE，非当前 main 成果：冻结 80 项，3/80 → 79/80 → 80/80，用满两轮修复；缺陷对照检出 1/1。该实验整体 [CI](https://github.com/XUJiahua/starter/actions/runs/47538671320) 实际 12/14 失败（evolution、starter-gate）。不证明首轮稳定、无人交付或生产效率。
 - verifier 会执行候选代码，明确不是恶意代码沙箱；隔离 worktree/CI 不等于多用户 Agent 执行平台。
 - 发布脚本和恢复演练不等于目标环境上线。限流/HA/容量/告警/RPO/RTO仍待真实部署验证。
 - 依赖/包体测量是指定 SHA 和工具链的记录，不是运行性能或生产 SLA。

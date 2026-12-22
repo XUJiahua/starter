@@ -12,7 +12,7 @@ Starter 基于现有 Go/Gin/GORM 与 Vue/Element Plus 栈，遵循 `AGENT.MD` �
 - 生产入口 `cmd/starterd`；迁移、空库首位管理员初始化与导入等离线操作在 `cmd/starterctl`；生成与验收是独立开发工具。
 
 这些入口替代 legacy 的 enter.go/ServiceGroupApp 组合方式，保留 HTTP adapter → Service → Model/DB
-的职责分离。业务模型显式定义 UUID、tenant/owner、version，不继承 legacy global.GVA_MODEL。
+的职责分离。业务模型显式定义 UUID、tenant/owner、version，不继承旧 global 模型。
 禁止运行时建表/seed；migration 追加且带 checksum，新表权限必须显式变更。
 
 ## 认证与业务授权

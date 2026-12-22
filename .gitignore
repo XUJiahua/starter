@@ -23,7 +23,6 @@ yarn-error.log*
 
 rm_file/
 /server/log/
-/server/gva
 /server/server
 /server/latest_log
 /server/__debug_bin*
