@@ -33,7 +33,7 @@ func run() error {
 	if err = migrate.Check(context.Background(), db); err != nil {
 		return err
 	}
-	cfg := config.Server{System: config.System{DbType: "sqlite", DisableAutoMigrate: true}, Captcha: config.Captcha{KeyLong: 6, ImgWidth: 240, ImgHeight: 80, OpenCaptcha: 5, OpenCaptchaTimeOut: 900}, Starter: config.Starter{Environment: "development", Projects: true, HeaderOnly: true, Customers: true, Attachments: true, MemberManagement: true, Modules: []string{"workorders"}}}
+	cfg := config.Server{System: config.System{DbType: "sqlite", DisableAutoMigrate: true}, Starter: config.Starter{Environment: "development", Projects: true, HeaderOnly: true, Customers: true, Attachments: true, MemberManagement: true, Modules: []string{"workorders"}}}
 	// Online providers live in the DB; only deployment trust settings use env.
 	cfg.Starter.Auth.Mode = os.Getenv("STARTER_AUTH_MODE")
 	cfg.Starter.OIDC.PublicBaseURL = os.Getenv("STARTER_PUBLIC_BASE_URL")

@@ -15,7 +15,7 @@ func TestOnlyStarterRoutesRegistered(t *testing.T) {
 	if err := migrate.Install(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.Server{Starter: config.Starter{Projects: true, HeaderOnly: true}, JWT: config.JWT{SigningKey: "fixture-key-of-at-least-32-bytes", Issuer: "fixture"}}
+	cfg := config.Server{Starter: config.Starter{Projects: true, HeaderOnly: true}}
 	engine, err := New(db, cfg, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)

@@ -39,7 +39,7 @@ func TestGatewayAdmissionBudgetDeploymentFile(t *testing.T) {
 }
 
 func TestProductionConfigFailsClosed(t *testing.T) {
-	base := map[string]string{"STARTER_PUBLIC_URL": "https://starter.example", "STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=verify-full", "STARTER_JWT_KEY": strings.Repeat("j", 40), "STARTER_OBSERVE_TOKEN": strings.Repeat("o", 40)}
+	base := map[string]string{"STARTER_PUBLIC_URL": "https://starter.example", "STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=verify-full", "STARTER_OBSERVE_TOKEN": strings.Repeat("o", 40)}
 	read := func(over map[string]string) error {
 		env := func(k string) string {
 			if v, ok := over[k]; ok {

@@ -87,8 +87,6 @@ func main() {
 	db, err := openFixtureDatabase(filepath.Join(root, "fixture.sqlite"))
 	must(err)
 	cfg := config.Server{}
-	cfg.JWT = config.JWT{SigningKey: fixtureEnv("STARTER_E2E_JWT_KEY", "browser-fixture-test-only-key-32-bytes"), Issuer: fixtureEnv("STARTER_E2E_INSTANCE", "fixture"), ExpiresTime: "1h", BufferTime: "0s"}
-	cfg.Captcha = config.Captcha{OpenCaptcha: 99999, OpenCaptchaTimeOut: 60, KeyLong: 6, ImgWidth: 240, ImgHeight: 80}
 
 	must(migrate.Install(context.Background(), db))
 	if statePath := os.Getenv("STARTER_E2E_PROVISIONING_STATE"); statePath != "" {

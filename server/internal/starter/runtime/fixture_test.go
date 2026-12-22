@@ -41,7 +41,7 @@ func newAdminFixture(t *testing.T, enabled bool) *adminFixture {
 	t.Cleanup(func() { suiteConfig, suiteDB = oldCfg, oldDB })
 	db := testutil.Open(t)
 	suiteDB = db
-	suiteConfig = config.Server{Starter: config.Starter{Environment: "production"}, JWT: config.JWT{SigningKey: "fixture-key-at-least-32-bytes-long", Issuer: "fixture"}, System: config.System{DbType: "sqlite", DisableAutoMigrate: true}}
+	suiteConfig = config.Server{Starter: config.Starter{Environment: "production"}, System: config.System{DbType: "sqlite", DisableAutoMigrate: true}}
 	mustAdmin(t, migrate.Install(context.Background(), db))
 
 	uid := uuid.New()
