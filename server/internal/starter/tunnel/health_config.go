@@ -6,9 +6,9 @@ import (
 	"math"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/healthprofile"
+	"github.com/XUJiahua/starter/server/internal/starter/access"
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/healthprofile"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
 	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"

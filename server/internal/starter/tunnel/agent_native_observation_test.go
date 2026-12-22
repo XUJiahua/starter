@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/httpinput"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/edgeservice"
+	"github.com/XUJiahua/starter/server/internal/starter/httpinput"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/edgeservice"
 )
 
 // Failure-only evidence for the fixed install verb, never a success oracle.

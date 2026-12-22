@@ -10,8 +10,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentartifact"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/edge"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentartifact"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/edge"
 )
 
 func stagePreparation(s slotV2) (*upgradeStagePreparation, error) {

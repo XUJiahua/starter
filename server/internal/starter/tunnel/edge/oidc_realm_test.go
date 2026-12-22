@@ -16,16 +16,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identityadmin"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/migrate"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/oidcauth"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/oidcclient"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/oidchttp"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/providers"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testutil"
+	"github.com/XUJiahua/starter/server/internal/starter/access"
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
+	"github.com/XUJiahua/starter/server/internal/starter/identityadmin"
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/migrate"
+	"github.com/XUJiahua/starter/server/internal/starter/oidcauth"
+	"github.com/XUJiahua/starter/server/internal/starter/oidcclient"
+	"github.com/XUJiahua/starter/server/internal/starter/oidchttp"
+	"github.com/XUJiahua/starter/server/internal/starter/providers"
+	"github.com/XUJiahua/starter/server/internal/starter/testutil"
 )
 
 // This listener only reads the two metadata documents. Never pass through

@@ -2,9 +2,9 @@ package runtime
 
 import (
 	"context"
-	"github.com/flipped-aurora/gin-vue-admin/server/config"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/migrate"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testutil"
+	"github.com/XUJiahua/starter/server/config"
+	"github.com/XUJiahua/starter/server/internal/starter/migrate"
+	"github.com/XUJiahua/starter/server/internal/starter/testutil"
 	"go.uber.org/zap"
 	"testing"
 )
@@ -15,7 +15,7 @@ func TestOnlyStarterRoutesRegistered(t *testing.T) {
 	if err := migrate.Install(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.Server{Starter: config.Starter{Projects: true, HeaderOnly: true}, JWT: config.JWT{SigningKey: "fixture-key-of-at-least-32-bytes", Issuer: "fixture"}}
+	cfg := config.Server{Starter: config.Starter{Projects: true, HeaderOnly: true}}
 	engine, err := New(db, cfg, zap.NewNop())
 	if err != nil {
 		t.Fatal(err)

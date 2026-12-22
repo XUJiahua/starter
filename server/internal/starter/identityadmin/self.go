@@ -3,9 +3,9 @@ package identityadmin
 import (
 	"context"
 	"encoding/json"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/access"
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
 	"regexp"
 	"time"
 )

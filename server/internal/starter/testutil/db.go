@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	starterdb "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/dbopen"
+	starterdb "github.com/XUJiahua/starter/server/internal/starter/dbopen"
 	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"

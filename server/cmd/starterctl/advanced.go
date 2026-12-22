@@ -10,7 +10,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/advanced"
+	"github.com/XUJiahua/starter/server/internal/starter/advanced"
 )
 
 type manifestPaths []string

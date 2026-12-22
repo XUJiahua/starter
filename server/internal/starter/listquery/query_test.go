@@ -1,7 +1,7 @@
 package listquery
 
 import (
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testutil"
+	"github.com/XUJiahua/starter/server/internal/starter/testutil"
 	"gorm.io/gorm"
 	"testing"
 )

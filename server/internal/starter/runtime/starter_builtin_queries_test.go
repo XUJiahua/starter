@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/attachments"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/listquery"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/projects"
+	"github.com/XUJiahua/starter/server/internal/starter/attachments"
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
+	"github.com/XUJiahua/starter/server/internal/starter/listquery"
+	"github.com/XUJiahua/starter/server/internal/starter/projects"
 )
 
 // Additional query coverage; the original policy matrices remain intact.

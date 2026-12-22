@@ -1,9 +1,9 @@
 package acceptance_test
 
 import (
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/acceptance"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/modulecontract"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/modules/workorders"
+	"github.com/XUJiahua/starter/server/internal/starter/acceptance"
+	"github.com/XUJiahua/starter/server/internal/starter/modulecontract"
+	"github.com/XUJiahua/starter/server/internal/starter/modules/workorders"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 	"testing"

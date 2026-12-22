@@ -8,8 +8,8 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/modules"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testfixture"
+	"github.com/XUJiahua/starter/server/internal/starter/modules"
+	"github.com/XUJiahua/starter/server/internal/starter/testfixture"
 	"log"
 	"net"
 	"net/http"
@@ -17,25 +17,25 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/config"
+	"github.com/XUJiahua/starter/server/config"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identityadmin"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/oidcclient"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/oidchttp"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/providers"
+	"github.com/XUJiahua/starter/server/internal/starter/identityadmin"
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/oidcclient"
+	"github.com/XUJiahua/starter/server/internal/starter/oidchttp"
+	"github.com/XUJiahua/starter/server/internal/starter/providers"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/attachmentimport"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/attachments"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/customerimport"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/customers"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/migrate"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/modules/workorders"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/projects"
+	"github.com/XUJiahua/starter/server/internal/starter/attachmentimport"
+	"github.com/XUJiahua/starter/server/internal/starter/attachments"
+	"github.com/XUJiahua/starter/server/internal/starter/customerimport"
+	"github.com/XUJiahua/starter/server/internal/starter/customers"
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
+	"github.com/XUJiahua/starter/server/internal/starter/migrate"
+	"github.com/XUJiahua/starter/server/internal/starter/modules/workorders"
+	"github.com/XUJiahua/starter/server/internal/starter/projects"
 
-	starterdb "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/dbopen"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/runtime"
+	starterdb "github.com/XUJiahua/starter/server/internal/starter/dbopen"
+	"github.com/XUJiahua/starter/server/internal/starter/runtime"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -87,8 +87,6 @@ func main() {
 	db, err := openFixtureDatabase(filepath.Join(root, "fixture.sqlite"))
 	must(err)
 	cfg := config.Server{}
-	cfg.JWT = config.JWT{SigningKey: fixtureEnv("STARTER_E2E_JWT_KEY", "browser-fixture-test-only-key-32-bytes"), Issuer: fixtureEnv("STARTER_E2E_INSTANCE", "fixture"), ExpiresTime: "1h", BufferTime: "0s"}
-	cfg.Captcha = config.Captcha{OpenCaptcha: 99999, OpenCaptchaTimeOut: 60, KeyLong: 6, ImgWidth: 240, ImgHeight: 80}
 
 	must(migrate.Install(context.Background(), db))
 	if statePath := os.Getenv("STARTER_E2E_PROVISIONING_STATE"); statePath != "" {

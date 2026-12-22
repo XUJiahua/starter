@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 )
 
 // Runtime admission pins one explicit CA bundle to the actual TLS pool and

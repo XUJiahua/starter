@@ -10,7 +10,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/edge"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/edge"
 )
 
 type publicationFacts struct {

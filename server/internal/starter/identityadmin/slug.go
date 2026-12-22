@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access"
+	"github.com/XUJiahua/starter/server/internal/starter/access"
 	"github.com/mozillazg/go-pinyin"
 	"golang.org/x/text/unicode/norm"
 )

@@ -10,8 +10,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/config"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/config"
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
 )
 
 type runtimeConfig struct {
@@ -98,7 +98,7 @@ func readConfig(env func(string) string) (runtimeConfig, error) {
 	if len(ops) < 32 || len(ops) > 256 {
 		return r, fmt.Errorf("observe secret of 32..256 bytes is required")
 	}
-	r.Server = config.Server{System: config.System{DbType: "pgsql", RouterPrefix: "/api", DisableAutoMigrate: true}, Captcha: config.Captcha{KeyLong: 6, ImgWidth: 240, ImgHeight: 80, OpenCaptcha: 5, OpenCaptchaTimeOut: 900}, Starter: config.Starter{Environment: "production", Projects: true, Operations: true, ObserveTokenEnv: "STARTER_OBSERVE_TOKEN", HeaderOnly: true, WebUI: true, Customers: true, Attachments: true, MemberManagement: true, Modules: []string{"workorders"}}}
+	r.Server = config.Server{System: config.System{DbType: "pgsql", RouterPrefix: "/api", DisableAutoMigrate: true}, Starter: config.Starter{Environment: "production", Projects: true, Operations: true, ObserveTokenEnv: "STARTER_OBSERVE_TOKEN", HeaderOnly: true, WebUI: true, Customers: true, Attachments: true, MemberManagement: true, Modules: []string{"workorders"}}}
 	if proxies := env("STARTER_TRUSTED_PROXIES"); proxies != "" {
 		for _, cidr := range strings.Split(proxies, ",") {
 			if _, _, err := net.ParseCIDR(cidr); err != nil {

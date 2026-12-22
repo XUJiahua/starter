@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	starterdb "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/dbopen"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/migrate"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel"
+	starterdb "github.com/XUJiahua/starter/server/internal/starter/dbopen"
+	"github.com/XUJiahua/starter/server/internal/starter/migrate"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"

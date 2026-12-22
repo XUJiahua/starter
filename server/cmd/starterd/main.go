@@ -10,9 +10,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/buildmeta"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/migrate"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/runtime"
+	"github.com/XUJiahua/starter/server/internal/starter/buildmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/migrate"
+	"github.com/XUJiahua/starter/server/internal/starter/runtime"
 	"github.com/gin-gonic/gin"
 
 	"go.uber.org/zap"

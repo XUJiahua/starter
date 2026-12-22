@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
 )
 
 // A finite wire allowance models the observed slow-path download boundary

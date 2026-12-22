@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/oidcclient"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/oidchttp"
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/oidcclient"
+	"github.com/XUJiahua/starter/server/internal/starter/oidchttp"
 )
 
 func fixedFixture(t *testing.T) (*isolatedRealm, identitystore.Provider, oidcclient.Connection) {

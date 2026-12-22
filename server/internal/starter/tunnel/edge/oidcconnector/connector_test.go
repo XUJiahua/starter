@@ -23,8 +23,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/oidcclient"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/oidchttp"
+	"github.com/XUJiahua/starter/server/internal/starter/oidcclient"
+	"github.com/XUJiahua/starter/server/internal/starter/oidchttp"
 	jose "github.com/go-jose/go-jose/v4"
 )
 

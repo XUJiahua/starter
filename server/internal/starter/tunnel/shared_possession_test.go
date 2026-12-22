@@ -2,7 +2,7 @@ package tunnel
 
 import (
 	"context"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
 	"net/http"
 	"net/http/httptest"
 	"net/url"

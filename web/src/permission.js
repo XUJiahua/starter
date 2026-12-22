@@ -12,4 +12,4 @@ router.beforeEach((to) => {
 })
 router.afterEach(() => { Nprogress.done() })
 router.onError(() => { Nprogress.remove() })
-document.getElementById('gva-loading-box')?.remove()
+document.getElementById('starter-loading-box')?.remove()

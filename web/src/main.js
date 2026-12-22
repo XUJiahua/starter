@@ -5,13 +5,11 @@ import { createApp } from 'vue'
 import ElementPlus from 'element-plus'
 
 import 'element-plus/dist/index.css'
-// 引入gin-vue-admin前端初始化相关内容
-import './core/gin-vue-admin'
+// 引入前端初始化相关内容
 // 引入封装的router
 import router from '@/router/index'
 import '@/permission'
-import run from '@/core/gin-vue-admin.js'
-import clickOutSide from '@/directive/clickOutSide'
+import run from '@/core/bootstrap.js'
 import { store } from '@/pinia'
 import App from './App.vue'
 
@@ -23,7 +21,6 @@ app
   .use(run)
   .use(ElementPlus)
   .use(store)
-  .use(clickOutSide)
   .use(router)
   .mount('#app')
 export default app

@@ -6,7 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/httpinput"
+	"github.com/XUJiahua/starter/server/internal/starter/httpinput"
 	"go/token"
 	"os"
 	"regexp"

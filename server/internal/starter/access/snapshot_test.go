@@ -3,15 +3,15 @@ package access_test
 import (
 	"context"
 	"errors"
-	. "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
+	. "github.com/XUJiahua/starter/server/internal/starter/access"
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
 	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
 	"github.com/google/uuid"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"

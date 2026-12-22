@@ -24,10 +24,10 @@ Vite品牌head插件只变换主`web/index.html`；其他独立HTML入口保留�
 同一声明被初始HTML title/favicon/description、登录副标题、主布局、路由标题、图标名称
 和“关于应用”消费。图形邻接可见名称时为装饰，独立Logo仍有应用名称。语言切换由账号菜单内的
 LanguagePicker 完成（登录页在工具区），不改变session、tenant或表单输入。
-可选 `navigation.openPageTabs`（布尔，默认 false）开启“已打开页面”标签栏；关闭时不渲染标签栏，权限变化仍清理失效标签状态。缺图不会回到上游Logo或GVA文字。
+可选 `navigation.openPageTabs`（布尔，默认 false）开启“已打开页面”标签栏；关闭时不渲染标签栏，权限变化仍清理失效标签状态。缺图不会回到旧 Logo 或旧平台文字。
 
 生产SVG使用项目内`vitePlugin/staticSvg`编译确定性本地sprite，保留原七个symbol标识。
-不接入原gva-vite-svg生产注入、授权global值或营销console；未使用的旧资产并非运行入口。
+不接入旧版权浮条生产注入、授权global值或营销console；未使用的旧资产并非运行入口。
 StarterViewport不再测量版权文字或预留底部空带。
 
 ```sh

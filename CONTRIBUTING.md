@@ -11,4 +11,4 @@ server/internal/starter/projects 与 web/src/view/starter；只使用离线生�
 固定生成验收、真实下游、嵌入交付和升级验证。PR 写明 commit SHA、实际命令/结果、
 CI 链接、未覆盖验收项和风险。starter-gate 通过后仍须独立 diff review；本地验证不代替 CI。
 
-遵守 [Apache License 2.0](LICENSE)，保留 gin-vue-admin 上游版权与品牌。
+遵守 [Apache License 2.0](LICENSE)。

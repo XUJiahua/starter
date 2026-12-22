@@ -4,7 +4,7 @@ package main
 
 import (
 	"context"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/migrate"
+	"github.com/XUJiahua/starter/server/internal/starter/migrate"
 	"gorm.io/gorm"
 	"path/filepath"
 	"testing"

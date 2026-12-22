@@ -1,4 +1,4 @@
-module github.com/flipped-aurora/gin-vue-admin/server
+module github.com/XUJiahua/starter/server
 
 go 1.27.2
 

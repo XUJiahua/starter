@@ -3,7 +3,7 @@ package runtime
 import (
 	"context"
 	"fmt"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/migrate"
+	"github.com/XUJiahua/starter/server/internal/starter/migrate"
 )
 
 // The catalog check probes columns without loading people, tokens or secrets.

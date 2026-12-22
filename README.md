@@ -1,6 +1,6 @@
 # Agent-native Enterprise Starter
 
-基于 [gin-vue-admin](https://github.com/flipped-aurora/gin-vue-admin) 的独立企业应用 Starter，使用 Go/Gin/GORM 与 Vue 3/Element Plus。提供项目、工单、客户、私有附件，以及账号、租户、成员、角色与授权的在线管理。
+独立企业应用 Starter，使用 Go/Gin/GORM 与 Vue 3/Element Plus。提供项目、工单、客户、私有附件，以及账号、租户、成员、角色与授权的在线管理。
 
 平台和租户权限独立；角色为权限→范围，只能授出自己拥有的权限/范围，不能修改自己的分配。登录不会隐式授予业务访问。支持 local/oidc/mixed、多身份提供方在线配置、首次 OIDC 登录建裸账号。完整规则见 [身份设计](docs/starter/identity-design.md)。生产是嵌入 Vue 的 starterd，本地是 starterdev + Vite。
 
@@ -55,12 +55,10 @@ OIDC/mixed 开发另设 STARTER_AUTH_MODE、两个独立 base64 32 字节 STARTE
 
 验证：`bash scripts/verify.sh`；使用已安装的 Playwright Chromium，不在探测时下载安装。PostgreSQL、Keycloak、无 introspection OP、下游安装、delivery/evolution 另跑适用专项。最终固定候选 SHA 的完整 CI/starter-gate 与独立源码评审仍必需。
 
-## 许可与上游
+## 许可
 
-版权所有方：flipped-aurora 开源团队；版权持有公司：北京翻转极光科技有限责任公司。
-项目当前许可文本见 [LICENSE](LICENSE)，上游出处见 [软件著作权证书](https://www.gin-vue-admin.com/copyright.pdf)。
-许可证、署名、授权提示、上游名称/Logo/链接及界面浮条按用户明确任务维护，不设项目级不可修改或必须展示保护；见[维护规则](aiDoc/relations/licensing-and-branding.md)。
-上游[商业产品与支持](https://plugin.gin-vue-admin.com/license)是独立信息，不作为本 Starter 界面调整的默认审批条件；本项目文档不构成其授权版功能承诺或外部法律结论。
+项目许可文本见 [LICENSE](LICENSE)。
+许可证、署名、授权提示、名称/Logo/链接及界面浮条按用户明确任务维护，不设项目级不可修改或必须展示保护；见[维护规则](aiDoc/relations/licensing-and-branding.md)。
 
 ### 独立预览与验证环境
 

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 )
 
 // Only the existing native fixture's fixed objects. No product API or variable root.

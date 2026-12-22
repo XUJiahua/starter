@@ -5,8 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/modules"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testfixture"
+	"github.com/XUJiahua/starter/server/internal/starter/modules"
+	"github.com/XUJiahua/starter/server/internal/starter/testfixture"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/attachments"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
+	"github.com/XUJiahua/starter/server/internal/starter/attachments"
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"

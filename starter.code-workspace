@@ -27,15 +27,15 @@
         "request": "launch",
         "name": "Backend",
         "cwd": "${workspaceFolder:backend}",
-        "program": "${workspaceFolder:backend}/"
+        "program": "${workspaceFolder:backend}/cmd/starterdev"
       },
       {
         "type": "node",
         "request": "launch",
         "cwd": "${workspaceFolder:frontend}",
         "name": "Frontend",
-        "runtimeExecutable": "npm",
-        "runtimeArgs": ["run-script", "serve"]
+        "runtimeExecutable": "corepack",
+        "runtimeArgs": ["pnpm", "run", "serve"]
       }
     ],
     "compounds": [

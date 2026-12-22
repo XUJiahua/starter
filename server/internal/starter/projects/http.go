@@ -2,13 +2,13 @@ package projects
 
 import (
 	"errors"
-	authz "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/httpinput"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/listquery"
+	authz "github.com/XUJiahua/starter/server/internal/starter/access"
+	"github.com/XUJiahua/starter/server/internal/starter/httpinput"
+	"github.com/XUJiahua/starter/server/internal/starter/listquery"
 	"io"
 	"net/http"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )

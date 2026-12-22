@@ -3,7 +3,7 @@ package config
 import "testing"
 
 func TestStarterFailClosedProfiles(t *testing.T) {
-	safe := Server{JWT: JWT{Issuer: "starter", SigningKey: "test-only-private-key-with-at-least-32-bytes"}, System: System{DbType: "sqlite", DisableAutoMigrate: true}}
+	safe := Server{System: System{DbType: "sqlite", DisableAutoMigrate: true}}
 	if !safe.Starter.IsProduction() {
 		t.Fatal("zero profile must be production")
 	}

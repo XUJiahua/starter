@@ -37,7 +37,7 @@ starter:
 | PATCH | /:id | `{ "name":"report.txt", "version":1 }` |
 | DELETE | /:id | `{ "version":1 }`；清除 blob，保留 tombstone |
 
-写入要求显式 GVA `x-token` 或已验证 Origin 的 OIDC 会话；环境 GVA Cookie 不能写入。
+写入要求显式 `x-token` 或已验证 Origin 的 OIDC 会话；环境旧平台 Cookie 不能写入。
 服务端赋 UUID、tenant、owner、size 与 SHA-256，未知/重复 JSON 字段或额外 multipart 字段拒绝。
 名称为1..200 Unicode字符，禁止首尾空白、路径分隔符、点路径、控制字符。
 跨租户或跨 owner 的已存在 ID 也返回404；版本冲突409；审计失败500且内容/metadata变更回滚。

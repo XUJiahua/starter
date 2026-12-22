@@ -20,9 +20,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/acceptance"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/httpinput"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/modulecontract"
+	"github.com/XUJiahua/starter/server/internal/starter/acceptance"
+	"github.com/XUJiahua/starter/server/internal/starter/httpinput"
+	"github.com/XUJiahua/starter/server/internal/starter/modulecontract"
 )
 
 type Check struct {
@@ -342,7 +342,7 @@ func verify(ctx context.Context, repo, root, logs string) (report Report) {
 	// The generated harness contains wiring only. The acceptance implementation and
 	// expected denominator come from this verifier's independently maintained code.
 	harness := fmt.Sprintf(`package verification_run
-import("os";"testing";"github.com/gin-gonic/gin";"gorm.io/gorm";"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/acceptance";"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/modulecontract";candidate "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/modules/%s")
+import("os";"testing";"github.com/gin-gonic/gin";"gorm.io/gorm";"github.com/XUJiahua/starter/server/internal/starter/acceptance";"github.com/XUJiahua/starter/server/internal/starter/modulecontract";candidate "github.com/XUJiahua/starter/server/internal/starter/modules/%s")
 func TestContract(t *testing.T){data,err:=os.ReadFile("manifest.json");if err!=nil{t.Fatal(err)};m,err:=modulecontract.Decode(data);if err!=nil{t.Fatal(err)};acceptance.Run(t,m,func(g *gin.RouterGroup,db *gorm.DB){candidate.Register(g,candidate.New(db))})}
 func TestRolePolicy(t *testing.T){data,err:=os.ReadFile("manifest.json");if err!=nil{t.Fatal(err)};m,err:=modulecontract.Decode(data);if err!=nil{t.Fatal(err)};acceptance.RunRolePolicy(t,m,func(g *gin.RouterGroup,db *gorm.DB){candidate.Register(g,candidate.New(db))},func(db *gorm.DB)any{return candidate.New(db)})}
 func TestQuery(t *testing.T){data,err:=os.ReadFile("manifest.json");if err!=nil{t.Fatal(err)};m,err:=modulecontract.Decode(data);if err!=nil{t.Fatal(err)};acceptance.RunQuery(t,m,func(g *gin.RouterGroup,db *gorm.DB){candidate.Register(g,candidate.New(db))},func(db *gorm.DB)any{return candidate.New(db)})}
@@ -439,7 +439,7 @@ func checkImports(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	own := "github.com/flipped-aurora/gin-vue-admin/server/"
+	own := "github.com/XUJiahua/starter/server/"
 	thirdParty := map[string]bool{"github.com/gin-gonic/gin": true, "github.com/google/uuid": true, "gorm.io/gorm": true, "gorm.io/gorm/clause": true}
 	for _, item := range file.Imports {
 		name, err := strconv.Unquote(item.Path.Value)

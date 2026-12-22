@@ -2,10 +2,10 @@ package auditread
 
 import (
 	"context"
-	starteraudit "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/audit"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/migrate"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/requestmeta"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/testutil"
+	starteraudit "github.com/XUJiahua/starter/server/internal/starter/audit"
+	"github.com/XUJiahua/starter/server/internal/starter/migrate"
+	"github.com/XUJiahua/starter/server/internal/starter/requestmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/testutil"
 	"github.com/google/uuid"
 	"testing"
 	"time"

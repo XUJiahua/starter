@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/audit"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identity"
+	"github.com/XUJiahua/starter/server/internal/starter/audit"
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
 )
 
 func fixtureReference() SessionReference {

@@ -12,7 +12,7 @@ import sys
 FORMAT = 'starter-base-lock/v3'
 MODULE = 'starter-crud/v2'
 POLICY = 'tenant-permissions-v2'
-REPOSITORY = 'https://github.com/XUJiahua/gin-vue-admin-v2.git'
+REPOSITORY = 'https://github.com/XUJiahua/starter.git'
 UPSTREAM = 'dcac232afb56d17c167840f69864d2765c2ca512'
 LOCK = 'starter.base.json'
 MIGRATIONS = 'server/internal/starter/migrate/sql/'

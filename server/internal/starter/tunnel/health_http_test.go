@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/routecontract"
+	"github.com/XUJiahua/starter/server/internal/starter/routecontract"
 	"github.com/gin-gonic/gin"
 )
 

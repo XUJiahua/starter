@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/verifier"
+	"github.com/XUJiahua/starter/server/internal/starter/verifier"
 	"os"
 	"path/filepath"
 	"strings"

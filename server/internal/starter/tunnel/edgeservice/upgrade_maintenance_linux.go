@@ -7,7 +7,7 @@ import (
 	"math"
 	"strconv"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 )
 
 // Private observations, not execution authority. The fixed-root caller issues

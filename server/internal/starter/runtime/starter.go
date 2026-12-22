@@ -1,11 +1,11 @@
 package runtime
 
 import (
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/attachments"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/customers"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identityhttp"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/projects"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/routecontract"
+	"github.com/XUJiahua/starter/server/internal/starter/attachments"
+	"github.com/XUJiahua/starter/server/internal/starter/customers"
+	"github.com/XUJiahua/starter/server/internal/starter/identityhttp"
+	"github.com/XUJiahua/starter/server/internal/starter/projects"
+	"github.com/XUJiahua/starter/server/internal/starter/routecontract"
 	"github.com/gin-gonic/gin"
 	"time"
 )

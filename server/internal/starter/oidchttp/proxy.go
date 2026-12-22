@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/egressproxy"
+	"github.com/XUJiahua/starter/server/internal/starter/egressproxy"
 )
 
 // Only a deployment-owned local/private endpoint may provide CONNECT. Provider

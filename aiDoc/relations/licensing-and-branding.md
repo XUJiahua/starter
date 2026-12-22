@@ -19,7 +19,7 @@
 
 ## 仍保留的工程边界
 
-上游Go module名称、既定Go/Gin/GORM+Vue3/Element Plus技术栈、身份/租户/owner授权、版本检查、事务审计、追加式checksummed迁移以及测试/PR/CI要求继续适用。
+仓库Go module名称、既定Go/Gin/GORM+Vue3/Element Plus技术栈、身份/租户/owner授权、版本检查、事务审计、追加式checksummed迁移以及测试/PR/CI要求继续适用。
 
 历史源码SHA、迁移checksum和已签收证据不得回写或伪造。旧任务中的保护清单记录当时的交付范围，不把当前许可证、署名或品牌文件永久锁定；后续修改使用新commit和新验证记录。
 

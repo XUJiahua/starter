@@ -7,21 +7,6 @@
   border-radius: 2px;
 }
 
-.gva-pagination {
-  @apply flex justify-end;
-  .el-pagination__editor {
-    .el-input__inner {
-      @apply h-8;
-    }
-  }
-
-  .is-active {
-    @apply rounded text-white;
-    background: var(--el-color-primary);
-    color: #ffffff !important;
-  }
-}
-
 .el-drawer__header {
   margin-bottom: 0 !important;
   padding-top: 16px !important;

@@ -4,10 +4,10 @@ package modules
 
 import (
 	"fmt"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/access"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/modules/workorders"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/routecontract"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel"
+	"github.com/XUJiahua/starter/server/internal/starter/access"
+	"github.com/XUJiahua/starter/server/internal/starter/modules/workorders"
+	"github.com/XUJiahua/starter/server/internal/starter/routecontract"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )

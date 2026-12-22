@@ -1,5 +1,5 @@
 {
-  "name": "gin-vue-admin",
+  "name": "starter-web",
   "version": "2.9.2",
   "private": true,
   "packageManager": "pnpm@10.34.8",
@@ -16,7 +16,6 @@
   "type": "module",
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",
-    "@iconify/vue": "^5.0.0",
     "@unocss/transformer-directives": "66.7.5",
     "@vueuse/core": "^12.8.2",
     "axios": "1.22.0",

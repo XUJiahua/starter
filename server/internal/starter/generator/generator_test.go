@@ -2,7 +2,7 @@ package generator
 
 import (
 	"bytes"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/modulecontract"
+	"github.com/XUJiahua/starter/server/internal/starter/modulecontract"
 	"os"
 	"path/filepath"
 	"testing"

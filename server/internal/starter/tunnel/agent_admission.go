@@ -6,8 +6,8 @@ import (
 	"math"
 	"time"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/tunnel/agentmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )

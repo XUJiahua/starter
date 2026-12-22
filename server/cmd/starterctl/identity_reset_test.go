@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
 	"github.com/google/uuid"
 	"os"
 	"path/filepath"
@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	starterdb "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/dbopen"
+	starterdb "github.com/XUJiahua/starter/server/internal/starter/dbopen"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )

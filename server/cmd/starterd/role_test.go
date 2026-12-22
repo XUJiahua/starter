@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/migrate"
-	starterruntime "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/runtime"
+	"github.com/XUJiahua/starter/server/internal/starter/migrate"
+	starterruntime "github.com/XUJiahua/starter/server/internal/starter/runtime"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 	"gorm.io/driver/postgres"

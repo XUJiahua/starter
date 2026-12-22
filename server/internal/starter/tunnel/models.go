@@ -70,7 +70,7 @@ type enrollment struct {
 func (enrollment) TableName() string { return "starter_tunnel_enrollments" }
 
 // AgentIdentity is a machine binding loaded from the credential DB. It has no
-// GVA subject and cannot be used as a human management Principal.
+// legacy subject and cannot be used as a human management Principal.
 type AgentIdentity struct {
 	TenantID   string
 	SiteID     string

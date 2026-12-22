@@ -1,9 +1,9 @@
 package runtime
 
 import (
-	starteraudit "github.com/flipped-aurora/gin-vue-admin/server/internal/starter/audit"
+	starteraudit "github.com/XUJiahua/starter/server/internal/starter/audit"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/passwordauth"
+	"github.com/XUJiahua/starter/server/internal/starter/passwordauth"
 	"gorm.io/gorm"
 	"strings"
 	"testing"

@@ -1,7 +1,7 @@
 FROM scratch
 COPY ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY starteredge /starteredge
-COPY LICENSE /usr/share/licenses/gin-vue-admin/LICENSE
+COPY LICENSE /usr/share/licenses/starter/LICENSE
 COPY remotedialer-LICENSE /usr/share/licenses/remotedialer/LICENSE
 USER 65532:65532
 ENTRYPOINT ["/starteredge"]

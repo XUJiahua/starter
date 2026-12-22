@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/flipped-aurora/gin-vue-admin/server/internal/starter/httpencoding"
+	"github.com/XUJiahua/starter/server/internal/starter/httpencoding"
 	"github.com/gin-gonic/gin"
 )
 
