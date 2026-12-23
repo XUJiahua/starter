@@ -1,18 +1,23 @@
 import { reactive } from 'vue'
 import request, { clientEvents } from '@/api/starter/client'
 import { session } from './session'
+import { t } from './locale'
 import { nextView } from './modules/registry'
+// Errors carry a stable code; the message follows the interface language.
+const contextError = (code, key) => Object.assign(new Error(t(key)), { code })
 export const application = reactive({ context: null, tenant: '', status: 'initial', error: '', location: '', view: '', dirty: false, tabs: [], notice: '' })
 let pending = null
 let sequence = 0
 export function tenantRange(context = application.context) {
   return context?.capabilities.spaces.filter(space => space.kind === 'tenant').map(space => space.tenantId) || []
 }
+// The platform space name is not tenant data, so it follows the interface language.
+export const spaceName = space => space.kind === 'platform' ? t('identity.common.platformSpace') : space.displayName
 export function spaceOptions(context = application.context) {
-  return context?.capabilities.spaces.map(space => ({ value: space.kind === 'platform' ? '' : space.tenantId, label: space.displayName })) || []
+  return context?.capabilities.spaces.map(space => ({ value: space.kind === 'platform' ? '' : space.tenantId, label: spaceName(space) })) || []
 }
 function validate(me, capabilities) {
-  if (typeof me?.account?.id !== 'string' || capabilities?.format !== 'starter-capabilities/v4' || typeof capabilities.fingerprint !== 'string' || !Array.isArray(capabilities.spaces) || !Array.isArray(capabilities.enabledModules) || capabilities.enabledModules.some(id => typeof id !== 'string' || !/^[a-z][a-z0-9]*$/.test(id)) || new Set(capabilities.enabledModules).size !== capabilities.enabledModules.length || capabilities.spaces.some(space => !['platform', 'tenant'].includes(space.kind) || typeof space.displayName !== 'string' || !space.actions || !space.permissions || space.kind === 'tenant' && !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/.test(space.tenantId))) throw Error('应用上下文版本不兼容')
+  if (typeof me?.account?.id !== 'string' || capabilities?.format !== 'starter-capabilities/v4' || typeof capabilities.fingerprint !== 'string' || !Array.isArray(capabilities.spaces) || !Array.isArray(capabilities.enabledModules) || capabilities.enabledModules.some(id => typeof id !== 'string' || !/^[a-z][a-z0-9]*$/.test(id)) || new Set(capabilities.enabledModules).size !== capabilities.enabledModules.length || capabilities.spaces.some(space => !['platform', 'tenant'].includes(space.kind) || typeof space.displayName !== 'string' || !space.actions || !space.permissions || space.kind === 'tenant' && !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/.test(space.tenantId))) throw contextError('incompatible', 'shell.incompatible')
   return { ...me, principal: { subject: `gva:${me.account.id}` }, capabilities }
 }
 export function clearContext() {
@@ -32,7 +37,7 @@ export function refreshContext() {
     const context = validate(me.data, caps.data)
     const previous = application.context
     if (previous && previous.principal.subject !== context.principal.subject) {
-      session.invalidate(stamp); clearContext(); throw Error('账号已变化，请重新确认登录')
+      session.invalidate(stamp); clearContext(); throw contextError('account_changed', 'shell.accountChanged')
     }
     // Confirmed permission changes remove protected state; network errors do not.
     const reduced = previous && (previous.capabilities.fingerprint !== context.capabilities.fingerprint || previous.capabilities.enabledModules.join(',') !== context.capabilities.enabledModules.join(','))
@@ -42,7 +47,7 @@ export function refreshContext() {
     application.context = context; application.status = 'ready'; application.error = ''; session.confirm()
     return context
   }).catch((err) => {
-    if (session.sameSession(stamp) && seq === sequence) { application.status = 'unavailable'; application.error = err.message === '应用上下文版本不兼容' ? { key: 'shell.incompatible' } : err.message === '账号已变化，请重新确认登录' ? { key: 'shell.accountChanged' } : { key: 'shell.contextUnavailable' } }
+    if (session.sameSession(stamp) && seq === sequence) { application.status = 'unavailable'; application.error = err.code === 'incompatible' ? { key: 'shell.incompatible' } : err.code === 'account_changed' ? { key: 'shell.accountChanged' } : { key: 'shell.contextUnavailable' } }
     throw err
   }).finally(() => { if (pending === promise) pending = null })
   pending = promise
