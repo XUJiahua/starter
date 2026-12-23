@@ -52,7 +52,7 @@ func adoptLayout(ctx context.Context, in UpgradeInput, out Result) (Result, erro
 		return out, err
 	}
 	defer legacy.Close()
-	if err := closedLayout(legacy, map[string]bool{"starteredge": false, "edge.json": false, "control-ca.pem": false, "service.json": false, "preparation.json": false}); err != nil {
+	if err := closedLayout(legacy, map[string]bool{"starteredge": false, "edge.json": false, "service.json": false, "preparation.json": false}); err != nil {
 		return out, err
 	}
 	marker, err := strictFile(legacy, "preparation.json", 2048, 0600, 0, 0)
@@ -71,17 +71,10 @@ func adoptLayout(ctx context.Context, in UpgradeInput, out Result) (Result, erro
 		return out, ErrService
 	}
 	cfg, err := edge.ParseConfig(config)
-	if err != nil || cfg.CAFile != slotDir(in.InstanceID, old.SlotID)+"/control-ca.pem" || filepath.Dir(cfg.CredentialFile) != stateDir(in.InstanceID) || !validCredentialName(filepath.Base(cfg.CredentialFile)) {
+	if err != nil || filepath.Dir(cfg.CredentialFile) != stateDir(in.InstanceID) || !validCredentialName(filepath.Base(cfg.CredentialFile)) {
 		return out, ErrService
 	}
-	ca, err := strictFile(legacy, "control-ca.pem", 1<<20, 0640, 0, gid)
-	if err != nil {
-		return out, err
-	}
-	if sum(ca) != old.CAHash {
-		return out, ErrService
-	}
-	d, nextConfig, encodedConfig, err := adoptedDeployment(old, cfg, ca, uuid.NewString())
+	d, _, encodedConfig, err := adoptedDeployment(old, cfg, uuid.NewString())
 	if err != nil {
 		return out, err
 	}
@@ -105,11 +98,11 @@ func adoptLayout(ctx context.Context, in UpgradeInput, out Result) (Result, erro
 		return out, ErrService
 	}
 	nextUnit, _ := renderUpgradeUnit(in.InstanceID, d.CurrentSlot)
-	directory, proofs, err := slotProof(legacy, []string{"starteredge", "edge.json", "control-ca.pem", "service.json", "preparation.json"})
+	directory, proofs, err := slotProof(legacy, []string{"starteredge", "edge.json", "service.json", "preparation.json"})
 	if err != nil {
 		return out, err
 	}
-	j := upgradeJournal{Format: journalFormat, InstanceID: in.InstanceID, OperationID: in.OperationID, Version: 1, ExpectedDeploymentVersion: old.Version, TargetDeploymentVersion: d.Version, Operation: "adopt", CandidateOrigin: "adopt-copy", CurrentSlot: old.SlotID, CandidateSlot: d.CurrentSlot, CurrentSHA: old.Descriptor.SHA256, CandidateSHA: old.Descriptor.SHA256, CurrentUnitSHA: old.UnitSHA, CandidateUnitSHA: sum(nextUnit), SecurityVersion: d.SecurityVersion, ConfigSHA: d.ConfigSHA, LegacyConfigSHA: sum(config), CAHash: d.CAHash, SecurityDigest: d.SecurityDigest, ServiceUID: uid, ServiceGID: gid, CleanupDirectory: directory, CleanupFiles: proofs, Phase: "adopt-planned"}
+	j := upgradeJournal{Format: journalFormat, InstanceID: in.InstanceID, OperationID: in.OperationID, Version: 1, ExpectedDeploymentVersion: old.Version, TargetDeploymentVersion: d.Version, Operation: "adopt", CandidateOrigin: "adopt-copy", CurrentSlot: old.SlotID, CandidateSlot: d.CurrentSlot, CurrentSHA: old.Descriptor.SHA256, CandidateSHA: old.Descriptor.SHA256, CurrentUnitSHA: old.UnitSHA, CandidateUnitSHA: sum(nextUnit), SecurityVersion: d.SecurityVersion, ConfigSHA: d.ConfigSHA, LegacyConfigSHA: sum(config), SecurityDigest: d.SecurityDigest, ServiceUID: uid, ServiceGID: gid, CleanupDirectory: directory, CleanupFiles: proofs, Phase: "adopt-planned"}
 	if !j.valid() {
 		return out, ErrService
 	}
@@ -138,9 +131,6 @@ func adoptLayout(ctx context.Context, in UpgradeInput, out Result) (Result, erro
 		return out, err
 	}
 	out.Stage = "adopt_copy_security"
-	if err = writeNew(nextConfig.CAFile, bytes.NewReader(ca), 0640, 0, int(gid)); err != nil {
-		return out, err
-	}
 	if err = writeNew(securityDir(d.InstanceID)+"/edge.json", bytes.NewReader(encodedConfig), 0640, 0, int(gid)); err != nil {
 		return out, err
 	}

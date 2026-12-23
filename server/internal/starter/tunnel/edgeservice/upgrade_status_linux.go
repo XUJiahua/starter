@@ -41,7 +41,7 @@ func observeJournal(ctx context.Context, d deploymentV2, j upgradeJournal) (upgr
 			return upgradeDecision{}, o, ErrService
 		}
 	}
-	o = upgradeObservation{InstanceID: d.InstanceID, SecurityVersion: d.SecurityVersion, ConfigSHA: d.ConfigSHA, CAHash: d.CAHash, SecurityDigest: d.SecurityDigest, SecurityComplete: true, UnitSHA: sum(unit), RecordVersion: d.Version, RecordSlot: d.CurrentSlot}
+	o = upgradeObservation{InstanceID: d.InstanceID, SecurityVersion: d.SecurityVersion, ConfigSHA: d.ConfigSHA, SecurityDigest: d.SecurityDigest, SecurityComplete: true, UnitSHA: sum(unit), RecordVersion: d.Version, RecordSlot: d.CurrentSlot}
 	if j.Operation == "adopt" {
 		remaining, absent, err := cleanupFacts(j, j.CurrentSlot)
 		if err != nil {

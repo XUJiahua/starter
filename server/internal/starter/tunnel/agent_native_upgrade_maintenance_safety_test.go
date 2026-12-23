@@ -13,7 +13,7 @@ func TestNativeMaintenanceDeploymentAndSlotsRejectMixedOrForeignCurrent(t *testi
 	id := "11111111-1111-4111-8111-111111111111"
 	current := "22222222-2222-4222-8222-222222222222"
 	previous := "33333333-3333-4333-8333-333333333333"
-	pinned := nativeUpgradeDeployment{Format: "starter-edge-deployment/v2", InstanceID: id, Version: 2, CurrentSlot: current, UID: 1001, GID: 1001, SecurityVersion: 1, ConfigSHA: strings.Repeat("a", 64), CAHash: strings.Repeat("b", 64), SecurityDigest: strings.Repeat("c", 64), CredentialName: "credential.json"}
+	pinned := nativeUpgradeDeployment{Format: "starter-edge-deployment/v2", InstanceID: id, Version: 2, CurrentSlot: current, UID: 1001, GID: 1001, SecurityVersion: 1, ConfigSHA: strings.Repeat("a", 64), SecurityDigest: strings.Repeat("c", 64), CredentialName: "credential.json"}
 	actual := pinned
 	actual.Version = 4
 	actual.PreviousSlot = previous
@@ -21,7 +21,7 @@ func TestNativeMaintenanceDeploymentAndSlotsRejectMixedOrForeignCurrent(t *testi
 	if got, ok := nativeMaintenanceDeployment(raw, pinned, 4, previous); !ok || got != actual {
 		t.Fatal("actual rollback baseline refused")
 	}
-	for _, change := range []func(*nativeUpgradeDeployment){func(d *nativeUpgradeDeployment) { d.CurrentSlot = previous }, func(d *nativeUpgradeDeployment) { d.PreviousSlot = "" }, func(d *nativeUpgradeDeployment) { d.Version++ }, func(d *nativeUpgradeDeployment) { d.UID++ }, func(d *nativeUpgradeDeployment) { d.GID++ }, func(d *nativeUpgradeDeployment) { d.SecurityVersion++ }, func(d *nativeUpgradeDeployment) { d.ConfigSHA = strings.Repeat("d", 64) }, func(d *nativeUpgradeDeployment) { d.CAHash = strings.Repeat("d", 64) }, func(d *nativeUpgradeDeployment) { d.CredentialName = "other.json" }, func(d *nativeUpgradeDeployment) { d.InstanceID = previous }} {
+	for _, change := range []func(*nativeUpgradeDeployment){func(d *nativeUpgradeDeployment) { d.CurrentSlot = previous }, func(d *nativeUpgradeDeployment) { d.PreviousSlot = "" }, func(d *nativeUpgradeDeployment) { d.Version++ }, func(d *nativeUpgradeDeployment) { d.UID++ }, func(d *nativeUpgradeDeployment) { d.GID++ }, func(d *nativeUpgradeDeployment) { d.SecurityVersion++ }, func(d *nativeUpgradeDeployment) { d.ConfigSHA = strings.Repeat("d", 64) }, func(d *nativeUpgradeDeployment) { d.CredentialName = "other.json" }, func(d *nativeUpgradeDeployment) { d.InstanceID = previous }} {
 		bad := actual
 		change(&bad)
 		data, _ := json.Marshal(bad)

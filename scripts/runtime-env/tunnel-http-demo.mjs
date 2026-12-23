@@ -93,7 +93,7 @@ export function compileDemo(input,{releaseDirectory,artifact,uid,gid,output}){
  const add=(name,spec)=>{services[name]={...structuredClone(base),...spec,labels:{...labels,'starter.demo.component':name}}}
  const put=(path,value)=>{files[path]=typeof value==='string'?value:json(value)}
  put('config/oidc.json',{'provider-secret-key-env':'STARTER_PROVIDER_SECRET_KEY','session-key-env':'STARTER_SESSION_KEY',ssrf:{allowedHttpsPorts:[Number(new URL(origins.idp).port||443)],...(config.oidcEgressProxy?{egressProxy:config.oidcEgressProxy}:{})}})
- put('config/tunnel.json',{enabled:true,consoleURL:origins.control,applicationHosts:[new URL(origins.a).host,new URL(origins.b).host],upstreamCAFile:'',agentBundleDirectory:'/agent-bundle',...(config.gatewayAdmissionMilliseconds!==undefined?{gatewayAdmissionMilliseconds:config.gatewayAdmissionMilliseconds}:{})})
+ put('config/tunnel.json',{enabled:true,consoleURL:origins.control,applicationHosts:[new URL(origins.a).host,new URL(origins.b).host],agentBundleDirectory:'/agent-bundle',...(config.gatewayAdmissionMilliseconds!==undefined?{gatewayAdmissionMilliseconds:config.gatewayAdmissionMilliseconds}:{})})
  put('config/entry-catalog.json',{consoleURL:origins.control,entries:['a','b'].map(k=>({id:randomUUID(),publicHost:new URL(origins[k]).host})),mappings:[]})
  for(const k of keys){
   const role={operator:secret(),owner:secret(),app:secret()},bootstrapPassword=secret(),network=k==='control'?'control-egress':'site-'+k
@@ -121,7 +121,7 @@ export function compileDemo(input,{releaseDirectory,artifact,uid,gid,output}){
  }
  for(const k of ['a','b']){
   directories.add('state/agent-'+k)
-  put('config/edge-'+k+'.json',{controlURL:origins.control,caFile:'/release/ca-certificates.crt',credentialFile:'/agent-state/credential.json',rules:[{cidr:siteSubnets[k],host:'app-'+k+'.internal',ports:[8080]}],...(config.agentTunnelProxy?{tunnelProxy:config.agentTunnelProxy}:{})})
+  put('config/edge-'+k+'.json',{controlURL:origins.control,credentialFile:'/agent-state/credential.json',rules:[{cidr:siteSubnets[k],host:'app-'+k+'.internal',ports:[8080]}],...(config.agentTunnelProxy?{tunnelProxy:config.agentTunnelProxy}:{})})
   const volumes=[bind(releaseDirectory,'/release'),bind('./config/edge-'+k+'.json','/config/edge.json'),bind('./state/agent-'+k,'/agent-state',false)]
   const tmpfs=[...base.tmpfs,'/var/lib/postgresql/data:rw,size=1m,mode=0700']
   add('agent-'+k,{profiles:['agents'],entrypoint:['/release/starteredge'],command:['run','-config','/config/edge.json'],environment:{SSL_CERT_FILE:'/release/ca-certificates.crt'},volumes,tmpfs,read_only:true,networks:['site-'+k],mem_limit:'128m'})

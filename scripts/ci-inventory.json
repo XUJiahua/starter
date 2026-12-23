@@ -3,7 +3,6 @@
   "full": [
     "release",
     "preview-manager",
-    "strict-tls",
     "tunnel",
     "tunnel-oidc",
     "agent-native",
@@ -35,9 +34,6 @@
   ],
   "requires": {
     "preview-manager": [
-      "release"
-    ],
-    "strict-tls": [
       "release"
     ],
     "delivery": [

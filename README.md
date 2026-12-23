@@ -94,7 +94,5 @@ setup 检查不安装软件、修改 registry 或提权；缺挂载、剩余空�
 完整权限、资源清理和显式测试命令见 [预览手册](docs/starter/preview.md) 与
 [验证分层](docs/starter/testing.md)。dirty 预览结果不等于 exact-head CI，公网未配置不宣称公网通过。
 
-CI 还须由证据 operator 在仓库 Actions Variables 配置
-`STARTER_PREVIEW_EVIDENCE_PUBLIC_KEY`（RSA3072+ 的 SPKI 公钥）。私钥仅在 operator 的
-0700/0600 私有目录保管，不进入 GitHub、应用或构建。cleanup 后的 raw log/result/trace
-以加密 artifact 保留七天；密钥生成、下载与本地解密步骤见[预览手册](docs/starter/preview.md)。
+CI 不导出原始日志、trace 或截图，它们只留在 runner 上并随 runner 销毁；公开的只有脱敏的
+失败摘要和结构化结果，见[预览手册](docs/starter/preview.md)。需要深入排查时在新的任务自有环境中复现。

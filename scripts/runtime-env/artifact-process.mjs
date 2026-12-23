@@ -32,10 +32,6 @@ export async function launchArtifact(manager,d,build,environment,image){
  if(Object.entries(environment).some(([key,value])=>!allowed.has(key)||typeof value!=='string'))fail('unapproved app runtime environment key/type')
  if(environment.STARTER_DATABASE_DSN!==d.dataset.appDSN||environment.STARTER_PREVIEW_INSTANCE!==d.instanceId)fail('app runtime credential/instance mismatch')
  const args=['--network','host','--read-only','--cap-drop=ALL','--security-opt=no-new-privileges','--memory=256m','--cpus=1','--pids-limit=128','--label','starter.instance='+d.instanceId,'--label','starter.build='+build.buildId,'--label','starter.artifact='+build.artifactSHA256]
- if(d.tls){
-  if(d.tls.directory!==join(d.root,'private/tls'))fail('TLS app bind path mismatch')
-  for(const name of d.idp?['ca.crt','oidc.json']:['ca.crt']){const path=join(d.tls.directory,name),stat=await fs.lstat(path);if(!stat.isFile()||stat.isSymbolicLink()||stat.uid!==process.getuid()||(stat.mode&0o777)!==0o644)fail('TLS app bind identity/mode mismatch');args.push('-v',path+':/tls/'+name+':ro')}
- }
  for(const key of Object.keys(environment))args.push('-e',key)
  args.push(image.id)
  const ref=await startOwned({name:'starter-app-'+d.instanceId+'-'+build.buildId,allocationId:d.allocationId,managerId:d.managerId,task:d.task,args,env:{...process.env,...environment},record:async resource=>{d.artifactContainer={...resource,imageId:image.id,buildId:build.buildId,artifactSHA256:build.artifactSHA256,source:{commit:build.source.commit,sourceHash:build.source.sourceHash}};await manager.save(d)}})

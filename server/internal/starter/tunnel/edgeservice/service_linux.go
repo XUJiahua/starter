@@ -5,7 +5,6 @@ package edgeservice
 import (
 	"context"
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -32,7 +31,7 @@ type serviceRecord struct {
 	Version                    int64
 	UID, GID                   int
 	Descriptor                 agentartifact.Descriptor
-	ConfigSHA, CAHash, UnitSHA string
+	ConfigSHA, UnitSHA         string
 }
 
 type preparationRecord struct {
@@ -161,7 +160,7 @@ func readRecord(id, slot string) (serviceRecord, error) {
 	for _, file := range []struct {
 		name, hash string
 		limit      int
-	}{{"edge.json", r.ConfigSHA, 32768}, {"control-ca.pem", r.CAHash, 1 << 20}} {
+	}{{"edge.json", r.ConfigSHA, 32768}} {
 		b, err := readRegular(slotDir(id, slot)+"/"+file.name, file.limit, 0, false)
 		if err != nil || sum(b) != file.hash {
 			return serviceRecord{}, ErrService
@@ -266,14 +265,6 @@ func Install(parent context.Context, input InstallInput) (Result, error) {
 	}
 	if !validCredentialName(filepath.Base(cfg.CredentialFile)) {
 		return preparationFailure(out, "config_credential_name_rejected", ErrService)
-	}
-	ca, reason, err := readRegularDetailed(input.CAFile, 1<<20, -1, false)
-	if err != nil {
-		return preparationFailure(out, "ca_"+reason, err)
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(ca) {
-		return preparationFailure(out, "ca_pem_rejected", ErrService)
 	}
 	self, err := os.Open("/proc/self/exe")
 	if err != nil {
@@ -385,7 +376,7 @@ func Install(parent context.Context, input InstallInput) (Result, error) {
 	if ensureDir(directory, 0750, 0, 0) != nil {
 		return out, ErrService
 	}
-	// Config/CA are readable by the dedicated group but never writable by it.
+	// Config is readable by the dedicated group but never writable by it.
 	if os.Chown(directory, 0, gid) != nil {
 		return out, ErrService
 	}
@@ -393,18 +384,17 @@ func Install(parent context.Context, input InstallInput) (Result, error) {
 	if err = writeNew(directory+"/preparation.json", strings.NewReader(string(marker)), 0600, 0, 0); err != nil {
 		return out, err
 	}
-	cfg.CAFile = directory + "/control-ca.pem"
 	config, _ := json.Marshal(cfg)
 	unit, err := renderUnit(input.InstanceID, slot)
 	if err != nil {
 		return out, err
 	}
-	record := serviceRecord{Format: "starter-edge-service/v1", InstanceID: input.InstanceID, SlotID: slot, Version: latest + 1, UID: uid, GID: gid, Descriptor: bundle.Descriptor(), ConfigSHA: sum(config), CAHash: sum(ca), UnitSHA: sum(unit)}
+	record := serviceRecord{Format: "starter-edge-service/v1", InstanceID: input.InstanceID, SlotID: slot, Version: latest + 1, UID: uid, GID: gid, Descriptor: bundle.Descriptor(), ConfigSHA: sum(config), UnitSHA: sum(unit)}
 	for _, file := range []struct {
 		name   string
 		reader io.Reader
 		mode   os.FileMode
-	}{{"starteredge", bundle.Open(), 0755}, {"edge.json", strings.NewReader(string(config)), 0640}, {"control-ca.pem", strings.NewReader(string(ca)), 0640}} {
+	}{{"starteredge", bundle.Open(), 0755}, {"edge.json", strings.NewReader(string(config)), 0640}} {
 		if err = writeNew(directory+"/"+file.name, file.reader, file.mode, 0, gid); err != nil {
 			return out, err
 		}
@@ -728,7 +718,7 @@ func preparationFiles(directory, id, slot string, owner int) ([]string, error) {
 	if err != nil || len(entries) > 5 {
 		return nil, ErrService
 	}
-	allowed := map[string]bool{"starteredge": true, "edge.json": true, "control-ca.pem": true, "service.json": true, "preparation.json": true}
+	allowed := map[string]bool{"starteredge": true, "edge.json": true, "service.json": true, "preparation.json": true}
 	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		if !allowed[entry.Name()] {

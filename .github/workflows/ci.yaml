@@ -130,7 +130,6 @@ jobs:
         run: node scripts/verify-dataset-intent-cleanup.mjs
       - run: node scripts/preview.integration.mjs --artifact "$RUNNER_TEMP/shared-release/manifest.json"
       - run: node scripts/preview-chaos.mjs --artifact "$RUNNER_TEMP/shared-release/manifest.json"
-      - run: node scripts/preview-tls-lifecycle.mjs --artifact "$RUNNER_TEMP/shared-release/manifest.json"
       - run: node scripts/preview-migrations.mjs --artifact "$RUNNER_TEMP/shared-release/manifest.json"
       - run: node scripts/verify-preview-retention.mjs
       - name: Prepare signed NSS dependencies for the finite tunnel lifecycle
@@ -158,7 +157,6 @@ jobs:
             ${{ runner.temp }}/starter-preview-state/integration/**/result.json
             ${{ runner.temp }}/starter-preview-state/integration/**/preview-ui/result.json
             ${{ runner.temp }}/starter-preview-state/chaos/**/result.json
-            ${{ runner.temp }}/starter-preview-state/tls-lifecycle/**/result.json
             ${{ runner.temp }}/starter-preview-state/migration-controls/**/result.json
             ${{ runner.temp }}/starter-preview-state/chaos/**/low-space-attempt.json
             ${{ runner.temp }}/starter-preview-state/chaos/**/cancelled-build-attempt.json
@@ -167,51 +165,6 @@ jobs:
             ${{ runner.temp }}/starter-preview-state/runs/**/result.json
             ${{ runner.temp }}/starter-preview-state/runs/**/index.json
             ${{ runner.temp }}/starter-preview-state/runs/**/suites.json
-            ${{ runner.temp }}/starter-preview-state/ci-cleanup-result.json
-
-  strict-tls:
-    needs: [changes, release]
-    if: needs.changes.outputs.lane == 'full' || contains(needs.changes.outputs.jobs, ',strict-tls,')
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: server/go.mod
-          cache-dependency-path: server/go.sum
-      - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: web/package.json
-      - uses: ./.github/actions/preview-setup
-        with:
-          image-suites: oidc-embedded
-      - uses: actions/download-artifact@v4
-        with:
-          name: starter-shared-embedded
-          path: ${{ runner.temp }}/shared-release
-      - run: node scripts/verify-artifact.mjs --restore-modes --source "$(git rev-parse HEAD)" "$RUNNER_TEMP/shared-release/manifest.json"
-      - name: Original OIDC cases against the same production artifact with normal local TLS
-        run: node scripts/test-e2e.mjs --suite oidc-embedded --artifact "$RUNNER_TEMP/shared-release/manifest.json"
-      - uses: ./.github/actions/preview-cleanup
-        if: always()
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: strict-tls-owned-results
-          retention-days: 7
-          path: |
-            ${{ runner.temp }}/starter-preview-state/strict-tls/**/index.json
-            ${{ runner.temp }}/starter-preview-state/strict-tls/**/result.json
-            ${{ runner.temp }}/starter-preview-state/strict-tls/**/tls-negative-controls.json
-            ${{ runner.temp }}/starter-preview-state/strict-tls/**/browser-tls-controls.json
-            ${{ runner.temp }}/starter-preview-state/strict-tls/**/idp-outage-control.json
-            ${{ runner.temp }}/starter-preview-state/strict-tls/**/public-service-*.log
             ${{ runner.temp }}/starter-preview-state/ci-cleanup-result.json
 
   backend:
@@ -1745,7 +1698,7 @@ jobs:
 
   starter-gate:
     if: always()
-    needs: [changes, docs, release, preview-manager, strict-tls, tunnel, tunnel-oidc, agent-native, backend, postgres, frontend, keycloak, generated, admin-boundary, members, attachments, provisioning, customers, delivery, evolution, dependencies, module-quality, default-shape, fresh-prepare, fresh-runtime, fresh-verify, fresh-postgres, fresh-dependencies, fresh-oidc, fresh-retention]
+    needs: [changes, docs, release, preview-manager, tunnel, tunnel-oidc, agent-native, backend, postgres, frontend, keycloak, generated, admin-boundary, members, attachments, provisioning, customers, delivery, evolution, dependencies, module-quality, default-shape, fresh-prepare, fresh-runtime, fresh-verify, fresh-postgres, fresh-dependencies, fresh-oidc, fresh-retention]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -1754,7 +1707,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Require all declared jobs including release and strict TLS
+      - name: Require all declared jobs including release
         env:
           STARTER_GATE_LANE: ${{ needs.changes.outputs.lane }}
           STARTER_GATE_NEEDS: ${{ toJSON(needs) }}

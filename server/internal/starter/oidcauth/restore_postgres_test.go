@@ -5,20 +5,13 @@ package oidcauth
 import (
 	"bytes"
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -43,6 +36,7 @@ import (
 	"github.com/XUJiahua/starter/server/internal/starter/providers"
 	"github.com/XUJiahua/starter/server/internal/starter/routecontract"
 	"github.com/XUJiahua/starter/server/internal/starter/testfixture"
+	"github.com/XUJiahua/starter/server/internal/starter/testutil"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel/edge"
 	"github.com/gin-gonic/gin"
@@ -161,19 +155,6 @@ func restoreRows(t *testing.T, db *gorm.DB) map[string]string {
 		out[name] = hex.EncodeToString(sum[:])
 	}
 	return out
-}
-func restoreCertificate(t *testing.T) (tls.Certificate, []byte, *x509.CertPool) {
-	t.Helper()
-	key, e := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	restoreRequire(t, e, "test TLS key")
-	template := &x509.Certificate{SerialNumber: big.NewInt(23), Subject: pkix.Name{CommonName: "recovery-protocol-fixture"}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("127.0.0.2")}, NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour), BasicConstraintsValid: true, IsCA: true, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
-	der, e := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
-	restoreRequire(t, e, "test TLS certificate")
-	parsed, e := x509.ParseCertificate(der)
-	restoreRequire(t, e, "test TLS parse")
-	roots := x509.NewCertPool()
-	roots.AddCert(parsed)
-	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), roots
 }
 
 // Use the actual release binary for opaque-local/default-off checks, avoiding a
@@ -558,7 +539,7 @@ func TestDedicatedPostgresWholeRestoreQuarantinesTrust(t *testing.T) {
 	_, freshHandle, e := restoredControl.Authenticate(ctx, freshCookie.Token)
 	restoreRequire(t, e, "fresh control login")
 	freshReference := tunnel.SessionReference{Kind: "oidc", Reference: freshHandle.TokenHash, ExpiresAt: freshHandle.AbsoluteExpiresAt}
-	cert, ca, roots := restoreCertificate(t)
+	cert, _, roots := testutil.ProcessTrustedCertificate(t)
 	module, e := tunnel.NewModule(ctx, appDB, tunnel.ModuleOptions{Build: testfixture.AgentBuild(), ConsoleURL: console, ApplicationHosts: []string{host}, Capture: func(context.Context, *http.Request) (tunnel.SessionReference, error) { return freshReference, nil }, Verify: func(ctx context.Context, ref tunnel.SessionReference) (identity.Principal, error) {
 		verified, _, e := restoredControl.AuthenticateReference(ctx, ref.Reference)
 		if e != nil {
@@ -585,8 +566,6 @@ func TestDedicatedPostgresWholeRestoreQuarantinesTrust(t *testing.T) {
 	fresh, e := restored.RotateAgent(human, "alpha", agent.ID, current.Version)
 	restoreRequire(t, e, "explicit fresh credential approval")
 	directory := restorePrivateDirectory(t)
-	caPath := filepath.Join(directory, "ca.crt")
-	restoreRequire(t, os.WriteFile(caPath, ca, 0600), "edge CA")
 	materialPath := filepath.Join(directory, "enrollment.json")
 	b, e := json.Marshal(fresh)
 	restoreRequire(t, e, "fresh private material")
@@ -596,7 +575,7 @@ func TestDedicatedPostgresWholeRestoreQuarantinesTrust(t *testing.T) {
 	var targetNumeric int
 	_, e = fmt.Sscan(targetPort, &targetNumeric)
 	restoreRequire(t, e, "target port")
-	cfg := edge.Config{ControlURL: console, CAFile: caPath, CredentialFile: filepath.Join(directory, "credential.json"), Rules: []edge.Rule{{CIDR: targetHost + "/32", Host: targetHost, Ports: []int{targetNumeric}}}}
+	cfg := edge.Config{ControlURL: console, CredentialFile: filepath.Join(directory, "credential.json"), Rules: []edge.Rule{{CIDR: targetHost + "/32", Host: targetHost, Ports: []int{targetNumeric}}}}
 	registration, registerErr := edge.RegisterObserved(ctx, cfg, materialPath)
 	if registerErr != nil {
 		observation, marshalErr := json.Marshal(registration)

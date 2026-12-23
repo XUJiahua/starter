@@ -10,5 +10,4 @@ type StarterTunnel struct {
 	Enabled                      bool              `mapstructure:"enabled" json:"enabled" yaml:"enabled"`
 	ConsoleURL                   string            `mapstructure:"console-url" json:"consoleURL" yaml:"console-url"`
 	ApplicationHosts             []string          `mapstructure:"application-hosts" json:"applicationHosts" yaml:"application-hosts"`
-	UpstreamCAFile               string            `mapstructure:"upstream-ca-file" json:"upstreamCAFile" yaml:"upstream-ca-file"`
 }

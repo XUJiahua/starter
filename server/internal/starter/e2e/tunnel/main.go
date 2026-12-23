@@ -165,7 +165,7 @@ func certificates(c configuration) error {
 			return e
 		}
 	}
-	return json.NewEncoder(os.Stdout).Encode(map[string]any{"status": "created", "names": len(c.Names), "caSHA256": fmt.Sprintf("%x", sha256.Sum256(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))), "validityHours": validityHours, "notBefore": ca.NotBefore.UTC().Format(time.RFC3339), "notAfter": ca.NotAfter.UTC().Format(time.RFC3339)})
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"status": "created", "names": len(c.Names), "validityHours": validityHours, "notBefore": ca.NotBefore.UTC().Format(time.RFC3339), "notAfter": ca.NotAfter.UTC().Format(time.RFC3339)})
 }
 
 func probe(c configuration) error {

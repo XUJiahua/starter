@@ -32,15 +32,14 @@ tenant/owner 条件在分页前生效，无权限 403，范围外单条 404，�
 无需运行另一套 Starter；验收中的边缘 Starter 只是验证独立业务身份的示例。
 
 浏览器到控制台/应用公网入口使用 HTTPS；TLS 可在可信部署入口终结。
-中控到 Agent 的通道使用 WSS；Agent 到目标应用可为 HTTP 或正常验证 CA/SNI 的 HTTPS。
+中控到 Agent 的通道使用 WSS；Agent 到目标应用可为 HTTP，或使用公网受信证书、按系统信任库验证的 HTTPS。
 HTTP 目标的最后一段仍是明文，须在本机或适当受保护的内网使用。
 
 持续人工 Demo 使用[独立部署入口](tunnel-http-demo.md)：公网 HTTPS/WSS 在
 Cloudflare 终止，经加密 Tunnel 到专用 cloudflared，再接同机 HTTP/WS 中控和
 固定公网 HTTPS issuer 的 Keycloak；Agent 访问 HTTP 目标，各端 PG 通过独立
-受保护的 Unix socket + SCRAM 连接，不创建演示私有 CA。生产 TCP 数据库仍须
-verify-full。既有严格 TLS fixture 专门验证 CA/SNI/过期等安全边界，不作为
-该人工部署的持续运行依赖。后续人工预览统一采用此架构，旧预览退出服务与回退选择；
+受保护的 Unix socket + SCRAM 连接，不自建证书。Starter 不管理 CA 或证书文件，
+所有 TLS 验证使用操作系统信任库；TCP 数据库的 `sslmode` 由部署选择。后续人工预览统一采用此架构，旧预览退出服务与回退选择；
 历史数据和验收证据按[退役记录](operations.md#人工预览架构与旧环境退役2026-12-21)保留。
 
 中控使用主线 local/oidc/mixed 及实时成员、逐键 own/tenant 授权，不依赖 Keycloak。

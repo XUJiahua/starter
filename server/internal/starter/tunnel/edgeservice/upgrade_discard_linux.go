@@ -7,12 +7,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 )
 
 type boundedUIDOutput struct{ bytes.Buffer }
@@ -147,7 +148,7 @@ func planPreviousDiscard(ctx context.Context, in UpgradeInput, d deploymentV2, r
 	if e != nil {
 		return out, e
 	}
-	j := upgradeJournal{Format: journalFormat, InstanceID: d.InstanceID, OperationID: in.OperationID, Version: old.Version + 1, ExpectedDeploymentVersion: d.Version, TargetDeploymentVersion: next.Version, Operation: "discard-previous", CandidateOrigin: "retained-previous", CurrentSlot: d.CurrentSlot, CandidateSlot: d.PreviousSlot, CurrentSHA: current.Descriptor.SHA256, CandidateSHA: previous.Descriptor.SHA256, CurrentUnitSHA: sum(unit), CandidateUnitSHA: sum(unit), SecurityVersion: d.SecurityVersion, ConfigSHA: d.ConfigSHA, CAHash: d.CAHash, SecurityDigest: d.SecurityDigest, CatalogRevision: old.CatalogRevision, CatalogDigest: old.CatalogDigest, OldPID: state.PID, OldProcessSHA: birth, ServiceUID: d.UID, ServiceGID: d.GID, CleanupDirectory: directory, CleanupFiles: files, Phase: "discard-planned", PublicationPreparation: publication}
+	j := upgradeJournal{Format: journalFormat, InstanceID: d.InstanceID, OperationID: in.OperationID, Version: old.Version + 1, ExpectedDeploymentVersion: d.Version, TargetDeploymentVersion: next.Version, Operation: "discard-previous", CandidateOrigin: "retained-previous", CurrentSlot: d.CurrentSlot, CandidateSlot: d.PreviousSlot, CurrentSHA: current.Descriptor.SHA256, CandidateSHA: previous.Descriptor.SHA256, CurrentUnitSHA: sum(unit), CandidateUnitSHA: sum(unit), SecurityVersion: d.SecurityVersion, ConfigSHA: d.ConfigSHA, SecurityDigest: d.SecurityDigest, CatalogRevision: old.CatalogRevision, CatalogDigest: old.CatalogDigest, OldPID: state.PID, OldProcessSHA: birth, ServiceUID: d.UID, ServiceGID: d.GID, CleanupDirectory: directory, CleanupFiles: files, Phase: "discard-planned", PublicationPreparation: publication}
 	if e = h.Write(ctx, old.Version, j); e != nil {
 		return out, e
 	}

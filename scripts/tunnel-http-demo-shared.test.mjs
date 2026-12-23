@@ -43,7 +43,7 @@ test('formal shared deployment is seven services, no target PG, and exact origin
   assert(!app.volumes.some(v=>/socket|pg-|credentials|state/.test(v.target)))
   assert.equal(app.environment.ISSUES_ORIGIN,config.origins.a);assert.equal(app.environment.SSL_CERT_FILE,'/release/ca-certificates.crt')
   assert.equal(oidc.callbackURL,config.origins.a+'/_starter/oidc/callback/'+input.sites[k].siteId)
-  assert.equal(oidc.issuer,config.origins.idp+'/realms/'+base.owner.realm);assert(!oidc.caFile)
+  assert.equal(oidc.issuer,config.origins.idp+'/realms/'+base.owner.realm);assert.deepEqual(Object.keys(oidc).filter(key=>key!=='egressProxy').sort(),['allowedIPs','callbackURL','clientId','clientSecret','issuer','subjects'])
   assert.equal(oidc.egressProxy,config.oidcEgressProxy);assert.deepEqual(oidc.subjects,input.sites[k].subjects)
   assert.deepEqual(client.redirectUris,[oidc.callbackURL]);assert.equal(client.publicClient,false);assert.equal(client.directAccessGrantsEnabled,false)
   assert.equal(client.attributes['pkce.code.challenge.method'],'S256');assert.equal(client.clientId,route.oidcClientId)

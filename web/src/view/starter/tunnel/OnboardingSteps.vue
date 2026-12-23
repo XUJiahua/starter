@@ -20,7 +20,7 @@
         <p v-if="currentStatus && statusCheckedAt" class="tunnel-help">本页连接状态核对时间：<RecordTime :value="statusCheckedAt" />。这不是持续在线或历史健康保证。</p>
         <p v-else class="tunnel-help">当前连接结果尚未核对；不会把未知当成离线或沿用旧准入。</p>
         <div class="tunnel-actions"><el-button native-type="button" :disabled="busy || reading || !available" @click="unknown ? recover() : refresh()">{{ unknown ? '核对上次操作' : '核对当前连接' }}</el-button><el-button v-if="busy" native-type="button" @click="cancelOperation">取消等待并核对</el-button></div>
-        <section class="tunnel-maintenance-task" :aria-labelledby="`${id}-reconnect`"><h3 :id="`${id}-reconnect`">恢复连接与本机配置</h3><p>普通刷新、服务重启或短断线不需要轮换有效凭据。先在 Agent 主机核对服务、控制面 CA 和 WSS；重新连接后会复验已批准目标，不重放业务写入。</p><p>修改本机 ACL 或 CA 后需重启并重新验证。此页不会修改主机文件或扩大规则；改应用地址或名称请在“接入配置已保存”中选择“修改配置”。</p><div class="tunnel-actions"><el-button native-type="button" :disabled="busy || !available" @click="changeStep(1)">查看本机配置与安装步骤</el-button><el-button native-type="button" :disabled="busy || !available" @click="changeStep(3)">前往指定验证</el-button></div></section>
+        <section class="tunnel-maintenance-task" :aria-labelledby="`${id}-reconnect`"><h3 :id="`${id}-reconnect`">恢复连接与本机配置</h3><p>普通刷新、服务重启或短断线不需要轮换有效凭据。先在 Agent 主机核对服务、控制面证书和 WSS；重新连接后会复验已批准目标，不重放业务写入。</p><p>修改本机 ACL 后需重启并重新验证。此页不会修改主机文件或扩大规则；改应用地址或名称请在“接入配置已保存”中选择“修改配置”。</p><div class="tunnel-actions"><el-button native-type="button" :disabled="busy || !available" @click="changeStep(1)">查看本机配置与安装步骤</el-button><el-button native-type="button" :disabled="busy || !available" @click="changeStep(3)">前往指定验证</el-button></div></section>
         <section class="tunnel-maintenance-task" :aria-labelledby="`${id}-diagnose`"><h3 :id="`${id}-diagnose`">核对目标响应</h3><p>目标可达与业务健康不同。HTTP 401 / 503 也可能可达；本次诊断不代替健康配置、历史或目标应用自己的登录。</p><DiagnosisResult v-if="diagnosis" :key="diagnosis.requestId" :result="diagnosis" /><el-button v-if="diagnosticTarget && can('applications', 'diagnostics', diagnosticTarget)" native-type="button" :disabled="!usable || busy || reading || !!unknown" @click="diagnose">{{ verification?.failureApplicationId ? '查看失败应用诊断' : '查看分层诊断' }}</el-button><p v-else class="tunnel-help">目标诊断需要该应用的独立诊断权限；不会改查其他应用或自动加权。</p></section>
         <section class="tunnel-maintenance-task"><h3>业务健康与历史</h3><p>为当前目标明确配置 HEAD / GET 检查，查看本次结果和有限历史；配置、检查、历史与后台授权分别查权。</p><el-button native-type="button" :disabled="busy || !available" @click="showHealth">业务健康与历史</el-button></section>
         <section class="tunnel-maintenance-task tunnel-maintenance-danger" :aria-labelledby="`${id}-unapprove`"><h3 :id="`${id}-unapprove`">暂停设备的业务准入</h3><p>撤销 {{ setup.agent.title }} 的准入会中断 {{ setup.site.title }} 全部启用应用的访问与活动流，不只影响此应用。注册凭据仍保留；修正后由有权人员重新指定验证。</p><el-button v-if="can('agents', 'unapprove', setup.agent)" native-type="button" type="danger" plain :disabled="!usable || busy || reading || confirmingMaintenance || !!unknown || !currentStatus || !status.approvalVersion" @click="unapprove">撤销此设备准入</el-button><p v-else class="tunnel-help">需要设备验证权限及关联读取权限；普通读取或连接权限不能撤准入。</p></section>
@@ -47,11 +47,11 @@
             <el-button native-type="submit" :disabled="busy">下载非秘密配置</el-button>
           </fieldset>
         </form>
-        <details class="tunnel-help-disclosure"><summary>CA、私有文件与已有配置说明</summary>        <p>先准备 CA bundle、私有目录和独立 starteredge；不用在内网安装另一套 Starter、数据库或 Vue。</p>
+        <details class="tunnel-help-disclosure"><summary>私有文件与已有配置说明</summary>        <p>先准备私有目录和独立 starteredge；不用在内网安装另一套 Starter、数据库或 Vue。</p>
         <p>已有有效运行凭据可以保留；普通重启或同批二进制升级不需要重新注册。新增目标时，在本机保留其他批准规则并追加所需 ACL，不能用单目标样例覆盖现有配置。</p>
-        <p>配置样例：<code>{{ preparation.config.caFile }}</code> 为控制面 CA，运行凭据使用独立私有文件 <code>{{ preparation.config.credentialFile }}</code>。文件和凭据都应由本机操作者按交付步骤设置权限。</p>
+        <p>控制面证书由系统受信 CA 校验，无需另配 CA 文件。运行凭据使用独立私有文件 <code>{{ preparation.config.credentialFile }}</code>。文件和凭据都应由本机操作者按交付步骤设置权限。</p>
 </details>
-        <details v-if="preparation.artifact"><summary>Ubuntu 24.04 / systemd 本机安装步骤</summary><p>首次安装 version=0；已有安装先 stop，并使用 status 返回的精确版本，保留有效凭据。准备不会启动服务、签发材料或注册。未知结果先 status，不自动重放 install。安装助手最多保留两个 slot；未发布失败目录按 status 的精确 slot 引用清理，未知文件拒绝清理。</p><pre class="tunnel-command"><code>{{ installCommands }}</code></pre><el-button native-type="button" @click="copyText(installCommands, '安装命令')">复制安装命令</el-button><p>请只在自己有权操作的 Agent 主机执行；不要跳过 CA、校验值或本机 ACL 确认。</p></details>
+        <details v-if="preparation.artifact"><summary>Ubuntu 24.04 / systemd 本机安装步骤</summary><p>首次安装 version=0；已有安装先 stop，并使用 status 返回的精确版本，保留有效凭据。准备不会启动服务、签发材料或注册。未知结果先 status，不自动重放 install。安装助手最多保留两个 slot；未发布失败目录按 status 的精确 slot 引用清理，未知文件拒绝清理。</p><pre class="tunnel-command"><code>{{ installCommands }}</code></pre><el-button native-type="button" @click="copyText(installCommands, '安装命令')">复制安装命令</el-button><p>请只在自己有权操作的 Agent 主机执行；不要跳过校验值或本机 ACL 确认。</p></details>
       </template>
       <div v-if="can('agents', 'credential', setup.agent)" class="tunnel-checkbox"><input :id="`${id}-prepared`" v-model="localPrepared" name="localPrepared" type="checkbox" :disabled="!usable || busy || reading || !!unknown" /><label :for="`${id}-prepared`">我已核对本人或有权同事完成本机下载校验、CA、ACL 与运行准备</label></div>
       <p v-if="can('agents', 'credential', setup.agent)">准备可由有下载权限的同事完成；此确认不会授予下载权限或自动确认准备，也不会自动签发材料。</p>
@@ -229,7 +229,7 @@ function downloadConfig() {
   if (!usable.value || busy.value || reading.value || !preparation.value || !localACL.value) return
   const config = { ...preparation.value.config, rules: [{ ...preparation.value.config.rules[0], cidr: cidr.value.trim() }] }
   saveBlob(new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' }), `starteredge-config-${props.setup.agent.id}.json`)
-  baseline = cidr.value; emit('dirty', healthDirty.value); message.value = '已请求下载非秘密样例。DNS、CIDR 和 CA 必须在 Agent 主机确认；不会自动修改本机规则。'
+  baseline = cidr.value; emit('dirty', healthDirty.value); message.value = '已请求下载非秘密样例。DNS 和 CIDR 必须在 Agent 主机确认；不会自动修改本机规则。'
 }
 async function checkRegistration() { if (can('agents', 'credential', props.setup.agent)) await action(signal => registrationStatus(tenant.value, props.setup.agent.id, signal), result => { registration.value = result.data }) }
 async function issueMaterial(event) {
@@ -287,8 +287,8 @@ const installCommands = computed(() => {
 sha256sum ./starteredge
 # 预期：${sha}
 chmod 0755 ./starteredge
-# 先核对配置全部 ACL；/absolute/control-ca.pem 替换为本机受信 CA bundle
-sudo ./starteredge service-install -instance ${agent} -version 0 -config "$(pwd)/starteredge-config-${agent}.json" -ca-file /absolute/control-ca.pem -binary-sha256 ${sha} -approve-local-acl
+# 先核对配置全部 ACL
+sudo ./starteredge service-install -instance ${agent} -version 0 -config "$(pwd)/starteredge-config-${agent}.json" -binary-sha256 ${sha} -approve-local-acl
 sudo ./starteredge service-status -instance ${agent}`
 })
 const registerCommands = computed(() => {

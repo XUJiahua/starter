@@ -82,13 +82,16 @@ test('real YAML graph and exact gate inventory agree; original acceptance comman
  for(const command of ['scripts/verify-default-experience.py','scripts/verify-delivery.py','scripts/verify-fresh-application.py','scripts/verify-fresh-runtime.py','scripts/verify-fresh-browser-retention.py','bash scripts/verify.sh','--suite module-quality','--suite module:stocktasks','STARTER_E2E_SUITE=oidc'])assert.ok(wf.includes(command),command)
  assert.equal((wf.match(/python3 scripts\/verify-fresh-application.py/g)||[]).length,1)
  const needsOf=id=>jobs.split(`  ${id}:\n`)[1].split(/^  [\w-]+:/m)[0].match(/needs: ([^\n]+)/)[1]
- for(const id of ['preview-manager','strict-tls','delivery','module-quality'])assert.equal(needsOf(id),'[changes, release]')
+ for(const id of ['preview-manager','delivery','module-quality'])assert.equal(needsOf(id),'[changes, release]')
  for(const id of ['fresh-runtime','fresh-verify','fresh-postgres','fresh-dependencies','fresh-oidc','fresh-retention'])assert.equal(needsOf(id),'[changes, fresh-prepare]')
  for(const id of ['release','default-shape','fresh-prepare'])assert.equal(needsOf(id),'changes')
  assert.match(jobs.split('  fresh-prepare:\n')[1].split(/^  [\w-]+:/m)[0],/fetch-depth: 0/,'transport requires complete ancestry')
  for(const id of ['fresh-runtime','fresh-verify','fresh-oidc'])assert.match(jobs.split(`  ${id}:\n`)[1].split(/^  [\w-]+:/m)[0],/name: Independently require complete declared suite receipts\n        run: node scripts\/ci-suite-evidence.mjs/,'receipt guard must be a separate step outside stage stdin')
  const frozen=JSON.parse(readFileSync('plans/010-BASELINE.json','utf8'))
- for(const id of frozen.jobs.filter(id=>id!=='starter-gate'))assert.ok(inventory.full.includes(id),'original job retained: '+id)
+ // The frozen baseline predates retiring the self-managed TLS job (Starter no longer manages CA/certificate files).
+ const retired=new Set(['strict-tls'])
+ for(const id of frozen.jobs.filter(id=>id!=='starter-gate'&&!retired.has(id)))assert.ok(inventory.full.includes(id),'original job retained: '+id)
+ for(const id of retired)assert.ok(!inventory.full.includes(id)&&!names.includes(id),'retired job removed: '+id)
  // Pin the entire trigger block: Draft opened already runs CI; Ready at the same SHA must not rerun it.
  assert.equal(wf.match(/^on:\n([\s\S]*?)(?=^\S)/m)[1].trimEnd(),[
   '  pull_request:',
@@ -127,7 +130,7 @@ test('full verification guard and parallel shape jobs preserve current 008 accep
 test('CI image preparation is explicit and limited to suites that require cached runtime images',()=>{
  const wf=readFileSync('.github/workflows/ci.yaml','utf8'),jobs=wf.split('\njobs:\n')[1]
  const chunk=id=>jobs.split(`  ${id}:\n`)[1].split(/^  [\w-]+:/m)[0]
- const selections={tunnel:'tunnel','tunnel-oidc':'tunnel-oidc',keycloak:'oidc','strict-tls':'oidc-embedded','module-quality':'module-quality','default-shape':'module:qualitytasks,module:inventory,module:fieldmatrix','fresh-oidc':'oidc'}
+ const selections={tunnel:'tunnel','tunnel-oidc':'tunnel-oidc',keycloak:'oidc','module-quality':'module-quality','default-shape':'module:qualitytasks,module:inventory,module:fieldmatrix','fresh-oidc':'oidc'}
  for(const [job,suites] of Object.entries(selections))assert.ok(chunk(job).includes('image-suites: '+suites),'explicit image preparation for '+job)
  const action=readFileSync('.github/actions/preview-setup/action.yml','utf8')
  assert.match(action,/STARTER_PREVIEW_IMAGE_SUITES: \$\{\{ inputs.image-suites \}\}/)

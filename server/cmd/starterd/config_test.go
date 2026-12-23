@@ -58,8 +58,14 @@ func TestProductionConfigFailsClosed(t *testing.T) {
 	if e := read(nil); e != nil {
 		t.Fatal(e)
 	}
+	// Starter does not manage database certificates; the deployment chooses sslmode.
+	for _, mode := range []string{"disable", "require"} {
+		if e := read(map[string]string{"STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=" + mode}); e != nil {
+			t.Fatalf("rejected sslmode=%s: %v", mode, e)
+		}
+	}
 	for _, override := range []map[string]string{
-		{"STARTER_PUBLIC_URL": "http://starter.example"}, {"STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=require"}, {"STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=verify-full&host=127.0.0.1"}, {"STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=verify-full&sslmode=disable"}, {"STARTER_OBSERVE_TOKEN": "short"}, {"STARTER_AUTH_MODE": "unsupported"}, {"STARTER_ALLOW_LOCAL_PASSWORD_LOGIN": "no"}, {"STARTER_LOOPBACK_TEST": "1"}, {"STARTER_TRUSTED_PROXIES": "*"}, {"STARTER_PUBLIC_URL": "https://user:secret@starter.example"}, {"STARTER_PUBLIC_URL": "https://starter.example/"},
+		{"STARTER_PUBLIC_URL": "http://starter.example"}, {"STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=require&sslrootcert=/tmp/root.crt"}, {"STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=require&sslcert=/tmp/client.crt"}, {"STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=verify-full&host=127.0.0.1"}, {"STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=verify-full&sslmode=disable"}, {"STARTER_OBSERVE_TOKEN": "short"}, {"STARTER_AUTH_MODE": "unsupported"}, {"STARTER_ALLOW_LOCAL_PASSWORD_LOGIN": "no"}, {"STARTER_LOOPBACK_TEST": "1"}, {"STARTER_TRUSTED_PROXIES": "*"}, {"STARTER_PUBLIC_URL": "https://user:secret@starter.example"}, {"STARTER_PUBLIC_URL": "https://starter.example/"},
 	} {
 		if e := read(override); e == nil {
 			t.Fatalf("accepted unsafe configuration: %v", override)

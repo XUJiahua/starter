@@ -330,17 +330,17 @@ func TestUpgradeUnitKeepsCurrentSecurityWhenOnlyBinaryChanges(t *testing.T) {
 	}
 }
 
-func TestUpgradeLegacyCleanupActualRemainingFiveFileProofs(t *testing.T) {
-	for cut := 0; cut <= 5; cut++ {
+func TestUpgradeLegacyCleanupActualRemainingFourFileProofs(t *testing.T) {
+	for cut := 0; cut <= 4; cut++ {
 		t.Run(string(rune('0'+cut)), func(t *testing.T) {
-			root, d, proofs := ownedUpgradeFiles(t, []string{"starteredge", "edge.json", "control-ca.pem", "service.json", "preparation.json"})
+			root, d, proofs := ownedUpgradeFiles(t, []string{"starteredge", "edge.json", "service.json", "preparation.json"})
 			for i := 0; i < cut; i++ {
 				if err := root.Remove(proofs[i].Name); err != nil {
 					t.Fatal(err)
 				}
 			}
 			remaining, err := remainingUpgradeFiles(root, d, proofs)
-			if err != nil || len(remaining) != 5-cut {
+			if err != nil || len(remaining) != 4-cut {
 				t.Fatal("legacy partial required damaged readRecord", err)
 			}
 			if err = removeRemainingUpgradeFiles(root, d, proofs); err != nil {
@@ -540,7 +540,7 @@ func TestUpgradeJournalStoppedAbortActualPersistenceAndPreviousPreservation(t *t
 				}
 			}
 			read, found, err = h.Read()
-			if err != nil || !found || read.Phase != "cancelled" || read.CurrentSlot != j.CurrentSlot || read.ExpectedDeploymentVersion != j.ExpectedDeploymentVersion || read.ConfigSHA != j.ConfigSHA || read.CAHash != j.CAHash || read.SecurityDigest != j.SecurityDigest {
+			if err != nil || !found || read.Phase != "cancelled" || read.CurrentSlot != j.CurrentSlot || read.ExpectedDeploymentVersion != j.ExpectedDeploymentVersion || read.ConfigSHA != j.ConfigSHA || read.SecurityDigest != j.SecurityDigest {
 				t.Fatal("cancelled readback changed A or security", err)
 			}
 		})

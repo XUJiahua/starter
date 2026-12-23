@@ -21,7 +21,6 @@ func serviceCommand(args []string, output io.Writer) error {
 	instance := fs.String("instance", "", "canonical agent ID")
 	version := fs.Int64("version", 0, "exact current local installation version; zero only for a new unit")
 	config := fs.String("config", "", "nonsecret prepared configuration")
-	ca := fs.String("ca-file", "", "explicit trusted control CA bundle")
 	sha := fs.String("binary-sha256", "", "approved release executable SHA256")
 	discard := fs.Bool("approve-discard-previous", false, "explicit exact unused previous slot retirement")
 	approve := fs.Bool("approve-local-acl", false, "explicit local operator approval of configuration/ACL")
@@ -45,7 +44,7 @@ func serviceCommand(args []string, output io.Writer) error {
 			allowed = f.Name == "instance" || f.Name == "slot"
 		}
 		if mode == "service-install" {
-			allowed = allowed || f.Name == "config" || f.Name == "ca-file" || f.Name == "binary-sha256" || f.Name == "approve-local-acl"
+			allowed = allowed || f.Name == "config" || f.Name == "binary-sha256" || f.Name == "approve-local-acl"
 		}
 		if mode == "service-register" {
 			allowed = allowed || f.Name == "enrollment-file"
@@ -82,7 +81,7 @@ func serviceCommand(args []string, output io.Writer) error {
 		verb := map[string]string{"service-stage-resume": "stage-resume", "service-discard-previous": "discard-previous", "service-adopt-layout": "adopt", "service-stage": "stage", "service-switch": "switch", "service-rollback": "rollback", "service-cancel-stage": "cancel-stage", "service-upgrade-recover": "recover", "service-upgrade-status": "status"}[mode]
 		result, err = edgeservice.Upgrade(ctx, verb, edgeservice.UpgradeInput{InstanceID: *instance, OperationID: *operation, ExpectedVersion: *version, JournalVersion: *journalVersion, BundleDirectory: *bundle, BuildID: *build, BinarySHA256: *sha, CatalogRevision: *catalogRevision, CatalogDigest: *catalogDigest, ApproveLocalACL: *approve, SlotID: *slot, ApproveDiscardPrevious: *discard})
 	case "service-install":
-		result, err = edgeservice.Install(ctx, edgeservice.InstallInput{InstanceID: *instance, ConfigFile: *config, CAFile: *ca, BinarySHA256: *sha, ExpectedVersion: *version, ApproveLocalACL: *approve})
+		result, err = edgeservice.Install(ctx, edgeservice.InstallInput{InstanceID: *instance, ConfigFile: *config, BinarySHA256: *sha, ExpectedVersion: *version, ApproveLocalACL: *approve})
 	case "service-status":
 		result, err = edgeservice.Inspect(ctx, *instance)
 	case "service-register":
