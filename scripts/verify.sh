@@ -1,6 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Optional --part core|e2e|generated runs one independent slice so CI can run the
+# slices in parallel. No argument runs every stage in order (local acceptance).
+verify_part=all
+if [[ $# -gt 0 ]]; then
+  [[ $# -eq 2 && $1 == --part && $2 =~ ^(core|e2e|generated)$ ]] || { echo 'usage: verify.sh [--part core|e2e|generated]' >&2; exit 2; }
+  verify_part=$2
+fi
+stage_part() {
+  case $1 in
+    environment|frontend-install) echo shared ;;
+    browser-check|build|tunnel-components|e2e-dev-suites) echo e2e ;;
+    generated) echo generated ;;
+    *) echo core ;;
+  esac
+}
 setup_script="$PWD/scripts/preview-setup.mjs"
 # Absence of a disposable PG DSN is not PostgreSQL acceptance evidence.
 if [[ -z "${STARTER_TEST_POSTGRES_DSN:-}" ]]; then
@@ -19,6 +34,10 @@ stage_end() {
 }
 trap 'stage_end "$?"' EXIT
 stage() {
+  local part
+  part=$(stage_part "$1")
+  if [[ $verify_part != all && $part != shared && $part != "$verify_part" ]]; then return 0; fi
+  if [[ $verify_part == generated && $1 == frontend-install ]]; then return 0; fi
   active_stage=$1 active_category=$2 stage_started=$EPOCHREALTIME
   shift 2
   printf '{"format":"starter-stage/v1","event":"start","stage":"%s","category":"%s","startedAtEpoch":%s}\n' "$active_stage" "$active_category" "$stage_started" >&2
