@@ -46,7 +46,6 @@ type upgradeJournal struct {
 	SecurityVersion           int64                          `json:"securityVersion"`
 	ConfigSHA                 string                         `json:"configSHA256"`
 	LegacyConfigSHA           string                         `json:"legacyConfigSHA256"`
-	CAHash                    string                         `json:"caSHA256"`
 	SecurityDigest            string                         `json:"securityDigest"`
 	CatalogRevision           int64                          `json:"catalogRevision"`
 	CatalogDigest             string                         `json:"catalogDigest"`
@@ -66,7 +65,7 @@ func (j upgradeJournal) valid() bool {
 	if j.Format != journalFormat || !agentmeta.CanonicalUUID(j.InstanceID) || !agentmeta.CanonicalUUID(j.OperationID) || !agentmeta.CanonicalUUID(j.CurrentSlot) || !agentmeta.CanonicalUUID(j.CandidateSlot) || j.CurrentSlot == j.CandidateSlot || j.Version < 1 || j.ExpectedDeploymentVersion < 1 || j.ExpectedDeploymentVersion == math.MaxInt64 || j.TargetDeploymentVersion != j.ExpectedDeploymentVersion+1 || j.SecurityVersion < 1 || j.CatalogRevision < 0 || j.OldPID < 0 || int64(j.OldPID) > math.MaxInt32 || j.ServiceUID == 0 || j.ServiceGID == 0 {
 		return false
 	}
-	for _, hash := range []string{j.CurrentSHA, j.CandidateSHA, j.CurrentUnitSHA, j.CandidateUnitSHA, j.ConfigSHA, j.CAHash, j.SecurityDigest} {
+	for _, hash := range []string{j.CurrentSHA, j.CandidateSHA, j.CurrentUnitSHA, j.CandidateUnitSHA, j.ConfigSHA, j.SecurityDigest} {
 		if !agentmeta.Digest(hash, 32) {
 			return false
 		}
@@ -186,7 +185,7 @@ func (j upgradeJournal) validCleanup() bool {
 	}
 	names := []string{"starteredge", "slot.json", "preparation.json"}
 	if j.Operation == "adopt" {
-		names = []string{"starteredge", "edge.json", "control-ca.pem", "service.json", "preparation.json"}
+		names = []string{"starteredge", "edge.json", "service.json", "preparation.json"}
 	}
 	if len(j.CleanupFiles) != len(names) {
 		return false
@@ -209,12 +208,6 @@ func (j upgradeJournal) validCleanup() bool {
 			if p.SHA256 != j.LegacyConfigSHA {
 				return false
 			}
-		case "control-ca.pem":
-			mode = 0640
-			gid = j.ServiceGID
-			if p.SHA256 != j.CAHash {
-				return false
-			}
 		}
 		if p.Mode != mode || p.GID != gid {
 			return false
@@ -234,8 +227,6 @@ func proofLimit(name string) int64 {
 		return 16 << 20
 	case "edge.json":
 		return 32768
-	case "control-ca.pem":
-		return 1 << 20
 	case "slot.json", "service.json":
 		return 8192
 	case "preparation.json":
@@ -309,7 +300,7 @@ func journalSuccessor(old, next upgradeJournal, expected int64) error {
 		if (next.Operation == "discard-previous" || next.Operation == "rollback") && (previous == "" || next.CandidateSlot != previous || next.CandidateSHA != previousSHA) {
 			return ErrService
 		}
-		if next.SecurityVersion == old.SecurityVersion && (next.ConfigSHA != old.ConfigSHA || next.CAHash != old.CAHash || next.SecurityDigest != old.SecurityDigest) {
+		if next.SecurityVersion == old.SecurityVersion && (next.ConfigSHA != old.ConfigSHA || next.SecurityDigest != old.SecurityDigest) {
 			return ErrService
 		}
 		if next.CatalogRevision == old.CatalogRevision && next.CatalogDigest != old.CatalogDigest {
@@ -367,7 +358,7 @@ func journalSuccessor(old, next upgradeJournal, expected int64) error {
 type upgradeObservation struct {
 	InstanceID                                                     string
 	SecurityVersion                                                int64
-	ConfigSHA, CAHash, SecurityDigest                              string
+	ConfigSHA, SecurityDigest                                      string
 	LegacyConfigSHA                                                string
 	UnitSHA                                                        string
 	RecordVersion                                                  int64
@@ -423,7 +414,7 @@ func decideUpgrade(j upgradeJournal, o upgradeObservation) upgradeDecision {
 			legacyMatch = false
 		}
 	}
-	if o.SecurityVersion != j.SecurityVersion || !configMatch || !legacyMatch || o.CAHash != j.CAHash || o.SecurityDigest != j.SecurityDigest {
+	if o.SecurityVersion != j.SecurityVersion || !configMatch || !legacyMatch || o.SecurityDigest != j.SecurityDigest {
 		return blocked("upgrade_security_changed")
 	}
 	if o.ProcessState == "unknown" || o.PID < 0 || int64(o.PID) > math.MaxInt32 {

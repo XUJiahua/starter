@@ -29,12 +29,6 @@ async function main(){
  if(process.env.STARTER_E2E_KEYCLOAK_ISSUER)fail('external issuer hint refused; common runner creates its own owned realm/client')
  if(values.case&&(selected.length!==1||values.target))fail('explicit case requires one suite and a new source/artifact test run')
  if([values.source,values.artifact,values.target].filter(Boolean).length!==1)fail('exactly one source/artifact/target required')
- if(selected.includes('oidc-embedded')){
-  if(selected.length!==1||!values.artifact||values.target||values.source)fail('oidc-embedded requires one explicit shared artifact target')
-  await timed('e2e-preflight','preparation',()=>setup({suite:values.suite,signal:cancellation}))
-  const args=[resolve('scripts/verify-preview-tls.mjs'),'--artifact',resolve(values.artifact),...(values.case?['--case',values.case]:[])]
-  try{process.stdout.write(await run(process.execPath,args))}catch(e){if(e.stdout?.length)process.stdout.write(e.stdout);process.exitCode=e.exitCode||1}return
- }
  let artifact=values.artifact?await loadArtifact(values.artifact):null
  const sourceCommit=values.source||artifact?.source.commit
  const definitions={...suites}

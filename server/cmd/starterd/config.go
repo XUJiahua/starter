@@ -93,10 +93,11 @@ func readConfig(env func(string) string) (runtimeConfig, error) {
 			if !loopback(host) || !loopback(public.Hostname()) || !loopback(db.Hostname()) || public.Scheme != "http" || q.Get("sslmode") != "disable" {
 				return r, fmt.Errorf("loopback test requires loopback listen/public/database, HTTP and sslmode=disable")
 			}
-		} else if public.Scheme != "https" || (!socket && q.Get("sslmode") != "verify-full") {
-			return r, fmt.Errorf("production requires HTTPS public origin and verified TCP TLS or the fixed local Unix socket")
+		} else if public.Scheme != "https" {
+			return r, fmt.Errorf("production requires HTTPS public origin")
 		}
-		// libpq overrides may redirect the actual connection outside validated hosts or disable TLS.
+		// libpq overrides may redirect the actual connection outside validated hosts.
+		// Certificate files are not managed by Starter; sslmode is left to the deployment.
 		for k := range q {
 			if socket {
 				switch k {
@@ -107,7 +108,7 @@ func readConfig(env func(string) string) (runtimeConfig, error) {
 				}
 			}
 			switch k {
-			case "sslmode", "sslrootcert", "sslcert", "sslkey", "connect_timeout", "application_name":
+			case "sslmode", "connect_timeout", "application_name":
 			default:
 				return r, fmt.Errorf("unapproved database URL option")
 			}

@@ -2,9 +2,7 @@ package edge
 
 import (
 	"context"
-	"crypto/x509"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"io"
 	"net"
@@ -23,7 +21,7 @@ import (
 )
 
 func TestParseConfigExplicitTunnelProxy(t *testing.T) {
-	base := map[string]any{"controlURL": "https://control.example", "caFile": "/release/roots.crt", "credentialFile": "/private/credential.json", "rules": []Rule{{CIDR: "10.0.0.0/8", Host: "app.internal", Ports: []int{8080}}}}
+	base := map[string]any{"controlURL": "https://control.example", "credentialFile": "/private/credential.json", "rules": []Rule{{CIDR: "10.0.0.0/8", Host: "app.internal", Ports: []int{8080}}}}
 	for _, value := range []string{"http://127.0.0.1:7890", "http://192.168.1.18:7890"} {
 		base["tunnelProxy"] = value
 		raw, _ := json.Marshal(base)
@@ -99,11 +97,8 @@ func TestTunnelProxyActualRuntimeTLSHelloAckAndBearer(t *testing.T) {
 	}))
 	defer proxy.Close()
 	dir := t.TempDir()
-	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: target.Certificate().Raw})
-	cfg := Config{ControlURL: "https://" + expectedHost, CAFile: filepath.Join(dir, "ca.pem"), CredentialFile: filepath.Join(dir, "credential.json"), Rules: []Rule{{CIDR: "10.0.0.0/8", Host: "app.internal", Ports: []int{8080}}}, TunnelProxy: proxy.URL}
-	if err := os.WriteFile(cfg.CAFile, ca, 0600); err != nil {
-		t.Fatal(err)
-	}
+	trustCertificates(t, target.Certificate())
+	cfg := Config{ControlURL: "https://" + expectedHost, CredentialFile: filepath.Join(dir, "credential.json"), Rules: []Rule{{CIDR: "10.0.0.0/8", Host: "app.internal", Ports: []int{8080}}}, TunnelProxy: proxy.URL}
 	raw, _ := json.Marshal(Credential{AgentID: "11111111-1111-4111-8111-111111111111", Generation: 2, Secret: strings.Repeat("s", 43)})
 	if err := os.WriteFile(cfg.CredentialFile, raw, 0600); err != nil {
 		t.Fatal(err)
@@ -122,7 +117,8 @@ func TestTunnelProxyActualRuntimeTLSHelloAckAndBearer(t *testing.T) {
 		t.Fatal("control TLS/Host/SNI/bearer or CONNECT isolation changed")
 	}
 	// The same proxy cannot substitute an untrusted target certificate.
-	d, err := tunnelDialer(cfg, x509.NewCertPool())
+	trustCertificates(t)
+	d, err := tunnelDialer(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +132,7 @@ func TestTunnelProxyActualRuntimeTLSHelloAckAndBearer(t *testing.T) {
 }
 
 func TestTunnelProxyDeadlineRejectAndDefaultEnvironmentIsolation(t *testing.T) {
-	d, err := tunnelDialer(Config{}, nil)
+	d, err := tunnelDialer(Config{})
 	if err != nil || d.Proxy != nil || d.HandshakeTimeout != 5*time.Second {
 		t.Fatal("default route or handshake budget changed")
 	}
@@ -150,7 +146,7 @@ func TestTunnelProxyDeadlineRejectAndDefaultEnvironmentIsolation(t *testing.T) {
 				<-r.Context().Done()
 			}))
 			defer proxy.Close()
-			d, err := tunnelDialer(Config{TunnelProxy: proxy.URL}, nil)
+			d, err := tunnelDialer(Config{TunnelProxy: proxy.URL})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -164,27 +160,24 @@ func TestTunnelProxyDeadlineRejectAndDefaultEnvironmentIsolation(t *testing.T) {
 	}
 }
 
-func TestTunnelProxyBindsDigestAndPreservesLegacyDefault(t *testing.T) {
-	server := httptest.NewTLSServer(http.NotFoundHandler())
-	defer server.Close()
-	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
-	cfg := Config{ControlURL: "https://control.example", CAFile: "/public-roots.pem", CredentialFile: "/private/credential.json", Rules: []Rule{{CIDR: "10.0.0.0/8", Host: "app.internal", Ports: []int{8080}}}}
-	legacy, _ := json.Marshal(struct {
-		ControlURL, CAHash string
-		Rules              []string
-	}{cfg.ControlURL, digestBytes(ca), []string{`{"CIDR":"10.0.0.0/8","Host":"app.internal","Ports":[8080]}`}})
-	before, err := SecurityDigest(cfg, ca)
-	if err != nil || before != digestBytes(append([]byte("starter-edge-config/1\x00"), legacy...)) {
-		t.Fatal("default digest changed from the legacy contract")
+func TestTunnelProxyBindsDigest(t *testing.T) {
+	cfg := Config{ControlURL: "https://control.example", CredentialFile: "/private/credential.json", Rules: []Rule{{CIDR: "10.0.0.0/8", Host: "app.internal", Ports: []int{8080}}}}
+	expected, _ := json.Marshal(struct {
+		ControlURL string
+		Rules      []string
+	}{cfg.ControlURL, []string{`{"CIDR":"10.0.0.0/8","Host":"app.internal","Ports":[8080]}`}})
+	before, err := SecurityDigest(cfg)
+	if err != nil || before != digestBytes(append([]byte("starter-edge-config/2\x00"), expected...)) {
+		t.Fatal("default digest changed from the documented contract")
 	}
 	cfg.TunnelProxy = "http://127.0.0.1:7890"
-	after, err := SecurityDigest(cfg, ca)
+	after, err := SecurityDigest(cfg)
 	if err != nil || after == before {
 		t.Fatal("proxy route not bound into effective safety digest")
 	}
 	u, _ := url.Parse(cfg.ControlURL)
 	_, policy, _ := cfg.validate()
-	if after != configurationDigest(u, policy, ca, cfg.TunnelProxy) {
+	if after != configurationDigest(u, policy, cfg.TunnelProxy) {
 		t.Fatal("relocation and runtime digest disagree")
 	}
 }

@@ -126,7 +126,7 @@ async function rotate(row, event) {
   if (!available.value || !snapshotReady.value || loading.value || busy.value || !can('agents', 'credential', row)) return
   const invoker = event.currentTarget, stamp = session.capture()
   try {
-    await confirmAction('初次接入请先在应用向导完成下载校验、CA、本机 ACL 和服务准备。普通重启或二进制升级可保留有效凭据，不需轮换。生成新材料会撤销旧凭据并断开连接；响应丢失时先核对状态，原材料无法取回。', '注册 / 轮换设备', { type: 'warning' })
+    await confirmAction('初次接入请先在应用向导完成下载校验、本机 ACL 和服务准备。普通重启或二进制升级可保留有效凭据，不需轮换。生成新材料会撤销旧凭据并断开连接；响应丢失时先核对状态，原材料无法取回。', '注册 / 轮换设备', { type: 'warning' })
     let material
     const saved = await operation(() => rotateAgent(tenant.value, row), async (response) => { material = response.data; await load() })
     // Native dialog focus restoration needs its invoker enabled before showModal.

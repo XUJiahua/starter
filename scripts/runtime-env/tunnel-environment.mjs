@@ -43,7 +43,9 @@ const common=key=>['--user',fixtureContainerUser(key,owner),'--cap-drop=ALL','--
 const noAnonymousPGVolume=['--tmpfs',`/var/lib/postgresql/data:rw,size=1m,uid=${owner.uid},gid=${owner.gid},mode=0700`]
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function portFree(port){await new Promise((yes,no)=>{const server=createServer();server.once('error',()=>no(new Error('tunnel publication port occupied; never reuse listener')));server.listen(port,'127.0.0.1',()=>server.close(yes))})}
-function dsn(user,password,host){const u=new URL('postgres://'+host+'/business');u.username=user;u.password=password;u.searchParams.set('sslmode','verify-full');u.searchParams.set('sslrootcert','/fixture/tls/ca.crt');return u.href}
+function dsn(user,password,host){const u=new URL('postgres://'+host+'/business');u.username=user;u.password=password;u.searchParams.set('sslmode','verify-full');return u.href}
+// Starter accepts no certificate-file DSN options: libpq/pgx clients trust the task PostgreSQL CA through PGSSLROOTCERT.
+const pgTrust={PGSSLROOTCERT:'/fixture/tls/ca.crt'}
 async function readiness(resources,ref,check,attempts=120){
  for(let i=0;i<attempts;i++){const c=await resources.inspectContainer(ref);if(!c.State.Running)fail('owned tunnel component exited: '+ref.key);try{if(await check())return}catch{};await wait(500)}
  fail('owned tunnel component readiness timeout: '+ref.key)
@@ -132,7 +134,7 @@ export async function startTunnel(manager,d,request){
   databaseInputs[key]={passwords,ownerDSN,appDSN}
   materials.secret('pg-password:'+key,'pg-'+key,passwords.operator);materials.secret('db-owner:'+key,'operator',ownerDSN);materials.secret('db-app:'+key,'starter-'+key,appDSN)
   materials.secret('db-owner-password:'+key,'operator',passwords.owner);materials.secret('db-app-password:'+key,'starter-'+key,passwords.app)
-  postgresEnvironments[key]={values:{POSTGRES_USER:'operator',POSTGRES_PASSWORD:passwords.operator,PGDATA:'/var/lib/postgresql/data',POSTGRES_INITDB_ARGS:'--auth-host=scram-sha-256'},ids:{POSTGRES_PASSWORD:'pg-password:'+key}}
+  postgresEnvironments[key]={values:{POSTGRES_USER:'operator',POSTGRES_PASSWORD:passwords.operator,PGDATA:'/var/lib/postgresql/data',POSTGRES_INITDB_ARGS:'--auth-host=scram-sha-256',...pgTrust},ids:{POSTGRES_PASSWORD:'pg-password:'+key}}
  }
  const cdp=d.slot+200
  await materials.config('browser','cdp.json','config:browser-cdp',{mode:'cdp',listen:'0.0.0.0:9223',hosts:['127.0.0.1:'+cdp]})
@@ -143,7 +145,7 @@ export async function startTunnel(manager,d,request){
  for(const key of ['control','a','b']){
   const network=networks[key==='control'?'control':'edge-'+key],{passwords,ownerDSN,appDSN}=databaseInputs[key]
   const dataDirectory=join(d.root,'private/tunnel-data','pg-'+key)
-  const ref=await resources.container('pg-'+key,{image:images.postgres.reference,network,offset:4,aliases:['pg-'+key],environmentResources:{POSTGRES_PASSWORD:'pg-password:'+key},environment:{POSTGRES_USER:'operator',POSTGRES_PASSWORD:passwords.operator,PGDATA:'/var/lib/postgresql/data',POSTGRES_INITDB_ARGS:'--auth-host=scram-sha-256'},args:[...common('pg-'+key),'--memory=256m'],command:['postgres','-c','ssl=on','-c','ssl_cert_file=/fixture/tls/server.crt','-c','ssl_key_file=/fixture/tls/server.key','-c','listen_addresses=0.0.0.0','-c','shared_buffers=16MB','-c','max_wal_size=128MB','-c','min_wal_size=32MB','-c','checkpoint_timeout=30s']})
+  const ref=await resources.container('pg-'+key,{image:images.postgres.reference,network,offset:4,aliases:['pg-'+key],environmentResources:{POSTGRES_PASSWORD:'pg-password:'+key},environment:{POSTGRES_USER:'operator',POSTGRES_PASSWORD:passwords.operator,PGDATA:'/var/lib/postgresql/data',POSTGRES_INITDB_ARGS:'--auth-host=scram-sha-256',...pgTrust},args:[...common('pg-'+key),'--memory=256m'],command:['postgres','-c','ssl=on','-c','ssl_cert_file=/fixture/tls/server.crt','-c','ssl_key_file=/fixture/tls/server.key','-c','listen_addresses=0.0.0.0','-c','shared_buffers=16MB','-c','max_wal_size=128MB','-c','min_wal_size=32MB','-c','checkpoint_timeout=30s']})
   await readiness(resources,ref,async()=>{await resources.exec(ref,['pg_isready','-h','127.0.0.1','-U','operator','-d','postgres']);return true})
   const sql=(input)=>resources.exec(ref,['psql','-X','-U','operator','-d','postgres','-At','-v','ON_ERROR_STOP=1'],{input})
   await sql(`CREATE ROLE owner LOGIN PASSWORD '${passwords.owner}';\nCREATE ROLE app LOGIN PASSWORD '${passwords.app}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;\nCREATE DATABASE business OWNER owner;\n`)
@@ -258,12 +260,12 @@ exec setpriv --reuid=${owner.uid} --regid=${owner.gid} --clear-groups --bounding
  }
  d.tunnel.phase='production-processes';await manager.save(d)
  for(const key of ['control','a','b']){
-  const network=networks[key==='control'?'control':'edge-'+key],env={STARTER_LISTEN:resources.ip(network,3)+':8080',STARTER_PUBLIC_URL:origins[key],STARTER_DATABASE_DSN:config.databases[key].appDSN,STARTER_OBSERVE_TOKEN:random(),STARTER_AUTH_MODE:oidc?'mixed':'local',...(oidc?{STARTER_OIDC_CONFIG:'/fixture/oidc.json',STARTER_PROVIDER_SECRET_KEY:randomBytes(32).toString('base64'),STARTER_SESSION_KEY:randomBytes(32).toString('base64'),SSL_CERT_FILE:'/fixture/idp-ca.crt'}:{}),STARTER_PREVIEW_INSTANCE:d.instanceId}
+  const network=networks[key==='control'?'control':'edge-'+key],env={STARTER_LISTEN:resources.ip(network,3)+':8080',STARTER_PUBLIC_URL:origins[key],STARTER_DATABASE_DSN:config.databases[key].appDSN,STARTER_OBSERVE_TOKEN:random(),STARTER_AUTH_MODE:oidc?'mixed':'local',...(oidc?{STARTER_OIDC_CONFIG:'/fixture/oidc.json',STARTER_PROVIDER_SECRET_KEY:randomBytes(32).toString('base64'),STARTER_SESSION_KEY:randomBytes(32).toString('base64')}:{}),STARTER_PREVIEW_INSTANCE:d.instanceId,...pgTrust,...(key==='control'?{SSL_CERT_FILE:'/fixture/trust.crt'}:oidc?{SSL_CERT_FILE:'/fixture/idp-ca.crt'}:{})}
   const policy=oidc?{allowedHttpsPorts:[8443],allowedPrivateTargets:[{host:idpHost,port:8443,cidrs:[networks.public.subnet,...(key==='control'?[]:[networks['egress-'+key].subnet])]}]}:null
   if(oidc)await materials.config('starter-'+key,'oidc.json','config:oidc-'+key,{'provider-secret-key-env':'STARTER_PROVIDER_SECRET_KEY','session-key-env':'STARTER_SESSION_KEY',ssrf:policy})
   if(key==='control'){
    Object.assign(env,{STARTER_TUNNEL_CONFIG:'/fixture/tunnel.json'})
-   await materials.config('starter-control','tunnel.json','config:control',{enabled:true,consoleURL:origins.control,...(profile.shared?{sharedEntryDigests:config.sharedEntryDigests}:{}),applicationHosts:hosts.filter(host=>host!==new URL(origins.control).host),upstreamCAFile:'/fixture/upstream-ca.crt',agentBundleDirectory:'/release'})
+   await materials.config('starter-control','tunnel.json','config:control',{enabled:true,consoleURL:origins.control,...(profile.shared?{sharedEntryDigests:config.sharedEntryDigests}:{}),applicationHosts:hosts.filter(host=>host!==new URL(origins.control).host),agentBundleDirectory:'/release'})
   }
   const environmentResources={STARTER_DATABASE_DSN:'db-app:'+key}
   for(const name of ['STARTER_OBSERVE_TOKEN',...(oidc?['STARTER_PROVIDER_SECRET_KEY','STARTER_SESSION_KEY']:[])]){const id='runtime:'+key+':'+name;materials.secret(id,'starter-'+key,env[name]);environmentResources[name]=id}
@@ -299,19 +301,19 @@ exec setpriv --reuid=${owner.uid} --regid=${owner.gid} --clear-groups --bounding
   const rules=[{cidr:networks['edge-'+key].subnet,host:'app-'+key+'.internal',ports:[8444]},{cidr:networks['edge-'+key].subnet,host:'echo-'+key+'.internal',ports:[8081]}]
   if(profile.shared){
    const component='issues-'+key,network=networks['edge-'+key],target=config.issues[key]
-   const environment={ISSUES_PRIVATE_IP:resources.ip(network,8),ISSUES_TENANT:key==='a'?'alpha':'beta',ISSUES_CAPTION:target.caption,ISSUES_ORIGIN:origins.shared,...(profile.nativeOIDC?{ISSUES_OIDC_CONFIG:'/fixture/native-oidc.json'}:{ISSUES_WRITER:target.writer,ISSUES_READER:target.reader})}
+   const environment={ISSUES_PRIVATE_IP:resources.ip(network,8),ISSUES_TENANT:key==='a'?'alpha':'beta',ISSUES_CAPTION:target.caption,ISSUES_ORIGIN:origins.shared,...(profile.nativeOIDC?{ISSUES_OIDC_CONFIG:'/fixture/native-oidc.json',SSL_CERT_FILE:'/fixture/idp-ca.crt'}:{ISSUES_WRITER:target.writer,ISSUES_READER:target.reader})}
    const environmentResources=profile.nativeOIDC?{}:{ISSUES_WRITER:component+':writer',ISSUES_READER:component+':reader'}
    if(profile.nativeOIDC){
     const client=config.sharedOIDC.clients[key]
     await materials.stage(component,'idp-ca.crt','ca:idp')
-    await materials.config(component,'native-oidc.json','secret:issues-native-'+key,{issuer:config.issuer,clientId:client.clientId,clientSecret:client.secret,callbackURL:client.callback,caFile:'/fixture/idp-ca.crt',allowedIPs:[resources.ip(networks['egress-'+key],7)],subjects:{[people.alice.sub]:key==='a',[people.unbound.sub]:key==='a'}},'secret')
+    await materials.config(component,'native-oidc.json','secret:issues-native-'+key,{issuer:config.issuer,clientId:client.clientId,clientSecret:client.secret,callbackURL:client.callback,allowedIPs:[resources.ip(networks['egress-'+key],7)],subjects:{[people.alice.sub]:key==='a',[people.unbound.sub]:key==='a'}},'secret')
    }
    const issues=await resources.container(component,{image:images.postgres.reference,network,offset:8,aliases:[component+'.internal'],environment,environmentResources,args:[...common(component),...noAnonymousPGVolume,'--memory=128m','--entrypoint',profile.nativeOIDC?'sh':'/release/tunnel-issues'],command:profile.nativeOIDC?['-c','trap "exit 0" TERM INT; while [ ! -e /tmp/start-issues ]; do sleep .1; done; exec /release/tunnel-issues serve']:['serve']})
    if(profile.nativeOIDC){await resources.connect(issues,networks['egress-'+key],8);await resources.exec(issues,['touch','/tmp/start-issues'])}
    rules.push({cidr:network.subnet,host:component+'.internal',ports:[8082]})
   }
-  await materials.config('agent-'+key,'edge.json','config:agent-'+key,{controlURL:origins.control,caFile:'/fixture/tls/ca.crt',credentialFile:'/agent-state/credential.json',rules})
-  const agent=await resources.container('agent-'+key,{image:images.postgres.reference,network:networks['edge-'+key],offset:5,args:[...common('agent-'+key),...noAnonymousPGVolume,'--memory=128m','--entrypoint','sh'],command:['-c','trap "exit 0" TERM INT; while [ ! -e /tmp/start-agent ]; do sleep .1; done; exec /release/starteredge run -config /fixture/edge.json']})
+  await materials.config('agent-'+key,'edge.json','config:agent-'+key,{controlURL:origins.control,credentialFile:'/agent-state/credential.json',rules})
+  const agent=await resources.container('agent-'+key,{image:images.postgres.reference,network:networks['edge-'+key],offset:5,environment:{SSL_CERT_FILE:'/fixture/tls/ca.crt'},args:[...common('agent-'+key),...noAnonymousPGVolume,'--memory=128m','--entrypoint','sh'],command:['-c','trap "exit 0" TERM INT; while [ ! -e /tmp/start-agent ]; do sleep .1; done; exec /release/starteredge run -config /fixture/edge.json']})
   await resources.connect(agent,networks['egress-'+key],5)
  }
  await readiness(resources,front,async()=>{const r=JSON.parse(await resources.exec(browser,['node','/fixture/fetch-trusted.mjs'],{environment:{NODE_EXTRA_CA_CERTS:'/fixture/tls/ca.crt'},input:JSON.stringify({url:origins.control+'/api/starter/auth/providers',options:{}})}));return r.status===200&&r.body.code===0})

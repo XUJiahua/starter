@@ -9,23 +9,20 @@ import { json,write,uuid,run,fail,withCleanup } from './core.mjs'
 import { startOwned,inspectOwned,removeOwned } from './containers.mjs'
 const random=()=>randomBytes(32).toString('hex')
 const freePort=()=>new Promise((yes,no)=>{const s=createServer();s.once('error',no);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>yes(p))})})
-export async function createDevIdP(instance,templates,{tls}={}){
+export async function createDevIdP(instance,templates){
  const path=join(instance.root,'private','idp',instance.dataset.datasetId);await fs.mkdir(path,{recursive:true,mode:0o700})
- const port=tls?.port||await freePort(),template=async name=>json(join(templates,tls?'keycloak-'+name+'.json':name+'.json')),realm=await template('realm');realm.realm='starter-'+instance.dataset.datasetId;realm.id=uuid();realm.sslRequired=tls?'all':'none'
+ const port=await freePort(),template=async name=>json(join(templates,name+'.json')),realm=await template('realm');realm.realm='starter-'+instance.dataset.datasetId;realm.id=uuid();realm.sslRequired='none'
  realm.clients=await template('clients');realm.users=await template('users')
- const d={format:'starter-idp/v1',path,datasetId:instance.dataset.datasetId,logPath:join(instance.root,'runtime','keycloak-'+instance.dataset.datasetId),realm:realm.realm,realmId:realm.id,issuer:`${tls?'https://localhost':'http://127.0.0.1'}:${port}/realms/${realm.realm}`,origin:`${tls?'https://localhost':'http://127.0.0.1'}:${port}`,clientId:'starter-web',clientUUID:uuid(),clientSecret:random(),password:random(),adminUsername:'starter-test-admin',adminPassword:random()}
+ const d={format:'starter-idp/v1',path,datasetId:instance.dataset.datasetId,logPath:join(instance.root,'runtime','keycloak-'+instance.dataset.datasetId),realm:realm.realm,realmId:realm.id,issuer:`http://127.0.0.1:${port}/realms/${realm.realm}`,origin:`http://127.0.0.1:${port}`,clientId:'starter-web',clientUUID:uuid(),clientSecret:random(),password:random(),adminUsername:'starter-test-admin',adminPassword:random()}
  await fs.mkdir(dirname(d.logPath),{recursive:true,mode:0o700})
- if(tls)d.caPath=join(tls.directory,'ca.crt')
  for(const client of realm.clients){client.id=d.clientUUID;client.secret=d.clientSecret;client.redirectUris=[instance.origins.local+'/api/starter/auth/oidc/keycloak/callback'];client.webOrigins=[instance.origins.local];client.attributes={...(client.attributes||{}),'post.logout.redirect.uris':instance.origins.local+'/api/starter/auth/logout/callback'}}
  for(const user of realm.users)for(const credential of user.credentials||[])if(credential.type==='password')credential.value=d.password
  const imports=join(path,'import');await fs.mkdir(imports,{mode:0o700});await write(join(imports,'realm.json'),realm)
  const record=async resource=>{d.resource=resource;instance.idp=d;await write(join(path,'idp.json'),d);await saveState(instance)}
  const env={...process.env,KC_BOOTSTRAP_ADMIN_USERNAME:d.adminUsername,KC_BOOTSTRAP_ADMIN_PASSWORD:d.adminPassword}
  const args=['--user','0:0','--cap-drop=ALL','--cap-add=DAC_OVERRIDE','--security-opt=no-new-privileges','--memory=1g','--cpus=2','--pids-limit=512','--label','starter.dataset='+instance.dataset.datasetId,'--label','starter.realm='+realm.id,'--label','starter.client='+d.clientUUID,'-e','KC_BOOTSTRAP_ADMIN_USERNAME','-e','KC_BOOTSTRAP_ADMIN_PASSWORD','-v',imports+':/opt/keycloak/data/import:ro']
- if(tls)args.push('--network','host','-v',join(tls.directory,'server.crt')+':/tls/server.crt:ro','-v',join(tls.directory,'server.key')+':/tls/server.key:ro')
- else args.push('-p',`127.0.0.1:${port}:8080`)
- args.push(fixtureImageReference('keycloak'),tls?'start':'start-dev','--import-realm','--hostname='+d.origin)
- if(tls)args.push('--https-port='+port,'--https-certificate-file=/tls/server.crt','--https-certificate-key-file=/tls/server.key','--http-enabled=false')
+ args.push('-p',`127.0.0.1:${port}:8080`)
+ args.push(fixtureImageReference('keycloak'),'start-dev','--import-realm','--hostname='+d.origin)
  await startOwned({name:'starter-idp-'+instance.dataset.datasetId,allocationId:instance.allocationId,managerId:instance.managerId,task:instance.task,args,env,record})
  for(let n=0;n<180;n++){
   const c=await inspectOwned(d.resource);if(!c.State.Running)fail('owned Keycloak exited before discovery')
@@ -37,14 +34,14 @@ export async function createDevIdP(instance,templates,{tls}={}){
 }
 export async function idpRequest(d,url,options={},responseContract={}){
  if(!url.startsWith(d.origin+'/'))fail('IdP request origin mismatch')
- const raw=await run(process.execPath,[fileURLToPath(new URL('./fetch-trusted.mjs',import.meta.url))],{input:JSON.stringify({url,options,...responseContract}),env:{...process.env,...(d.caPath?{NODE_EXTRA_CA_CERTS:d.caPath}:{})}})
+ const raw=await run(process.execPath,[fileURLToPath(new URL('./fetch-trusted.mjs',import.meta.url))],{input:JSON.stringify({url,options,...responseContract}),env:process.env})
  return JSON.parse(raw)
 }
 // Ordinary governance HTTP, after the app is ready. Fixtures never prebind sub.
 export async function configureOwnedProvider(instance,{username,password}){
  const d=instance.idp;await verifyDevRealm(d)
  const request=async(path,options={})=>{
-  const raw=await run(process.execPath,[fileURLToPath(new URL('./fetch-trusted.mjs',import.meta.url))],{input:JSON.stringify({url:instance.origins.local+'/api'+path,options}),env:{...process.env,...(d.caPath?{NODE_EXTRA_CA_CERTS:d.caPath}:{})}})
+  const raw=await run(process.execPath,[fileURLToPath(new URL('./fetch-trusted.mjs',import.meta.url))],{input:JSON.stringify({url:instance.origins.local+'/api'+path,options}),env:process.env})
   const result=JSON.parse(raw);if(result.status!==200)fail('owned provider governance request failed: '+path)
   return result.body.data
  }

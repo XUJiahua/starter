@@ -113,7 +113,7 @@ export function requireNativeUpgradeEvidence(r,raw,binding){
  if(JSON.stringify(r.slotCounts)!==JSON.stringify([1,1,2,2])||r.securityPreserved!==true||r.credentialPreserved!==true||JSON.stringify(r.stages)!==JSON.stringify(upgradeStages))fail()
  requireNativeMaintenance(r.maintenance,r,fail)
  requireNativeFailureRecovery(r.failureRecovery,r,fail)
- const ns=['parent','instance','deployment','config','ca','journalDirectory','journal']
+ const ns=['parent','instance','deployment','config','journalDirectory','journal']
  for(const k of ['namespaceBefore','namespacePrepared','namespaceAfter'])if(!exact(r[k],ns)||!ns.every(n=>r[k][n]===(k==='namespacePrepared'?'verified-owned':'absent')))fail()
  const pkg='github.com/XUJiahua/starter/server/internal/starter/tunnel'
  const events=raw.toString().split('\n').filter(Boolean).map(s=>JSON.parse(s)),results=events.filter(e=>e.Test===upgradeTestName&&['pass','fail','skip'].includes(e.Action)),packages=events.filter(e=>!e.Test&&['pass','fail','skip'].includes(e.Action))

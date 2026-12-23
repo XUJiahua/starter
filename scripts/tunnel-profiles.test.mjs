@@ -48,6 +48,17 @@ test('core compartment policy requires its TLS and code while refusing all IdP f
  assert.ok(requiredComponentFiles('idp','oidc').includes('realm.json'))
 })
 
+test('control trust is one OS-trust bundle file; Starter configs carry no CA file',()=>{
+ for(const authentication of ['local','oidc']){
+  // Starter has no CA option: the control process trusts upstreams/IdP via SSL_CERT_FILE=/fixture/trust.crt.
+  assert.equal(componentFilePolicy('starter-control','trust.crt',authentication),'bundle:control')
+  assert.ok(requiredComponentFiles('starter-control',authentication).includes('trust.crt'))
+  for(const name of ['upstream-ca.crt','idp-ca.crt'])assert.equal(componentFilePolicy('starter-control',name,authentication),null)
+  for(const key of ['a','b']){assert.equal(componentFilePolicy('agent-'+key,'tls/ca.crt',authentication),'ca:front');assert.equal(componentFilePolicy('starter-'+key,'trust.crt',authentication),null)}
+ }
+ assert.equal(componentFilePolicy('starter-a','idp-ca.crt','oidc'),'ca:idp')
+})
+
 test('offline onboarding catalogue is confined to the control database fixture',()=>{
  for(const authentication of ['local','oidc']){
   assert.equal(componentFilePolicy('pg-control','entry-catalog.json',authentication),'seed:pg-control:entry-catalog.json')

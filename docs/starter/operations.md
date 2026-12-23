@@ -56,9 +56,8 @@ source385/9容器、FAA与HTTP18290记载均保留其当时语境，不代表现
 
 按用户本轮决定，后续人工预览统一采用[HTTP 内网应用架构](tunnel-http-demo.md)：
 公网 HTTPS/WSS、加密 Cloudflare Tunnel、同机 HTTP/WS 中控和 Keycloak、内网 HTTP
-目标，以及独立 PostgreSQL Unix socket + SCRAM。不创建持续预览私有 CA，也不把旧
-fixture 证书续签或旧数据迁移列为后续预览的前置。普通生产 TCP 数据库仍须 verify-full；
-一次性严格 TLS fixture 继续验证 CA/SNI/过期边界。
+目标，以及独立 PostgreSQL Unix socket + SCRAM。不自建持续预览证书，也不把旧
+fixture 证书续签或旧数据迁移列为后续预览的前置。普通生产 TCP 数据库的 `sslmode` 由部署选择。
 
 PR #74 已合入 main（merge `ce2a5ee0034eeb8e2b587799b0d438a87dc2e0cc`）；该 merge
 的[自动 full CI](https://github.com/XUJiahua/starter/actions/runs/50716885935)为 30 job success、
@@ -243,8 +242,8 @@ node scripts/test-e2e.mjs --suite oidc --source "$(git rev-parse HEAD)"
 默认 app-only，完整门禁仍使用 `bash scripts/verify.sh`。每个 live case 独立 Dataset、
 persona 与进程，fixture 入口只在私有 snapshot 编译，监听端口/身份来自 descriptor；
 不自行启动另一套 Vite/Go supervisor、不复用未知服务、不传外部 issuer。
-`frontend-integration` 是 mock/fault UI 证据；真实开发 OIDC 和 production embedded 严格 TLS
-分别报告。严格 TLS、下游模块与 artifact 命令见[测试说明](testing.md)。
+`frontend-integration` 是 mock/fault UI 证据；真实开发 OIDC 与 production embedded
+分别报告。下游模块与 artifact 命令见[测试说明](testing.md)。
 
 README全新副本用verify-readme.py；当前下游用verify-fresh-application.py与verify-fresh-runtime.py；
 真实嵌入最小PG/整库备份恢复用verify-delivery.py；当前两应用业务/permission/追加schema迭代用verify-evolution.py。
@@ -252,13 +251,13 @@ README全新副本用verify-readme.py；当前下游用verify-fresh-application.
 
 最终同一HEAD完整CI/starter-gate必须通过全部jobs，仍需独立源码review；不自动合并或部署。
 
-默认Dataset最低PG16与Keycloak/可信浏览器使用明确官方镜像digest；既有旧PG17 preview证据不重标为最低PG16。新schema升版/恢复使用单独Dataset，不借race集群代替整库恢复。
+默认Dataset最低PG16与Keycloak使用明确官方镜像digest；既有旧PG17 preview证据不重标为最低PG16。新schema升版/恢复使用单独Dataset，不借race集群代替整库恢复。
 
 ### 有限 tunnel preview 维护
 
-下述是严格 TLS 验收 fixture 的维护合同。持续人工 Demo 按
+下述是有限 tunnel preview 测试 fixture 的维护合同。持续人工 Demo 按
 [HTTP 内网应用部署](tunnel-http-demo.md)执行：Cloudflare 公网 HTTPS/WSS、同机
-HTTP/WS 后端与每端 PG Unix socket，不创建短期私有 CA；生成新 owned Compose
+HTTP/WS 后端与每端 PG Unix socket，不使用 fixture 证书；生成新 owned Compose
 部署包，不接管这些旧 Environment allocation，不跳过原 lifecycle guard。
 
 `node scripts/preview-tunnel.mjs up --source <commit> --artifact <manifest>` 默认本地核心；

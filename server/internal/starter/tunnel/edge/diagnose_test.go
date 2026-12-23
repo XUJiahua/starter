@@ -3,14 +3,12 @@ package edge
 import (
 	"context"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -84,17 +82,15 @@ func TestLocalDiagnosisPinsOneDNSSetAndRejectsMixedACLBeforeDial(t *testing.T) {
 	}
 }
 
-func TestLocalDiagnosisNormalTargetCAAndHostnameValidation(t *testing.T) {
+func TestLocalDiagnosisSystemTrustAndHostnameValidation(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
 	defer server.Close()
-	ca := filepath.Join(t.TempDir(), "target-ca.crt")
-	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
-		t.Fatal(err)
-	}
 	for _, trusted := range []bool{false, true} {
 		input := DiagnoseInput{TargetURL: server.URL}
 		if trusted {
-			input.TargetCAFile = ca
+			trustCertificates(t, server.Certificate())
+		} else {
+			trustCertificates(t)
 		}
 		report := Diagnose(context.Background(), diagnosticConfig(t, server.URL), input)
 		if trusted && (!report.Reachable || report.HTTPStatus != 204) || !trusted && (report.Code != "target_tls_rejected" || report.Stage != "tls") {
@@ -103,7 +99,7 @@ func TestLocalDiagnosisNormalTargetCAAndHostnameValidation(t *testing.T) {
 	}
 	_, port, _ := net.SplitHostPort(strings.TrimPrefix(server.URL, "https://"))
 	target := "https://wrong-fixture.invalid:" + port
-	report := diagnose(context.Background(), diagnosticConfig(t, target), DiagnoseInput{TargetURL: target, TargetCAFile: ca}, func(context.Context, string, string) ([]netip.Addr, error) {
+	report := diagnose(context.Background(), diagnosticConfig(t, target), DiagnoseInput{TargetURL: target}, func(context.Context, string, string) ([]netip.Addr, error) {
 		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
 	})
 	if report.Code != "target_tls_rejected" || report.Reachable {
@@ -139,15 +135,13 @@ func TestLocalDiagnosisControlReachabilityDoesNotClaimAuthenticatedWSS(t *testin
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	defer server.Close()
-	ca := filepath.Join(t.TempDir(), "control-ca.crt")
-	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
-		t.Fatal(err)
-	}
 	cfg := diagnosticConfig(t, server.URL)
 	cfg.ControlURL = server.URL
 	for _, trusted := range []bool{false, true} {
 		if trusted {
-			cfg.CAFile = ca
+			trustCertificates(t, server.Certificate())
+		} else {
+			trustCertificates(t)
 		}
 		report := Diagnose(context.Background(), cfg, DiagnoseInput{})
 		if trusted && (!report.Reachable || report.Stage != "control_wss" || report.Code != "control_authentication_required" || report.Online != nil || report.HTTPStatus != 401) || !trusted && (report.Reachable || report.Code != "control_tls_rejected") {

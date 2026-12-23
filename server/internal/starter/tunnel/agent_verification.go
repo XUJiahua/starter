@@ -186,7 +186,7 @@ func (m *Module) checkFixedTarget(ctx context.Context, binding connectionBinding
 	}()
 	var socket net.Conn = conn
 	if u.Scheme == "https" {
-		secured := tls.Client(conn, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: m.options.UpstreamRoots, ServerName: u.Hostname()})
+		secured := tls.Client(conn, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: testUpstreamRoots, ServerName: u.Hostname()})
 		if secured.HandshakeContext(ctx) != nil {
 			return "target_tls_rejected", "target_tls", 0
 		}

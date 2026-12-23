@@ -16,7 +16,7 @@ async function publishRelease(evidence){
  return written
 }
 try {
- const {values,positionals}=parseArgs({allowPositionals:true,options:{report:{type:'string'},tls:{type:'boolean'},fixture:{type:'string'},artifact:{type:'string'},source:{type:'string'},out:{type:'string'},instance:{type:'string'},'expected-allocation':{type:'string'},slot:{type:'string'},build:{type:'string'},'plan-sha':{type:'string'},dataset:{type:'string'},json:{type:'boolean'},'dry-run':{type:'boolean'},execute:{type:'boolean'}}})
+ const {values,positionals}=parseArgs({allowPositionals:true,options:{report:{type:'string'},fixture:{type:'string'},artifact:{type:'string'},source:{type:'string'},out:{type:'string'},instance:{type:'string'},'expected-allocation':{type:'string'},slot:{type:'string'},build:{type:'string'},'plan-sha':{type:'string'},dataset:{type:'string'},json:{type:'boolean'},'dry-run':{type:'boolean'},execute:{type:'boolean'}}})
  const [command]=positionals;if(positionals.length!==1)throw new Error('one command required')
  releaseCommand=['build','replay'].includes(command);reportPath=releaseCommand?values.report:undefined
  if(values.report&&!releaseCommand)throw new Error('report is only available for build or replay')

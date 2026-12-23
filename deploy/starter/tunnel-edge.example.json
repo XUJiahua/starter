@@ -1,6 +1,5 @@
 {
   "controlURL": "https://control.example.com",
-  "caFile": "",
   "credentialFile": "/var/lib/starteredge/credential.json",
   "rules": [
     { "cidr": "10.42.0.0/24", "host": "app.internal", "ports": [8443] }
