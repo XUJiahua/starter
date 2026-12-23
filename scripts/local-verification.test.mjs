@@ -408,3 +408,22 @@ test('read-only operation local signal preserves global cancellation, child clos
  assert.ok(output.indexOf('child-closed')>=0&&output.indexOf('child-closed')<output.indexOf('returned-after-close'))
  assert.ok(output.includes('cleanup-ran'));assert.ok(!output.includes('natural'));assert.ok(!output.includes('must-not-start'))
 })
+
+test('verify --part slices together run exactly the full stage set, sharing only setup',async t=>{
+ const root=await fs.mkdtemp(join(tmpdir(),'starter-verify-parts-'));t.after(()=>fs.rm(root,{recursive:true,force:true}))
+ await fs.mkdir(join(root,'scripts'));await fs.mkdir(join(root,'web'));await fs.mkdir(join(root,'bin'))
+ await fs.copyFile(new URL('./verify.sh',import.meta.url),join(root,'scripts/verify.sh'))
+ for(const name of ['node','python3','corepack'])await fs.writeFile(join(root,'bin',name),'#!/bin/bash\n',{mode:0o700})
+ for(const name of ['backend','generated'])await fs.writeFile(join(root,'scripts','verify-'+name+'.sh'),'#!/bin/bash\n')
+ const stages=(...args)=>{
+  const r=spawnSync('/bin/bash',['scripts/verify.sh',...args],{cwd:root,env:{...process.env,PATH:join(root,'bin')+':'+process.env.PATH},encoding:'utf8'})
+  assert.equal(r.status,0,r.stderr)
+  return r.stderr.trim().split('\n').map(s=>JSON.parse(s)).filter(x=>x.event==='end').map(x=>x.stage)
+ }
+ const all=stages(),core=stages('--part','core'),e2e=stages('--part','e2e'),generated=stages('--part','generated')
+ assert.deepEqual(generated,['environment','generated'])
+ assert.deepEqual(core.filter(s=>e2e.includes(s)),['environment','frontend-install'])
+ assert.deepEqual([...new Set([...core,...e2e,...generated])].sort(),[...all].sort())
+ for(const part of [core,e2e,generated])assert.deepEqual(part,all.filter(s=>part.includes(s)),'parts keep main order')
+ for(const bad of [['--part'],['--part','other'],['core']])assert.equal(spawnSync('/bin/bash',['scripts/verify.sh',...bad],{cwd:root,encoding:'utf8'}).status,2)
+})

@@ -388,7 +388,7 @@ cgroup步骤依据 [Moby DinD wrapper](https://github.com/moby/moby/blob/master/
 | fresh 准备/传输 | `python3 scripts/verify-fresh-application.py --out "$RUNNER_TEMP/starter-fresh"`；`python3 scripts/ci-fresh-package.py pack --fixture "$RUNNER_TEMP/starter-fresh" --out "$RUNNER_TEMP/fresh-package"`；每个fresh job用自己的输出目录按workflow执行 `unpack`，在该干净下游web执行 `corepack pnpm install --frozen-lockfile`。 |
 | fresh-postgres | 在解包的下游server运行与postgres行完全相同的Go race命令，显式加载自己的service DSN，不能被上游测试结果代替。 |
 | fresh-runtime | `python3 scripts/verify-fresh-runtime.py --fixture "$RUNNER_TEMP/starter-fresh"`；下游根目录 `node scripts/test-e2e.mjs --suite module:stocktasks --artifact "$RUNNER_TEMP/starter-fresh/release/manifest.json"`；上游 `node scripts/ci-suite-evidence.mjs --fixture "$RUNNER_TEMP/starter-fresh/report.json" --suite module:stocktasks --require-runtime --match-build --out "$RUNNER_TEMP/ci-suite-evidence.json"`。 |
-| fresh-verify | 在解包的下游根目录，设置 `STARTER_VERIFICATION_REPORT_DIR="$RUNNER_TEMP/starter-fresh-verification"`、`STARTER_UI_EVIDENCE_DIR="$RUNNER_TEMP/starter-fresh-ui"`，执行完整 `bash scripts/verify.sh`；再运行workflow的全部11 suite `ci-suite-evidence.mjs`检查。 |
+| fresh-verify | 在解包的下游根目录，设置 `STARTER_VERIFICATION_REPORT_DIR="$RUNNER_TEMP/starter-fresh-verification"`、`STARTER_UI_EVIDENCE_DIR="$RUNNER_TEMP/starter-fresh-ui"`，以 matrix 并行执行 `bash scripts/verify.sh --part core|e2e|generated`，三片合起来恰好覆盖完整 `verify.sh` 的每个阶段一次（`local-verification.test.mjs` 守护该划分）；e2e 片再运行workflow的全部11 suite `ci-suite-evidence.mjs`检查。本地验收仍用不带参数的完整 `bash scripts/verify.sh`。 |
 
 workflow 中的 `ci-step.sh` 包装也原样保留；失败只发布脱敏摘要，原始日志/trace保留任务私有目录。工具准备失败、预期变异被拒绝和产品用例失败分别记录。上述 lane 通过仍不等于 GitHub `starter-gate` 通过。
 
