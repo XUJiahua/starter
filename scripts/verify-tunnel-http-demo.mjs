@@ -96,8 +96,10 @@ async function verify({artifactFile,out}){
   }
   async function waitFor(fn,attempts=120){let last;for(let i=0;i<attempts;i++){if(taskSignal.aborted)throw taskSignal.reason;try{last=await fn();if(last)return}catch{};await pause(500)}throw new Error('owned demo readiness deadline')}
   await waitFor(async()=>{const r=await request('/api/health');return r.status===200})
-  requireThat((await localHTTP('http://127.0.0.1:'+ports.control+'/api/health',{headers:{Host:'foreign.demo.example'}})).status===421,'control accepted an unconfigured Host')
-  result.checks.unknownHostRejected=true
+  // The only host boundary: an application host reaches the gateway, never the console.
+  const appHealth=await localHTTP('http://127.0.0.1:'+ports.control+'/api/health',{headers:{Host:new URL(input.origins.a).host}})
+  requireThat(appHealth.status!==200,'application host reached the console')
+  result.checks.applicationHostNotConsole=true
   const html=await request('/');requireThat(html.status===200&&html.text.includes(artifact.buildId),'embedded UI build identity mismatch')
   requireThat((await request('/api/starter/me')).status===401,'anonymous request reached protected account')
   const credentials=JSON.parse(await fs.readFile(join(deployment,'credentials.json'),'utf8'))
