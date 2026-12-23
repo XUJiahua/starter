@@ -82,7 +82,7 @@ func (cfg Config) validate() (*url.URL, *Policy, error) {
 		return nil, nil, ErrAgentConfig
 	}
 	u, e := url.Parse(cfg.ControlURL)
-	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(cfg.ControlURL, "#") || !filepath.IsAbs(cfg.CredentialFile) {
+	if e != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(cfg.ControlURL, "#") || !filepath.IsAbs(cfg.CredentialFile) {
 		return nil, nil, ErrAgentConfig
 	}
 	policy, e := NewPolicy(cfg.Rules, nil)
@@ -287,7 +287,7 @@ func RunObservedWithBuild(ctx context.Context, cfg Config, build agentmeta.Info,
 	if event == nil {
 		event = func(StatusEvent) {}
 	}
-	u.Scheme = "wss"
+	u.Scheme = strings.Replace(u.Scheme, "http", "ws", 1) // https→wss, http→ws
 	u.Path = "/api/starter/tunnel/agent/connect"
 	dialer, e := tunnelDialer(cfg)
 	if e != nil {

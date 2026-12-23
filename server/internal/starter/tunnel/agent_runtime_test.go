@@ -703,3 +703,49 @@ func TestModuleVerificationReferencesFailedMemberOfCompleteTargetSet(t *testing.
 		t.Fatal("incomplete target authorization leaked a target reference")
 	}
 }
+
+// plainControl serves the control handler over plain HTTP and returns its URL.
+// Like an external gateway, it forwards requests with the console Host, which
+// starterd uses for routing.
+func (a *agentRuntimeFixture) plainControl(t *testing.T) string {
+	t.Helper()
+	host := strings.TrimPrefix(a.cfg.ControlURL, "https://")
+	handler := a.control.Config.Handler
+	plain := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Host = host
+		handler.ServeHTTP(w, r)
+	}))
+	plain.Config.ConnContext = ConnectionContext
+	plain.Start()
+	t.Cleanup(plain.Close)
+	return plain.URL
+}
+
+// starterd serves plain HTTP behind an external HTTPS gateway, so an Agent may
+// register and run against an http:// control URL.
+func TestAgentRegistersAndRunsOverPlainHTTPControl(t *testing.T) {
+	a := newAgentRuntimeBuild(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }, testConnectionHello().Info, false)
+	a.cfg.ControlURL = a.plainControl(t)
+	material, err := a.f.s.RotateAgent(a.f.alice, "alpha", a.agent.ID, a.agent.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(filepath.Dir(a.cfg.CredentialFile), "material.json")
+	b, _ := json.Marshal(material)
+	if os.WriteFile(file, b, 0600) != nil {
+		t.Fatal("material write failed")
+	}
+	if obs, err := edge.RegisterObserved(context.Background(), a.cfg, file); err != nil {
+		t.Fatal("plain HTTP enrollment failed", obs)
+	}
+	if a.agent, err = a.f.s.GetAgent(a.f.alice, "alpha", a.agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	a.start(t)
+	if _, err = a.m.verifyAgent(a.f.alice, "alpha", a.agent.ID, VerifyInput{a.agent.Version, 0}); err != nil {
+		t.Fatal("plain HTTP agent not admitted", err)
+	}
+	if a.get(t, a.gatewayCookie(t)) != 200 {
+		t.Fatal("gateway request through plain HTTP agent failed")
+	}
+}

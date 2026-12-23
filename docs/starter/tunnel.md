@@ -253,8 +253,9 @@ starteredge diagnose -config /etc/starteredge/edge.json
 输出固定 `starter-edge-diagnostic/v1` JSON，含本次本机生成的关联 ID、阶段、有限 code、
 nextAction 和静态建议。默认不含内网地址、路径、原异常、响应正文或秘密；本地操作者
 显式 `-details` 才包含最多8个 DNS 答案，含详情的输出应仅保存在其私有文件中。
-配置中的 controlURL 和目标都不接受请求方任意路径/redirect；目标仅允许 HTTP/HTTPS
-origin。默认输出 `online:null`、`healthy:null`，不把预检成功当作注册、准入或业务健康。
+配置中的 controlURL 和目标都不接受请求方任意路径/redirect；两者都只允许 HTTP/HTTPS
+origin。`starterd` 本身只提供 HTTP，HTTPS 由外部网关终结；controlURL 使用 `http://`
+时 Agent 照常运行，`run`/`register` 在 stderr 打印一条警告，生产应经 HTTPS 网关接入。默认输出 `online:null`、`healthy:null`，不把预检成功当作注册、准入或业务健康。
 
 目标预检使用与 Agent 转发同一 DNS/ACL 判定，任何混合允许/禁止答案都在拨号前拒绝；
 用批准的同一解析集 pin socket，不再解析第二次。总截止5秒、响应头最多8193字节、不带

@@ -262,6 +262,9 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 		save()
 	})
 	config := a.cfg
+	// The native service reaches the same control handler over plain HTTP, as
+	// starterd does behind an external HTTPS gateway; no test CA is installed.
+	config.ControlURL = a.plainControl(t)
 	config.CredentialFile = state + "/credential.json"
 	config.Rules[0].CIDR = "192.0.2.0/24"
 	prepared := filepath.Join(t.TempDir(), "prepared.json")

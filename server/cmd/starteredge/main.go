@@ -54,6 +54,9 @@ func run(args []string) error {
 	if e != nil {
 		return e
 	}
+	if strings.HasPrefix(cfg.ControlURL, "http://") {
+		fmt.Fprintln(os.Stderr, "warning: controlURL uses plain HTTP; production deployments should reach the control plane through an HTTPS gateway")
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 	if mode == "register" {

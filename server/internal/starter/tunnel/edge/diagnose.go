@@ -190,7 +190,7 @@ func diagnosticNetworkCode(ctx context.Context, err error) string {
 
 func diagnoseControl(ctx context.Context, cfg Config, u *url.URL, r Diagnosis) Diagnosis {
 	r.Scope = "local-control"
-	u.Scheme, u.Path = "wss", "/api/starter/tunnel/agent/connect"
+	u.Scheme, u.Path = strings.Replace(u.Scheme, "http", "ws", 1), "/api/starter/tunnel/agent/connect"
 	stage := "control_tcp"
 	d := websocket.Dialer{Proxy: nil, HandshakeTimeout: 5 * time.Second, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: testRootCAs, ServerName: u.Hostname()}, ReadBufferSize: 4096, WriteBufferSize: 4096}
 	d.NetDialTLSContext = func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -206,6 +206,14 @@ func diagnoseControl(ctx context.Context, cfg Config, u *url.URL, r Diagnosis) D
 		}
 		stage = "control_wss"
 		return &diagnosticReadConn{Conn: conn, reader: io.LimitReader(conn, 8193)}, nil
+	}
+	d.NetDialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		plain, err := (&net.Dialer{}).DialContext(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+		stage = "control_wss"
+		return &diagnosticReadConn{Conn: plain, reader: io.LimitReader(plain, 8193)}, nil
 	}
 	conn, response, err := d.DialContext(ctx, u.String(), nil)
 	if conn != nil {
