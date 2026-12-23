@@ -5,10 +5,8 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,17 +21,10 @@ func metadataInfo() agentmeta.Info {
 	return agentmeta.Info{Revision: strings.Repeat("a", 40), SourceHash: strings.Repeat("b", 64), BuildID: "11111111-1111-4111-8111-111111111111", GOOS: "linux", GOARCH: "amd64", Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
 }
 
-func TestRuntimeConfigDigestBindsEffectiveACLAndActualCA(t *testing.T) {
-	server := httptest.NewTLSServer(http.NotFoundHandler())
-	defer server.Close()
+func TestRuntimeConfigDigestBindsEffectiveACL(t *testing.T) {
 	dir := t.TempDir()
-	ca := filepath.Join(dir, "ca.pem")
-	bytes := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
-	if err := os.WriteFile(ca, bytes, 0600); err != nil {
-		t.Fatal(err)
-	}
-	cfg := Config{ControlURL: server.URL, CAFile: ca, CredentialFile: filepath.Join(dir, "credential.json"), Rules: []Rule{{CIDR: "127.0.0.1/8", Host: "PRIVATE.EXAMPLE", Ports: []int{8080, 80, 80}}}}
-	_, _, _, first, err := runtimeMetadata(cfg, metadataInfo())
+	cfg := Config{ControlURL: "https://control.example", CredentialFile: filepath.Join(dir, "credential.json"), Rules: []Rule{{CIDR: "127.0.0.1/8", Host: "PRIVATE.EXAMPLE", Ports: []int{8080, 80, 80}}}}
+	_, _, first, err := runtimeMetadata(cfg, metadataInfo())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,28 +32,14 @@ func TestRuntimeConfigDigestBindsEffectiveACLAndActualCA(t *testing.T) {
 	// safety configuration; neither file is opened as credential input here.
 	cfg.Rules = []Rule{{CIDR: "127.0.0.0/8", Host: "private.example", Ports: []int{80, 8080}}}
 	cfg.CredentialFile = filepath.Join(dir, "new-private-path.json")
-	_, _, _, same, err := runtimeMetadata(cfg, metadataInfo())
+	_, _, same, err := runtimeMetadata(cfg, metadataInfo())
 	if err != nil || same.ConfigHash != first.ConfigHash {
 		t.Fatal("display/path change altered safety configuration")
 	}
 	cfg.Rules[0].Ports = []int{8080}
-	_, _, _, different, err := runtimeMetadata(cfg, metadataInfo())
+	_, _, different, err := runtimeMetadata(cfg, metadataInfo())
 	if err != nil || different.ConfigHash == first.ConfigHash {
 		t.Fatal("changed ACL retained config digest")
-	}
-	cfg.Rules[0].Ports = []int{80, 8080}
-	// Byte identity deliberately includes the supplied bundle, even if an
-	// operator rewrites it to another semantically equivalent PEM encoding.
-	if err = os.WriteFile(ca, append(bytes, '\n'), 0600); err != nil {
-		t.Fatal(err)
-	}
-	_, _, _, different, err = runtimeMetadata(cfg, metadataInfo())
-	if err != nil || different.ConfigHash == first.ConfigHash {
-		t.Fatal("changed CA bundle retained digest")
-	}
-	cfg.CAFile = ""
-	if _, _, _, _, err = runtimeMetadata(cfg, metadataInfo()); err == nil {
-		t.Fatal("runtime admitted unpinned implicit system root configuration")
 	}
 }
 

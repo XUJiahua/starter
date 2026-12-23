@@ -12,7 +12,7 @@ const upgradeOperation = "44444444-4444-4444-8444-444444444444"
 
 func upgradeFixture(operation string) upgradeJournal {
 	h := func(c string) string { return strings.Repeat(c, 64) }
-	j := upgradeJournal{Format: journalFormat, InstanceID: testInstance, OperationID: upgradeOperation, Version: 1, ExpectedDeploymentVersion: 7, TargetDeploymentVersion: 8, Operation: operation, CandidateOrigin: "new-slot", CurrentSlot: testSlot, CandidateSlot: candidateSlot, CurrentSHA: h("a"), CandidateSHA: h("b"), CurrentUnitSHA: h("1"), CandidateUnitSHA: h("2"), SecurityVersion: 2, ConfigSHA: h("c"), CAHash: h("d"), SecurityDigest: h("e"), CatalogRevision: 3, CatalogDigest: h("7"), OldPID: 42, OldProcessSHA: h("9"), ServiceUID: 1001, ServiceGID: 1001, Phase: "staged", CleanupDirectory: upgradeDirectoryProof{Device: 1, Inode: 10, GID: 1001, Mode: 0750}}
+	j := upgradeJournal{Format: journalFormat, InstanceID: testInstance, OperationID: upgradeOperation, Version: 1, ExpectedDeploymentVersion: 7, TargetDeploymentVersion: 8, Operation: operation, CandidateOrigin: "new-slot", CurrentSlot: testSlot, CandidateSlot: candidateSlot, CurrentSHA: h("a"), CandidateSHA: h("b"), CurrentUnitSHA: h("1"), CandidateUnitSHA: h("2"), SecurityVersion: 2, ConfigSHA: h("c"), SecurityDigest: h("e"), CatalogRevision: 3, CatalogDigest: h("7"), OldPID: 42, OldProcessSHA: h("9"), ServiceUID: 1001, ServiceGID: 1001, Phase: "staged", CleanupDirectory: upgradeDirectoryProof{Device: 1, Inode: 10, GID: 1001, Mode: 0750}}
 	names := []string{"starteredge", "slot.json", "preparation.json"}
 	if operation == "adopt" {
 		j.CandidateOrigin = "adopt-copy"
@@ -23,7 +23,7 @@ func upgradeFixture(operation string) upgradeJournal {
 		j.OldPID = 0
 		j.OldProcessSHA = ""
 		j.Phase = "adopt-planned"
-		names = []string{"starteredge", "edge.json", "control-ca.pem", "service.json", "preparation.json"}
+		names = []string{"starteredge", "edge.json", "service.json", "preparation.json"}
 	}
 	if operation == "rollback" {
 		j.CandidateOrigin = "previous-slot"
@@ -41,17 +41,13 @@ func upgradeFixture(operation string) upgradeJournal {
 			p.Mode = 0640
 			p.GID = 1001
 			p.SHA256 = j.LegacyConfigSHA
-		case "control-ca.pem":
-			p.Mode = 0640
-			p.GID = 1001
-			p.SHA256 = j.CAHash
 		}
 		j.CleanupFiles = append(j.CleanupFiles, p)
 	}
 	return j
 }
 func upgradeFacts(j upgradeJournal, after bool, process string) upgradeObservation {
-	o := upgradeObservation{InstanceID: j.InstanceID, SecurityVersion: j.SecurityVersion, ConfigSHA: j.ConfigSHA, CAHash: j.CAHash, SecurityDigest: j.SecurityDigest, UnitSHA: j.CurrentUnitSHA, RecordVersion: j.ExpectedDeploymentVersion, RecordSlot: j.CurrentSlot, CurrentSHA: j.CurrentSHA, CandidateSHA: j.CandidateSHA, ProcessState: process, CandidateComplete: true, SecurityComplete: true, CandidatePreparationVerified: true, SecurityPreparationVerified: true, RemainingCleanupVerified: true, LegacyConfigSHA: j.LegacyConfigSHA}
+	o := upgradeObservation{InstanceID: j.InstanceID, SecurityVersion: j.SecurityVersion, ConfigSHA: j.ConfigSHA, SecurityDigest: j.SecurityDigest, UnitSHA: j.CurrentUnitSHA, RecordVersion: j.ExpectedDeploymentVersion, RecordSlot: j.CurrentSlot, CurrentSHA: j.CurrentSHA, CandidateSHA: j.CandidateSHA, ProcessState: process, CandidateComplete: true, SecurityComplete: true, CandidatePreparationVerified: true, SecurityPreparationVerified: true, RemainingCleanupVerified: true, LegacyConfigSHA: j.LegacyConfigSHA}
 	if after {
 		o.UnitSHA = j.CandidateUnitSHA
 		o.RecordVersion = j.TargetDeploymentVersion
@@ -159,9 +155,9 @@ func TestUpgradeJournalRejectsMutationSkippingBoundsAndUnconfiguredCatalog(t *te
 	changed := base
 	changed.Version++
 	changed.Phase = "old-stopped"
-	changed.CAHash = strings.Repeat("f", 64)
+	changed.SecurityDigest = strings.Repeat("f", 64)
 	if journalSuccessor(base, changed, base.Version) == nil {
-		t.Fatal("mid operation CA rollback accepted")
+		t.Fatal("mid operation security rollback accepted")
 	}
 	max := base
 	max.Version = math.MaxInt64
@@ -254,7 +250,6 @@ func TestUpgradeRollbackKeepsLatestSecurityInsteadOfOriginalSlotConfig(t *testin
 	back.CurrentUnitSHA, back.CandidateUnitSHA = old.CandidateUnitSHA, old.CurrentUnitSHA
 	back.SecurityVersion = old.SecurityVersion + 1
 	back.ConfigSHA = strings.Repeat("f", 64)
-	back.CAHash = strings.Repeat("0", 64)
 	back.SecurityDigest = strings.Repeat("3", 64)
 	back.OldPID = 43
 	back.OldProcessSHA = strings.Repeat("6", 64)
@@ -264,7 +259,6 @@ func TestUpgradeRollbackKeepsLatestSecurityInsteadOfOriginalSlotConfig(t *testin
 	stale := back
 	stale.SecurityVersion = old.SecurityVersion - 1
 	stale.ConfigSHA = old.ConfigSHA
-	stale.CAHash = old.CAHash
 	stale.SecurityDigest = old.SecurityDigest
 	if journalSuccessor(old, stale, old.Version) == nil {
 		t.Fatal("rollback restored old security")
@@ -283,7 +277,6 @@ func TestUpgradeRollbackKeepsLatestSecurityInsteadOfOriginalSlotConfig(t *testin
 	}
 	o.SecurityVersion = old.SecurityVersion
 	o.ConfigSHA = old.ConfigSHA
-	o.CAHash = old.CAHash
 	o.SecurityDigest = old.SecurityDigest
 	if decideUpgrade(back, o).Code != "upgrade_security_changed" {
 		t.Fatal("A old config became current")
@@ -377,7 +370,7 @@ func TestUpgradeStoppedAbortKeepsDeploymentAndRequiresKnownInactiveFacts(t *test
 			if err := journalSuccessor(stopped, abort, stopped.Version); err != nil {
 				t.Fatal("known stopped abort refused", err)
 			}
-			if abort.ExpectedDeploymentVersion != stopped.ExpectedDeploymentVersion || abort.TargetDeploymentVersion != stopped.TargetDeploymentVersion || abort.ConfigSHA != stopped.ConfigSHA || abort.CAHash != stopped.CAHash || abort.SecurityDigest != stopped.SecurityDigest {
+			if abort.ExpectedDeploymentVersion != stopped.ExpectedDeploymentVersion || abort.TargetDeploymentVersion != stopped.TargetDeploymentVersion || abort.ConfigSHA != stopped.ConfigSHA || abort.SecurityDigest != stopped.SecurityDigest {
 				t.Fatal("abort changed deployment or current safety set")
 			}
 			if journalAllowsCleanup(abort) != (operation == "upgrade") {

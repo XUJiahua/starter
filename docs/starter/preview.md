@@ -161,59 +161,8 @@ implicit parents. Existing wrong-mode/owner/symlink paths fail without repair.
 Operators must review exact task ownership before any manual correction of an
 older directory; the ordinary manager never repairs a rejected root.
 
-An explicit `up --tls --fixture roles-basic` provisions per-instance local TLS,
-a private CA and a dedicated HTTPS IdP; it uses production Secure Cookies and
-PostgreSQL verify-full. The CA is never installed on the host. Strict automation
-uses a dedicated container browser with ordinary CA/NSS trust. Result metadata
-records the exact browser image ID/reference and actual browser version; a local
-image override does not prove the default CI image was downloaded or verified.
-Before creating strict-TLS test identities, explicitly prepare its browser dependencies
-once for the task:
-
-```bash
-export STARTER_PREVIEW_TASK=starter-my-task
-node scripts/preview-setup.mjs --suite oidc-embedded --prepare-images --json
-```
-
-The existing setup boundary builds `runtime-env/browser-dependencies.Dockerfile`
-from the fixed Playwright base, installing only libnss3-tools/util-linux. It sends
-the Dockerfile through stdin with an empty filesystem context: no source, CA,
-account or credential enters the image. Public package/build output is readable
-on stderr; normal `--json` stdout remains structured. There is no implicit build,
-pull or package installation in probes or case startup. Missing dependencies fail
-with the explicit preparation command, including for an existing image override.
-
-The private task `browser-image.json` records the independent manager/allocation/task
-labels, base reference and actual base image ID, recipe SHA256 and derived image ID.
-Each case selects that immutable derived ID, creates a fresh container and imports
-only its own CA into a fresh NSS database. Runtime evidence reports the derived ID
-and recipe/base metadata separately from its actual RepoDigests; it never presents
-the derived image as the official base. `STARTER_PREVIEW_BROWSER_IMAGE` remains an
-explicit pre-existing-image override; unrecorded overrides do not claim a recipe
-or base provenance. This is traceability for a task image, not a claim that evolving
-public apt repositories produce identical image bytes across tasks.
-
-Existing `preview-cleanup.mjs` removes only the recorded task tag after owned test
-cleanup, checking the exact image ID and independent labels. It never uses force,
-prunes shared caches or removes the official base. A foreign identity fails
-cleanup; Docker retains shared/referenced content rather than forcing removal.
-Interrupted preparation retains its intent for exact cleanup.
-
-Trusted-browser startup emits only a fixed `starter-browser-startup/v1` diagnostic:
-last observed CA/NSS/Chrome/CDP phase (historical apt markers remain readable), container running/exit
-state and a finite CDP failure category. On failure it rechecks container ownership
-and reads at most80 log lines into memory; only the final16KiB is inspected for the
-fixed phase marker. Raw bytes and error details are never printed or uploaded by
-this diagnostic. Missing/truncated markers report `unknown`; log capture failure
-reports `unavailable` without replacing the original startup failure. Successful
-CDP readiness reports `none` with `logStatus: not-read`. Phase observations narrow
-where startup stopped; they do not establish why a command stalled. The existing
-readiness budget, CA/NSS verification and per-case resource cleanup still apply.
-
-The default CA certificate for the generic local preview TLS fixture is a seven-day
-local fixture, not a public certificate. Public route configuration remains an
-external operator action. Separate tunnel-preview certificate lifetime is documented
-in [operations.md](operations.md#有限-tunnel-preview-维护): default 12 hours, optional
+Public route configuration remains an operator action. The tunnel-preview
+fixture certificate lifetime is documented in [operations.md](operations.md#有限-tunnel-preview-维护): default 12 hours, optional
 creation-only `--certificate-validity-hours` strict integer 1..168 (7 days max for a
 human-retained preview), fixed lifetime without automatic renewal.
 
@@ -233,13 +182,11 @@ immutable Build. Reproduction of a registered Build uses `preview replay` with
 the original source snapshot and build metadata; exported artifacts can be
 loaded from an arbitrary release directory after hash and executable-mode checks.
 
-TLS `none` creates no local users and no IdP; it is a real TLS/PG environment
-without implicit account fixtures. Explicit reset changes the Dataset and, when
-configured, its dedicated realm/client while preserving the instance CA/origin.
-The old realm/container stays stopped and owned with a verified stop proof until
-exact purge. Offline migration/reset refuses outstanding test replica leases.
-The replica helper is the finite local opaque-session delivery revocation control, not
-a shared TLS/OIDC service.
+Fixture `none` creates no local users and no IdP; it is a real PG environment
+without implicit account fixtures. Explicit reset changes the Dataset while
+preserving the instance origin. Offline migration/reset refuses outstanding test
+replica leases. The replica helper is the finite local opaque-session delivery
+revocation control, not a shared OIDC service.
 
 README development replay also uses Environment/Process ownership: the documented
 offline install/init and local login/password-rotation flow run in a private snapshot, SQLite data/credentials

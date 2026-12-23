@@ -21,12 +21,15 @@ import (
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel/transportevent"
 )
 
+// testRootCAs is nil in production, so every TLS connection uses the operating
+// system trust store. Starter has no CA file configuration; only tests set it.
+var testRootCAs *x509.CertPool
+
 var ErrAgentConfig = errors.New("invalid edge configuration")
 var ErrEnrollment = errors.New("edge enrollment failed; rotate registration material before retrying a lost response")
 
 type Config struct {
 	ControlURL     string `json:"controlURL"`
-	CAFile         string `json:"caFile"`
 	CredentialFile string `json:"credentialFile"`
 	Rules          []Rule `json:"rules"`
 	TunnelProxy    string `json:"tunnelProxy,omitempty"`
@@ -87,20 +90,6 @@ func (cfg Config) validate() (*url.URL, *Policy, error) {
 		return nil, nil, ErrAgentConfig
 	}
 	return u, policy, nil
-}
-func roots(file string) (*x509.CertPool, error) {
-	if file == "" {
-		return nil, nil
-	}
-	b, e := readLimited(file, 1<<20)
-	if e != nil || len(b) > 1<<20 {
-		return nil, ErrAgentConfig
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(b) {
-		return nil, ErrAgentConfig
-	}
-	return pool, nil
 }
 func privateRead(path string, limit int) ([]byte, error) {
 	st, e := os.Lstat(path)
@@ -164,11 +153,6 @@ func register(ctx context.Context, cfg Config, materialPath string, observation 
 	if e != nil {
 		return e
 	}
-	note("trust_configuration", "invalid_configuration", 0)
-	pool, e := roots(cfg.CAFile)
-	if e != nil {
-		return e
-	}
 	note("registration_material", "invalid_configuration", 0)
 	b, e := privateRead(materialPath, 8192)
 	if e != nil {
@@ -212,7 +196,7 @@ func register(ctx context.Context, cfg Config, materialPath string, observation 
 		return ErrAgentConfig
 	}
 	req.Header.Set("Content-Type", "application/json")
-	transport := &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}, DisableKeepAlives: true}
+	transport := &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: testRootCAs}, DisableKeepAlives: true}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	note("request_transport", "transport_unavailable", 0)
@@ -288,7 +272,7 @@ func RunObserved(ctx context.Context, cfg Config, event func(StatusEvent)) error
 // immutable build identity. It never changes credentials, ACL or admission.
 // The command uses Current's compiled metadata; tests supply their fixed build.
 func RunObservedWithBuild(ctx context.Context, cfg Config, build agentmeta.Info, event func(StatusEvent)) error {
-	u, policy, pool, hello, e := runtimeMetadata(cfg, build)
+	u, policy, hello, e := runtimeMetadata(cfg, build)
 	if e != nil {
 		return e
 	}
@@ -305,7 +289,7 @@ func RunObservedWithBuild(ctx context.Context, cfg Config, build agentmeta.Info,
 	}
 	u.Scheme = "wss"
 	u.Path = "/api/starter/tunnel/agent/connect"
-	dialer, e := tunnelDialer(cfg, pool)
+	dialer, e := tunnelDialer(cfg)
 	if e != nil {
 		return e
 	}

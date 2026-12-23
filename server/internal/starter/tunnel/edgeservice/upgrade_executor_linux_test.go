@@ -5,20 +5,13 @@ package edgeservice
 import (
 	"bytes"
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/x509"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"math"
-	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel/edge"
 )
@@ -213,7 +206,7 @@ func TestV2PIDBirthDoesNotUsePIDAloneAndInvalidCLIInputsTouchNoHost(t *testing.T
 func TestV2SwitchValuePreservesCurrentSecurityAndCredentialOnRollback(t *testing.T) {
 	j := upgradeFixture("upgrade")
 	j.Phase = "old-stopped"
-	d := deploymentV2{Format: "starter-edge-deployment/v2", InstanceID: j.InstanceID, Version: j.ExpectedDeploymentVersion, CurrentSlot: j.CurrentSlot, UID: j.ServiceUID, GID: j.ServiceGID, SecurityVersion: j.SecurityVersion, ConfigSHA: j.ConfigSHA, CAHash: j.CAHash, SecurityDigest: j.SecurityDigest, CredentialName: "credential-current.json"}
+	d := deploymentV2{Format: "starter-edge-deployment/v2", InstanceID: j.InstanceID, Version: j.ExpectedDeploymentVersion, CurrentSlot: j.CurrentSlot, UID: j.ServiceUID, GID: j.ServiceGID, SecurityVersion: j.SecurityVersion, ConfigSHA: j.ConfigSHA, SecurityDigest: j.SecurityDigest, CredentialName: "credential-current.json"}
 	b, err := switchedDeployment(d, j)
 	if err != nil {
 		t.Fatal("known A to B plan invalid")
@@ -230,7 +223,7 @@ func TestV2SwitchValuePreservesCurrentSecurityAndCredentialOnRollback(t *testing
 		t.Fatal("known B to A plan invalid")
 	}
 	for _, x := range []deploymentV2{b, a} {
-		if x.ConfigSHA != d.ConfigSHA || x.CAHash != d.CAHash || x.SecurityDigest != d.SecurityDigest || x.SecurityVersion != d.SecurityVersion || x.CredentialName != d.CredentialName || x.UID != d.UID || x.GID != d.GID {
+		if x.ConfigSHA != d.ConfigSHA || x.SecurityDigest != d.SecurityDigest || x.SecurityVersion != d.SecurityVersion || x.CredentialName != d.CredentialName || x.UID != d.UID || x.GID != d.GID {
 			t.Fatal("binary switch restored old security material")
 		}
 	}
@@ -256,23 +249,13 @@ func TestV2SwitchValuePreservesCurrentSecurityAndCredentialOnRollback(t *testing
 	}
 }
 
-func TestV2AdoptValuePreservesCAACLControlAndPrivateCredentialReference(t *testing.T) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	template := &x509.Certificate{SerialNumber: big.NewInt(1), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign, NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+func TestV2AdoptValuePreservesACLControlAndPrivateCredentialReference(t *testing.T) {
 	old := serviceRecord{Format: "starter-edge-service/v1", InstanceID: testInstance, SlotID: testSlot, Version: 2, UID: 1001, GID: 1001}
-	cfg := edge.Config{ControlURL: "https://control.invalid", CAFile: slotDir(testInstance, testSlot) + "/control-ca.pem", CredentialFile: stateDir(testInstance) + "/credential-current.json", Rules: []edge.Rule{{CIDR: "192.0.2.8/32", Host: "192.0.2.8", Ports: []int{8080}}}}
+	cfg := edge.Config{ControlURL: "https://control.invalid", CredentialFile: stateDir(testInstance) + "/credential-current.json", Rules: []edge.Rule{{CIDR: "192.0.2.8/32", Host: "192.0.2.8", Ports: []int{8080}}}}
 	before, _ := json.Marshal(cfg)
-	identityBefore, _ := edge.SecurityDigest(cfg, ca)
-	d, next, raw, err := adoptedDeployment(old, cfg, ca, "33333333-3333-4333-8333-333333333333")
-	if err != nil || !d.valid() || d.PreviousSlot != "" || d.Version != 3 || d.ConfigSHA != sum(raw) || d.ConfigSHA == sum(before) || d.CAHash != sum(ca) || d.SecurityDigest != identityBefore || next.ControlURL != cfg.ControlURL || next.CredentialFile != cfg.CredentialFile || next.CAFile != securityDir(testInstance)+"/control-ca.pem" {
+	identityBefore, _ := edge.SecurityDigest(cfg)
+	d, next, raw, err := adoptedDeployment(old, cfg, "33333333-3333-4333-8333-333333333333")
+	if err != nil || !d.valid() || d.PreviousSlot != "" || d.Version != 3 || d.ConfigSHA != sum(raw) || d.ConfigSHA != sum(before) || d.SecurityDigest != identityBefore || next.ControlURL != cfg.ControlURL || next.CredentialFile != cfg.CredentialFile {
 		t.Fatal("adopt changed runtime security instead of only paths")
 	}
 	after, _ := json.Marshal(cfg)
@@ -281,12 +264,12 @@ func TestV2AdoptValuePreservesCAACLControlAndPrivateCredentialReference(t *testi
 	}
 	bad := cfg
 	bad.CredentialFile = "/foreign/credential.json"
-	if _, _, _, err := adoptedDeployment(old, bad, ca, d.CurrentSlot); err == nil {
+	if _, _, _, err := adoptedDeployment(old, bad, d.CurrentSlot); err == nil {
 		t.Fatal("adopt moved private credential ownership")
 	}
 	bad = cfg
 	bad.Rules = []edge.Rule{{CIDR: "192.0.2.9/32", Host: "192.0.2.9", Ports: []int{8080}}}
-	changed, err := edge.SecurityDigest(bad, ca)
+	changed, err := edge.SecurityDigest(bad)
 	if err != nil || changed == identityBefore {
 		t.Fatal("effective ACL change retained safety digest")
 	}

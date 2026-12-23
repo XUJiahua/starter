@@ -17,7 +17,6 @@ var ErrUnsupported = errors.New("native service profile requires root on Ubuntu 
 type InstallInput struct {
 	InstanceID      string
 	ConfigFile      string
-	CAFile          string
 	BinarySHA256    string
 	ExpectedVersion int64
 	ApproveLocalACL bool

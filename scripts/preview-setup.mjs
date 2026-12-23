@@ -9,14 +9,13 @@ import { budget,stateBudget } from './runtime-env/build.mjs'
 import {selectSuites,suites} from './runtime-env/suites.mjs'
 import {absentInspect} from './runtime-env/containers.mjs'
 import {fixtureImageReference,fixtureImageMissing} from './runtime-env/tunnel-images.mjs'
-import {browserBase,browserImage,prepareBrowserImage} from './runtime-env/browser-image.mjs'
 import {isTunnelSuite,tunnelProfile} from './runtime-env/tunnel-profile.mjs'
 
 // Only this producer can associate a finite observation with its original error.
 // Neither an error's message nor caller-supplied metadata is a public classifier.
 const imageFailures=new WeakMap(),imageKeys=new Map([
  ['postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a','postgres16'],
- [fixtureImageReference('postgres'),'postgres17'],[fixtureImageReference('keycloak'),'keycloak'],[browserBase,'browser-base']
+ [fixtureImageReference('postgres'),'postgres17'],[fixtureImageReference('keycloak'),'keycloak']
 ])
 const domNameGetter=Object.getOwnPropertyDescriptor(DOMException.prototype,'name').get
 function domName(value){
@@ -37,8 +36,7 @@ export function requiredImages(raw){
   if(isTunnelSuite(name)){for(const key of tunnelProfile(name).images)images.add(fixtureImageReference(key));continue}
   if(name==='tunnel-restore'){images.add(fixtureImageReference('postgres'));continue}
   if(name!=='smoke'&&(suites[name]?.kind==='artifact'||name.startsWith('module:')))images.add('postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a')
-  if(['oidc','oidc-embedded'].includes(name))images.add(fixtureImageReference('keycloak'))
-  if(name==='oidc-embedded')images.add(process.env.STARTER_PREVIEW_BROWSER_IMAGE||browserBase)
+  if(name==='oidc')images.add(fixtureImageReference('keycloak'))
  }
  return [...images]
 }
@@ -106,11 +104,6 @@ export async function setup({root=home(),suite,budgetOnly=false,prepareImages=fa
    catch(error){if(path)error.evidence=path;throw error}
    finally{await log?.close()}
    if(path)checks.push('private image preparation log: '+path)
-   if(selectSuites(suite).includes('oidc-embedded')){
-    const options={execute,signal,check:async()=>{await stateBudget(root);await budget(scratch,{stateRoot:root})}}
-    const browser=prepareImages&&!process.env.STARTER_PREVIEW_BROWSER_IMAGE?await prepareBrowserImage(root,options):await browserImage(root,options)
-    images.push(browser)
-   }
   }
  }
  return {format:'starter-preview-setup/v1',status:'passed',root,checks,images}

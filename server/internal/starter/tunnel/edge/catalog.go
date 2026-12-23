@@ -38,14 +38,10 @@ func (o *CatalogObservation) Descriptors() []agentartifact.Descriptor {
 // ReadCatalog makes exactly one fresh request with the current security set and
 // credential. No redirects, proxy, retry, supplementary probe or session renewal.
 func ReadCatalog(ctx context.Context, cfg Config) (*CatalogObservation, error) {
-	if ctx == nil || cfg.CAFile == "" {
+	if ctx == nil {
 		return nil, ErrAgentConfig
 	}
 	u, _, err := cfg.validate()
-	if err != nil {
-		return nil, err
-	}
-	pool, err := roots(cfg.CAFile)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +62,7 @@ func ReadCatalog(ctx context.Context, cfg Config) (*CatalogObservation, error) {
 	}
 	req.Header.Set("Authorization", "Bearer "+credential.Secret)
 	req.Header.Set("Cache-Control", "no-store")
-	transport := &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}, DisableKeepAlives: true}
+	transport := &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: testRootCAs}, DisableKeepAlives: true}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return readCatalogHTTP(ctx, client, req, credential)

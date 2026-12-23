@@ -190,7 +190,7 @@ test('preflight requires only images for selected suites; missing images never p
  assert.deepEqual(requiredImages('app,frontend-integration,presentation,roles,workorders,admin-boundary,members,attachments,provisioning,customers'),[])
  assert.deepEqual(requiredImages('oidc'),['quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222'])
  assert.deepEqual(requiredImages('embedded,module:stocktasks'),['postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a'])
- assert.deepEqual(requiredImages('oidc-embedded').slice(0,2),['postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a','quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222'])
+ assert.deepEqual(requiredImages('embedded,oidc'),['postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a','quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222'])
  const {fixtureImageReference}=await import('./runtime-env/tunnel-images.mjs')
  assert.deepEqual(requiredImages('tunnel'),['postgres','browser'].map(fixtureImageReference))
  assert.deepEqual(requiredImages('tunnel-oidc'),['postgres','keycloak','browser'].map(fixtureImageReference))
@@ -208,9 +208,9 @@ test('preflight requires only images for selected suites; missing images never p
   return Buffer.from(JSON.stringify([{Id:'sha256:exact-local-image'}]))
  }})
  assert.equal(pulls,1);assert.equal(prepared[0].imageId,'sha256:exact-local-image')
- const pinned=['postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a','quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222',process.env.STARTER_PREVIEW_BROWSER_IMAGE||'mcr.microsoft.com/playwright@sha256:cf0daee9b994042e011bc29f20cdff1a9f682a039b43fcd738f7d8a9d3bcd9d6']
+ const pinned=['postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a','quay.io/keycloak/keycloak@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222']
  const inspected=[]
- await checkImages('oidc-embedded',{execute:async(name,args)=>{const image=args.at(-1);inspected.push(image);if(!pinned.includes(image))throw missing(image);return Buffer.from(JSON.stringify([{Id:'sha256:pinned-runtime-image'}]))}})
+ await checkImages('embedded,oidc',{execute:async(name,args)=>{const image=args.at(-1);inspected.push(image);if(!pinned.includes(image))throw missing(image);return Buffer.from(JSON.stringify([{Id:'sha256:pinned-runtime-image'}]))}})
  assert.deepEqual(inspected,pinned) // Only the runtime digests exist; old tags are absent.
  await assert.rejects(checkImages('oidc',{prepare:true,execute:async(name,args)=>{if(args[0]==='pull')throw Error('deliberate TLS timeout');throw missing(args.at(-1))}}),/bounded image preparation failed/)
 })
@@ -252,11 +252,12 @@ test('image feedback rejects forged metadata getters unknown images and invalid 
  const getterCause=Object.defineProperties(Error('private'),{exitCode:{get(){reads++;throw Error('private accessor')}},name:{get(){reads++;throw Error('private accessor')}}});let caught,calls=0
  await assert.rejects(checkImages('oidc',{prepare:true,execute:async()=>{if(++calls===1)throw missing(image);throw getterCause}}),e=>{caught=e;return e.cause===getterCause})
  assert.equal(imagePreparationFailure(caught).outcome,'unknown');assert.equal(reads,0)
- const old=process.env.STARTER_PREVIEW_BROWSER_IMAGE;process.env.STARTER_PREVIEW_BROWSER_IMAGE='private.invalid/not-reviewed:fixture';t.after(()=>{if(old===undefined)delete process.env.STARTER_PREVIEW_BROWSER_IMAGE;else process.env.STARTER_PREVIEW_BROWSER_IMAGE=old})
- await assert.rejects(checkImages('oidc-embedded',{prepare:true,execute:async(_name,args)=>{
-  const ref=args.at(-1);if(ref===process.env.STARTER_PREVIEW_BROWSER_IMAGE){if(args[0]==='pull')throw Error('private image stderr');throw missing(ref)}return Buffer.from(JSON.stringify([{Id:'sha256:fixture-image'}]))
+ // The tunnel browser image has no public image key; its failure projection stays anonymous.
+ const {fixtureImageReference}=await import('./runtime-env/tunnel-images.mjs'),unkeyed=fixtureImageReference('browser')
+ await assert.rejects(checkImages('tunnel',{prepare:true,execute:async(_name,args)=>{
+  const ref=args.at(-1);if(ref===unkeyed){if(args[0]==='pull')throw Error('private image stderr');throw missing(ref)}return Buffer.from(JSON.stringify([{Id:'sha256:fixture-image'}]))
  }}),e=>{caught=e;return true})
- assert.deepEqual(imagePreparationFailure(caught),{imageKey:null,operation:'pull',outcome:'unknown',exitCode:null});assert.doesNotMatch(JSON.stringify(imagePreparationFailure(caught)),/private|not-reviewed/)
+ assert.deepEqual(imagePreparationFailure(caught),{imageKey:null,operation:'pull',outcome:'unknown',exitCode:null});assert.doesNotMatch(JSON.stringify(imagePreparationFailure(caught)),/private|playwright/)
  const success=await checkImages('oidc',{prepare:true,execute:async()=>Buffer.from(JSON.stringify([{Id:'sha256:fixture-image'}]))})
  assert.deepEqual(success,[{reference:image,imageId:'sha256:fixture-image'}]);assert.equal(imagePreparationFailure(Error('bounded image preparation failed: '+image)),null)
 })

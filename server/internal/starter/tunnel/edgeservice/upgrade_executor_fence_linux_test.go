@@ -51,7 +51,7 @@ func TestV2ExecutorJournalAndSafetyReadRetainFiniteIOCause(t *testing.T) {
 // fresh network authority or actual system call is fabricated in this test.
 func switchPinFixture(operation string) (deploymentV2, upgradeJournal, slotV2, slotV2) {
 	j := upgradeFixture(operation)
-	d := deploymentV2{Format: "starter-edge-deployment/v2", InstanceID: j.InstanceID, Version: j.ExpectedDeploymentVersion, CurrentSlot: j.CurrentSlot, UID: j.ServiceUID, GID: j.ServiceGID, SecurityVersion: j.SecurityVersion, ConfigSHA: j.ConfigSHA, CAHash: j.CAHash, SecurityDigest: j.SecurityDigest, CredentialName: "credential.json"}
+	d := deploymentV2{Format: "starter-edge-deployment/v2", InstanceID: j.InstanceID, Version: j.ExpectedDeploymentVersion, CurrentSlot: j.CurrentSlot, UID: j.ServiceUID, GID: j.ServiceGID, SecurityVersion: j.SecurityVersion, ConfigSHA: j.ConfigSHA, SecurityDigest: j.SecurityDigest, CredentialName: "credential.json"}
 	if operation == "rollback" {
 		d.PreviousSlot = j.CandidateSlot
 	}

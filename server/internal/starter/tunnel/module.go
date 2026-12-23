@@ -53,6 +53,10 @@ type ModuleEvent struct {
 	ProviderConnections              int32
 }
 
+// testUpstreamRoots is nil in production: HTTPS targets are verified against
+// the operating system trust store. Starter has no CA file setting; only tests set it.
+var testUpstreamRoots *x509.CertPool
+
 type ModuleOptions struct {
 	GatewayAdmissionMilliseconds int
 	SharedEntryDigests           map[string]string
@@ -63,7 +67,6 @@ type ModuleOptions struct {
 	Observe                      func(ModuleEvent)
 	ConsoleURL                   string
 	ApplicationHosts             []string
-	UpstreamRoots                *x509.CertPool
 	Capture                      func(context.Context, *http.Request) (SessionReference, error)
 	Verify                       func(context.Context, SessionReference) (identity.Principal, error)
 }
@@ -822,7 +825,7 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 			return brokerDial(ctx, network, address)
 		}
 	}
-	proxy, e := newApplicationProxy(target, dial, m.options.UpstreamRoots, m.proxyFailureObserver(requestID, r.Context(), lease), observers...)
+	proxy, e := newApplicationProxy(target, dial, testUpstreamRoots, m.proxyFailureObserver(requestID, r.Context(), lease), observers...)
 	if e != nil {
 		m.gatewayReject(w, e, "proxy_configuration")
 		return

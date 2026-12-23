@@ -26,16 +26,15 @@ type nativeUpgradeNamespace struct {
 	Instance         string `json:"instance"`
 	Deployment       string `json:"deployment"`
 	Config           string `json:"config"`
-	CA               string `json:"ca"`
 	JournalDirectory string `json:"journalDirectory"`
 	Journal          string `json:"journal"`
 }
 
 func nativeUpgradeAbsent() nativeUpgradeNamespace {
-	return nativeUpgradeNamespace{"absent", "absent", "absent", "absent", "absent", "absent", "absent"}
+	return nativeUpgradeNamespace{"absent", "absent", "absent", "absent", "absent", "absent"}
 }
 func nativeUpgradeNamespaces(id string) nativeUpgradeNamespace {
-	unknown := nativeUpgradeNamespace{"unknown", "unknown", "unknown", "unknown", "unknown", "unknown", "unknown"}
+	unknown := nativeUpgradeNamespace{"unknown", "unknown", "unknown", "unknown", "unknown", "unknown"}
 	if !agentmeta.CanonicalUUID(id) {
 		return unknown
 	}
@@ -65,7 +64,6 @@ type nativeUpgradeDeployment struct {
 	GID             uint32 `json:"gid"`
 	SecurityVersion int64  `json:"securityVersion"`
 	ConfigSHA       string `json:"configSHA256"`
-	CAHash          string `json:"caSHA256"`
 	SecurityDigest  string `json:"securityDigest"`
 	CredentialName  string `json:"credentialName"`
 }
@@ -157,7 +155,7 @@ func nativeUpgradeJournalBound(raw []byte, id, operation string, version int64) 
 	if len(raw) > 8192 || httpinput.Decode(raw, &fields) != nil {
 		return false
 	}
-	keys := strings.Fields("format instanceId operationId version expectedDeploymentVersion targetDeploymentVersion operation candidateOrigin currentSlot candidateSlot currentSHA256 candidateSHA256 currentUnitSHA256 candidateUnitSHA256 securityVersion configSHA256 legacyConfigSHA256 caSHA256 securityDigest catalogRevision catalogDigest oldPID oldProcessSHA256 serviceUID serviceGID cleanupDirectory cleanupFiles phase")
+	keys := strings.Fields("format instanceId operationId version expectedDeploymentVersion targetDeploymentVersion operation candidateOrigin currentSlot candidateSlot currentSHA256 candidateSHA256 currentUnitSHA256 candidateUnitSHA256 securityVersion configSHA256 legacyConfigSHA256 securityDigest catalogRevision catalogDigest oldPID oldProcessSHA256 serviceUID serviceGID cleanupDirectory cleanupFiles phase")
 	if len(fields) < len(keys) || len(fields) > len(keys)+2 {
 		return false
 	}
@@ -293,7 +291,7 @@ func nativeUpgradeCapture(ctx context.Context, id string, version, journalVersio
 			}
 		}
 	}
-	if !addDir(security+"/journal", 0040700, 0, "upgrade.json\n") || !addDir(security, 0040750, d.GID, "control-ca.pem\ndeployment.json\nedge.json\njournal\n") || !addDir("/etc/starteredge", 0040755, 0, id+"\n") || !addDir(base, 0040755, 0, names) {
+	if !addDir(security+"/journal", 0040700, 0, "upgrade.json\n") || !addDir(security, 0040750, d.GID, "deployment.json\nedge.json\njournal\n") || !addDir("/etc/starteredge", 0040755, 0, id+"\n") || !addDir(base, 0040755, 0, names) {
 		return tree, d, false
 	}
 	for _, f := range []struct {
@@ -301,7 +299,7 @@ func nativeUpgradeCapture(ctx context.Context, id string, version, journalVersio
 		mode, gid uint32
 		max       uint64
 		sha       string
-	}{{"edge.json", 0100640, d.GID, 32768, d.ConfigSHA}, {"control-ca.pem", 0100640, d.GID, 1 << 20, d.CAHash}, {"deployment.json", 0100600, 0, 8192, ""}, {"journal/upgrade.json", 0100600, 0, 8192, ""}} {
+	}{{"edge.json", 0100640, d.GID, 32768, d.ConfigSHA}, {"deployment.json", 0100600, 0, 8192, ""}, {"journal/upgrade.json", 0100600, 0, 8192, ""}} {
 		if !addFile(security+"/"+f.name, f.mode, f.gid, f.max, f.sha) {
 			return tree, d, false
 		}
@@ -318,7 +316,7 @@ func nativeUpgradeSync(ctx context.Context, path string) bool {
 // The capture is private, but deletion still revalidates a finite fixed path
 // grammar and a closed tree, not arbitrary paths carried in a snapshot.
 func nativeUpgradeTreeBound(id string, tree nativeUpgradeTree) bool {
-	if !agentmeta.CanonicalUUID(id) || len(tree.Files) < 7 || len(tree.Files) > 10 || len(tree.Dirs) < 5 || len(tree.Dirs) > 6 {
+	if !agentmeta.CanonicalUUID(id) || len(tree.Files) < 6 || len(tree.Files) > 9 || len(tree.Dirs) < 5 || len(tree.Dirs) > 6 {
 		return false
 	}
 	security, base := "/etc/starteredge/"+id, "/opt/starteredge/"+id
@@ -379,8 +377,6 @@ func nativeUpgradeTreeBound(id string, tree nativeUpgradeTree) bool {
 			switch name {
 			case "edge.json":
 				mode, group, max = 0100640, gid, 32768
-			case "control-ca.pem":
-				mode, group, max = 0100640, gid, 1<<20
 			case "deployment.json":
 			default:
 				return false
@@ -429,7 +425,7 @@ func nativeUpgradeTreeBound(id string, tree nativeUpgradeTree) bool {
 		}
 	}
 	// All mandatory fixed files must be present, not merely an allowed subset.
-	for _, name := range []string{"edge.json", "control-ca.pem", "deployment.json", "journal/upgrade.json"} {
+	for _, name := range []string{"edge.json", "deployment.json", "journal/upgrade.json"} {
 		if !seen[security+"/"+name] {
 			return false
 		}

@@ -22,7 +22,7 @@ and checks whitespace. Its gate reports business verification as not executed.
 Full DAG: backend, PostgreSQL, frontend, Keycloak, generator, access boundaries,
 members, attachments, provisioning, customers, evolution and dependencies retain
 their original checks. Release builds the root embedded artifact once (plus its
-existing reproducibility replay); manager, strict TLS, root quality and production
+existing reproducibility replay); manager, root quality and production
 restore consume that exact validated source/build/binary. Default generated shape
 and fresh preparation run independently. Fresh preparation generates/independently
 verifies/installs/tests/builds stocktasks once. Runtime+module, complete verify.sh,
@@ -54,7 +54,7 @@ impact uses the stricter requirement. Exact final-HEAD applicable complete CI an
 independent review remain required. Local complete verification remains `bash scripts/verify.sh`, plus the PostgreSQL,
 OIDC, production restore, downstream/evolution and dependencies commands documented
 in operations/testing. No test denominator is replaced by job count. Original69,
-fixed28+role14, live/mock/fault, root/generated/strict and retention's expected inner
+fixed28+role14, live/mock/fault, root/generated and retention's expected inner
 failure remain separate. Native text/Orca are separate manual evidence, as before.
 
 CI stage output for split delivery stays in an owned private oracles family.

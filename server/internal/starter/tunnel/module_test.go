@@ -30,7 +30,7 @@ func moduleCertificate(t *testing.T) (tls.Certificate, []byte, *x509.CertPool) {
 }
 func TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation(t *testing.T) {
 	f := setupService(t)
-	certificate, certificatePEM, roots := moduleCertificate(t)
+	certificate, _, roots := controlCertificate(t)
 	control := httptest.NewUnstartedServer(http.NotFoundHandler())
 	defer control.Close()
 	_, controlPort, _ := net.SplitHostPort(control.Listener.Addr().String())
@@ -140,12 +140,10 @@ func TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation(t *t
 	}
 	private := t.TempDir()
 	os.Chmod(private, 0700)
-	caPath := filepath.Join(private, "ca.pem")
-	os.WriteFile(caPath, certificatePEM, 0600)
 	enrollmentPath := filepath.Join(private, "enrollment.json")
 	encoded, _ := json.Marshal(material)
 	os.WriteFile(enrollmentPath, encoded, 0600)
-	cfg := edge.Config{ControlURL: console, CAFile: caPath, CredentialFile: filepath.Join(private, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{port}}}}
+	cfg := edge.Config{ControlURL: console, CredentialFile: filepath.Join(private, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{port}}}}
 	if e = edge.Register(context.Background(), cfg, enrollmentPath); e != nil {
 		t.Fatal("module HTTPS enrollment failed")
 	}

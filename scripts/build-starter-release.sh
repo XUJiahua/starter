@@ -122,7 +122,6 @@ for path in sorted(Path('web/tests/modules').glob('*/fixture.json')):
     recipes[name]=value
 Path(os.environ['STARTER_RELEASE_DIR'],'module-fixtures.json').write_text(json.dumps(recipes,sort_keys=True,indent=2)+'\n')
 PYMODULES
-for fixture in realm clients users; do cp "server/internal/starter/e2e/keycloak/$fixture.json" "$out/keycloak-$fixture.json"; done
 if [[ -n "${STARTER_SOURCE_METADATA:-}" ]]; then cp "$STARTER_SOURCE_METADATA" "$out/source.json"; fi
 cp /etc/ssl/certs/ca-certificates.crt "$out/ca-certificates.crt"
 cp deploy/starter/Dockerfile "$out/Dockerfile"

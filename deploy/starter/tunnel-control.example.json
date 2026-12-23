@@ -5,6 +5,5 @@
     "edge-a.example.com",
     "edge-b.example.com"
   ],
-  "upstreamCAFile": "",
   "agentBundleDirectory": "/usr/share/starter/agent"
 }

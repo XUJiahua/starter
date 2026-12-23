@@ -33,13 +33,12 @@ type deploymentV2 struct {
 	GID             uint32 `json:"gid"`
 	SecurityVersion int64  `json:"securityVersion"`
 	ConfigSHA       string `json:"configSHA256"`
-	CAHash          string `json:"caSHA256"`
 	SecurityDigest  string `json:"securityDigest"`
 	CredentialName  string `json:"credentialName"`
 }
 
 func (d deploymentV2) valid() bool {
-	return d.Format == "starter-edge-deployment/v2" && agentmeta.CanonicalUUID(d.InstanceID) && d.Version > 0 && agentmeta.CanonicalUUID(d.CurrentSlot) && (d.PreviousSlot == "" || agentmeta.CanonicalUUID(d.PreviousSlot) && d.PreviousSlot != d.CurrentSlot) && d.UID > 0 && d.GID > 0 && d.SecurityVersion > 0 && agentmeta.Digest(d.ConfigSHA, 32) && agentmeta.Digest(d.CAHash, 32) && agentmeta.Digest(d.SecurityDigest, 32) && validCredentialName(d.CredentialName)
+	return d.Format == "starter-edge-deployment/v2" && agentmeta.CanonicalUUID(d.InstanceID) && d.Version > 0 && agentmeta.CanonicalUUID(d.CurrentSlot) && (d.PreviousSlot == "" || agentmeta.CanonicalUUID(d.PreviousSlot) && d.PreviousSlot != d.CurrentSlot) && d.UID > 0 && d.GID > 0 && d.SecurityVersion > 0 && agentmeta.Digest(d.ConfigSHA, 32) && agentmeta.Digest(d.SecurityDigest, 32) && validCredentialName(d.CredentialName)
 }
 
 type slotV2 struct {
@@ -419,7 +418,7 @@ func readDeploymentPrepared(id, prepared string) (deploymentV2, []byte, edge.Con
 	if verifyAccount(id, d.UID, d.GID) != nil {
 		return d, nil, cfg, ErrService
 	}
-	allowed := map[string]bool{"deployment.json": false, "edge.json": false, "control-ca.pem": false, "journal": true}
+	allowed := map[string]bool{"deployment.json": false, "edge.json": false, "journal": true}
 	if prepared != "" {
 		allowed[prepared] = false
 	}
@@ -451,17 +450,10 @@ func readSafetyV2(r *os.Root, d deploymentV2, raw []byte) (edge.Config, error) {
 		return cfg, ErrService
 	}
 	cfg, err = edge.ParseConfig(config)
-	if err != nil || cfg.CAFile != securityDir(id)+"/control-ca.pem" || cfg.CredentialFile != stateDir(id)+"/"+d.CredentialName {
+	if err != nil || cfg.CredentialFile != stateDir(id)+"/"+d.CredentialName {
 		return cfg, ErrService
 	}
-	ca, err := strictFile(r, "control-ca.pem", 1<<20, 0640, 0, d.GID)
-	if err != nil {
-		return cfg, err
-	}
-	if sum(ca) != d.CAHash {
-		return cfg, ErrService
-	}
-	digest, err := edge.SecurityDigest(cfg, ca)
+	digest, err := edge.SecurityDigest(cfg)
 	if err != nil || digest != d.SecurityDigest {
 		return cfg, ErrService
 	}
@@ -497,26 +489,21 @@ func legacyUpgradeGuard(id string) error {
 
 // These value builders do not authorize IO. The executor supplies already
 // inspected inputs, then independently checks files, loaded unit and process.
-func adoptedDeployment(old serviceRecord, cfg edge.Config, ca []byte, slot string) (deploymentV2, edge.Config, []byte, error) {
+func adoptedDeployment(old serviceRecord, cfg edge.Config, slot string) (deploymentV2, edge.Config, []byte, error) {
 	var d deploymentV2
-	if old.Version < 1 || old.Version == int64(^uint64(0)>>1) || old.UID < 1 || old.GID < 1 || uint64(old.UID) > 1<<32-1 || uint64(old.GID) > 1<<32-1 || !agentmeta.CanonicalUUID(old.InstanceID) || !agentmeta.CanonicalUUID(slot) || slot == old.SlotID || cfg.CAFile != slotDir(old.InstanceID, old.SlotID)+"/control-ca.pem" || cfg.CredentialFile != stateDir(old.InstanceID)+"/"+filepath.Base(cfg.CredentialFile) {
+	if old.Version < 1 || old.Version == int64(^uint64(0)>>1) || old.UID < 1 || old.GID < 1 || uint64(old.UID) > 1<<32-1 || uint64(old.GID) > 1<<32-1 || !agentmeta.CanonicalUUID(old.InstanceID) || !agentmeta.CanonicalUUID(slot) || slot == old.SlotID || cfg.CredentialFile != stateDir(old.InstanceID)+"/"+filepath.Base(cfg.CredentialFile) {
 		return d, edge.Config{}, nil, ErrService
 	}
-	digest, err := edge.SecurityDigest(cfg, ca)
+	digest, err := edge.SecurityDigest(cfg)
 	if err != nil {
 		return d, edge.Config{}, nil, err
 	}
 	next := cfg
-	next.CAFile = securityDir(old.InstanceID) + "/control-ca.pem"
-	newDigest, err := edge.SecurityDigest(next, ca)
-	if err != nil || newDigest != digest {
-		return d, edge.Config{}, nil, ErrService
-	}
 	raw, err := json.Marshal(next)
 	if err != nil {
 		return d, edge.Config{}, nil, ErrService
 	}
-	d = deploymentV2{Format: "starter-edge-deployment/v2", InstanceID: old.InstanceID, Version: old.Version + 1, CurrentSlot: slot, UID: uint32(old.UID), GID: uint32(old.GID), SecurityVersion: 1, ConfigSHA: sum(raw), CAHash: sum(ca), SecurityDigest: digest, CredentialName: filepath.Base(cfg.CredentialFile)}
+	d = deploymentV2{Format: "starter-edge-deployment/v2", InstanceID: old.InstanceID, Version: old.Version + 1, CurrentSlot: slot, UID: uint32(old.UID), GID: uint32(old.GID), SecurityVersion: 1, ConfigSHA: sum(raw), SecurityDigest: digest, CredentialName: filepath.Base(cfg.CredentialFile)}
 	if !d.valid() {
 		return deploymentV2{}, edge.Config{}, nil, ErrService
 	}

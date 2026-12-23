@@ -3,8 +3,13 @@ package runtime
 
 import (
 	"context"
-	"crypto/x509"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"time"
+
 	"github.com/XUJiahua/starter/server/config"
 	"github.com/XUJiahua/starter/server/internal/starter/buildmeta"
 	"github.com/XUJiahua/starter/server/internal/starter/identityadmin"
@@ -21,11 +26,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
-	"io"
-	"net"
-	"net/http"
-	"os"
-	"time"
 )
 
 type Runtime struct {
@@ -104,21 +104,6 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 		return nil, err
 	}
 	r := &Runtime{DB: db, Config: cfg, Log: log}
-	var roots *x509.CertPool
-	if cfg.Starter.Tunnel.Enabled {
-		if cfg.Starter.Tunnel.UpstreamCAFile != "" {
-			f, e := os.Open(cfg.Starter.Tunnel.UpstreamCAFile)
-			if e != nil {
-				return nil, fmt.Errorf("tunnel upstream CA unavailable")
-			}
-			data, e := io.ReadAll(io.LimitReader(f, 1048577))
-			f.Close()
-			roots = x509.NewCertPool()
-			if e != nil || len(data) > 1048576 || !roots.AppendCertsFromPEM(data) {
-				return nil, fmt.Errorf("invalid tunnel upstream CA")
-			}
-		}
-	}
 	auth, admin, providerService, e := r.identityServices()
 	if e != nil {
 		return nil, fmt.Errorf("starter OIDC initialization failed")
@@ -144,7 +129,7 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 			if log != nil {
 				log.Info("tunnel_event", zap.Time("at", event.At), zap.String("kind", event.Kind), zap.String("reason", event.Reason), zap.String("agent_id", event.AgentID), zap.Int64("generation", event.Generation), zap.Uint64("connection", event.Connection), zap.String("request_id", event.RequestID), zap.String("proxy_error_class", event.ProxyErrorClass), zap.String("request_context", event.RequestContextState), zap.String("root_context", event.RootContextState), zap.String("lease_state", event.LeaseState), zap.String("lease_reason", event.LeaseReason), zap.String("transport_operation", event.TransportOperation), zap.String("session_context", event.SessionContextState), zap.String("stream_context", event.StreamContextState), zap.String("connection_error_class", event.ConnectionErrorClass), zap.String("upstream_dial_state", event.UpstreamDialState), zap.String("upstream_first_read_error_class", event.UpstreamFirstReadErrorClass), zap.String("upstream_first_write_error_class", event.UpstreamFirstWriteErrorClass), zap.String("upstream_first_io_operation", event.UpstreamFirstIOOperation), zap.String("upstream_local_close_state", event.UpstreamLocalCloseState), zap.String("authorization_context", event.ContextState), zap.Float64("reference_ms", event.Authorization.ReferenceMS), zap.Float64("verification_ms", event.Authorization.VerificationMS), zap.Float64("decision_ms", event.Authorization.DecisionMS), zap.Int("provider_status", event.ProviderStatus), zap.Uint32("provider_protocol_code", event.ProviderProtocolCode), zap.String("provider_protocol", event.ProviderProtocol), zap.Bool("provider_reused", event.ProviderReused), zap.Bool("provider_idle", event.ProviderIdle), zap.Int32("provider_connections", event.ProviderConnections))
 			}
-		}, ConsoleURL: cfg.Starter.Tunnel.ConsoleURL, ApplicationHosts: cfg.Starter.Tunnel.ApplicationHosts, SharedExampleHash: buildmeta.SharedExampleHash, SharedEntryDigests: cfg.Starter.Tunnel.SharedEntryDigests, UpstreamRoots: roots, Capture: boundary.Capture, Verify: boundary.Verify})
+		}, ConsoleURL: cfg.Starter.Tunnel.ConsoleURL, ApplicationHosts: cfg.Starter.Tunnel.ApplicationHosts, SharedExampleHash: buildmeta.SharedExampleHash, SharedEntryDigests: cfg.Starter.Tunnel.SharedEntryDigests, Capture: boundary.Capture, Verify: boundary.Verify})
 		if e != nil {
 			return nil, e
 		}

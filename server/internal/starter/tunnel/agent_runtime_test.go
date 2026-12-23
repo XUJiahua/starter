@@ -84,7 +84,7 @@ func newAgentRuntimeCatalog(t *testing.T, target http.HandlerFunc, build agentme
 			t.Fatal(e)
 		}
 	}
-	certificate, pem, roots := moduleCertificate(t)
+	certificate, _, roots := controlCertificate(t)
 	a.roots = roots
 	a.control = httptest.NewUnstartedServer(http.NotFoundHandler())
 	_, port, _ := net.SplitHostPort(a.control.Listener.Addr().String())
@@ -147,11 +147,7 @@ func newAgentRuntimeCatalog(t *testing.T, target http.HandlerFunc, build agentme
 	if err = os.Chmod(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	ca := filepath.Join(dir, "ca.pem")
-	if err = os.WriteFile(ca, pem, 0600); err != nil {
-		t.Fatal(err)
-	}
-	a.cfg = edge.Config{ControlURL: console, CAFile: ca, CredentialFile: filepath.Join(dir, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{n}}}}
+	a.cfg = edge.Config{ControlURL: console, CredentialFile: filepath.Join(dir, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{n}}}}
 	if enroll {
 		material, err := a.f.s.RotateAgent(a.f.alice, "alpha", a.agent.ID, a.agent.Version)
 		if err != nil {

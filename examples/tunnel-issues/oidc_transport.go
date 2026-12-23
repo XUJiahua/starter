@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 )
@@ -92,15 +91,11 @@ func nativeHTTP(config nativeOIDCConfig) (*http.Client, error) {
 		}
 		approved[ip.Unmap()] = true
 	}
+	// The IdP is trusted only through the operating system store (SSL_CERT_FILE
+	// on Linux); there is no per-application CA file.
 	roots, err := x509.SystemCertPool()
 	if err != nil {
 		return nil, errNativeOIDC
-	}
-	if config.CAFile != "" {
-		pem, e := os.ReadFile(config.CAFile)
-		if e != nil || len(pem) > 65536 || !roots.AppendCertsFromPEM(pem) {
-			return nil, errNativeOIDC
-		}
 	}
 	port := u.Port()
 	if port == "" {

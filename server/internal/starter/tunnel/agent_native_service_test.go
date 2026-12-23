@@ -272,7 +272,7 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 		}
 	}
 	writeConfig()
-	installed, e := invoke("service-install", "-version", "0", "-config", prepared, "-ca-file", a.cfg.CAFile, "-binary-sha256", bundle.Descriptor().SHA256, "-approve-local-acl")
+	installed, e := invoke("service-install", "-version", "0", "-config", prepared, "-binary-sha256", bundle.Descriptor().SHA256, "-approve-local-acl")
 	if installed.Version > 0 {
 		version = installed.Version
 	}
@@ -344,7 +344,7 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 	}
 	config.Rules[0].CIDR = "127.0.0.1/32"
 	writeConfig()
-	fixed, e := invoke("service-install", "-version", "1", "-config", prepared, "-ca-file", a.cfg.CAFile, "-binary-sha256", bundle.Descriptor().SHA256, "-approve-local-acl")
+	fixed, e := invoke("service-install", "-version", "1", "-config", prepared, "-binary-sha256", bundle.Descriptor().SHA256, "-approve-local-acl")
 	if fixed.Version > 1 {
 		version = fixed.Version
 	}

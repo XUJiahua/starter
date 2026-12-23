@@ -2,7 +2,7 @@
 
 本页是持续人工演示的简化部署入口。它使用普通发布包中的 `starterd`、
 `starterctl`、`starteredge` 和标准 Docker Compose；不把测试用 `tunnel-fixture`
-及它的七组短期 CA 当作人工环境。既有严格 TLS fixture 继续独立验收。
+当作人工环境。
 本文及生成包不表示当前公网预览已切换；旧 allocation、数据和证书不原地改写。
 
 ![HTTP 内网应用简化目标架构](images/tunnel-http-demo.svg)
@@ -24,8 +24,8 @@
 - 每端 PG 关闭 TCP listener，分别挂载自己的 `/run/starter/postgresql` Unix socket；
   socket 目录归本任务 OS owner，socket 权限 0770，仍执行 SCRAM 密码验证。
   app、owner、operator 是独立 DB 角色。app 不持 owner/operator 密码，也不挂载他端 socket。
-  普通生产 TCP DSN 的 `verify-full` 要求不变。
-- 不创建私有 CA/leaf，不使用 `noTLSVerify`，不改 OIDC introspection、Secure Cookie、
+  普通生产 TCP DSN 的 `sslmode` 由部署选择。
+- 不自建证书，不使用 `noTLSVerify`，不改 OIDC introspection、Secure Cookie、
   租户/owner/逐键授权、Agent 准入或业务审计。公网证书由 Cloudflare 管理。
 
 ## 准备新的私有部署包
@@ -125,7 +125,7 @@ docker compose -f compose.json up -d app-control app-a app-b idp
 四个 DNS hostname 指向已批准的同一个专用 tunnel，配置引用其私有凭据文件；
 不要借用共享 tunnel/connector。切换既有公网入口前须另核 owner、原 config、回退与数据保留。
 新的 connector 用受管持久终端以前台进程运行，保留 exact PID/start/argv/config SHA。
-四个公网入口均为正常公网 DNS/TLS；不能用 skipTLS/hosts/私有 CA 冒充公网验收。
+四个公网入口均为正常公网 DNS/TLS；不能用 skipTLS/hosts/非公网受信证书冒充公网验收。
 
 Keycloak 初始化导入一个新业务 realm、三个独立 confidential clients 和合成人员。
 客户端初始 `redirectUris=[]`，post-logout URI 为空，故尚不能完成 RP 登录。
@@ -265,7 +265,7 @@ Sync 快照带最高成功接收的 CONNECT 水位，仅核对水位内的连接
 
 ## 共享业务入口：正式 local/native 两阶段接线
 
-此流程使用同一个普通发布包中的 `tunnel-issues`，不依赖测试 producer、私有 CA 或另一套
+此流程使用同一个普通发布包中的 `tunnel-issues`，不依赖测试 producer、自建证书或另一套
 Starter/PG。目标只监听私网 HTTP:8082。`local` 为独立合成口令；`native` 为目标自己的
 标准 HTTPS OIDC code flow，两者互斥。现有独立三 RP 模式及其命令保持不变。
 

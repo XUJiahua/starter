@@ -25,7 +25,8 @@ Agent 无需安装数据库、Vue 或另一套 Starter；目标应用无需由 S
 控制台与每个应用的公网入口使用不同 hostname 的 HTTPS，入口代理需保留实际
 Host/Origin 并支持 WSS/WS/SSE 和流式传输。TLS 可以在部署入口终结；不要求
 `starterd` 或每个内网应用自行终结公网 TLS。Agent 主动出站连接中控，内网目标
-可为 HTTP 或 HTTPS；后者正常验证 CA/SNI，自有 CA 显式配置，不能跳过证书验证。
+可为 HTTP 或 HTTPS；后者须使用公网受信 CA 签发的证书，按系统信任库验证，不能跳过证书验证。
+不提供自有 CA 配置；无公网受信证书的目标在受保护内网使用 HTTP。
 HTTP 目标的 Agent 到应用这一段仍是明文。目标自身登录方式及公网 base/回调
 需另核对，尤其是网关过滤 `Authorization`/`x-token` 的适配限制，见[目标应用登录](tunnel.md#目标应用与独立登录)。
 
@@ -43,7 +44,7 @@ HTTP 目标的 Agent 到应用这一段仍是明文。目标自身登录方式�
 bash scripts/build-starter-release.sh
 (cd starter-release && docker build -t starter:review .)
 # 用secret manager注入下列环境变量，不写入镜像、仓库、命令行或日志。
-# STARTER_DATABASE_DSN: PostgreSQL URL，运行账号，sslmode=verify-full，必要时sslrootcert。
+# STARTER_DATABASE_DSN: PostgreSQL URL，运行账号，sslmode由部署选择；不接受sslrootcert/sslcert/sslkey。
 # STARTER_OBSERVE_TOKEN: 独立随机32..256字节。
 # OIDC/mixed 另设置 STARTER_AUTH_MODE、只含部署设置的 STARTER_OIDC_CONFIG 及独立加密密钥环境变量。
 # STARTER_PUBLIC_URL: https://实际域名，无尾斜杠；STARTER_LISTEN: 0.0.0.0:8080。
@@ -57,7 +58,7 @@ TLS反向代理须覆盖全站，保持Host/Origin。默认不信任转发IP；�
 `STARTER_AUTH_MODE` 选择 local/oidc/mixed；本地密码应急开关是部署级设置，页面不能关闭。
 `STARTER_OIDC_CONFIG` 是只读、<=32KiB 的部署设置文件，只包含 session/provider-secret 密钥环境变量名、SSRF 白名单等，不能声明 provider。
 提供方在平台页面测试连接并保存后运行时生效；secret 加密入库、只写不读。密钥来自部署 secret，独立于 observe token。
-完整字段和轮换要求见 [OIDC](oidc.md)。CA 可只读挂载，不需要可写 uploads 或数据库目录。
+完整字段和轮换要求见 [OIDC](oidc.md)。TLS 验证使用镜像内系统信任库，不需要可写 uploads 或数据库目录。
 `STARTER_LOOPBACK_TEST=1` 仅容许 listen/public/DB 都是 loopback、HTTP+sslmode=disable 的隔离测试。
 本地会话最长 1 小时，首次改密受限会话 5 分钟；OIDC 无 introspection 时默认 15 分钟再续期、绝对上限 8 小时。
 退出、停用账号/provider 撤销数据库会话，各实例实时生效；有 introspection 的提供方逐请求验证，无此端点的停用最多延迟一个短会话周期。
@@ -65,7 +66,8 @@ TLS反向代理须覆盖全站，保持Host/Origin。默认不信任转发IP；�
 
 ## 数据库与升级
 
-TCP 数据库仍须 `sslmode=verify-full`。同机部署另支持唯一封闭的 Unix socket
+TCP 数据库的 `sslmode` 由部署选择；Starter 不管理证书文件，DSN 中的 `sslrootcert`、
+`sslcert`、`sslkey` 均拒绝。同机部署另支持唯一封闭的 Unix socket
 形式：`postgres://app:<private-password>@/business?host=%2Frun%2Fstarter%2Fpostgresql&sslmode=disable`。
 URL authority 必须为空，host 只能是该固定绝对目录；不接受 TCP host/hostaddr、备用
 host、port、service、重复参数或 TLS 选项混用。该连接不经过 TCP/TLS，而由本端
@@ -120,6 +122,6 @@ pg_dump/pg_restore到另一测试库、原账号登录/附件字节/身份与授
 浏览器直接访问该生产构建，无Vite。制品保留manifest/SHA256SUMS、演练报告、合成备份与日志。
 备份含账号hash和会话数据；真实环境须独立加密/访问控制/保留策略，不能照搬公开CI制品上传。
 发布脚本固定SOURCE_DATE_EPOCH/trimpath/buildid；同一依赖/工具链/Linux架构可重放构建，
-CA bundle随构建环境变化并在manifest明确哈希，不宣称跨操作系统完全一致。
+系统CA证书包随构建环境变化并在manifest明确哈希，不宣称跨操作系统完全一致。
 CI验证不等于实际环境上线：仍需目标基础设施、域名/TLS、secret引用、真实映射、备份目的地、
 资源/容量与运行责任人，以及人类review/合并。此阶段不创建这些资源、不发布到registry。

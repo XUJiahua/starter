@@ -1,4 +1,3 @@
-import {encryptionKeyBytes} from './identity-contract.mjs'
 import {collectBuilds} from './retention.mjs'
 import {startTunnel,probeTunnel,stopTunnel,destroyTunnel,recoverTunnel} from './tunnel-environment.mjs'
 import {retirementGuard,readRetirementJournal,retirementSummary,retireStopTunnel} from './tunnel-retirement.mjs'
@@ -8,7 +7,6 @@ import {suites} from './suites.mjs'
 import {isTunnelSuite,tunnelProfile} from './tunnel-profile.mjs'
 import {startDocumented,probeDocumented} from './documented-dev.mjs'
 import {inspectOwned,removeOwned} from './containers.mjs'
-import {prepareTLS,resumeTLS,probeTLS,stopTLS,configureDatasetTLS,provisionTLSIdentity,writeTLSIdentity} from './tls.mjs'
 import {ensureImage,launchArtifact,artifactAlive,retireArtifact} from './artifact-process.mjs'
 import {fixturePlan,resetPlan,candidateBuild} from './fixture-action.mjs'
 import {saveState,publicState,datasetBrief,saveDataset,datasetPrivate} from './state.mjs'
@@ -65,12 +63,14 @@ export class Environment {
   })
  }
  async up(request){
+  // Local preview TLS (private CA, gateway and PostgreSQL verify-full files) was retired with Starter-managed certificates.
+  if(request&&Object.hasOwn(request,'tls'))fail('preview TLS mode was removed; Starter uses the operating system trust store')
   if(request&&Object.hasOwn(request,'certificateValidityHours')){
    if(request.certificateValidityHours===undefined)fail('certificate validity hours must be a strict integer between 1 and 168')
    assertTunnelCertificateValidityHours(request.certificateValidityHours)
    if(request.targetKind!=='tunnel-topology'&&!isTunnelSuite(request.suite))fail('certificate validity option requires a tunnel preview allocation')
   }
-  if(request.fixture==='tunnel-restore'&&(request.mode!=='test'||request.prepareOnly!==true||!request.build||(request.targetKind!==undefined&&request.targetKind!=='artifact')||request.tls||request.reuseDataset||request.restoreBackup))fail('recovery fixture requires a supplied artifact and isolated prepare-only test Dataset')
+  if(request.fixture==='tunnel-restore'&&(request.mode!=='test'||request.prepareOnly!==true||!request.build||(request.targetKind!==undefined&&request.targetKind!=='artifact')||request.reuseDataset||request.restoreBackup))fail('recovery fixture requires a supplied artifact and isolated prepare-only test Dataset')
   if((request.fixture==='readme'||request.targetKind==='readme-dev')&&(request.fixture!=='readme'||request.targetKind!=='readme-dev'))fail('README replay requires its explicit readme fixture')
   if((request.fixture?.startsWith('dev:')||request.targetKind==='dev-fixture')&&(request.fixture!=='dev:'+request.suite||request.targetKind!=='dev-fixture'||suites[request.suite]?.kind!=='dev-fixture'))fail('explicit suite-owned development fixture required')
   if(request.reuseDataset&&!request.replicaProof)fail('Dataset sharing is restricted to a verified replica test operation')
@@ -102,7 +102,6 @@ export class Environment {
    await retirementGuard(d)
    if(d.cleanupJournal)fail('allocation cleanup is pending; finish exact destroy before any up')
    if(request&&Object.hasOwn(request,'certificateValidityHours')&&d.tunnel)fail('certificate validity is creation-only; existing allocation unchanged')
-   if(d.state!=='allocated'&&request.tls!==undefined&&Boolean(request.tls)!==Boolean(d.tls))fail('existing TLS shape differs; up never silently changes identity configuration')
    if(d.state!=='allocated'&&request.build&&d.build&&(request.build.buildId!==d.build.buildId||request.build.artifactSHA256!==d.build.artifactSHA256))fail('existing Build differs; use explicit refresh')
    if(request.fixture&&request.fixture!==d.fixture)fail('needs-fixture-action: existing Dataset is never implicitly reset')
    if(d.targetKind==='tunnel-topology'&&d.state==='stopped')fail('stopped tunnel requires explicit recover; up never reseeds')
@@ -117,7 +116,6 @@ export class Environment {
     if(request.reuseDataset){d.datasetOwner=request.datasetOwner;await this.save(d)}
     if(!d.dataset){d.state='preparing';await this.save(d);d.dataset=request.reuseDataset||await createDataset(d,d.build,d.fixture,{empty:Boolean(request.restoreBackup)});if(request.restoreBackup)await restoreDataset(d.dataset,d.build,request.restoreBackup);await this.save(d)}
     await checkDataset(d.dataset,d.build)
-    if(request.tls&&!d.tls)await prepareTLS(this,d)
     if(request.reuseDataset){d.datasetOwner=request.datasetOwner;await write(join(d.root,'private/runtime-env.json'),request.replicaEnvironment);await this.save(d)}
     if(request.prepareOnly){d.state='stopped';await this.save(d);return d}
     await this.start(d,d.build)
@@ -128,6 +126,7 @@ export class Environment {
  async start(d,b){
   if(d.targetKind==='tunnel-topology')fail('finite tunnel lifecycle required; generic start never seeds or replaces it')
   if(d.fixture==='tunnel-restore')fail('recovery fixture is Dataset-only; application start refused')
+  if(d.tls)fail('retired local TLS allocation cannot start; destroy it explicitly')
   throwIfCancelled();await portFree(d.slot)
   const privateDir=join(d.root,'private');await fs.mkdir(privateDir,{recursive:true,mode:0o700})
   const file=join(privateDir,'runtime-env.json')
@@ -135,10 +134,8 @@ export class Environment {
   if(await exists(file))env=await json(file)
   else {
    env={STARTER_LISTEN:`127.0.0.1:${d.slot}`,STARTER_PUBLIC_URL:d.origins.local,STARTER_LOOPBACK_TEST:'1',STARTER_DATABASE_DSN:d.dataset.appDSN,STARTER_OBSERVE_TOKEN:randomBytes(32).toString('hex'),STARTER_PREVIEW_INSTANCE:d.instanceId}
-   if(d.tls){delete env.STARTER_LOOPBACK_TEST;env.SSL_CERT_FILE='/tls/ca.crt';if(d.idp){env.STARTER_AUTH_MODE='mixed';env.STARTER_SESSION_KEY=randomBytes(encryptionKeyBytes).toString('base64');env.STARTER_PROVIDER_SECRET_KEY=randomBytes(encryptionKeyBytes).toString('base64');env.STARTER_OIDC_CONFIG='/tls/oidc.json'}}
    await write(file,env)
   }
-  if(d.tls)await resumeTLS(this,d)
   const image=await ensureImage(this,d,b)
   d.state='starting';d.privateEnvironmentFile=file;await this.save(d)
   let launchPhase='launch'
@@ -153,7 +150,7 @@ export class Environment {
    }
   }catch(e){await withCleanup(async()=>{try{await recordRuntimeFailure(this,d,b,{phase:launchPhase,error:e})}finally{await retireArtifact(this,d)}});throw e}
  }
- async probe(d,b=d.build){if(d.targetKind==='readme-dev')return probeDocumented(d);return d.tls?probeTLS(d,b):probe(d.origins.local,d,b)}
+ async probe(d,b=d.build){if(d.targetKind==='readme-dev')return probeDocumented(d);return probe(d.origins.local,d,b)}
  async recover(id,buildId,expectedOperation){return this.operation(id,async d=>{
   await retirementGuard(d)
   if(d.cleanupJournal)fail('cleanup is pending; finish exact destroy, never rebootstrap')
@@ -173,7 +170,6 @@ export class Environment {
  })}
  async prepareReplica(id,worktree){return this.operation(id,async owner=>{
   await retirementGuard(owner)
-  if(owner.tls)fail('replica control is the finite local-session delivery test; TLS identities are not shared')
   if(owner.mode!=='test'||owner.datasetOwner||owner.state!=='ready'||!owner.runId)fail('replica requires a live primary in an explicit isolated test run')
   await checkDataset(owner.dataset,owner.build);const runtime=await json(owner.privateEnvironmentFile)
   const replica=await this.up({worktree,mode:'test',runId:owner.runId,fixture:owner.fixture,build:owner.build,reuseDataset:owner.dataset,datasetOwner:{instanceId:owner.instanceId,allocationId:owner.allocationId,datasetId:owner.dataset.datasetId},replicaProof:true,replicaEnvironment:runtime,prepareOnly:true})
@@ -204,9 +200,9 @@ export class Environment {
   await write(join(d.root,'private','reset-old-runtime.json'),oldEnv)
   d.retiredDatasets=[{...old,...(oldIdp?{idp:oldIdp}:{}),retiredAt:new Date().toISOString()}];d.resetJournal={plan,planSHA256,stage:'stopping',oldBuild,oldFixture};await this.save(d)
   try{
-   await retireArtifact(this,d);if(d.tls)await stopTLS(this,d)
-   d.resetJournal.stage='creating';d.fixture=fixture;d.build=candidate;if(d.tls)d.idp=null;d.activeBuildId=null;d.state='preparing';await this.save(d)
-   d.dataset=await createDataset(d,candidate,fixture);if(d.tls){await configureDatasetTLS(this,d);await provisionTLSIdentity(this,d)}await checkDataset(d.dataset,candidate)
+   await retireArtifact(this,d)
+   d.resetJournal.stage='creating';d.fixture=fixture;d.build=candidate;d.activeBuildId=null;d.state='preparing';await this.save(d)
+   d.dataset=await createDataset(d,candidate,fixture);await checkDataset(d.dataset,candidate)
    await fs.rm(d.privateEnvironmentFile,{force:true});d.resetJournal.stage='starting';await this.save(d)
    await this.start(d,candidate);d.resetJournal.stage='complete';d.resetJournal.newDatasetId=d.dataset.datasetId
    await fs.rm(join(d.root,'private/reset-old-runtime.json'),{force:true});await this.save(d);return d
@@ -215,7 +211,7 @@ export class Environment {
     const failed=d.dataset?.datasetId!==old.datasetId?{...d.dataset,...(d.idp?{idp:d.idp}:{})}:null
     try{if(d.artifactContainer)await retireArtifact(this,d);if(d.idp&&d.idp!==oldIdp)await stopIdP(d.idp)}catch(error){d.resetJournal.cleanupError=error.message}
     d.dataset=old;d.fixture=oldFixture;d.build=oldBuild;d.idp=oldIdp;d.retiredDatasets=failed?[{...failed,retiredAt:new Date().toISOString(),resetFailed:true}]:[]
-    await write(d.privateEnvironmentFile,oldEnv);if(d.tls)await writeTLSIdentity(d)
+    await write(d.privateEnvironmentFile,oldEnv)
     try{await reconcileDataset(old);await checkDataset(old,oldBuild);await this.start(d,oldBuild);d.resetJournal.stage='failed-old-restored'}catch(rollback){d.state='recovery-required';d.resetJournal.stage='failed-recovery-required';d.resetJournal.rollbackError=rollback.message}
     d.resetJournal.error=e.message;await this.save(d)
    });throw e
@@ -235,7 +231,6 @@ export class Environment {
   const runtime=await json(join(d.root,'private/reset-old-runtime.json'));runtime.STARTER_DATABASE_DSN=old.appDSN
   const interrupted=d.dataset?.datasetId!==old.datasetId?{...d.dataset,...(d.idp?{idp:d.idp}:{})}:null
   d.dataset=old;d.idp=oldIdp;d.build=journal.oldBuild;d.fixture=journal.oldFixture;d.retiredDatasets=interrupted?[{...interrupted,retiredAt:new Date().toISOString(),resetInterrupted:true}]:[]
-  if(d.tls)await writeTLSIdentity(d)
   await write(join(d.root,'private/runtime-env.json'),runtime);await this.save(d)
   await this.start(d,d.build);journal.stage='recovered-old';await this.save(d);return d
  })}
@@ -324,9 +319,10 @@ export class Environment {
   }
   return out
  }
- runtimeProcesses(d){const unique=new Map();for(const process of [...(d.processes||[]),...(d.listenerProofs||[]).map(item=>item.process)])unique.set([process.pid,process.boot,process.start].join(':'),process);return [...unique.values()]}
+ // A retired local TLS allocation may still record its gateway; stop/destroy stop it like any owned runtime process.
+ runtimeProcesses(d){const unique=new Map();for(const process of [...(d.processes||[]),...(d.listenerProofs||[]).map(item=>item.process),...(d.tls?.gatewayProcess?[d.tls.gatewayProcess]:[])])unique.set([process.pid,process.boot,process.start].join(':'),process);return [...unique.values()]}
  async runtimePortsFree(d){for(const port of [d.slot,...(['dev-fixture','readme-dev'].includes(d.targetKind)?[d.backendPort]:[]),...(d.tls?[d.tls.port]:[])]){for(let n=0;n<50;n++){try{await portFree(port);break}catch(error){if(n===49)throw error;await new Promise(r=>setTimeout(r,100))}}}}
- async stop(id){return this.cleanupOperation(id,async d=>{await retirementGuard(d);if(d.state==='destroyed'||d.cleanupJournal)return d;if(d.targetKind==='tunnel-topology'){await stopTunnel(this,d);return d}if(d.artifactContainer)await retireArtifact(this,d);if(d.tls)await stopTLS(this,d);for(const p of this.runtimeProcesses(d).toReversed())if(await alive(p))await stopProcess(p);if(d.process&&await alive(d.process))await stopProcess(d.process);await this.runtimePortsFree(d);d.process=null;d.state='stopped';d.readiness.local='not-ready';await this.save(d);return d})}
+ async stop(id){return this.cleanupOperation(id,async d=>{await retirementGuard(d);if(d.state==='destroyed'||d.cleanupJournal)return d;if(d.targetKind==='tunnel-topology'){await stopTunnel(this,d);return d}if(d.artifactContainer)await retireArtifact(this,d);for(const p of this.runtimeProcesses(d).toReversed())if(await alive(p))await stopProcess(p);if(d.process&&await alive(d.process))await stopProcess(d.process);await this.runtimePortsFree(d);d.process=null;d.state='stopped';d.readiness.local='not-ready';await this.save(d);return d})}
  async destroy(id,allocation,stoppedBefore){return this.cleanupOperation(id,async d=>{
   await retirementGuard(d)
   if(!allocation||d.allocationId!==allocation)fail('destroy requires exact expected allocation')
@@ -335,7 +331,6 @@ export class Environment {
    d.cleanupJournal||={stage:'stopping',allocationId:allocation};if(d.cleanupJournal.allocationId!==allocation)fail('cleanup journal allocation mismatch');d.readiness.local='not-ready';await this.save(d)
    if(d.targetKind==='tunnel-topology')await destroyTunnel(this,d)
    if(d.artifactContainer)await retireArtifact(this,d)
-   if(d.tls)await stopTLS(this,d)
    if(d.process&&await alive(d.process))await stopProcess(d.process)
    for(const p of this.runtimeProcesses(d).toReversed())if(await alive(p))await stopProcess(p)
    await this.runtimePortsFree(d)

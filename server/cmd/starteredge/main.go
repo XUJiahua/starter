@@ -37,7 +37,7 @@ func run(args []string) error {
 		}{Command: "starteredge", Info: info})
 	}
 	if len(args) == 0 || (args[0] != "run" && args[0] != "register") {
-		return errors.New("usage: starteredge run|register -config /absolute/edge.json [-enrollment-file /private/enrollment.json]; starteredge diagnose -config /absolute/edge.json [-target HTTP_OR_HTTPS_ORIGIN] [-target-ca-file /absolute/target-ca.crt] [-details]; starteredge version; starteredge service-install|service-status|service-register|service-start|service-stop|service-restart|service-uninstall|service-clean-preparation|service-adopt-layout|service-stage|service-stage-resume|service-discard-previous|service-switch|service-rollback|service-cancel-stage|service-upgrade-recover|service-upgrade-status -instance UUID [explicit local options]")
+		return errors.New("usage: starteredge run|register -config /absolute/edge.json [-enrollment-file /private/enrollment.json]; starteredge diagnose -config /absolute/edge.json [-target HTTP_OR_HTTPS_ORIGIN] [-details]; starteredge version; starteredge service-install|service-status|service-register|service-start|service-stop|service-restart|service-uninstall|service-clean-preparation|service-adopt-layout|service-stage|service-stage-resume|service-discard-previous|service-switch|service-rollback|service-cancel-stage|service-upgrade-recover|service-upgrade-status -instance UUID [explicit local options]")
 	}
 	mode := args[0]
 	fs := flag.NewFlagSet("starteredge", flag.ContinueOnError)
@@ -76,9 +76,8 @@ func diagnoseCommand(args []string, output io.Writer) error {
 	fs.SetOutput(io.Discard)
 	path := fs.String("config", "", "local configuration")
 	target := fs.String("target", "", "one explicitly approved HTTP/HTTPS origin")
-	ca := fs.String("target-ca-file", "", "target CA, separate from control CA")
 	details := fs.Bool("details", false, "include bounded DNS answers for the local operator")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *path == "" || *ca != "" && *target == "" {
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *path == "" {
 		return errors.New("invalid diagnose command options")
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -87,7 +86,7 @@ func diagnoseCommand(args []string, output io.Writer) error {
 	if err != nil {
 		cfg = edge.Config{}
 	}
-	report := edge.Diagnose(ctx, cfg, edge.DiagnoseInput{TargetURL: *target, TargetCAFile: *ca, Details: *details})
+	report := edge.Diagnose(ctx, cfg, edge.DiagnoseInput{TargetURL: *target, Details: *details})
 	if err := json.NewEncoder(output).Encode(report); err != nil {
 		return errors.New("diagnostic output unavailable")
 	}

@@ -23,9 +23,8 @@ import (
 // enrollment, admission, business health or a working authenticated WSS channel.
 // It reads no runtime credential and never sends cookies or follows redirects.
 type DiagnoseInput struct {
-	TargetURL    string
-	TargetCAFile string
-	Details      bool
+	TargetURL string
+	Details   bool
 }
 
 type Diagnosis struct {
@@ -63,7 +62,7 @@ func diagnose(ctx context.Context, cfg Config, input DiagnoseInput, lookup func(
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	control, policy, err := cfg.validate()
-	if err != nil || input.TargetURL == "" && input.TargetCAFile != "" {
+	if err != nil {
 		return fail("configuration", "invalid_configuration", "check_local_config")
 	}
 	if input.TargetURL == "" {
@@ -127,16 +126,12 @@ func diagnose(ctx context.Context, cfg Config, input DiagnoseInput, lookup func(
 		<-done
 	}()
 	if u.Scheme == "https" {
-		pool, err := roots(input.TargetCAFile)
-		if err != nil {
-			return fail("tls", "invalid_configuration", "check_target_ca_file")
-		}
-		secured := tls.Client(conn, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool, ServerName: u.Hostname()})
+		secured := tls.Client(conn, &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: testRootCAs, ServerName: u.Hostname()})
 		if err = secured.HandshakeContext(ctx); err != nil {
 			if ctx.Err() != nil {
-				return fail("tls", diagnosticNetworkCode(ctx, err), "check_target_certificate_name_and_ca")
+				return fail("tls", diagnosticNetworkCode(ctx, err), "check_target_certificate_name")
 			}
-			return fail("tls", "target_tls_rejected", "check_target_certificate_name_and_ca")
+			return fail("tls", "target_tls_rejected", "check_target_certificate_name")
 		}
 		conn = secured
 	}
@@ -194,14 +189,10 @@ func diagnosticNetworkCode(ctx context.Context, err error) string {
 }
 
 func diagnoseControl(ctx context.Context, cfg Config, u *url.URL, r Diagnosis) Diagnosis {
-	r.Scope, r.Stage, r.Code, r.NextAction = "local-control", "configuration", "invalid_configuration", "check_control_ca_file"
-	pool, err := roots(cfg.CAFile)
-	if err != nil {
-		return r
-	}
+	r.Scope = "local-control"
 	u.Scheme, u.Path = "wss", "/api/starter/tunnel/agent/connect"
 	stage := "control_tcp"
-	d := websocket.Dialer{Proxy: nil, HandshakeTimeout: 5 * time.Second, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool, ServerName: u.Hostname()}, ReadBufferSize: 4096, WriteBufferSize: 4096}
+	d := websocket.Dialer{Proxy: nil, HandshakeTimeout: 5 * time.Second, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: testRootCAs, ServerName: u.Hostname()}, ReadBufferSize: 4096, WriteBufferSize: 4096}
 	d.NetDialTLSContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		plain, err := (&net.Dialer{}).DialContext(ctx, network, address)
 		if err != nil {
@@ -238,7 +229,7 @@ func diagnoseControl(ctx context.Context, cfg Config, u *url.URL, r Diagnosis) D
 		} else if errors.As(err, &dns) {
 			r.Stage, r.Code, r.NextAction = "control_dns", "dns_failed", "check_control_dns_on_agent"
 		} else if stage == "control_tls" {
-			r.Stage, r.Code, r.NextAction = "control_tls", "control_tls_rejected", "check_control_certificate_name_and_ca"
+			r.Stage, r.Code, r.NextAction = "control_tls", "control_tls_rejected", "check_control_certificate_name"
 		} else if stage == "control_tcp" {
 			r.Stage, r.Code, r.NextAction = "control_tcp", diagnosticNetworkCode(ctx, err), "check_control_listener_and_route"
 		}
@@ -263,14 +254,14 @@ func diagnosticAdvice(action string) string {
 		return "Ask the local operator to confirm each target IP and the exact host/port rule. Prefer /32 or /128; do not broaden the ACL automatically."
 	case "check_target_listener_and_route":
 		return "Check the target listener and local route. A refused connection is not fixed by expanding the ACL."
-	case "check_target_ca_file", "check_target_certificate_name_and_ca":
-		return "Check the target certificate name and approved target CA, separately from the control CA. Keep TLS verification enabled."
+	case "check_target_certificate_name":
+		return "Check that the target certificate name matches and is issued by a publicly trusted CA. Keep TLS verification enabled."
 	case "check_target_http_service":
 		return "Check that the target returns bounded HTTP response headers to HEAD. No application login or health check was performed."
 	case "verify_through_control_console":
 		return "HTTP responded; this does not prove business health or Agent admission. Return to the control console for verification."
-	case "check_control_ca_file", "check_control_certificate_name_and_ca":
-		return "Check the control certificate name and approved control CA. Keep CA and hostname verification enabled."
+	case "check_control_certificate_name":
+		return "Check that the control certificate name matches and is publicly trusted. Keep hostname verification enabled."
 	case "check_control_dns_on_agent", "check_control_listener_and_route":
 		return "Check control DNS, outbound routing and its HTTPS listener from this Agent host."
 	case "register_then_check_agent_status":

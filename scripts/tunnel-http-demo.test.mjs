@@ -91,9 +91,10 @@ test('runtime transports are local sockets, system-root WSS and exact HTTP targe
  }
  for(const k of ['a','b']){
   const edge=JSON.parse(files['config/edge-'+k+'.json'])
-  assert.equal(edge.caFile,'/release/ca-certificates.crt');assert.equal(edge.controlURL,configuration().origins.control)
+  // No Starter CA option: the Agent trusts the release CA bundle only through the OS mechanism.
+  assert.deepEqual(Object.keys(edge).filter(key=>key!=='tunnelProxy').sort(),['controlURL','credentialFile','rules']);assert.equal(edge.controlURL,configuration().origins.control)
   for(const name of ['agent-'+k,'register-'+k]){
-   assert.equal(s[name].environment.SSL_CERT_FILE,edge.caFile)
+   assert.equal(s[name].environment.SSL_CERT_FILE,'/release/ca-certificates.crt')
    assert(s[name].volumes.some(v=>v.target==='/release'&&v.read_only===true))
   }
   assert.equal(edge.rules[0].cidr,compose.networks['site-'+k].ipam.config[0].subnet)
@@ -104,7 +105,8 @@ test('runtime transports are local sockets, system-root WSS and exact HTTP targe
  }
  assert(!Object.keys(files).some(v=>/\.(?:crt|key|pem)$/.test(v)))
  assert(!Object.keys(s).some(v=>v.includes('edge-tls')||v==='front'))
- assert.equal(JSON.parse(files['config/tunnel.json']).agentBundleDirectory,'/agent-bundle')
+ const tunnelConfig=JSON.parse(files['config/tunnel.json']);assert.equal(tunnelConfig.agentBundleDirectory,'/agent-bundle')
+ assert.deepEqual(Object.keys(tunnelConfig).filter(key=>key!=='gatewayAdmissionMilliseconds').sort(),['agentBundleDirectory','applicationHosts','consoleURL','enabled'],'tunnel control config has no CA field')
  assert.deepEqual(s['app-control'].volumes.filter(v=>v.target.startsWith('/agent-bundle')).map(v=>({target:v.target,readonly:v.read_only})),[{target:'/agent-bundle/starteredge',readonly:true},{target:'/agent-bundle/starteredge-artifact.json',readonly:true}])
  for(const value of Object.values(s))for(const port of value.ports||[])assert.equal(port.host_ip,'127.0.0.1')
 })

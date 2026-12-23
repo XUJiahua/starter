@@ -93,7 +93,8 @@ test('recovery Dataset selects fixed PG17 while ordinary fixtures retain PG16',a
 test('recovery fixture refuses nonisolated allocations and application start before side effects',async t=>{
  const p=await temp(t),root=join(p,'never-created'),env=new Environment(root)
  const valid={mode:'test',fixture:'tunnel-restore',prepareOnly:true,build:{verified:true}}
- for(const extra of [{mode:'preview'},{prepareOnly:false},{build:null},{targetKind:'tunnel-topology'},{tls:true},{reuseDataset:{}},{restoreBackup:{}}])await assert.rejects(env.up({...valid,...extra}),/isolated prepare-only/)
+ for(const extra of [{mode:'preview'},{prepareOnly:false},{build:null},{targetKind:'tunnel-topology'},{reuseDataset:{}},{restoreBackup:{}}])await assert.rejects(env.up({...valid,...extra}),/isolated prepare-only/)
+ await assert.rejects(env.up({...valid,tls:true}),/preview TLS mode was removed/)
  await assert.rejects(env.start({fixture:'tunnel-restore'},{}),/Dataset-only/)
  assert.equal(await fs.stat(root).then(()=>true,()=>false),false)
 })
@@ -321,7 +322,7 @@ test('actual fresh unknown-status title is fault-injected in serialized post-run
  assert.equal(report.cases.find(row=>row.title===injected).networkMode,'fault-injected-live')
  assert.equal(report.cases.filter(row=>row.networkMode==='live').length,3)
  assert.equal(requireCompleteResult(raw,4).find(row=>row.title===injected).networkMode,'fault-injected-live')
- for(const projectName of ['frontend-integration','presentation','app','oidc-embedded']){
+ for(const projectName of ['frontend-integration','presentation','app','oidc']){
   const actual={specs:[{title:injected,tests:[{projectName,results:[]}]}]}
   const [row]=caseResults(actual,'wrong-fallback');assert.equal(row.project,projectName)
   assert.equal(row.networkMode,['frontend-integration','presentation'].includes(projectName)?'mocked':'fault-injected-live')
@@ -384,9 +385,9 @@ test('artifact mode restoration refuses an extra parent path before touching out
  await fs.symlink(release,join(p,'alias'));await assert.rejects(loadArtifact(join(p,'alias/manifest.json')),/symlink/)
 })
 
-test('all actual CI needs including release/strict TLS reject failure cancelled skipped and missing',async()=>{
+test('all actual CI needs including release reject failure cancelled skipped and missing',async()=>{
  const {requireAllNeeds}=await import('./require-starter-gates.mjs'),workflow=await fs.readFile('.github/workflows/ci.yaml','utf8'),gate=workflow.split('\n  starter-gate:')[1],jobs=gate.match(/\n    needs: \[([^\]]+)\]/)[1].split(',').map(s=>s.trim())
- assert.equal(new Set(jobs).size,jobs.length);assert.ok(jobs.includes('release'));assert.ok(jobs.includes('strict-tls'));assert.ok(jobs.includes('tunnel'));assert.ok(gate.includes('STARTER_GATE_NEEDS: ${{ toJSON(needs) }}'));assert.ok(gate.includes('run: node scripts/require-starter-gates.mjs'))
+ assert.equal(new Set(jobs).size,jobs.length);assert.ok(jobs.includes('release'));assert.ok(jobs.includes('tunnel'));assert.ok(gate.includes('STARTER_GATE_NEEDS: ${{ toJSON(needs) }}'));assert.ok(gate.includes('run: node scripts/require-starter-gates.mjs'))
  const declared=[...workflow.split('\njobs:\n')[1].matchAll(/^  ([a-z][a-z0-9-]*):$/gm)].map(match=>match[1]).filter(id=>id!=='starter-gate');assert.deepEqual([...jobs].sort(),declared.sort(),'gate needs must include every declared verification job')
  const {inventory}=await import('./require-starter-gates.mjs')
  const all=Object.fromEntries(jobs.map(id=>[id,{result:id==='docs'?'skipped':'success',...(id==='changes'?{outputs:{lane:'full'}}:{})}]))
@@ -472,79 +473,17 @@ python3 -c 'import json,os,sys;open(os.environ["STUB_MOUNT_ARGS"],"w").write(jso
  await fs.writeFile(join(bin,'node'),`#!/bin/bash
 python3 -c 'import json,os,sys;print(json.dumps({"task":os.environ.get("STARTER_PREVIEW_TASK"),"state":os.environ.get("STARTER_PREVIEW_HOME"),"build":os.environ.get("STARTER_PREVIEW_BUILD_HOME"),"args":sys.argv[1:]}))' "$@"
 `,{mode:0o700})
- const initial={...env,PATH:bin+':'+env.PATH,RUNNER_TEMP:runner,GITHUB_ENV:join(runner,'github-env'),STARTER_PREVIEW_IMAGE_SUITES:'oidc-embedded',STUB_BIN:bin,STUB_MOUNT_ARGS:mountArgs}
+ const initial={...env,PATH:bin+':'+env.PATH,RUNNER_TEMP:runner,GITHUB_ENV:join(runner,'github-env'),STARTER_PREVIEW_IMAGE_SUITES:'oidc',STUB_BIN:bin,STUB_MOUNT_ARGS:mountArgs}
  assert.equal(Object.hasOwn(initial,'STARTER_PREVIEW_TASK'),false)
  const received=JSON.parse(await run('bash',['-euo','pipefail','-c',script],{env:initial})),task='starter-preview-123-1-keyless-setup'
  assert.equal(received.task,task,'same-step setup must receive the newly generated task, not only later GITHUB_ENV consumers')
  assert.equal(received.state,join(runner,'starter-preview-state'));assert.equal(received.build,join(runner,'starter-preview-build'))
- assert.deepEqual(received.args,['scripts/preview-setup.mjs','--json','--suite','oidc-embedded','--prepare-images'])
+ assert.deepEqual(received.args,['scripts/preview-setup.mjs','--json','--suite','oidc','--prepare-images'])
  const exported=Object.fromEntries((await fs.readFile(initial.GITHUB_ENV,'utf8')).trim().split('\n').map(line=>line.split('=')))
  assert.deepEqual(exported,{STARTER_PREVIEW_HOME:received.state,STARTER_PREVIEW_BUILD_HOME:received.build,STARTER_PREVIEW_TASK:task})
  const mounted=JSON.parse(await fs.readFile(mountArgs,'utf8')),ownership=JSON.parse(await fs.readFile(join(received.state,'mount-ownership.json'),'utf8'))
  assert.equal(mounted.at(-2),task);assert.equal(mounted.at(-1),received.build)
  assert.equal(ownership.source,task);assert.equal(ownership.path,received.build)
-})
-
-test('trusted browser startup diagnostics expose only bounded fixed enums, never raw output or error details',async()=>{
- const {browserStartupDiagnostic,cdpFailureKind}=await import('./runtime-env/trusted-browser.mjs')
- const raw=Buffer.from('password-secret\ncookie-secret\nSTARTER_BROWSER_PHASE_V1:CA\nSTARTER_BROWSER_PHASE_V1:apt-update\nPRIVATE KEY marker\nSTARTER_BROWSER_PHASE_V1:untrusted-secret\n')
- const result=browserStartupDiagnostic(raw,{running:true,exitCode:0,cdpFailure:'connection-refused',logStatus:'available'})
- assert.equal(result.phase,'apt-update');assert.equal(result.running,true);assert.equal(result.cdpFailure,'connection-refused')
- assert.doesNotMatch(JSON.stringify(result),/password-secret|cookie-secret|PRIVATE KEY|untrusted-secret/)
- assert.equal(browserStartupDiagnostic(Buffer.alloc(20000,120),{running:'secret',exitCode:'secret',cdpFailure:'secret',logStatus:'secret'}).phase,'unknown')
- assert.doesNotMatch(JSON.stringify(browserStartupDiagnostic(raw,{running:'secret',exitCode:'secret',cdpFailure:'secret',logStatus:'secret'})),/secret/)
- assert.equal(browserStartupDiagnostic(Buffer.concat([raw,Buffer.alloc(20000,120)]),{}).phase,'unknown','old markers outside bounded tail cannot be guessed')
- for(const phase of ['CA','apt-update','apt-install','NSS','Chrome','CDP'])assert.equal(browserStartupDiagnostic(Buffer.from('STARTER_BROWSER_PHASE_V1:'+phase+'\n'),{}).phase,phase)
- assert.equal(cdpFailureKind({cause:{code:'ECONNREFUSED'},message:'password-secret'}),'connection-refused')
- assert.equal(cdpFailureKind({name:'TimeoutError',message:'cookie-secret'}),'timeout')
- assert.equal(cdpFailureKind({message:'PRIVATE KEY'}),'fetch-failed')
-})
-
-test('explicit task browser preparation builds once from an empty context and rejects foreign recipe/image cleanup',async t=>{
- const {browserBase,browserImage,prepareBrowserImage,cleanupBrowserImage}=await import('./runtime-env/browser-image.mjs'),root=await temp(t)
- const priorTask=process.env.STARTER_PREVIEW_TASK,priorOverride=process.env.STARTER_PREVIEW_BROWSER_IMAGE
- process.env.STARTER_PREVIEW_TASK='browser-image-regression';delete process.env.STARTER_PREVIEW_BROWSER_IMAGE
- t.after(()=>{if(priorTask===undefined)delete process.env.STARTER_PREVIEW_TASK;else process.env.STARTER_PREVIEW_TASK=priorTask;if(priorOverride===undefined)delete process.env.STARTER_PREVIEW_BROWSER_IMAGE;else process.env.STARTER_PREVIEW_BROWSER_IMAGE=priorOverride})
- const baseId='sha256:'+'a'.repeat(64),derivedId='sha256:'+'b'.repeat(64),calls=[];let image
- const execute=async(command,args,options={})=>{
-  assert.equal(command,'docker');calls.push(args)
-  if(args[0]==='build'){
-   assert.equal(args.at(-1),'-');assert.match(options.input.toString(),new RegExp('^FROM '+browserBase.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')))
-   assert.doesNotMatch(options.input.toString(),/COPY|ADD|ca\.crt|password|STARTER_E2E/)
-   const labels={};for(let n=0;n<args.length;n++)if(args[n]==='--label'){const [key,...value]=args[n+1].split('=');labels[key]=value.join('=')}
-   image={Id:derivedId,RepoTags:[args[args.indexOf('--tag')+1]+':latest'],RepoDigests:[],Config:{Labels:labels}};return Buffer.alloc(0)
-  }
-  if(args[0]==='image'&&args[1]==='rm'){assert.equal(args.length,3);assert.equal(args[2]+':latest',image.RepoTags[0]);image=null;return Buffer.from('removed')}
-  if(args.at(-1)===browserBase)return Buffer.from(JSON.stringify([{Id:baseId}]))
-  assert.ok(image,'no implicit pull or missing-image recovery');return Buffer.from(JSON.stringify([image]))
- }
- await assert.rejects(browserImage(root,{execute}),/not prepared/);assert.equal(calls.length,0)
- const prepared=await prepareBrowserImage(root,{execute});assert.equal(prepared.imageId,derivedId);assert.equal(prepared.baseImageId,baseId);assert.equal(prepared.source,'task-prepared browser dependency image')
- const again=await prepareBrowserImage(root,{execute});assert.deepEqual(again,prepared);assert.equal(calls.filter(a=>a[0]==='build').length,1)
- assert.deepEqual(await browserImage(root,{execute}),prepared)
- assert.equal((await fs.stat(join(root,'browser-image.json'))).mode&0o777,0o600)
- const labels={...image.Config.Labels};image.Config.Labels['starter.allocation']='foreign'
- await assert.rejects(browserImage(root,{execute}),/identity mismatch/);await assert.rejects(cleanupBrowserImage(root,{execute}),/identity mismatch/)
- assert.equal(calls.filter(a=>a[1]==='rm').length,0);image.Config.Labels=labels
- image.Config.Labels['starter.browser.recipe']='c'.repeat(64);await assert.rejects(browserImage(root,{execute}),/recipe identity mismatch/)
- image.Config.Labels['starter.browser.recipe']=prepared.recipeSHA256
- image.Id=baseId;await assert.rejects(browserImage(root,{execute}),/identity mismatch/);image.Id=derivedId
- process.env.STARTER_PREVIEW_TASK='foreign-task';await assert.rejects(cleanupBrowserImage(root,{execute}),/record identity mismatch/);process.env.STARTER_PREVIEW_TASK='browser-image-regression'
- assert.equal((await cleanupBrowserImage(root,{execute})).status,'removed');assert.equal((await cleanupBrowserImage(root,{execute})).status,'already-absent')
- assert.equal(calls.filter(a=>a[1]==='rm').length,1);assert.equal(calls.some(a=>a.includes('--force')),false)
-})
-
-test('case browser has no package installation fallback and explicit override provenance stays distinct',async t=>{
- const {browserImage}=await import('./runtime-env/browser-image.mjs'),root=await temp(t),source=await fs.readFile('scripts/runtime-env/trusted-browser.mjs','utf8')
- const script=source.split('const script=`')[1].split('`\n const image=')[0]
- assert.doesNotMatch(script,/apt-get|apt-update|apt-install/);assert.match(script,/command -v certutil/);assert.match(script,/command -v setpriv/);assert.match(script,/exit 78/)
- assert.match(script,/certutil -A/);assert.match(script,/cp \/tls\/ca.crt/);assert.match(source,/n<240/)
- const actualScript=Function('uid','gid','port','return `'+script+'`')(1000,1000,31691)
- await run('/bin/bash',['-n'],{input:actualScript})
- await assert.rejects(run('/bin/bash',['-c',actualScript],{env:{...process.env,PATH:root}}),error=>error.exitCode===78&&String(error.cause).includes('explicitly run preview-setup'))
- const explicit=await browserImage(root,{override:'custom-browser:prepared',execute:async(command,args)=>{assert.deepEqual(args,['image','inspect','custom-browser:prepared']);return Buffer.from(JSON.stringify([{Id:'sha256:'+'f'.repeat(64)}]))}})
- assert.match(explicit.source,/recipe not provided/);assert.equal(Object.hasOwn(explicit,'baseReference'),false)
- await assert.rejects(browserImage(root,{override:'user:password@registry/image',execute:()=>{throw Error('must not inspect')}}),/credential-free/)
 })
 
 test('admission release requires descriptor exact Source Build platform toolchain size and SHA',async t=>{

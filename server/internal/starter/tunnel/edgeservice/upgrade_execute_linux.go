@@ -411,7 +411,7 @@ func planBinaryChange(ctx context.Context, in UpgradeInput, verb string, d deplo
 	}
 	unit, _ := renderUpgradeUnit(d.InstanceID, d.CurrentSlot)
 	nextUnit, _ := renderUpgradeUnit(d.InstanceID, candidate.SlotID)
-	j := upgradeJournal{Format: journalFormat, InstanceID: d.InstanceID, OperationID: in.OperationID, Version: old.Version + 1, ExpectedDeploymentVersion: d.Version, TargetDeploymentVersion: d.Version + 1, Operation: "upgrade", CandidateOrigin: "new-slot", CurrentSlot: d.CurrentSlot, CandidateSlot: candidate.SlotID, CurrentSHA: current.Descriptor.SHA256, CandidateSHA: candidate.Descriptor.SHA256, CurrentUnitSHA: sum(unit), CandidateUnitSHA: sum(nextUnit), SecurityVersion: d.SecurityVersion, ConfigSHA: d.ConfigSHA, CAHash: d.CAHash, SecurityDigest: d.SecurityDigest, CatalogRevision: catalog.Revision(), CatalogDigest: catalog.Digest(), OldPID: state.PID, OldProcessSHA: birth, ServiceUID: d.UID, ServiceGID: d.GID, Phase: "staged"}
+	j := upgradeJournal{Format: journalFormat, InstanceID: d.InstanceID, OperationID: in.OperationID, Version: old.Version + 1, ExpectedDeploymentVersion: d.Version, TargetDeploymentVersion: d.Version + 1, Operation: "upgrade", CandidateOrigin: "new-slot", CurrentSlot: d.CurrentSlot, CandidateSlot: candidate.SlotID, CurrentSHA: current.Descriptor.SHA256, CandidateSHA: candidate.Descriptor.SHA256, CurrentUnitSHA: sum(unit), CandidateUnitSHA: sum(nextUnit), SecurityVersion: d.SecurityVersion, ConfigSHA: d.ConfigSHA, SecurityDigest: d.SecurityDigest, CatalogRevision: catalog.Revision(), CatalogDigest: catalog.Digest(), OldPID: state.PID, OldProcessSHA: birth, ServiceUID: d.UID, ServiceGID: d.GID, Phase: "staged"}
 	if verb == "rollback" {
 		j.Operation = "rollback"
 		j.CandidateOrigin = "previous-slot"
@@ -447,7 +447,7 @@ func planBinaryChange(ctx context.Context, in UpgradeInput, verb string, d deplo
 	return fillPreparedStage(ctx, d, j, h, stageBundle, out)
 }
 func safetyMatches(d deploymentV2, j upgradeJournal) bool {
-	return d.InstanceID == j.InstanceID && d.UID == j.ServiceUID && d.GID == j.ServiceGID && d.SecurityVersion == j.SecurityVersion && d.ConfigSHA == j.ConfigSHA && d.CAHash == j.CAHash && d.SecurityDigest == j.SecurityDigest
+	return d.InstanceID == j.InstanceID && d.UID == j.ServiceUID && d.GID == j.ServiceGID && d.SecurityVersion == j.SecurityVersion && d.ConfigSHA == j.ConfigSHA && d.SecurityDigest == j.SecurityDigest
 }
 
 // Both slots and the on-disk unit are revalidated before fresh trust and every

@@ -11,8 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/XUJiahua/starter/server/internal/starter/audit"
-	"gorm.io/gorm"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -24,6 +22,11 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/XUJiahua/starter/server/internal/starter/audit"
+	"gorm.io/gorm"
+
+	"sync"
 
 	"github.com/XUJiahua/starter/server/config"
 	"github.com/XUJiahua/starter/server/internal/starter/buildmeta"
@@ -40,10 +43,9 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
-	"sync"
 )
 
-func sharedEdge(t *testing.T, service *tunnel.Service, actor context.Context, console string, view tunnel.SetupView, pem []byte) int64 {
+func sharedEdge(t *testing.T, service *tunnel.Service, actor context.Context, console string, view tunnel.SetupView) int64 {
 	t.Helper()
 	require := func(err error) {
 		t.Helper()
@@ -53,8 +55,6 @@ func sharedEdge(t *testing.T, service *tunnel.Service, actor context.Context, co
 	}
 	dir := t.TempDir()
 	require(os.Chmod(dir, 0700))
-	ca := filepath.Join(dir, "ca.pem")
-	require(os.WriteFile(ca, pem, 0600))
 	tenant := view.Application.TenantID
 	mat, err := service.RotateAgent(actor, tenant, view.Agent.ID, view.Agent.Version)
 	require(err)
@@ -66,7 +66,7 @@ func sharedEdge(t *testing.T, service *tunnel.Service, actor context.Context, co
 	require(err)
 	n, err := strconv.Atoi(port)
 	require(err)
-	cfg := edge.Config{ControlURL: console, CAFile: ca, CredentialFile: filepath.Join(dir, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{n}}}}
+	cfg := edge.Config{ControlURL: console, CredentialFile: filepath.Join(dir, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{n}}}}
 	require(edge.Register(t.Context(), cfg, file))
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
@@ -136,7 +136,7 @@ func TestSharedBrowser(t *testing.T) {
 	info := agentmeta.Info{Revision: strings.Repeat("a", 40), SourceHash: strings.Repeat("b", 64), BuildID: uuid.NewString(), GOOS: "linux", GOARCH: "amd64", Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
 	agentmeta.Revision, agentmeta.SourceHash, agentmeta.BuildID, agentmeta.ReleaseStamp = info.Revision, info.SourceHash, info.BuildID, agentmeta.IdentityStamp(info)
 	service := tunnel.NewService(f.db, tunnel.ServiceOptions{})
-	cert, pem, _ := testutil.TunnelCertificate(t)
+	cert, pem, _ := testutil.ProcessTrustedCertificate(t)
 	control := httptest.NewUnstartedServer(nil)
 	business := httptest.NewUnstartedServer(nil)
 	require(business.Listener.Close())
@@ -229,7 +229,7 @@ func TestSharedBrowser(t *testing.T) {
 	for i, route := range profile.Routes {
 		view, err := service.CreateSetup(actor, route.Tenant, tunnel.SetupInput{RequestID: uuid.NewString(), EntryID: entry.ID, Title: names[i], SiteID: route.SiteID, ParentVersion: 1, TargetURL: route.TargetURL})
 		require(err)
-		version := sharedEdge(t, service, actor, console, view, pem)
+		version := sharedEdge(t, service, actor, console, view)
 		deployments = append(deployments, map[string]any{"tenant": route.Tenant, "site": route.SiteID, "agent": view.Agent.ID, "version": version, "application": view.Application.ID, "applicationVersion": view.Application.Version})
 	}
 	leaf, err := x509.ParseCertificate(cert.Certificate[0])
