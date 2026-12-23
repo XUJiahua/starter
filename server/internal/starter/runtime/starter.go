@@ -28,9 +28,6 @@ func (r *Runtime) registerStarter(engine *gin.Engine, businessRoutes []routecont
 		enabled = append(enabled, "attachments")
 	}
 	enabled = append(enabled, r.Config.Starter.Modules...)
-	if r.Tunnel != nil {
-		enabled = append(enabled, "tunnel")
-	}
 	modulesNow := func() []string {
 		if r.toggle != nil && r.toggle.Enabled() {
 			return append(append([]string{}, enabled...), "tunnel")

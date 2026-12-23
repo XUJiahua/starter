@@ -181,9 +181,11 @@ func readConfig(env func(string) string) (runtimeConfig, error) {
 		}
 		dec := json.NewDecoder(strings.NewReader(string(data)))
 		dec.DisallowUnknownFields()
-		if dec.Decode(&r.Server.Starter.Tunnel) != nil || dec.Decode(new(any)) != io.EOF {
+		if dec.Decode(&r.Server.Starter.Tunnel) != nil || dec.Decode(new(any)) != io.EOF || !r.Server.Starter.Tunnel.Prepared() {
 			return r, fmt.Errorf("invalid tunnel config")
 		}
+		// The control console is the public origin; it is not configured twice.
+		r.Server.Starter.Tunnel.ConsoleURL = r.PublicURL
 	}
 	if err = r.Server.ValidateStarter(); err != nil {
 		return r, err

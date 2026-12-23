@@ -327,13 +327,13 @@ func TestDedicatedPostgresWholeRestoreQuarantinesTrust(t *testing.T) {
 			}
 		}
 	}
-	auth := func(db *gorm.DB, control bool) *Service {
+	auth := func(db *gorm.DB, _ bool) *Service { // one fixed profile; the flag only names the caller
 		admin := identityadmin.New(db, catalog, "mixed", true)
 		vault, e := identitystore.NewVault([]byte(strings.Repeat("o", identitystore.EncryptionKeyBytes)))
 		restoreRequire(t, e, "preserved provider vault")
 		ps, e := providers.New(admin, vault, oidchttp.Policy{Development: true})
 		restoreRequire(t, e, "provider assembly")
-		result, e := New(Options{Admin: admin, Providers: ps, Vault: vault, Mode: "mixed", PublicBaseURL: appBase, ControlPlane: control})
+		result, e := New(Options{Admin: admin, Providers: ps, Vault: vault, Mode: "mixed", PublicBaseURL: appBase})
 		restoreRequire(t, e, "canonical OIDC assembly")
 		return result
 	}

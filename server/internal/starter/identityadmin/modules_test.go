@@ -59,3 +59,25 @@ func TestModuleStateRequiresPlatformKeysVersionAndAudits(t *testing.T) {
 		}
 	}
 }
+
+func TestOperatorModuleDecisionIsAuditedAndIdempotent(t *testing.T) {
+	f := setup(t)
+	if _, err := OperatorSetModule(context.Background(), f.db, "projects", true, "x"); !errors.Is(err, access.ErrInvalid) {
+		t.Fatal("unknown module accepted")
+	}
+	if _, err := OperatorSetModule(context.Background(), f.db, "tunnel", true, ""); !errors.Is(err, access.ErrInvalid) {
+		t.Fatal("missing reason accepted")
+	}
+	for i := 0; i < 2; i++ {
+		state, err := OperatorSetModule(context.Background(), f.db, "tunnel", true, "deploy demo")
+		must(t, err)
+		if !state.Enabled || state.Version != 1 {
+			t.Fatalf("operator enable: %+v", state)
+		}
+	}
+	rows, err := f.s.AuditEvents(ctx(f.platform), "", AuditFilter{Action: "module.enable"}, 25, 0)
+	must(t, err)
+	if len(rows) != 1 || rows[0].Reason != "deploy demo" {
+		t.Fatalf("operator audit: %+v", rows)
+	}
+}

@@ -93,7 +93,7 @@ export function compileDemo(input,{releaseDirectory,artifact,uid,gid,output}){
  const add=(name,spec)=>{services[name]={...structuredClone(base),...spec,labels:{...labels,'starter.demo.component':name}}}
  const put=(path,value)=>{files[path]=typeof value==='string'?value:json(value)}
  put('config/oidc.json',{'provider-secret-key-env':'STARTER_PROVIDER_SECRET_KEY','session-key-env':'STARTER_SESSION_KEY',ssrf:{allowedHttpsPorts:[Number(new URL(origins.idp).port||443)],...(config.oidcEgressProxy?{egressProxy:config.oidcEgressProxy}:{})}})
- put('config/tunnel.json',{enabled:true,consoleURL:origins.control,applicationHosts:[new URL(origins.a).host,new URL(origins.b).host],agentBundleDirectory:'/agent-bundle',...(config.gatewayAdmissionMilliseconds!==undefined?{gatewayAdmissionMilliseconds:config.gatewayAdmissionMilliseconds}:{})})
+ put('config/tunnel.json',{applicationHosts:[new URL(origins.a).host,new URL(origins.b).host],agentBundleDirectory:'/agent-bundle',...(config.gatewayAdmissionMilliseconds!==undefined?{gatewayAdmissionMilliseconds:config.gatewayAdmissionMilliseconds}:{})})
  put('config/entry-catalog.json',{consoleURL:origins.control,entries:['a','b'].map(k=>({id:randomUUID(),publicHost:new URL(origins[k]).host})),mappings:[]})
  for(const k of keys){
   const role={operator:secret(),owner:secret(),app:secret()},bootstrapPassword=secret(),network=k==='control'?'control-egress':'site-'+k
@@ -115,7 +115,7 @@ export function compileDemo(input,{releaseDirectory,artifact,uid,gid,output}){
   add('app-'+k,{entrypoint:['/release/starterd'],command:[],env_file:['./env/app-'+k+'.env'],volumes:appMounts,tmpfs:noPGVolume,read_only:true,networks:{[network]:{aliases:k==='control'?['starter-control']:['app-'+k+'.internal']}},depends_on:{['pg-'+k]:{condition:'service_healthy'}},...(k==='control'?{ports:[{host_ip:'127.0.0.1',published:String(ports.control),target:8080,protocol:'tcp'}]}:{}),stop_grace_period:'30s'})
   put('env/install-'+k+'.env',env({STARTER_DATABASE_DSN:demoDSN('owner',role.owner),PGHOST:demoSocket,PGUSER:'operator',PGPASSWORD:role.operator,PGDATABASE:'business'}))
   put('env/ctl-'+k+'.env',env({STARTER_DATABASE_DSN:demoDSN('owner',role.owner),STARTER_DEMO_BOOTSTRAP_PASSWORD:bootstrapPassword}))
-  put('config/install-'+k+'.sh','set -eu\n/release/starterctl install\npsql -X -v ON_ERROR_STOP=1 -v app_role=app -f /release/runtime-grants.sql\n'+(k==='control'?'psql -X -v ON_ERROR_STOP=1 -v app_role=app -f /release/tunnel-grants.sql\n':''))
+  put('config/install-'+k+'.sh','set -eu\n/release/starterctl install\npsql -X -v ON_ERROR_STOP=1 -v app_role=app -f /release/runtime-grants.sql\n'+(k==='control'?'psql -X -v ON_ERROR_STOP=1 -v app_role=app -f /release/tunnel-grants.sql\n/release/starterctl module-enable -module tunnel -reason "HTTP demo install"\n':''))
   add('install-'+k,{profiles:['operator'],entrypoint:['sh','/config/install.sh'],command:[],network_mode:'none',env_file:['./env/install-'+k+'.env'],volumes:[socket,release,bind('./config/install-'+k+'.sh','/config/install.sh')],tmpfs:noPGVolume,depends_on:{['pg-'+k]:{condition:'service_healthy'}}})
   add('ctl-'+k,{profiles:['operator'],entrypoint:['/release/starterctl'],command:['check'],network_mode:'none',env_file:['./env/ctl-'+k+'.env'],tmpfs:noPGVolume,volumes:[socket,release,bind('./config/entry-catalog.json','/config/entry-catalog.json')]})
  }

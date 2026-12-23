@@ -20,7 +20,7 @@ func toggleConfig(f *adminFixture) config.Server {
 	cfg.System.RouterPrefix = "/api"
 	cfg.Starter.Projects = true
 	cfg.Starter.Auth.Mode = "local"
-	cfg.Starter.Tunnel = config.StarterTunnel{Enabled: true, OnlineToggle: true, ConsoleURL: "https://control.example", ApplicationHosts: []string{"edge.example"}}
+	cfg.Starter.Tunnel = config.StarterTunnel{ConsoleURL: "https://control.example", ApplicationHosts: []string{"edge.example"}}
 	return cfg
 }
 
@@ -79,7 +79,7 @@ func TestOnlineTunnelToggleStartsAndStopsTheModule(t *testing.T) {
 		}
 	}
 	// Initially off: no module (no workers) and no tunnel entry points.
-	if app.module != nil || app.toggle == nil || app.toggle.Module() != nil {
+	if app.toggle == nil || app.toggle.Module() != nil {
 		t.Fatal("online-toggle tunnel started before it was enabled")
 	}
 	if hasModule(enabledModules(t, app, f.token), "tunnel") {

@@ -69,7 +69,7 @@ func TestProxyPreservesPublicAuthorityWhileVerifyingPrivateSNI(t *testing.T) {
 			return
 		}
 		http.SetCookie(w, &http.Cookie{Name: "__Host-starter_oidc", Value: "new-edge", Domain: "example", Path: "/", HttpOnly: true})
-		for _, name := range []string{"__Host-starter_control_oidc", "__Host-starter_control_oidc_flow", "__Host-starter_gateway"} {
+		for _, name := range []string{"__Host-starter_gateway"} {
 			http.SetCookie(w, &http.Cookie{Name: name, Value: "overwrite", Path: "/"})
 		}
 		w.Header().Set("X-App", "preserved")
@@ -100,7 +100,7 @@ func TestProxyPreservesPublicAuthorityWhileVerifyingPrivateSNI(t *testing.T) {
 	request.Header.Set("X-Token", "control-token")
 	request.Header.Set("Authorization", "Bearer control-token")
 	request.Header.Set("X-Identity-Subject", "forged")
-	for _, name := range []string{"__Host-starter_control_oidc", "__Host-starter_control_oidc_flow", "__Host-starter_gateway"} {
+	for _, name := range []string{"__Host-starter_gateway"} {
 		request.AddCookie(&http.Cookie{Name: name, Value: "must-not-leak"})
 	}
 	request.AddCookie(&http.Cookie{Name: "__Host-starter_oidc", Value: "edge-session"})

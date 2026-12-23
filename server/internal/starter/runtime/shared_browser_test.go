@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/XUJiahua/starter/server/internal/starter/audit"
+	"github.com/XUJiahua/starter/server/internal/starter/identityadmin"
 	"gorm.io/gorm"
 
 	"sync"
@@ -189,17 +190,26 @@ func TestSharedBrowser(t *testing.T) {
 	cfg.System.RouterPrefix = "/api"
 	cfg.Starter.Projects = true
 	cfg.Starter.Auth.Mode = "local"
-	cfg.Starter.Tunnel = config.StarterTunnel{Enabled: true, ConsoleURL: console, ApplicationHosts: []string{host}, SharedEntryDigests: plan.SharedEntryDigests}
+	cfg.Starter.Tunnel = config.StarterTunnel{ConsoleURL: console, ApplicationHosts: []string{host}, SharedEntryDigests: plan.SharedEntryDigests}
 	oldExample := buildmeta.SharedExampleHash
 	t.Cleanup(func() { buildmeta.SharedExampleHash = oldExample })
 	buildmeta.SharedExampleHash = strings.Repeat("0", 64)
-	if unexpected, err := NewApplication(f.db, cfg, zap.NewNop()); err == nil {
-		_ = unexpected.Close(ctx)
+	_, err = identityadmin.OperatorSetModule(ctx, f.db, "tunnel", true, "shared browser fixture")
+	require(err)
+	// A recorded enable with a mismatched example fails closed: the console
+	// starts, the tunnel stays disabled.
+	unexpected, err := NewApplication(f.db, cfg, zap.NewNop())
+	require(err)
+	if unexpected.toggle.Module() != nil {
 		t.Fatal("controller accepted a different example")
 	}
+	_ = unexpected.Close(ctx)
 	buildmeta.SharedExampleHash = profile.Build
 	app, err := NewApplication(f.db, cfg, zap.NewNop())
 	require(err)
+	if app.toggle.Module() == nil {
+		t.Fatal("recorded tunnel decision not restored")
+	}
 	assets, err := webui.Load(os.DirFS(filepath.Join(root, "web/dist")))
 	require(err)
 	webui.Register(app.Engine, assets)
@@ -214,9 +224,9 @@ func TestSharedBrowser(t *testing.T) {
 	handler := app.Handler
 	for _, srv := range []*httptest.Server{control, business} {
 		srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			before := app.module.SharedDialCount()
+			before := app.toggle.Module().SharedDialCount()
 			handler.ServeHTTP(w, r)
-			if r.Header.Get("X-Test-Rejected") == "1" && app.module.SharedDialCount() != before {
+			if r.Header.Get("X-Test-Rejected") == "1" && app.toggle.Module().SharedDialCount() != before {
 				t.Error("rejected request reached broker dial")
 			}
 		})
@@ -242,7 +252,7 @@ func TestSharedBrowser(t *testing.T) {
 	browser.Stdin = bytes.NewReader(data)
 	browser.Stderr = os.Stderr
 	require(browser.Run())
-	if app.module.SharedDialCount() < 10 {
+	if app.toggle.Module().SharedDialCount() < 10 {
 		t.Fatal("positive control did not dial")
 	}
 }

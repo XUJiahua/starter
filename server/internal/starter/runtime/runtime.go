@@ -33,7 +33,6 @@ type Runtime struct {
 	DB       *gorm.DB
 	Config   config.Server
 	Log      *zap.Logger
-	Tunnel   *tunnel.Module
 	toggle   *tunnelSwitch
 	identity *applicationIdentity
 }
@@ -43,11 +42,11 @@ type applicationIdentity struct {
 	providers *providers.Service
 }
 
-// New preserves the original engine-only API for the base product. Enabled
-// tunnel deployments must own its outer handler and shutdown lifecycle.
+// New preserves the original engine-only API for the base product. A prepared
+// tunnel deployment must own its outer handler and shutdown lifecycle.
 func New(db *gorm.DB, cfg config.Server, log *zap.Logger) (*gin.Engine, error) {
-	if cfg.Starter.Tunnel.Enabled {
-		return nil, fmt.Errorf("enabled tunnel requires lifecycle-aware NewApplication")
+	if cfg.Starter.Tunnel.Prepared() {
+		return nil, fmt.Errorf("prepared tunnel requires lifecycle-aware NewApplication")
 	}
 	app, e := NewApplication(db, cfg, log)
 	if e != nil {
@@ -59,12 +58,11 @@ func New(db *gorm.DB, cfg config.Server, log *zap.Logger) (*gin.Engine, error) {
 type Application struct {
 	Engine  *gin.Engine
 	Handler http.Handler
-	module  *tunnel.Module
 	toggle  *tunnelSwitch
 }
 
 func (a *Application) ConfigureServer(server *http.Server) {
-	if a.module == nil && a.toggle == nil {
+	if a.toggle == nil {
 		return
 	}
 	previous := server.ConnContext
@@ -76,17 +74,11 @@ func (a *Application) ConfigureServer(server *http.Server) {
 	}
 }
 func (a *Application) Drain() {
-	if a.module != nil {
-		a.module.Drain()
-	}
 	if a.toggle != nil {
 		a.toggle.Drain()
 	}
 }
 func (a *Application) Close(ctx context.Context) error {
-	if a.module != nil {
-		return a.module.Close(ctx)
-	}
 	if a.toggle != nil {
 		return a.toggle.Close(ctx)
 	}
@@ -94,7 +86,7 @@ func (a *Application) Close(ctx context.Context) error {
 }
 
 func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Application, error) {
-	if cfg.Starter.Tunnel.Enabled {
+	if cfg.Starter.Tunnel.Prepared() {
 		if cfg.Starter.Tunnel.AgentCatalogFile != "" && cfg.Starter.Tunnel.AgentBundleDirectory != "" {
 			return nil, fmt.Errorf("tunnel agent catalogue and single bundle are mutually exclusive")
 		}
@@ -118,7 +110,7 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 		return nil, fmt.Errorf("starter OIDC initialization failed")
 	}
 	r.identity = &applicationIdentity{auth: auth, admin: admin, providers: providerService}
-	if cfg.Starter.Tunnel.Enabled {
+	if cfg.Starter.Tunnel.Prepared() {
 		var bundle *agentartifact.Bundle
 		var catalog *agentartifact.Catalog
 		if cfg.Starter.Tunnel.AgentCatalogFile != "" {
@@ -140,36 +132,24 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 			}
 		}, ConsoleURL: cfg.Starter.Tunnel.ConsoleURL, ApplicationHosts: cfg.Starter.Tunnel.ApplicationHosts, SharedExampleHash: buildmeta.SharedExampleHash, SharedEntryDigests: cfg.Starter.Tunnel.SharedEntryDigests, Capture: boundary.Capture, Verify: boundary.Verify}
 		build := func() (*tunnel.Module, error) { return tunnel.NewModule(context.Background(), db, options) }
-		if cfg.Starter.Tunnel.OnlineToggle {
-			// Online toggle: validate now, start nothing until a platform
-			// administrator enables the module (or a persisted decision is restored).
-			if e = tunnel.ValidateModuleOptions(options); e != nil {
-				return nil, e
-			}
-			console, e := url.Parse(cfg.Starter.Tunnel.ConsoleURL)
-			if e != nil {
-				return nil, e
-			}
-			r.toggle = newTunnelSwitch(build, console.Host, cfg.Starter.Tunnel.ApplicationHosts)
-			if len(cfg.Starter.Tunnel.SharedEntryDigests) != 0 {
-				auth.OnLogout = r.toggle.RevokeSource
-			}
-		} else {
-			if r.Tunnel, e = build(); e != nil {
-				return nil, e
-			}
-			if len(cfg.Starter.Tunnel.SharedEntryDigests) != 0 {
-				auth.OnLogout = r.Tunnel.RevokeSource
-			}
+		// Prepared tunnel: validate now and start nothing. A platform administrator
+		// enables it online; a recorded decision is restored after startup.
+		if e = tunnel.ValidateModuleOptions(options); e != nil {
+			return nil, e
+		}
+		console, e := url.Parse(cfg.Starter.Tunnel.ConsoleURL)
+		if e != nil {
+			return nil, e
+		}
+		r.toggle = newTunnelSwitch(build, console.Host, cfg.Starter.Tunnel.ApplicationHosts)
+		if len(cfg.Starter.Tunnel.SharedEntryDigests) != 0 {
+			auth.OnLogout = r.toggle.RevokeSource
 		}
 	}
 	success := false
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		if !success && r.Tunnel != nil {
-			r.Tunnel.Close(ctx)
-		}
 		if !success && r.toggle != nil {
 			r.toggle.Close(ctx)
 		}
@@ -194,13 +174,8 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 	if err != nil {
 		return nil, err
 	}
-	if r.Tunnel != nil {
-		routes = append(routes, r.Tunnel.ManagementRoutes()...)
-	}
 	if r.toggle != nil {
 		routes = append(routes, r.toggle.Routes()...)
-	}
-	if r.Tunnel != nil || r.toggle != nil {
 		if e := routecontract.Validate(routes); e != nil {
 			return nil, e
 		}
@@ -223,14 +198,7 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 		}
 		webui.Register(engine, static)
 	}
-	app := &Application{Engine: engine, Handler: engine, module: r.Tunnel, toggle: r.toggle}
-	if r.Tunnel != nil {
-		handler, e := r.Tunnel.Handler(engine)
-		if e != nil {
-			return nil, e
-		}
-		app.Handler = handler
-	}
+	app := &Application{Engine: engine, Handler: engine, toggle: r.toggle}
 	if r.toggle != nil {
 		r.toggle.console = engine
 		app.Handler = r.toggle.Handler()

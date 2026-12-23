@@ -220,7 +220,6 @@ func TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation(t *t
 	get := func(path string) *http.Response {
 		r, _ := http.NewRequest("GET", appOrigin+path, nil)
 		r.AddCookie(cookie)
-		r.AddCookie(&http.Cookie{Name: "__Host-starter_control_oidc", Value: "must-not-leak"})
 		r.Header.Set("X-Token", "must-not-leak")
 		r.Header.Set("Forwarded", "host=evil")
 		response, e := client.Do(r)

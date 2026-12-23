@@ -23,7 +23,7 @@ Cookie 按 hostname 隔离，换端口不构成隔离；中控与应用不能共
 内网无需为此开放公网入站端口。Agent 本机规则只允许已批准的 CIDR、host 和 ports，
 中控保存一个目标地址不会自动扩大 Agent 的本机访问范围。
 
-- **中控**：显式启用隧道的 `starterd`，管理站点、设备、应用及访问授权，并承载应用网关。
+- **中控**：由平台管理员启用隧道的 `starterd`，管理站点、设备、应用及访问授权，并承载应用网关。
 - **站点与 Agent**：站点表示一处获批准的内网接入。当前每站点只允许一个未删除 Agent，
   一个站点可有多个应用；内网只需独立 `starteredge`，无需另装数据库、Vue 或中控。
 - **目标应用**：已有的内部网站、管理后台或 HTTP API，可以继续运行原有程序，
@@ -67,19 +67,22 @@ Agent 的传输，Agent 至 HTTP 目标这一段仍是明文，应放在本机�
 模块默认关闭，页面用户不能通过新增应用来启用模块、增加公网 hostname 或修改网络策略。
 应用入口与控制台须使用不同 hostname，不能只换端口。
 
-#### 由平台管理员在线开关（可选）
+#### 由平台管理员启用
 
-部署配置加 `"onlineToggle": true` 后，`starterd` 启动时照常校验拓扑、表结构与
-Agent 制品，但**不启动**隧道：没有 worker、broker、租约或 Agent 连接，应用 hostname
-与机器入口返回 404，能力接口不含 `tunnel`。内置平台管理员在“平台 → 模块”中
-填写原因后启用或停用，立即生效，并写入平台审计（`module.enable` / `module.disable`）。
+隧道配置只描述部署拓扑：`applicationHosts`（应用公网 hostname 白名单）以及可选的
+Agent 制品、准入预算与共享入口摘要。控制台地址就是 `STARTER_PUBLIC_URL`，不单独配置。
+提供了 `STARTER_TUNNEL_CONFIG` 即表示部署已准备隧道；`starterd` 启动时校验拓扑、
+表结构与 Agent 制品，但**不启动**隧道：没有 worker、broker、租约或 Agent 连接，
+应用 hostname 与机器入口返回 404，能力接口不含 `tunnel`。
 
-- 启用：新建隧道模块并开始接受 Agent 与应用访问；启动失败时保持停用并提示。
-- 停用：立即断开全部 Agent 与应用连接并回收资源；站点、设备、应用数据保留。
+- 内置平台管理员在“平台 → 模块”中填写原因后启用或停用，立即生效，并写入平台审计
+  （`module.enable` / `module.disable`）。启用失败时保持停用并提示。
+- 停用立即断开全部 Agent 与应用连接并回收资源；站点、设备、应用数据保留。
 - 状态存于 `starter_platform_modules`，重启后恢复上次决定；从未操作过视为停用。
+- 部署人员也可在启动前离线启用：`starterctl module-enable -module tunnel -reason "..."`
+  （`module-disable` 同理，写 operator 审计；运行中的进程在下次启动时读取）。
 - 权限键 `platform.modules.read/manage` 只属于平台；迁移 0025 授予已有内置平台管理员。
-- 在线开关只改变“是否运行”。`consoleURL`、`applicationHosts`、迁移与 grants
-  仍由部署人员准备，页面不能修改。
+- 页面不能修改 `applicationHosts`、迁移与 grants。
 - 单进程语义：多个 `starterd` 副本之间不同步，其他副本在重启后才读取新状态。
 
 ### 2. 租户授权人员分配权限
@@ -164,37 +167,12 @@ x-token 会穿过网关。边缘 Starter 的独立 OIDC/Cookie 登录有单独�
 批准的应用公网地址。若目标也是 Starter，它有自己的数据库、账号/租户/角色和提供方
 配置；中控与目标使用独立 client 与精确回调。具体部署设置见 [OIDC](oidc.md)。
 
-## 控制台身份 Cookie profile 的切换
+## 登录 Cookie
 
-受信任 runtime 的有限 control profile 使用 `__Host-starter_control_oidc` 和
-`__Host-starter_control_oidc_flow`（development 去掉 `__Host-`）。边缘 Starter
-保留标准 session/flow 名，网关使用独立保留名。profile 不从客户端选择。
-标准与控制面分别使用主线固定 Cookie 名，数据库 session/flow 记录同时保存固定
-auth_profile。改名 Cookie/flow 不能跨 profile 使用。已知但不属于当前 profile 的
-外部 session cookie 返回认证失败，不会回退到有效本地 opaque session。这是对新增保留名的明确拒绝边界。
-
-每次启用/停用 control profile **之前**，操作本部署专用数据库，不操作边缘或其他任务：
-
-1. 停止本部署的所有 HTTP 实例和 worker，确认没有在途授权码交换。
-2. 备份并确认使用 operator DSN；用新构建的离线工具执行：
-
-   ```sh
-   # STARTER_DATABASE_DSN 由本部署 secret 环境提供；不写在参数或报告。
-   starterctl identity-sessions-reset -driver pgsql -ack-stopped
-   ```
-
-3. 检查结构化 revokedSessions/revokedFlows/auditId 和 gateway 结果。该命令在同一事务内删除
-   所有本地 opaque/password_change/OIDC session、两个 profile 的 pending login/link flow、
-   未使用 provider check、隧道 entry 票据与网关 session 并写审计；任一步失败全部回滚。
-   不删除外部绑定、账号、本地角色或 membership，不结束 IdP 的全局 SSO。
-   设备、凭据与站点数据保留。运行命令前需已离线安装本版本迁移。
-4. 再切换 profile 并重启。显式新 SSO 登录/成功回调，以及拒绝跨 profile 的退出请求，
-   清理实际存在的 inactive profile session/flow Cookie；旧会话与在途 flow 必须重新登录，不能继续或通过改名恢复。
-5. 恢复备份使用下节独立的 `tunnel-restore-reset`，连同设备与注册材料一起失效；不要仅清用户会话后就启用恢复目标。
-
-`-ack-stopped` 是 operator 对停机事实的明确确认，不是进程探测。DB table lock 只能
-保护本事务，不能阻止仍运行的旧授权交换在提交后插入会话。工具不会在 HTTP 或
-应用启动时自动清表。切换前须按当前 Source 验证隧道管理/网关停启、数据保留与旧入口拒绝。
+控制台与边缘 Starter 使用同一套固定的登录 Cookie 名（`__Host-starter_oidc`、
+`__Host-starter_oidc_flow`）；网关使用独立保留名 `__Host-starter_gateway`，并在转发前
+剥离、拒绝上游覆盖。隔离依赖浏览器按 hostname 隔离 Cookie：应用 hostname 必须与控制台
+不同，启动时校验，只换端口不构成隔离。启用或停用隧道不改变登录 Cookie，无需重置会话。
 
 ## 独立 Agent 与发布配置
 
@@ -219,8 +197,8 @@ checkout 中的离线预检工具（不加 `--restore-modes`/`--repo` 时只读�
 的运行前置；release 启动仍须已完成的离线迁移/grants、配置、证书与密钥引用。
 
 1. 按 `tunnel-control.example.json` 修改中控的受信任配置，设置
-   `STARTER_TUNNEL_CONFIG=/private/tunnel-control.json`。控制台公网 base 必须等于
-   `STARTER_PUBLIC_URL`，应用主机名必须不同且证书正常。设备独立凭据不使用用户 token。
+   `STARTER_TUNNEL_CONFIG=/private/tunnel-control.json`。控制台地址取自
+   `STARTER_PUBLIC_URL`，应用主机名必须与它不同且证书正常。设备独立凭据不使用用户 token。
 2. 中控采用主线 local/mixed/oidc 身份治理：OIDC 提供方由在线检测及保存流程配置，
    使用与边缘独立的 client、公网 callback、数据库、provider-secret/session vault key。
    JIT 只创建裸账号，租户成员和逐 key 的 own/tenant 角色须显式治理；没有 Manager/profile
@@ -321,8 +299,8 @@ Unix/Linux Agent 的显式 `run` 命令接收 operator 对本 Agent 进程发送
 starterctl tunnel-restore-reset -driver pgsql -ack-stopped
 ```
 
-这与 profile 切换的 `identity-sessions-reset` 是不同命令。恢复命令在同一事务
-失效全部本地/password_change/OIDC session、两个 profile 的 login/link flow、
+这与会话重置的 `identity-sessions-reset` 是不同命令。恢复命令在同一事务
+失效全部本地/password_change/OIDC session、pending login/link flow、
 provider check、全部 launch/gateway session、未删除
 设备的运行凭据和注册材料，递增设备 generation/version，写三类审计。
 只输出行数与审计 ID；任何子步骤、计数溢出或审计失败均回滚。站点、应用、

@@ -18,7 +18,7 @@ func TestTunnelHostAssemblyDoesNotRelaxBusinessRoutes(t *testing.T) {
 	for _, test := range []struct {
 		host, method, path string
 		status             int
-	}{{"console.example", "GET", TunnelCatalogPath, 204}, {"console.example", "POST", TunnelCatalogPath, 405}, {"edge.example", "GET", TunnelCatalogPath, 203}, {"console.example", "GET", "/api/starter/me", 200}, {"console.example", "POST", TunnelEnrollmentPath, 201}, {"console.example", "GET", TunnelConnectionPath, 202}, {"console.example", "GET", TunnelEnrollmentPath, 405}, {"edge.example", "POST", TunnelEnrollmentPath, 203}, {"evil.example", "GET", "/", 421}} {
+	}{{"console.example", "GET", TunnelCatalogPath, 204}, {"console.example", "POST", TunnelCatalogPath, 405}, {"edge.example", "GET", TunnelCatalogPath, 203}, {"console.example", "GET", "/api/starter/me", 200}, {"console.example", "POST", TunnelEnrollmentPath, 201}, {"console.example", "GET", TunnelConnectionPath, 202}, {"console.example", "GET", TunnelEnrollmentPath, 405}, {"edge.example", "POST", TunnelEnrollmentPath, 203}, {"other.example", "GET", "/", 200}, {"other.example", "GET", TunnelCatalogPath, 204}} {
 		r := httptest.NewRequest(test.method, test.path, nil)
 		r.Host = test.host
 		r.Header.Set("Forwarded", "host=edge.example")

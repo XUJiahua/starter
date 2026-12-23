@@ -153,6 +153,8 @@ export async function startTunnel(manager,d,request){
   if(key==='control'){
    const plan=JSON.parse(await resources.exec(ref,['/release/starterctl','tunnel-entry-plan','-plan','/fixture/entry-catalog.json'],{environment:{STARTER_DATABASE_DSN:ownerDSN}}))
    await resources.exec(ref,['/release/starterctl','tunnel-entry-apply','-plan','/fixture/entry-catalog.json','-plan-sha256',plan.sha256,'-ack-stopped'],{environment:{STARTER_DATABASE_DSN:ownerDSN}})
+   // A prepared tunnel starts disabled; the fixture operator enables it before start.
+   await resources.exec(ref,['/release/starterctl','module-enable','-module','tunnel','-reason','tunnel fixture'],{environment:{STARTER_DATABASE_DSN:ownerDSN}})
   }
 
   for(const name of ['runtime-grants.sql',...(key==='control'?['tunnel-grants.sql']:[])])await resources.exec(ref,['psql','-X','-U','operator','-d','business','-v','ON_ERROR_STOP=1','-v','app_role=app'],{input:await fs.readFile(releasePath(b,name))})
@@ -265,7 +267,7 @@ exec setpriv --reuid=${owner.uid} --regid=${owner.gid} --clear-groups --bounding
   if(oidc)await materials.config('starter-'+key,'oidc.json','config:oidc-'+key,{'provider-secret-key-env':'STARTER_PROVIDER_SECRET_KEY','session-key-env':'STARTER_SESSION_KEY',ssrf:policy})
   if(key==='control'){
    Object.assign(env,{STARTER_TUNNEL_CONFIG:'/fixture/tunnel.json'})
-   await materials.config('starter-control','tunnel.json','config:control',{enabled:true,consoleURL:origins.control,...(profile.shared?{sharedEntryDigests:config.sharedEntryDigests}:{}),applicationHosts:hosts.filter(host=>host!==new URL(origins.control).host),agentBundleDirectory:'/release'})
+   await materials.config('starter-control','tunnel.json','config:control',{...(profile.shared?{sharedEntryDigests:config.sharedEntryDigests}:{}),applicationHosts:hosts.filter(host=>host!==new URL(origins.control).host),agentBundleDirectory:'/release'})
   }
   const environmentResources={STARTER_DATABASE_DSN:'db-app:'+key}
   for(const name of ['STARTER_OBSERVE_TOKEN',...(oidc?['STARTER_PROVIDER_SECRET_KEY','STARTER_SESSION_KEY']:[])]){const id='runtime:'+key+':'+name;materials.secret(id,'starter-'+key,env[name]);environmentResources[name]=id}

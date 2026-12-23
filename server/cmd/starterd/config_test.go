@@ -18,12 +18,12 @@ func TestGatewayAdmissionBudgetDeploymentFile(t *testing.T) {
 		want  int
 		valid bool
 	}{
-		{`{}`, 0, true}, {`{"gatewayAdmissionMilliseconds":0}`, 0, true},
-		{`{"gatewayAdmissionMilliseconds":2000}`, 2000, true}, {`{"gatewayAdmissionMilliseconds":5000}`, 5000, true},
-		{`{"gatewayAdmissionMilliseconds":1999}`, 0, false}, {`{"gatewayAdmissionMilliseconds":5001}`, 0, false},
-		{`{"gatewayAdmissionMilliseconds":-1}`, 0, false}, {`{"gatewayAdmissionMilliseconds":2000.5}`, 0, false},
-		{`{"gatewayAdmissionMilliseconds":"5000"}`, 0, false}, {`{"gatewayAdmissionMilliseconds":true}`, 0, false},
-		{`{"gatewayAdmissionMilliseconds":null}`, 0, false},
+		{`{"applicationHosts":["edge.example"]}`, 0, true}, {`{}`, 0, false}, {`{"enabled":true,"applicationHosts":["edge.example"]}`, 0, false}, {`{"consoleURL":"https://x.example","applicationHosts":["edge.example"]}`, 0, false}, {`{"applicationHosts":["edge.example"],"gatewayAdmissionMilliseconds":0}`, 0, true},
+		{`{"applicationHosts":["edge.example"],"gatewayAdmissionMilliseconds":2000}`, 2000, true}, {`{"applicationHosts":["edge.example"],"gatewayAdmissionMilliseconds":5000}`, 5000, true},
+		{`{"applicationHosts":["edge.example"],"gatewayAdmissionMilliseconds":1999}`, 0, false}, {`{"applicationHosts":["edge.example"],"gatewayAdmissionMilliseconds":5001}`, 0, false},
+		{`{"applicationHosts":["edge.example"],"gatewayAdmissionMilliseconds":-1}`, 0, false}, {`{"applicationHosts":["edge.example"],"gatewayAdmissionMilliseconds":2000.5}`, 0, false},
+		{`{"applicationHosts":["edge.example"],"gatewayAdmissionMilliseconds":"5000"}`, 0, false}, {`{"applicationHosts":["edge.example"],"gatewayAdmissionMilliseconds":true}`, 0, false},
+		{`{"applicationHosts":["edge.example"],"gatewayAdmissionMilliseconds":null}`, 0, false},
 	} {
 		if err := os.WriteFile(path, []byte(tc.raw), 0600); err != nil {
 			t.Fatal(err)
@@ -32,7 +32,7 @@ func TestGatewayAdmissionBudgetDeploymentFile(t *testing.T) {
 		if (err == nil) != tc.valid {
 			t.Fatalf("deployment file validity mismatch: %s", tc.raw)
 		}
-		if err == nil && r.Server.Starter.Tunnel.GatewayAdmissionMilliseconds != tc.want {
+		if err == nil && (r.Server.Starter.Tunnel.GatewayAdmissionMilliseconds != tc.want || r.Server.Starter.Tunnel.ConsoleURL != base["STARTER_PUBLIC_URL"]) {
 			t.Fatal("trusted budget not preserved")
 		}
 	}

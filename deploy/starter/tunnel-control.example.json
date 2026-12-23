@@ -1,10 +1,7 @@
 {
-  "enabled": true,
-  "consoleURL": "https://control.example.com",
   "applicationHosts": [
     "edge-a.example.com",
     "edge-b.example.com"
   ],
-  "agentBundleDirectory": "/usr/share/starter/agent",
-  "onlineToggle": false
+  "agentBundleDirectory": "/usr/share/starter/agent"
 }

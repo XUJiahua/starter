@@ -140,3 +140,43 @@ func (s *Service) SetModuleEnabled(ctx context.Context, id string, in ModuleStat
 	})
 	return out, err
 }
+
+// OperatorSetModule is the offline operator path (starterctl). It records the
+// decision and an operator audit event without a platform principal. Running
+// starterd processes read the state on their next start.
+func OperatorSetModule(ctx context.Context, db *gorm.DB, id string, enabled bool, reason string) (ModuleState, error) {
+	var out ModuleState
+	if !toggleable(id) || !reasonOK(reason) {
+		return out, access.ErrInvalid
+	}
+	err := identitystore.Locked(ctx, db, func(tx *gorm.DB) error {
+		before, err := readModule(tx, id)
+		if err != nil {
+			return err
+		}
+		out = before
+		if before.Enabled == enabled {
+			return nil // already in the requested state: nothing to record
+		}
+		now := identitystore.Now()
+		if before.Version == 0 {
+			err = tx.Create(&moduleRow{Module: id, Enabled: enabled, Version: 1, UpdatedAt: now}).Error
+		} else {
+			err = tx.Model(&moduleRow{}).Where("module = ? AND version = ?", id, before.Version).Updates(map[string]any{"enabled": enabled, "version": before.Version + 1, "updated_at": now}).Error
+		}
+		if err != nil {
+			return err
+		}
+		action := "module.disable"
+		if enabled {
+			action = "module.enable"
+		}
+		if err = Audit(ctx, tx, "", action, id, "operator", reason, map[string]any{"enabled": before.Enabled}, map[string]any{"enabled": enabled}); err != nil {
+			return err
+		}
+		at := now.UTC()
+		out = ModuleState{ID: id, Enabled: enabled, Version: before.Version + 1, UpdatedAt: &at}
+		return nil
+	})
+	return out, err
+}
