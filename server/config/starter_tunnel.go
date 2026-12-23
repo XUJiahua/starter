@@ -10,4 +10,8 @@ type StarterTunnel struct {
 	Enabled                      bool              `mapstructure:"enabled" json:"enabled" yaml:"enabled"`
 	ConsoleURL                   string            `mapstructure:"console-url" json:"consoleURL" yaml:"console-url"`
 	ApplicationHosts             []string          `mapstructure:"application-hosts" json:"applicationHosts" yaml:"application-hosts"`
+	// OnlineToggle lets the built-in platform administrator enable or disable the
+	// prepared tunnel at runtime. The initial state is off and a disabled tunnel
+	// runs no workers; the deployment still owns topology, migrations and grants.
+	OnlineToggle bool `mapstructure:"online-toggle" json:"onlineToggle" yaml:"online-toggle"`
 }

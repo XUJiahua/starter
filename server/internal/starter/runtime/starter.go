@@ -1,13 +1,14 @@
 package runtime
 
 import (
+	"time"
+
 	"github.com/XUJiahua/starter/server/internal/starter/attachments"
 	"github.com/XUJiahua/starter/server/internal/starter/customers"
 	"github.com/XUJiahua/starter/server/internal/starter/identityhttp"
 	"github.com/XUJiahua/starter/server/internal/starter/projects"
 	"github.com/XUJiahua/starter/server/internal/starter/routecontract"
 	"github.com/gin-gonic/gin"
-	"time"
 )
 
 func (r *Runtime) registerStarter(engine *gin.Engine, businessRoutes []routecontract.Route) error {
@@ -30,7 +31,14 @@ func (r *Runtime) registerStarter(engine *gin.Engine, businessRoutes []routecont
 	if r.Tunnel != nil {
 		enabled = append(enabled, "tunnel")
 	}
-	identityhttp.Register(group, admin, providers, identityhttp.NewLimiter(2*time.Second, 15).Middleware(), enabled, r.Log)
+	modulesNow := func() []string {
+		if r.toggle != nil && r.toggle.Enabled() {
+			return append(append([]string{}, enabled...), "tunnel")
+		}
+		return enabled
+	}
+	identityhttp.Register(group, admin, providers, identityhttp.NewLimiter(2*time.Second, 15).Middleware(), modulesNow, r.Log)
+	identityhttp.RegisterModules(group, admin, runtimeModules{r.toggle})
 	group.GET("/me", func(c *gin.Context) {
 		v, e := admin.Self(c.Request.Context())
 		if e != nil {

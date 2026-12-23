@@ -67,6 +67,21 @@ Agent 的传输，Agent 至 HTTP 目标这一段仍是明文，应放在本机�
 模块默认关闭，页面用户不能通过新增应用来启用模块、增加公网 hostname 或修改网络策略。
 应用入口与控制台须使用不同 hostname，不能只换端口。
 
+#### 由平台管理员在线开关（可选）
+
+部署配置加 `"onlineToggle": true` 后，`starterd` 启动时照常校验拓扑、表结构与
+Agent 制品，但**不启动**隧道：没有 worker、broker、租约或 Agent 连接，应用 hostname
+与机器入口返回 404，能力接口不含 `tunnel`。内置平台管理员在“平台 → 模块”中
+填写原因后启用或停用，立即生效，并写入平台审计（`module.enable` / `module.disable`）。
+
+- 启用：新建隧道模块并开始接受 Agent 与应用访问；启动失败时保持停用并提示。
+- 停用：立即断开全部 Agent 与应用连接并回收资源；站点、设备、应用数据保留。
+- 状态存于 `starter_platform_modules`，重启后恢复上次决定；从未操作过视为停用。
+- 权限键 `platform.modules.read/manage` 只属于平台；迁移 0025 授予已有内置平台管理员。
+- 在线开关只改变“是否运行”。`consoleURL`、`applicationHosts`、迁移与 grants
+  仍由部署人员准备，页面不能修改。
+- 单进程语义：多个 `starterd` 副本之间不同步，其他副本在重启后才读取新状态。
+
 ### 2. 租户授权人员分配权限
 
 用户先有启用账号与当前租户成员关系，再按主线逐键角色授予动作和 own/tenant 范围。

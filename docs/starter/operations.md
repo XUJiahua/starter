@@ -28,7 +28,7 @@ Migration 0012 replaces old identity tables only when all existing application d
 
 ## 可选边缘隧道的启用与使用
 
-隧道默认关闭。部署人员先在受信 clean 源码 checkout 只读核对整包发布清单：
+隧道默认关闭。部署配置可加 `"onlineToggle": true`，由内置平台管理员在“平台 → 模块”中在线启用/停用（见[隧道手册](tunnel.md#由平台管理员在线开关可选)）；下列准备步骤不变。部署人员先在受信 clean 源码 checkout 只读核对整包发布清单：
 `node scripts/verify-artifact.mjs --source "$(git rev-parse HEAD)" /absolute/release/manifest.json`
 （不带 `--restore-modes`/`--repo`），再对已验证 release 执行
 `/absolute/release/starterctl advanced-check -manifest /absolute/release/tunnel.json`
