@@ -58,12 +58,11 @@ fixed28+role14, live/mock/fault, root/generated and retention's expected inner
 failure remain separate. Native text/Orca are separate manual evidence, as before.
 
 CI stage output for split delivery stays in an owned private oracles family.
-Existing cleanup runs with always(), followed by public-key-only encrypted export
-named per job. Do not publish raw logs/traces, account files or dump data. See
-preview.md for operator decryption and per-file hashes. A failed attempt remains
+Existing cleanup runs with always(). Raw logs/traces, account files and dump data
+stay on the runner and are never exported; only sanitized failure summaries and
+structured results are published (see preview.md). A failed attempt remains
 failed; a later repair uses a new source/run. For incident recovery retain the
-run/head/event/artifact ID and ZIP SHA, ask the operator to verify encrypted file
-hashes, and inspect exact cleanup receipts before rerunning. Never restore a live
+run/head/event/artifact ID and inspect exact cleanup receipts before rerunning. Never restore a live
 Dataset or CA into a different consumer.
 
 010-BASELINE/DECISIONS/LEDGER preserve baseline identity, command/case mapping,

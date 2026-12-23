@@ -290,6 +290,7 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 		save()
 	})
 	cfg := a.cfg
+	cfg.ControlURL = a.plainControl(t) // the released binaries trust only the OS store
 	cfg.CredentialFile = "/var/lib/starteredge/" + id + "/credential.json"
 	prepared := filepath.Join(t.TempDir(), "edge.json")
 	raw, _ := json.Marshal(cfg)

@@ -146,8 +146,7 @@ by this summary; artifact publication and retention remain unchanged.
 Raw command output, browser results, traces, screenshots and dumps remain private
 on the runner; they are not exported. Runner destruction makes those bytes
 unavailable. Reproduce a failure in a new task-owned environment when deeper
-forensics are needed. Existing encrypted artifacts and external operator keys are
-untouched; decrypt older artifacts using the tooling from their historical commit.
+forensics are needed.
 
 Suite IDs stay logical identifiers such as `module:stocktasks`. Disk directories
 use `suite-` plus lowercase UTF-8 hex; `runs/RUN/suites.json` records the reversible
