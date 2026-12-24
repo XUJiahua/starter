@@ -84,6 +84,9 @@ Agent 制品、准入预算与共享入口摘要。控制台地址就是 `STARTE
 - 权限键 `platform.modules.read/manage` 只属于平台；迁移 0025 授予已有内置平台管理员。
 - 页面不能修改 `applicationHosts`、迁移与 grants。
 - 单进程语义：多个 `starterd` 副本之间不同步，其他副本在重启后才读取新状态。
+- 未提供 `STARTER_TUNNEL_CONFIG` 时，“平台 → 模块”显示未提供隧道配置，不能启用。
+  演示环境（`.loopool/preview`）通过可选变量 `STARTER_TUNNEL_APP_HOSTS`（逗号分隔，
+  须与控制台域名不同）生成该配置；应用域名还须由入口路由到同一服务，否则只能管理、不能访问应用。
 
 ### 2. 租户授权人员分配权限
 
