@@ -3,7 +3,9 @@ package oidcauth
 import (
 	"context"
 	"errors"
+	"github.com/XUJiahua/starter/server/internal/starter/identityadmin"
 	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/oidcclient"
 	"github.com/XUJiahua/starter/server/internal/starter/passwordauth"
 	"testing"
 )
@@ -67,5 +69,34 @@ func TestTrustedReferenceDistinguishesRemoteRevocationMode(t *testing.T) {
 				t.Fatal("reference introspection was cached")
 			}
 		}
+	}
+}
+
+// A gateway reference on an introspection provider fails closed while the
+// provider is unreachable, keeps the session for recovery, and rejects it once
+// the account is disabled locally. Together with the core tunnel revocation
+// cases (local sessions), this covers the OIDC-only part of the tunnel lease
+// check without a Keycloak instance per mode.
+func TestTrustedReferenceProviderOutageAndLocalAccountRevocation(t *testing.T) {
+	f := setup(t, false)
+	ctx := context.Background()
+	login := f.login(0)
+	hash := passwordauth.Hash(login.Token)
+	_, _, e := f.auth.AuthenticateReference(ctx, hash)
+	must(t, e)
+	f.op[0].Unavailable.Store(true)
+	if _, _, e = f.auth.AuthenticateReference(ctx, hash); !errors.Is(e, oidcclient.ErrUnavailable) {
+		t.Fatalf("provider outage accepted or misclassified: %v", e)
+	}
+	f.op[0].Unavailable.Store(false)
+	_, _, e = f.auth.AuthenticateReference(ctx, hash)
+	must(t, e)
+	row := f.row(login.Token)
+	var account identitystore.Account
+	must(t, f.db.Where("id=?", row.AccountID).Take(&account).Error)
+	_, e = f.admin.SetAccountEnabled(f.ctx, account.ID, identityadmin.AccountStateInput{Version: account.Version, Enabled: false, Reason: "local revocation"})
+	must(t, e)
+	if _, _, e = f.auth.AuthenticateReference(ctx, hash); !errors.Is(e, ErrUnauthenticated) {
+		t.Fatalf("locally disabled account accepted: %v", e)
 	}
 }

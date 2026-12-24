@@ -1097,6 +1097,12 @@ jobs:
     needs: [changes, fresh-prepare]
     if: needs.changes.outputs.lane == 'full' || contains(needs.changes.outputs.jobs, ',fresh-verify,')
     runs-on: ubuntu-latest
+    # The verify.sh slices are independent; together they run every stage once
+    # (scripts/local-verification.test.mjs guards the partition).
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [core, e2e, generated]
     env:
       STARTER_DELIVERY_CI: '1'
     steps:
@@ -1134,10 +1140,11 @@ jobs:
           bash scripts/ci-step.sh <<'STARTER_CI_STAGE'
           cd "$RUNNER_TEMP/starter-fresh/application"
           PYTHONDONTWRITEBYTECODE=1 python3 scripts/verification-context.py
-          STARTER_VERIFICATION_REPORT_DIR="$RUNNER_TEMP/starter-fresh-verification" STARTER_UI_EVIDENCE_DIR="$RUNNER_TEMP/starter-fresh-ui" bash scripts/verify.sh
+          STARTER_VERIFICATION_REPORT_DIR="$RUNNER_TEMP/starter-fresh-verification" STARTER_UI_EVIDENCE_DIR="$RUNNER_TEMP/starter-fresh-ui" bash scripts/verify.sh --part "${{ matrix.part }}"
           STARTER_CI_STAGE
       - name: Independently require complete declared suite receipts
         run: node scripts/ci-suite-evidence.mjs --fixture "$RUNNER_TEMP/starter-fresh/report.json" --suite app,frontend-integration,presentation,product-experience,roles,workorders,admin-boundary,members,attachments,provisioning,customers --out "$RUNNER_TEMP/ci-suite-evidence.json"
+        if: matrix.part == 'e2e'
       - name: Verify reviewed sources are unchanged by delivery verification
         run: |
           bash scripts/ci-step.sh <<'STARTER_CI_STAGE'
@@ -1148,7 +1155,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: fresh-verify-summary
+          name: fresh-verify-${{ matrix.part }}-summary
           retention-days: 7
           path: |
             ${{ runner.temp }}/starter-fresh/report.json
@@ -1159,7 +1166,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: fresh-verify-owned-e2e-results
+          name: fresh-verify-${{ matrix.part }}-owned-e2e-results
           retention-days: 7
           path: |
             ${{ runner.temp }}/starter-preview-state/oracles/**/report.json

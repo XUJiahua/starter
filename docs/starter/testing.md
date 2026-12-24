@@ -388,7 +388,7 @@ cgroup步骤依据 [Moby DinD wrapper](https://github.com/moby/moby/blob/master/
 | fresh 准备/传输 | `python3 scripts/verify-fresh-application.py --out "$RUNNER_TEMP/starter-fresh"`；`python3 scripts/ci-fresh-package.py pack --fixture "$RUNNER_TEMP/starter-fresh" --out "$RUNNER_TEMP/fresh-package"`；每个fresh job用自己的输出目录按workflow执行 `unpack`，在该干净下游web执行 `corepack pnpm install --frozen-lockfile`。 |
 | fresh-postgres | 在解包的下游server运行与postgres行完全相同的Go race命令，显式加载自己的service DSN，不能被上游测试结果代替。 |
 | fresh-runtime | `python3 scripts/verify-fresh-runtime.py --fixture "$RUNNER_TEMP/starter-fresh"`；下游根目录 `node scripts/test-e2e.mjs --suite module:stocktasks --artifact "$RUNNER_TEMP/starter-fresh/release/manifest.json"`；上游 `node scripts/ci-suite-evidence.mjs --fixture "$RUNNER_TEMP/starter-fresh/report.json" --suite module:stocktasks --require-runtime --match-build --out "$RUNNER_TEMP/ci-suite-evidence.json"`。 |
-| fresh-verify | 在解包的下游根目录，设置 `STARTER_VERIFICATION_REPORT_DIR="$RUNNER_TEMP/starter-fresh-verification"`、`STARTER_UI_EVIDENCE_DIR="$RUNNER_TEMP/starter-fresh-ui"`，执行完整 `bash scripts/verify.sh`；再运行workflow的全部11 suite `ci-suite-evidence.mjs`检查。 |
+| fresh-verify | 在解包的下游根目录，设置 `STARTER_VERIFICATION_REPORT_DIR="$RUNNER_TEMP/starter-fresh-verification"`、`STARTER_UI_EVIDENCE_DIR="$RUNNER_TEMP/starter-fresh-ui"`，以 matrix 并行执行 `bash scripts/verify.sh --part core|e2e|generated`，三片合起来恰好覆盖完整 `verify.sh` 的每个阶段一次（`local-verification.test.mjs` 守护该划分）；e2e 片再运行workflow的全部11 suite `ci-suite-evidence.mjs`检查。本地验收仍用不带参数的完整 `bash scripts/verify.sh`。 |
 
 workflow 中的 `ci-step.sh` 包装也原样保留；失败只发布脱敏摘要，原始日志/trace保留任务私有目录。工具准备失败、预期变异被拒绝和产品用例失败分别记录。上述 lane 通过仍不等于 GitHub `starter-gate` 通过。
 
@@ -402,8 +402,9 @@ workflow 中的 `ci-step.sh` 包装也原样保留；失败只发布脱敏摘要
 `tunnel` 使用真实本地密码登录与主线 opaque 会话，11项覆盖独立连接权限、
 界面与材料、六种本地撤权/故障、容量及重连。其专属拓扑没有 Keycloak、provider、
 realm/client，也不要求 Keycloak 镜像；本地身份仍经账号创建、首次改密和实时治理。
-`tunnel-oidc` 的 11 项含双端冷启动、七种撤权或故障、独立业务身份、[标准 HTTPS 旅程](oidc.md#隧道下的标准-https-示例)
+`tunnel-oidc` 的 6 项含双端冷启动、provider 故障撤权、独立业务身份、[标准 HTTPS 旅程](oidc.md#隧道下的标准-https-示例)
 和[密钥轮换与退出](oidc.md#标准-https-的密钥维护和退出边界)。后者使用独占 Realm，记录远端拒绝耗时和剩余会话数。
+角色、成员、账号、退出、到期、数据库六种撤权是隧道租约检查，与登录方式无关，只在 `tunnel`（本地会话）中跑一次；OIDC 会话侧的账号停用、退出与 provider 不可达由 `oidcauth` 的 Go 测试（`oidcfixture`）覆盖，不再每种模式冷启动一次 Keycloak。
 两个 suite 在 CI 是独立必需 job、独立完整 discovery/receipt，不互为前置，任一失败仍阻止交付。
 设备注册不隐式登录边缘人员；仅真实冷启动专项明确完成 RP 身份准备后再清缓存/施加载荷。
 

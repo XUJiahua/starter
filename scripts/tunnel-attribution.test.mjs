@@ -294,7 +294,7 @@ test('actual OIDC revocation case callbacks preserve their first error and close
   process.env.STARTER_E2E_TARGET=target;TunnelBrowser.connect=async()=>current
   await import(spec.href+'?entry-regression='+uuid())
   const revocations=cases.filter(c=>/^tunnel live (role|membership|account|logout|expiry|database|provider) revocation /.test(c.title))
-  assert.equal(revocations.length,7)
+  assert.equal(revocations.length,1)
   for(const [index,c] of revocations.entries())for(const fault of ['report','close']){
    const evidence=join(root,index+'-'+fault);await fs.mkdir(evidence,{mode:0o700})
    const first=Error('page.click: original-private-canary https://private.invalid/?token=secret')
