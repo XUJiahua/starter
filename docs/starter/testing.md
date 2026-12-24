@@ -402,8 +402,9 @@ workflow 中的 `ci-step.sh` 包装也原样保留；失败只发布脱敏摘要
 `tunnel` 使用真实本地密码登录与主线 opaque 会话，11项覆盖独立连接权限、
 界面与材料、六种本地撤权/故障、容量及重连。其专属拓扑没有 Keycloak、provider、
 realm/client，也不要求 Keycloak 镜像；本地身份仍经账号创建、首次改密和实时治理。
-`tunnel-oidc` 的 11 项含双端冷启动、七种撤权或故障、独立业务身份、[标准 HTTPS 旅程](oidc.md#隧道下的标准-https-示例)
+`tunnel-oidc` 的 6 项含双端冷启动、provider 故障撤权、独立业务身份、[标准 HTTPS 旅程](oidc.md#隧道下的标准-https-示例)
 和[密钥轮换与退出](oidc.md#标准-https-的密钥维护和退出边界)。后者使用独占 Realm，记录远端拒绝耗时和剩余会话数。
+角色、成员、账号、退出、到期、数据库六种撤权是隧道租约检查，与登录方式无关，只在 `tunnel`（本地会话）中跑一次；OIDC 会话侧的账号停用、退出与 provider 不可达由 `oidcauth` 的 Go 测试（`oidcfixture`）覆盖，不再每种模式冷启动一次 Keycloak。
 两个 suite 在 CI 是独立必需 job、独立完整 discovery/receipt，不互为前置，任一失败仍阻止交付。
 设备注册不隐式登录边缘人员；仅真实冷启动专项明确完成 RP 身份准备后再清缓存/施加载荷。
 
