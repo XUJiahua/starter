@@ -57,10 +57,10 @@ func (r *Runtime) identityServices() (*identityhttp.Auth, *identityadmin.Service
 	if e != nil {
 		return nil, nil, nil, e
 	}
-	external, e := oidcauth.New(oidcauth.Options{ControlPlane: cfg.Tunnel.Enabled, Admin: admin, Providers: ps, Vault: session, Mode: mode, PublicBaseURL: oidc.PublicBaseURL, TTL: time.Duration(oidc.SessionTTLSeconds) * time.Second, Maximum: time.Duration(oidc.MaxSessionSeconds) * time.Second})
+	external, e := oidcauth.New(oidcauth.Options{Admin: admin, Providers: ps, Vault: session, Mode: mode, PublicBaseURL: oidc.PublicBaseURL, TTL: time.Duration(oidc.SessionTTLSeconds) * time.Second, Maximum: time.Duration(oidc.MaxSessionSeconds) * time.Second})
 	if e != nil {
 		return nil, nil, nil, e
 	}
-	auth := identityhttp.NewAuth(identityhttp.AuthOptions{Admin: admin, Local: passwordauth.New(r.DB, local), External: external, Mode: mode, AllowLocal: local, Secure: cfg.IsProduction(), ControlPlane: cfg.Tunnel.Enabled, PublicBase: oidc.PublicBaseURL, Log: r.Log})
+	auth := identityhttp.NewAuth(identityhttp.AuthOptions{Admin: admin, Local: passwordauth.New(r.DB, local), External: external, Mode: mode, AllowLocal: local, Secure: cfg.IsProduction(), PublicBase: oidc.PublicBaseURL, Log: r.Log})
 	return auth, admin, ps, nil
 }

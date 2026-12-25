@@ -131,7 +131,7 @@ func restoreRows(t *testing.T, db *gorm.DB) map[string]string {
 	t.Helper()
 	var names []string
 	restoreRequire(t, db.Raw("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename").Scan(&names).Error, "whole table inventory")
-	required := []string{"starter_v2_schema_migrations", "starter_projects", "starter_workorders", "starter_customers", "starter_customer_imports", "starter_attachments", "starter_attachment_blobs", "starter_attachment_imports", "starter_audit_events", "starter_accounts", "starter_password_credentials", "starter_tenants", "starter_tenant_members", "starter_roles", "starter_role_permissions", "starter_platform_assignments", "starter_tenant_assignments", "starter_oidc_providers", "starter_oidc_provider_checks", "starter_external_identities", "starter_sessions", "starter_oidc_flows", "starter_oidc_logout_states", "starter_identity_audit_events", "starter_identity_settings", "starter_tunnel_sites", "starter_tunnel_agents", "starter_tunnel_applications", "starter_tunnel_enrollments", "starter_tunnel_tickets", "starter_tunnel_sessions", "starter_tunnel_logout_pending", "starter_tunnel_entries", "starter_tunnel_setups", "starter_tunnel_agent_approvals", "starter_tunnel_health_profiles", "starter_tunnel_health_delegations", "starter_tunnel_health_samples", "starter_tunnel_health_capacity", "starter_tunnel_agent_catalog"}
+	required := []string{"starter_v2_schema_migrations", "starter_platform_modules", "starter_projects", "starter_workorders", "starter_customers", "starter_customer_imports", "starter_attachments", "starter_attachment_blobs", "starter_attachment_imports", "starter_audit_events", "starter_accounts", "starter_password_credentials", "starter_tenants", "starter_tenant_members", "starter_roles", "starter_role_permissions", "starter_platform_assignments", "starter_tenant_assignments", "starter_oidc_providers", "starter_oidc_provider_checks", "starter_external_identities", "starter_sessions", "starter_oidc_flows", "starter_oidc_logout_states", "starter_identity_audit_events", "starter_identity_settings", "starter_tunnel_sites", "starter_tunnel_agents", "starter_tunnel_applications", "starter_tunnel_enrollments", "starter_tunnel_tickets", "starter_tunnel_sessions", "starter_tunnel_logout_pending", "starter_tunnel_entries", "starter_tunnel_setups", "starter_tunnel_agent_approvals", "starter_tunnel_health_profiles", "starter_tunnel_health_delegations", "starter_tunnel_health_samples", "starter_tunnel_health_capacity", "starter_tunnel_agent_catalog"}
 	for _, expected := range required {
 		found := false
 		for _, name := range names {
@@ -327,13 +327,13 @@ func TestDedicatedPostgresWholeRestoreQuarantinesTrust(t *testing.T) {
 			}
 		}
 	}
-	auth := func(db *gorm.DB, control bool) *Service {
+	auth := func(db *gorm.DB, _ bool) *Service { // one fixed profile; the flag only names the caller
 		admin := identityadmin.New(db, catalog, "mixed", true)
 		vault, e := identitystore.NewVault([]byte(strings.Repeat("o", identitystore.EncryptionKeyBytes)))
 		restoreRequire(t, e, "preserved provider vault")
 		ps, e := providers.New(admin, vault, oidchttp.Policy{Development: true})
 		restoreRequire(t, e, "provider assembly")
-		result, e := New(Options{Admin: admin, Providers: ps, Vault: vault, Mode: "mixed", PublicBaseURL: appBase, ControlPlane: control})
+		result, e := New(Options{Admin: admin, Providers: ps, Vault: vault, Mode: "mixed", PublicBaseURL: appBase})
 		restoreRequire(t, e, "canonical OIDC assembly")
 		return result
 	}

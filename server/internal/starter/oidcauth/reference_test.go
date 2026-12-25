@@ -10,46 +10,26 @@ import (
 	"testing"
 )
 
-func TestTrustedReferenceKeepsRefreshAndControlPurpose(t *testing.T) {
+func TestTrustedReferenceKeepsRefresh(t *testing.T) {
 	f := setup(t, true)
 	ctx := context.Background()
-	standard := f.auth
-	standardLogin := f.login(0)
-	control, e := New(Options{Admin: f.admin, Providers: f.providers, Vault: standard.vault, Mode: "mixed", PublicBaseURL: appBase, ControlPlane: true})
-	must(t, e)
-	if _, _, e = control.AuthenticateReference(ctx, passwordauth.Hash(standardLogin.Token)); !errors.Is(e, ErrUnauthenticated) {
-		t.Fatal("standard session crossed control purpose")
-	}
-	flow, e := standard.Start(ctx, f.rows[0].ID, "login", "")
-	must(t, e)
-	if _, e = control.Callback(ctx, f.rows[0].ID, flow.State, flow.State, "not-exchanged"); !errors.Is(e, ErrUnauthenticated) {
-		t.Fatal("foreign-purpose flow accepted")
-	}
-	var count int64
-	must(t, f.db.Model(&identitystore.Flow{}).Where("state_hash=?", passwordauth.Hash(flow.State)).Count(&count).Error)
-	if count != 1 {
-		t.Fatal("foreign callback removed another purpose's flow")
-	}
-	f.auth = control
+	service := f.auth
 	login := f.login(0)
 	before := f.row(login.Token)
-	if before.AuthProfile != "control" {
-		t.Fatal("control purpose not persisted")
-	}
-	if _, _, e = standard.Authenticate(ctx, login.Token); !errors.Is(e, ErrUnauthenticated) {
-		t.Fatal("control session crossed standard purpose")
+	if before.AuthProfile != "standard" {
+		t.Fatal("fixed profile not persisted")
 	}
 	f.expire(login.Token)
-	_, after, e := control.AuthenticateReference(ctx, passwordauth.Hash(login.Token))
+	_, after, e := service.AuthenticateReference(ctx, passwordauth.Hash(login.Token))
 	must(t, e)
 	if !after.ExpiresAt.After(identitystore.Now()) || !after.AbsoluteExpiresAt.Equal(before.AbsoluteExpiresAt) || after.RefreshCipher == nil || *after.RefreshCipher == *before.RefreshCipher {
 		t.Fatal("canonical refresh/absolute lifetime lost")
 	}
-	if _, _, e = control.Authenticate(ctx, passwordauth.Hash(login.Token)); !errors.Is(e, ErrUnauthenticated) {
+	if _, _, e = service.Authenticate(ctx, passwordauth.Hash(login.Token)); !errors.Is(e, ErrUnauthenticated) {
 		t.Fatal("hash accepted as raw HTTP credential")
 	}
-	must(t, control.Logout(ctx, login.Token))
-	if _, _, e = control.AuthenticateReference(ctx, passwordauth.Hash(login.Token)); !errors.Is(e, ErrUnauthenticated) {
+	must(t, service.Logout(ctx, login.Token))
+	if _, _, e = service.AuthenticateReference(ctx, passwordauth.Hash(login.Token)); !errors.Is(e, ErrUnauthenticated) {
 		t.Fatal("logout bypass")
 	}
 }

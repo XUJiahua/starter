@@ -307,17 +307,9 @@ func TestUnifiedLogoutCallbackAfterProviderOrAccountDisableOnlyCleansBoundSessio
 	}
 }
 
-func TestUnifiedLogoutCrossProfileProviderRevisionAndSessionSwitch(t *testing.T) {
-	// A state issued under standard cannot be consumed by a control-profile service.
+func TestUnifiedLogoutProviderRevisionAndSessionSwitch(t *testing.T) {
 	f := setup(t, false)
 	login := f.login(0)
-	target, e := f.auth.BeginUnifiedLogout(context.Background(), login.Token)
-	must(t, e)
-	control, e := New(Options{ControlPlane: true, Admin: f.admin, Providers: f.providers, Vault: f.auth.vault, Mode: "mixed", PublicBaseURL: appBase})
-	must(t, e)
-	if err := control.CompleteUnifiedLogout(context.Background(), login.Token, target.State, target.State); !errors.Is(err, ErrLogoutStateUnavailable) {
-		t.Fatalf("cross-profile state consumed: %v", err)
-	}
 	_ = f.row(login.Token)
 	// Provider auth revision change (connection edit) invalidates live sessions and
 	// the old state cannot complete a re-login under the new revision.

@@ -31,7 +31,7 @@ func run() error {
 		return checkAdvanced(os.Args[2:], os.Stdout)
 	}
 	if len(os.Args) < 2 {
-		return fmt.Errorf("usage: starterctl init|audit-read|install|migrate|check|attachment-import-check|attachment-import-apply|customer-import-scan|customer-import-check|customer-import-apply -driver pgsql|sqlite (DSN from STARTER_DATABASE_DSN)")
+		return fmt.Errorf("usage: starterctl init|module-enable|module-disable|audit-read|install|migrate|check|attachment-import-check|attachment-import-apply|customer-import-scan|customer-import-check|customer-import-apply -driver pgsql|sqlite (DSN from STARTER_DATABASE_DSN)")
 	}
 	flags := flag.NewFlagSet("starterctl", flag.ContinueOnError)
 	ackStopped := flags.Bool("ack-stopped", false, "acknowledge all deployment HTTP processes stopped before offline trust reset")
@@ -48,12 +48,14 @@ func run() error {
 	scanLimit := flags.Int("limit", 100, "customer-import-scan page size 1..100")
 	passwordEnv := flags.String("password-env", "", "environment variable with first administrator temporary password (init only)")
 	planSHA := flags.String("plan-sha256", "", "exact reviewed plan SHA-256 for offline apply")
+	moduleID := flags.String("module", "", "toggleable module id (module-enable/module-disable)")
+	reason := flags.String("reason", "", "audited reason (module-enable/module-disable)")
 	if err := flags.Parse(os.Args[2:]); err != nil {
 		return err
 	}
 	command := os.Args[1]
 	switch command {
-	case "tunnel-agent-catalog-plan", "tunnel-agent-catalog-apply", "tunnel-health-owner-permission-plan", "tunnel-health-owner-permission-apply", "tunnel-owner-permission-plan", "tunnel-owner-permission-apply", "tunnel-entry-plan", "tunnel-entry-apply", "identity-sessions-reset", "tunnel-restore-reset", "init", "install", "migrate", "check", "audit-read", "attachment-import-check", "attachment-import-apply", "customer-import-scan", "customer-import-check", "customer-import-apply":
+	case "tunnel-agent-catalog-plan", "tunnel-agent-catalog-apply", "tunnel-health-owner-permission-plan", "tunnel-health-owner-permission-apply", "tunnel-owner-permission-plan", "tunnel-owner-permission-apply", "tunnel-entry-plan", "tunnel-entry-apply", "identity-sessions-reset", "tunnel-restore-reset", "module-enable", "module-disable", "init", "install", "migrate", "check", "audit-read", "attachment-import-check", "attachment-import-apply", "customer-import-scan", "customer-import-check", "customer-import-apply":
 	default:
 		return fmt.Errorf("unknown or retired command; manage accounts, tenants and roles in the platform UI")
 	}
@@ -74,6 +76,17 @@ func run() error {
 		}
 	}
 
+	if command == "module-enable" || command == "module-disable" {
+		valid := *moduleID != "" && *reason != ""
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name != "driver" && f.Name != "module" && f.Name != "reason" {
+				valid = false
+			}
+		})
+		if !valid {
+			return fmt.Errorf("module-enable/module-disable require -module and -reason")
+		}
+	}
 	if command == "tunnel-agent-catalog-plan" || command == "tunnel-agent-catalog-apply" {
 		valid := *plan != "" && (command != "tunnel-agent-catalog-apply" || (*ackStopped && len(*planSHA) == 64))
 		flags.Visit(func(f *flag.Flag) {
@@ -188,6 +201,15 @@ func run() error {
 			return fmt.Errorf("identity session reset failed")
 		}
 		return json.NewEncoder(os.Stdout).Encode(report)
+	case "module-enable", "module-disable":
+		if e := migrate.Check(ctx, db); e != nil {
+			return e
+		}
+		state, e := identityadmin.OperatorSetModule(ctx, db, *moduleID, command == "module-enable", *reason)
+		if e != nil {
+			return fmt.Errorf("module state change failed")
+		}
+		return json.NewEncoder(os.Stdout).Encode(state)
 	case "init":
 		if err := migrate.Check(ctx, db); err != nil {
 			return err

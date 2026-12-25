@@ -13,8 +13,8 @@
 ## 可选隧道部署
 
 隧道默认关闭；`make image` 不会自动启用、配置公网路由或部署内网 Agent。
-启用时先按[隧道手册](tunnel.md)完成声明检查、离线迁移、独立 grants 和控制台身份
-profile 切换的停机/重置要求，再挂载受信任 `STARTER_TUNNEL_CONFIG`。
+准备时先按[隧道手册](tunnel.md)完成声明检查、离线迁移和独立 grants，再挂载受信任
+`STARTER_TUNNEL_CONFIG`；之后由平台管理员在“平台 → 模块”中启用。
 发布目录提供 `starteredge`、版本/SHA 清单及
 `tunnel-control.example.json`、`tunnel-edge.example.json`。
 

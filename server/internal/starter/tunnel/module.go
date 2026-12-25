@@ -1122,3 +1122,10 @@ func (m *Module) agentStatus(ctx context.Context, agent Agent) (AgentStatus, err
 	}
 	return state("admitted")
 }
+
+// RouteShapes returns the management routes without a live module, so an
+// online-toggle runtime can register them once and dispatch per request to the
+// current module. The handlers are never invoked.
+func RouteShapes() []routecontract.Route {
+	return Routes(&Service{}, HTTPOptions{})
+}

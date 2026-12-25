@@ -11,6 +11,7 @@ import (
 func checkCatalog(db *gorm.DB) error {
 	required := map[string][]string{
 		"starter_identity_settings":     {"singleton", "initialized_at", "version"},
+		"starter_platform_modules":      {"module", "enabled", "version", "updated_at"},
 		"starter_accounts":              {"id", "display_name", "email", "enabled", "deleted_at", "version", "platform_assignment_version"},
 		"starter_password_credentials":  {"account_id", "username", "password_hash", "must_change", "temporary_expires_at", "version"},
 		"starter_tenants":               {"id", "display_name", "enabled", "version"},

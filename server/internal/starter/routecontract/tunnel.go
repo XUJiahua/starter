@@ -13,6 +13,8 @@ const TunnelCatalogPath = "/api/starter/tunnel/agent/catalog"
 // TunnelHosts composes exactly three reviewed machine entries and one application
 // virtual-host adapter. It does not relax Validate or grant anonymous routes to
 // CRUD modules. Every application request still needs the gateway's live auth.
+// The only host boundary is: an application host always reaches the gateway,
+// never the console. Every other host is the console's own concern.
 func TunnelHosts(consoleHost string, applicationHosts []string, console, enrollment, connection, catalog, gateway http.Handler) (http.Handler, error) {
 	if consoleHost == "" || console == nil || enrollment == nil || connection == nil || catalog == nil || gateway == nil || len(applicationHosts) == 0 || len(applicationHosts) > 64 {
 		return nil, errors.New("invalid tunnel host assembly")
@@ -25,8 +27,11 @@ func TunnelHosts(consoleHost string, applicationHosts []string, console, enrollm
 		hosts[host] = true
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Host == consoleHost:
+		if hosts[r.Host] {
+			gateway.ServeHTTP(w, r)
+			return
+		}
+		{
 			switch r.URL.Path {
 			case TunnelEnrollmentPath:
 				if r.Method != "POST" {
@@ -52,10 +57,6 @@ func TunnelHosts(consoleHost string, applicationHosts []string, console, enrollm
 			default:
 				console.ServeHTTP(w, r)
 			}
-		case hosts[r.Host]:
-			gateway.ServeHTTP(w, r)
-		default:
-			http.Error(w, "unknown host", 421)
 		}
 	}), nil
 }

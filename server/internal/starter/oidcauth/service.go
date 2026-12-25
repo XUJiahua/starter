@@ -32,7 +32,6 @@ var ErrUnavailable = oidcclient.ErrUnavailable
 var opaque = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
 type Options struct {
-	ControlPlane  bool
 	Admin         *identityadmin.Service
 	Providers     *providers.Service
 	Vault         *identitystore.Vault
@@ -52,10 +51,9 @@ type Service struct {
 }
 
 func New(in Options) (*Service, error) {
+	// One fixed cookie/session profile. The auth_profile column is retained and
+	// always "standard"; browsers already isolate the console and application hosts.
 	profile := "standard"
-	if in.ControlPlane {
-		profile = "control"
-	}
 	if in.TTL == 0 {
 		in.TTL = 15 * time.Minute
 	}

@@ -106,7 +106,7 @@ test('runtime transports are local sockets, system-root WSS and exact HTTP targe
  assert(!Object.keys(files).some(v=>/\.(?:crt|key|pem)$/.test(v)))
  assert(!Object.keys(s).some(v=>v.includes('edge-tls')||v==='front'))
  const tunnelConfig=JSON.parse(files['config/tunnel.json']);assert.equal(tunnelConfig.agentBundleDirectory,'/agent-bundle')
- assert.deepEqual(Object.keys(tunnelConfig).filter(key=>key!=='gatewayAdmissionMilliseconds').sort(),['agentBundleDirectory','applicationHosts','consoleURL','enabled'],'tunnel control config has no CA field')
+ assert.deepEqual(Object.keys(tunnelConfig).filter(key=>key!=='gatewayAdmissionMilliseconds').sort(),['agentBundleDirectory','applicationHosts'],'tunnel control config has only deployment topology')
  assert.deepEqual(s['app-control'].volumes.filter(v=>v.target.startsWith('/agent-bundle')).map(v=>({target:v.target,readonly:v.read_only})),[{target:'/agent-bundle/starteredge',readonly:true},{target:'/agent-bundle/starteredge-artifact.json',readonly:true}])
  for(const value of Object.values(s))for(const port of value.ports||[])assert.equal(port.host_ip,'127.0.0.1')
 })
