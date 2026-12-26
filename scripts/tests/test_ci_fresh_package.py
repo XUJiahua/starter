@@ -133,6 +133,9 @@ class PublicStageSummary(unittest.TestCase):
   with tempfile.TemporaryDirectory(prefix='ci-summary-finite-') as directory:
    path=Path(directory)
    base={'format':'starter-stage/v1','event':'end','stage':'preview-tests','status':'failed','exitCode':1}
+   for label in ['release-licenses','tunnel-http-demo']:
+    (path/'stage.log').write_text(json.dumps({**base,'stage':label})+'\n')
+    self.assertEqual(stage.summary(path,1).get('failedStage'),label)
    for change in [{'stage':'PRIVATE_TARGET'},{'event':'start'},{'status':'passed'},{'exitCode':0},{'format':'foreign'},{'stage':['preview-tests']}]:
     (path/'stage.log').write_text(json.dumps({**base,**change})+'\n')
     self.assertNotIn('failedStage',stage.summary(path,1))

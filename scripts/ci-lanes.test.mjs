@@ -1,3 +1,4 @@
+import './tests/local-plan.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {mkdtempSync,writeFileSync,mkdirSync,symlinkSync,readFileSync,rmSync,chmodSync} from 'node:fs'
@@ -144,7 +145,8 @@ test('ci-lanes directive parsing accepts one list and rejects malformed or unkno
  assert.deepEqual(parseLaneDirective('CI-Lanes:frontend\r\n'),['frontend'])
  assert.equal(parseLaneDirective('mentions ci-lanes: inline only'),null,'directive must start a line')
  assert.throws(()=>parseLaneDirective('ci-lanes:   \n'),/empty ci-lanes directive; selectable jobs: release,/)
- assert.throws(()=>parseLaneDirective('ci-lanes: ,\n'),/empty/)
+ for(const names of [',',',frontend','backend,','tunnel, ,backend'])
+  assert.throws(()=>parseLaneDirective('ci-lanes: '+names+'\n'),/empty/)
  assert.throws(()=>parseLaneDirective('ci-lanes: frontend\nci-lanes: backend'),/multiple/)
  for(const bad of [['nope'],['frontend','docs'],['changes'],['starter-gate'],['Frontend']])assert.throws(()=>resolveJobs(bad),new RegExp('unknown ci-lanes job\\(s\\): .*; selectable jobs: '+inventory.full.join(', ')))
 })

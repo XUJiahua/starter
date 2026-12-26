@@ -1,3 +1,5 @@
+import './tests/warm-dependencies.mjs'
+import {fixture} from './tests/fixture-image.mjs'
 import {arch,foreign} from './tests/release-fixture.mjs'
 const pg16='docker.io/library/postgres@sha256:'+(arch==='arm64'?'d0205a117858d3e6cb6b6a47fa4803c92cf14c393efd26dffb5d4f989ddd968c':'e8a7960781a4aeb21928aa4565124f0e469bd27e0bcc4321d8b9102145312f84')
 const kc26='quay.io/keycloak/keycloak@sha256:'+(arch==='arm64'?'9d684225c9a4be28edc14739cf6f087c447de8a731e7cf7b651829b7200a346b':'95de2c5998d1992acdaea863aa4c71054cce7ee2e07db80936c8785564308c4e')
@@ -203,18 +205,24 @@ test('preflight requires only images for selected suites; missing images never p
  await assert.rejects(checkImages('tunnel',{execute:async()=>{throw missing(fixtureImageReference('postgres').replace('docker.io/library/',''))}}),/required image missing/)
  await assert.rejects(checkImages('oidc',{execute}),/required image missing/);assert.equal(calls.length,1)
  await assert.rejects(checkImages('oidc',{prepare:true,execute:async()=>{throw Object.assign(missing(kc26),{cause:'permission denied'})}}),/inspection failed/)
+ const good=(await fixture('keycloak')).getLocal()
  let present=false,pulls=0
  const prepared=await checkImages('oidc',{prepare:true,execute:async(name,args,options)=>{
   assert.ok(options.signal instanceof AbortSignal)
   if(args[0]==='pull'){assert.deepEqual(args,['pull','--platform','linux/'+arch,kc26]);pulls++;present=true;return Buffer.from('')}
   if(!present)throw missing(args.at(-1))
-  return Buffer.from(JSON.stringify([{Os:'linux',Architecture:arch,Id:'sha256:exact-local-image'}]))
+  return Buffer.from(JSON.stringify([good]))
  }})
- assert.equal(pulls,1);assert.equal(prepared[0].imageId,'sha256:exact-local-image')
+ assert.equal(pulls,1);assert.equal(prepared[0].imageId,good.Id)
+ for(const drift of [{Id:'sha256:other'},{RepoDigests:[pg16]},{Config:{...good.Config,User:'changed'}},{RootFS:{Layers:[]}}]){
+  let inspections=0
+  await assert.rejects(checkImages('oidc',{prepare:true,execute:async()=>{inspections++;return JSON.stringify([{...good,...drift}])}}),/identity mismatch/)
+  assert.equal(inspections,1,'never overwrite a mismatched cached image')
+ }
  await assert.rejects(checkImages('oidc',{execute:async()=>Buffer.from(JSON.stringify([{Os:'linux',Architecture:foreign,Id:'sha256:other'}]))}),/image must match native/)
  const pinned=[pg16,kc26]
  const inspected=[]
- await checkImages('embedded,oidc',{execute:async(name,args)=>{const image=args.at(-1);inspected.push(image);if(!pinned.includes(image))throw missing(image);return Buffer.from(JSON.stringify([{Os:'linux',Architecture:arch,Id:'sha256:pinned-runtime-image'}]))}})
+ await checkImages('embedded,oidc',{execute:async(name,args)=>{const image=args.at(-1);inspected.push(image);if(!pinned.includes(image))throw missing(image);return Buffer.from(JSON.stringify([(await fixture(image===kc26?'keycloak':'postgres16')).getLocal()]))}})
  assert.deepEqual(inspected,pinned) // Only the runtime digests exist; old tags are absent.
  await assert.rejects(checkImages('oidc',{prepare:true,execute:async(name,args)=>{if(args[0]==='pull')throw Error('deliberate TLS timeout');throw missing(args.at(-1))}}),/bounded image preparation failed/)
 })
@@ -259,11 +267,12 @@ test('image feedback rejects forged metadata getters unknown images and invalid 
  // The tunnel browser image has no public image key; its failure projection stays anonymous.
  const {fixtureImageReference}=await import('./runtime-env/tunnel-images.mjs'),unkeyed=fixtureImageReference('browser')
  await assert.rejects(checkImages('tunnel',{prepare:true,execute:async(_name,args)=>{
-  const ref=args.at(-1);if(ref===unkeyed){if(args[0]==='pull')throw Error('private image stderr');throw missing(ref)}return Buffer.from(JSON.stringify([{Os:'linux',Architecture:arch,Id:'sha256:fixture-image'}]))
+  const ref=args.at(-1);if(ref===unkeyed){if(args[0]==='pull')throw Error('private image stderr');throw missing(ref)}return Buffer.from(JSON.stringify([(await fixture('postgres')).getLocal()]))
  }}),e=>{caught=e;return true})
  assert.deepEqual(imagePreparationFailure(caught),{imageKey:null,operation:'pull',outcome:'unknown',exitCode:null});assert.doesNotMatch(JSON.stringify(imagePreparationFailure(caught)),/private|playwright/)
- const success=await checkImages('oidc',{prepare:true,execute:async()=>Buffer.from(JSON.stringify([{Os:'linux',Architecture:arch,Id:'sha256:fixture-image'}]))})
- assert.deepEqual(success,[{reference:image,imageId:'sha256:fixture-image'}]);assert.equal(imagePreparationFailure(Error('bounded image preparation failed: '+image)),null)
+ const good=(await fixture('keycloak')).getLocal()
+ const success=await checkImages('oidc',{prepare:true,execute:async()=>Buffer.from(JSON.stringify([good]))})
+ assert.deepEqual(success,[{reference:image,imageId:good.Id}]);assert.equal(imagePreparationFailure(Error('bounded image preparation failed: '+image)),null)
 })
 
 test('image preparation feedback uses the actual deadline signal and retains invalid post-pull identity rejection',async t=>{
@@ -323,9 +332,17 @@ test('actual --home/root overrides env in overlap checks and full setup child gu
  await fs.writeFile(join(bin,'corepack'),'#!/bin/sh\n[ "$COREPACK_ENABLE_NETWORK" = 0 ] || exit 92\necho 10.34.8\n',{mode:0o700})
  process.env.PATH=bin+':'+saved.PATH;process.env.STARTER_PREVIEW_HOME=scratch
  await docker(foreign)
- await assert.rejects(setup({root:state}),/Docker must match native/)
+ await assert.rejects(setup({root:state,warm:true}),/Docker must match native/)
  await docker(arch)
- assert.equal((await setup({root:state})).status,'passed')
+ const result=await setup({root:state})
+ assert.equal(result.status,'passed');assert.equal(result.target,'linux/'+arch)
+ assert.ok(result.capacity.cpus>=1&&result.capacity.scratchFreeMiB>0&&result.durationMs>=0)
+ assert.equal(result.dependencies,undefined)
+ const plugins=async compose=>fs.writeFile(join(bin,'docker'),'#!/bin/sh\ncase "$1-$3" in version-*Arch*) echo linux/'+arch+';; buildx-*) echo v0.28.0;; compose-*) echo '+compose+';; *) echo 29.1.3;; esac\n',{mode:0o700})
+ await plugins('v1.0.0')
+ await assert.rejects(setup({root:state,httpDemo:true,warm:true}),/Compose v2/)
+ await plugins('v2.38.2')
+ assert.ok((await setup({root:state,httpDemo:true})).checks.includes('compose v2.38.2'))
  const cli=spawnSync(process.execPath,['scripts/preview-setup.mjs','--home',state],{encoding:'utf8',env:process.env})
  assert.equal(cli.status,0,cli.stderr);assert.equal(JSON.parse(cli.stdout).root,state)
  assert.deepEqual(await fs.readdir(state),[])

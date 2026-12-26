@@ -47,13 +47,16 @@ job requires updating inventory, workflow needs and graph regression tests.
 Its `requires` mirrors workflow needs for diagnostic `ci-lanes:` partial runs, which
 always fail starter-gate; see [testing](testing.md#诊断用部分-cici-lanes).
 
-Final local acceptance follows the conservative impact matrix in [operations](operations.md)
-and root `AGENTS.md`; limited event/wiring and policy changes use affected checks only
-when verification execution and safety behavior are unchanged. Mixed or uncertain
-impact uses the stricter requirement. Exact final-HEAD applicable complete CI and
-independent review remain required. Local complete verification remains `bash scripts/verify.sh`, plus the PostgreSQL,
-OIDC, production restore, downstream/evolution and dependencies commands documented
-in operations/testing. No test denominator is replaced by job count. Original69,
+Use `bash scripts/verify.sh --plan` for the local impact estimate and diagnostic
+PR jobs including dependencies. Run `--quick` plus the smallest failing case.
+Consolidate fixes, then run `--local` on a clean final SHA, applying the
+[impact matrix](operations.md#验证时机) and any stricter semantic requirement.
+The full path remains `bash scripts/verify.sh` plus applicable specialist checks.
+Keep final-HEAD CI, independent source review and applicable UX acceptance.
+Compare first feedback, preparation, execution, cleanup and waits separately.
+Use elapsed wall time for overlapping runs. See [timing](testing.md#诊断与反馈效率).
+
+No test denominator is replaced by job count. Original69,
 fixed28+role14, live/mock/fault, root/generated and retention's expected inner
 failure remain separate. Native text/Orca are separate manual evidence, as before.
 

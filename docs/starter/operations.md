@@ -185,22 +185,74 @@ image、原 command/env/mount recipe 和网络归属；通过后逆序正常停�
 数据已删除或逻辑恢复已验证。后文固定 168h 的预览/证书记载属于历史验收快照，不代表
 当前人工预览仍依赖这些环境。
 
+## 原生预检与依赖预热
+
+按[预览手册](preview.md)预置独立的 0700 状态目录和构建目录。Apple Silicon 本地用原生
+Linux ARM64，x86-64 用原生 Linux AMD64。在自有容器内运行多个开发夹具时使用
+`docker run --init` 或受控的子进程回收器，避免退出的进程占住 Vite 锁。不要绕过锁。
+需要 systemd 的路径仍在独占原生主机验收。
+
+```bash
+node scripts/preview-setup.mjs --json
+# 冷环境按实际套件选择一次。此例覆盖嵌入式、隧道 OIDC 和 HTTP 演示
+node scripts/preview-setup.mjs --suite embedded,tunnel-oidc --http-demo --prepare-images --warm --json
+```
+
+- 默认只探测已装工具、原生 CPU 和 Docker、目录权限与容量，无安装和下载。
+  `capacity` 给出可用 CPU、可读时的 cgroup v2 内存上限和构建盘可用 MiB。
+  选择镜像时检查 buildx，`--http-demo` 另查 Compose v2+。无镜像需求的开发套件不用拉镜像。
+- `--prepare-images` 需要显式 `--suite`。同一摘要只处理一次。缓存命中也重读固定清单链、
+  本机摘要、架构、配置和文件层。权限错误、镜像错配均停止。运行时仍独立核实远端清单和本地身份。
+- `--warm` 独立可选，先安装好项目指定的 Go 及 Corepack 管理的 pnpm。只把依赖清单和锁文件
+  放入构建锁下的私有临时目录。临时 HOME 隔离用户配置，关闭 Go 自动认证。通过公共 Go 代理下载模块并执行 `go mod verify`，用
+  `--frozen-lockfile --prefer-offline --ignore-scripts --ignore-pnpmfile` 预热 pnpm。
+  每次都重新核对工具、清单和锁文件，完成后删除本次临时副本。对比 `dependencies.identity`
+  与 `durationsMs` 观察准备成本。摘要只标识架构、工具和依赖输入，不证明构建或测试通过。
+  仓库的真实安装、测试、发布和浏览器签名包校验照常执行。
+- 同一可信环境可以复用包管理器缓存。每个任务独立分配业务库、Dataset、凭据、浏览器配置、
+  登录态、端口和证据目录。前端安装拒绝共享依赖目录软链接。禁止跨架构搬运构建产物、
+  复用旧测试回执或共享活动预览状态。
+  容量不足时串行执行重任务。只有源码、配置、工具和依赖均匹配时才能复用开发期材料。
+
 ## 验证时机
 
-默认执行节奏见根 `AGENTS.md` 的 Default execution workflow：开发期间运行受影响检查与已知失败复现，
-需要预览的任务尽早展示可用结果并继续已授权工作；候选代码收敛并固定干净 SHA 后，按下列矩阵选择最终本地验收。
-源码变化先回到开发阶段，集中修复后重启候选验证；失败先诊断并通过最小复现，不为每个中间提交重复全量门禁。
+先刷新 `origin/main`，在隔离分支根目录执行以下命令。无参数 `bash scripts/verify.sh`
+始终执行完整本地验收，原有 CI 的 `--part` 分片和完整门禁不变。
+
+```bash
+bash scripts/verify.sh --plan
+bash scripts/verify.sh --quick
+# 集中修复并提交，确认工作区干净且最新提交不含诊断指令
+bash scripts/verify.sh --local
+```
+
+1. `--plan` 只输出 JSON。开发时 `quick.scope` 优先取工作区和暂存区，干净时取整个分支。
+   `--quick` 执行对应的低成本检查。仍先复现已知失败。需要远端诊断时，参考
+   [ci-lanes](testing.md#诊断用部分-cici-lanes) 的候选指令和依赖清单，脚本不创建提交、PR 或运行。
+2. `--local` 使用当前 HEAD 与本地 `origin/main` 的唯一合并基点，检查全部提交的净差异。
+   禁止指定更窄的 base、路径或套件。显式重定向 Git 仓库或索引、脏工作区、隐藏路径和诊断提交
+   会被拒绝，结束时重新核对
+   SHA、基点、范围和工作区。基线缺失、浅克隆、混合、空差异和无法可靠分类的变更默认完整。
+3. 下表按实际影响选择。自动选择是最低要求。负责人复核数据流与消费者，纯呈现文件中的
+   业务、权限或安全语义变化同样升级为完整。受影响的专项、最小复现、体验验收和独立审查仍须完成。
+   已在本次固定候选内完成的相同阶段只执行一次，无需在 `--local` 的 `full` 后再跑无参数入口。
 
 | 改动影响 | 最终本地验收 |
 | --- | --- |
-| 纯文档 | diff、链接与一致性检查；明确报告运行时测试未执行。 |
-| 有限 CI 事件/命令接线与说明政策变更 | 受影响 Node 回归、可用的现有语法/接线检查，以及 diff/链接/一致性检查；仅适用于不改变验证执行与安全行为的修改。 |
-| 业务/auth/schema/运行时/构建身份/资源隔离清理/case或receipt安全断言/runner执行行为变化 | 完整 `bash scripts/verify.sh` 及适用 PostgreSQL、OIDC、生成、delivery/evolution 等专项；工具脚本不一概豁免。 |
-| 混合或不确定影响 | 混合取更严要求，不确定默认完整本地验收。 |
+| 纯文档 | diff、链接和一致性检查，报告运行时未执行。普通指南白名单自动选 `docs`，检查相对链接的目标文件，人工核对锚点、外链与上下文。 |
+| 有限 CI 事件、命令接线或政策说明 | 仅限不改变验证执行与安全行为。人工核实后执行受影响 Node 回归、现有语法和接线检查、diff 与链接一致性检查。 |
+| 独立单测 | `go-unit` 仅覆盖 display/display_test.go 和 listquery/query_test.go。运行后端格式与退役标识检查、两包 vet 和不取测试缓存的 race。 |
+| 项目或客户页面静态呈现 | `pages` 仅限已有 projects.vue、customers.vue 的简单静态文字、间距或静态 class 值。运行环境检查、冻结安装、state、lint、浏览器启动、构建及 app、frontend-integration、presentation、product-experience、roles 完整套件。涉及客户页再加 customers。 |
+| 共享展示组件、样式及格式化 | `web` 在上述前端检查外运行组件检查和全部 11 组开发套件。共享呈现的完整路径清单见[选择器](../../scripts/local-verification.mjs)。 |
+| 业务逻辑、auth、schema、运行时、依赖、构建身份、资源隔离清理、用例或回执安全断言、执行器行为、其他混合或不确定影响 | `full` 及适用 PostgreSQL、OIDC、生成、delivery、evolution 等专项。工具脚本无整体豁免。 |
 
-在现有任务/PR 记录选择理由、实际命令/退出码与未覆盖项，不另建流程报告。
-矩阵只决定本地验收，不选择 CI lane：所有 PR 仍须精确最终 HEAD 的全部适用完整 CI jobs/starter-gate
-与 merge 前独立源码 review。完整 verify 入口、用例/安全断言与 CI 执行保持原样。
+页面和共享展示验收使用本候选独立的 `STARTER_PREVIEW_HOME`。结束时复用 `ci-suite-evidence.mjs`
+核对 SHA、完整用例清单、尝试和清理状态。重复或缺失回执会失败。
+自动选择的 `go-unit`、`pages`、`web` 只接受已跟踪的普通文本修改。新增、删除、改名、模式变化和二进制改动均回到完整。
+纯文档与有限接线的既有人工规则仍可单独应用，脚本不会自动缩小未识别的范围。
+在现有任务或 PR 记录选择依据、版本、命令、退出码、耗时和未覆盖项。完整 CI 负责最终 HEAD
+所有适用作业和双架构交叉验证。合并前须核对 `starter-gate` 和独立审查。
+部分 CI、快速检查及以往版本结果均不得作为合并证据。
 
 ## 累计验证
 
@@ -215,8 +267,7 @@ git diff --check
 完整本地验收入口：
 
 ```bash
-(cd web && corepack pnpm install --frozen-lockfile)
-# Use the installed Chromium; do not install/download it during tool detection.
+# verify.sh 自带冻结安装。Chromium 必须已安装，工具探测期间不下载。
 bash scripts/verify.sh
 ```
 

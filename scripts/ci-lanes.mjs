@@ -35,8 +35,8 @@ export function parseLaneDirective(message){
  const lines=String(message??'').split(/\r?\n/).filter(line=>/^\s*ci-lanes\s*:/i.test(line))
  if(!lines.length)return null
  if(lines.length>1)throw Error('multiple ci-lanes directives in head commit message')
- const names=lines[0].replace(/^\s*ci-lanes\s*:/i,'').split(',').map(name=>name.trim()).filter(Boolean)
- if(!names.length)throw Error('empty ci-lanes directive; selectable jobs: '+inventory.full.join(', '))
+ const names=lines[0].replace(/^\s*ci-lanes\s*:/i,'').split(',').map(name=>name.trim())
+ if(names.includes(''))throw Error('empty ci-lanes directive; selectable jobs: '+inventory.full.join(', '))
  return names
 }
 export function resolveJobs(names){

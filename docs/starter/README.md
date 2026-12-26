@@ -9,6 +9,7 @@
 
 | 能力 | 维护文档 |
 | --- | --- |
+| 原生环境、按影响验收与分层反馈 | [预检与预热](operations.md#原生预检与依赖预热)、[验收矩阵](operations.md#验证时机)、[诊断与计时](testing.md#诊断与反馈效率) |
 | 认证、租户/owner与事务审计 | [架构](architecture.md)、[OIDC](oidc.md) |
 | 身份与页面规则 | [已确认设计](identity-design.md) |
 | 在线开户/授权、离线首位管理员初始化与迁移 | [操作](operations.md)、[账号创建与初始化](account-provision.md)、[当前schema](schema-lineage.md) |

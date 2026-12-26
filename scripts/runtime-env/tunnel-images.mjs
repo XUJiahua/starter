@@ -42,13 +42,7 @@ export function fixtureImageReference(name){
  const d=definitions[name]
  return d.repository+'@sha256:'+d[native.arch].child
 }
-// A verifier belongs to this runner process, never to a persistent host cache.
-// Each use still reads the frozen source and inspects the actual local image.
-export function createFixtureImageVerifier(execute=run){
- const prepared=new Map(),localIdentities=new Map()
- return async function verifyFixtureImage(source,name){
- if(!Object.hasOwn(definitions,name))fail('unknown tunnel fixture image')
- await requireNativeDocker(execute)
+async function readPin(source,name){
  const d=definitions[name]
  const {child,config:configDigest}=d[native.arch]
  const manifestName=native.arch+'-manifest',configName=native.arch==='amd64'?'config':'arm64-config'
@@ -60,6 +54,45 @@ export function createFixtureImageVerifier(execute=run){
  const index=JSON.parse(raw.index),manifest=JSON.parse(raw[manifestName]),config=JSON.parse(raw[configName])
  const children=index.manifests.filter(item=>item.platform?.os==='linux'&&item.platform.architecture===native.arch&&(!item.platform.variant||native.arch==='arm64'&&item.platform.variant==='v8'))
  if(children.length!==1||children[0].digest!=='sha256:'+child||children[0].size!==raw[manifestName].length||manifest.config.digest!=='sha256:'+configDigest||manifest.config.size!==raw[configName].length||config.os!=='linux'||config.architecture!==native.arch)fail('public image platform/config chain mismatch')
+ return {d,child,configDigest,config,manifestName,raw}
+}
+
+function matchLocal(name,local,{d,child,configDigest,config}){
+ const reference=fixtureImageReference(name)
+ const rootfsMatched=isDeepStrictEqual(local.RootFS?.Layers,config.rootfs.diff_ids)
+ const fields=['Env','Entrypoint','Cmd','WorkingDir','User','ExposedPorts','Labels','StopSignal']
+ // Docker API 1.48 supplies the zero value for these two omitted strings.
+ // Never default an explicit image setting, an array, or another field.
+ const configMatched=fields.every(key=>{
+  if((key==='User'||key==='WorkingDir')&&!Object.hasOwn(config.config,key)&&local.Config[key]==='')return true
+  return isDeepStrictEqual(local.Config[key]??null,config.config[key]??null)
+ })
+ if(!configMatched)throw Object.assign(new Error('exact public image local identity mismatch'),{code:'ERR_FIXTURE_IMAGE_CONFIG'})
+ // Docker's familiar-name form for this single official library repository.
+ const aliases=['postgres','postgres16'].includes(name)?[reference,reference.replace('docker.io/library/','')]:[reference]
+ // Docker image stores can report an index or config identity. Keep the exact
+ // identity first verified in this runner, in addition to the manifest chain.
+ if(![d.index,child,configDigest].some(digest=>local.Id==='sha256:'+digest)||!local.RepoDigests?.some(value=>aliases.includes(value))||!rootfsMatched||local.Os!=='linux'||local.Architecture!==native.arch)fail('exact public image local identity mismatch')
+ return {rootfsMatched,fields}
+}
+
+// Preflight is offline. Match the actual local bytes against the same frozen
+// chain as the runtime. This never creates or reuses remote verification proof.
+export async function checkLocalFixtureImage(reference,local){
+ const name=Object.keys(definitions).find(key=>fixtureImageReference(key)===reference)
+ if(!name)fail('unknown tunnel fixture image')
+ matchLocal(name,local,await readPin(fixtureImageSource,name))
+}
+
+// A verifier belongs to this runner process, never to a persistent host cache.
+// Each use still reads the frozen source and inspects the actual local image.
+export function createFixtureImageVerifier(execute=run){
+ const prepared=new Map(),localIdentities=new Map()
+ return async function verifyFixtureImage(source,name){
+ if(!Object.hasOwn(definitions,name))fail('unknown tunnel fixture image')
+ await requireNativeDocker(execute)
+ const pin=await readPin(source,name)
+ const {d,child,configDigest,manifestName,raw}=pin
  // Merge concurrent preparation of the same fixed pin. A failed preparation
  // supplies no proof; a later explicit invocation must verify it again.
  let proof=prepared.get(name)
@@ -82,20 +115,8 @@ export function createFixtureImageVerifier(execute=run){
   await execute('docker',['pull','--platform',linuxTarget,reference])
   local=JSON.parse(await execute('docker',['image','inspect',reference]))[0]
  }
- const rootfsMatched=isDeepStrictEqual(local.RootFS?.Layers,config.rootfs.diff_ids)
- const fields=['Env','Entrypoint','Cmd','WorkingDir','User','ExposedPorts','Labels','StopSignal']
- // Docker API 1.48 supplies the zero value for these two omitted strings.
- // Never default an explicit image setting, an array, or another field.
- const configMatched=fields.every(key=>{
-  if((key==='User'||key==='WorkingDir')&&!Object.hasOwn(config.config,key)&&local.Config[key]==='')return true
-  return isDeepStrictEqual(local.Config[key]??null,config.config[key]??null)
- })
- if(!configMatched)throw Object.assign(new Error('exact public image local identity mismatch'),{code:'ERR_FIXTURE_IMAGE_CONFIG'})
- // Docker's familiar-name form for this single official library repository.
- const aliases=['postgres','postgres16'].includes(name)?[reference,reference.replace('docker.io/library/','')]:[reference]
- // Docker image stores can report an index or config identity. Keep the exact
- // identity first verified in this runner, in addition to the manifest chain.
- if(![d.index,child,configDigest].some(digest=>local.Id==='sha256:'+digest)||localIdentities.has(name)&&localIdentities.get(name)!==local.Id||!local.RepoDigests?.some(value=>aliases.includes(value))||!rootfsMatched||local.Os!=='linux'||local.Architecture!==native.arch)fail('exact public image local identity mismatch')
+ const {rootfsMatched,fields}=matchLocal(name,local,pin)
+ if(localIdentities.has(name)&&localIdentities.get(name)!==local.Id)fail('exact public image local identity mismatch')
  localIdentities.set(name,local.Id)
  return {reference,target:linuxTarget,imageId:local.Id,indexSHA256:d.index,childSHA256:child,configSHA256:configDigest,rootfsMatched,configFieldsMatched:fields,remoteVerifiedAt,verifiedAt:new Date().toISOString(),source:'process-prepared remote immutable manifests plus fresh local image identity and raw content-addressed config'}
  }

@@ -6,8 +6,8 @@
 开始前确认 `uname -sm`、`node -p process.arch`、`go env GOHOSTOS GOHOSTARCH` 和
 `docker version --format '{{.Server.Os}}/{{.Server.Arch}}'` 对应同一目标。
 x86_64 对应 Node x64、Go 和 Docker amd64。aarch64 对应三者的 arm64。
-运行 `node scripts/preview-setup.mjs --json` 校验环境，准备步骤见[操作手册](operations.md)。
-保留 `bash scripts/verify.sh`、PostgreSQL、OIDC、生成下游和交付专项的完整要求。
+执行[原生预检与依赖预热](operations.md#原生预检与依赖预热)。按[影响矩阵](operations.md#验证时机)
+选本地验收。需要完整路径时保留 `bash scripts/verify.sh` 和 PostgreSQL、OIDC、生成下游、交付等适用专项。
 
 [CI 工作流](../../.github/workflows/ci.yaml)使用 Ubuntu 24.04 的原生 AMD64 和
 ARM64 托管运行器。每种架构都构建并重放自己的发布包，分别运行后端、PostgreSQL、前端、
@@ -127,6 +127,20 @@ symlink, mutate its packages or commit the symlink.
 
 沿用根 [AGENTS.md](../../AGENTS.md) 的执行流程和最终验收矩阵，在现有任务/PR
 记录以下决定，不新增每个 SHA 专属的调度器、报告体系或流程文档。
+
+1. 运行 `bash scripts/verify.sh --plan`，确认基点、工作区与 `local` 的范围，再用 `--quick`
+   和具体失败复现获取首次反馈。工作区建议可能只覆盖正在编辑的文件，最终本地范围始终看整个分支。
+   只有待核实的问题需要远端环境时才使用[部分 CI](#诊断用部分-cici-lanes)。
+2. 先看剩余 CPU、内存、磁盘与实际可用槽位。独立审查、已有页面体验走查、文档核对和远端 CI
+   可以并行。共用构建锁、CPU 或有限槽的重任务串行，各分配不共用数据库、状态目录或会话。
+   使用完成通知或有间隔的状态检查。新失败先读私有证据，集中修复，同一结论不反复累计审查。
+3. 记录首次反馈、准备、测试、清理、排队和总墙钟时间。对照运行须列出 SHA、原生架构、工具版本、
+   依赖身份、冷暖缓存和实际用例。复用 `starter-stage/v1` 的 `durationMs` 以及预检输出。
+   `STARTER_STAGE_BUDGET_SECONDS` 默认 900 秒，可设为 1 至 99999 的整数。阶段结束若超出预算，
+   输出 `overBudget` 和 `starter-budget/v1` 提示，检查该阶段的日志、缓存和资源争用再决定下一步。
+   提示不杀进程、不重试、不改变退出码、用例截止或生产超时。父子阶段、并行任务耗时不要相加。
+4. 集中修复后按干净 SHA 运行本地验收和最终完整 CI。已有阶段成功仅对这一候选及其实际覆盖范围
+   有效。独立审查和适用体验验收均须完成。保留失败、恢复尝试、清理结果和未执行项。
 
 - **先验证高风险接缝。** 涉及 systemd、UID/GID、文件权限、真实 WSS、TLS 或发布封装时，
   先在允许操作的独占目标环境打通最小真实链路，再扩大实现。普通文件测试、静态校验、
@@ -275,14 +289,16 @@ node scripts/verify-native-default.mjs --orca --artifact /absolute/qualitytasks-
 
 ## 诊断用部分 CI（ci-lanes）
 
-修复回合只需复验少数失败 job 时，在 PR **最新 head 提交**的提交信息里单独写一行（推荐空提交）：
+运行 `bash scripts/verify.sh --plan` 查看 `quick.requested`、`quick.jobs` 和 `quick.directive`。
+前者给出候选任务，第二项包含依赖闭包，最后一项是可选的 PR 诊断指令。建议不会写入 GitHub 输出，
+也不会提交或触发 CI。按待区分的故障选最少 job。在已有 PR **最新 head 提交**的提交信息中单独写一行。
 
 ```bash
 git commit --allow-empty -m 'ci: rerun selected jobs' -m 'ci-lanes: frontend,provisioning'
 ```
 
 - 只认 `pull_request` 事件的 head 提交信息；PR 正文、更早的提交、`push`（main）与 `workflow_dispatch` 一律忽略，按原规则全量或 docs 分类。fork PR 没有 upstream 写权限，无法触发 upstream 的 `workflow_dispatch`，因此不提供 dispatch 输入。
-- 可选值是 `scripts/ci-inventory.json` 的 `full` 列表。`requires` 自动补齐依赖：选 `preview-manager`/`delivery`/`module-quality` 带上 `release`，选任一 `fresh-*` 带上 `fresh-prepare`。未知名称、空列表或多行指令让 `changes` 失败并列出可选值。
+- 可选值是 `scripts/ci-inventory.json` 的 `full` 列表。`requires` 自动补齐依赖：选 `preview-manager`/`delivery`/`module-quality` 带上 `release`，选任一 `fresh-*` 带上 `fresh-prepare`。未知名称、空列表、空条目或多行指令让 `changes` 失败并列出可选值。
 - 被选 job 的内容、证据加密与保留与全量运行相同；未选 job 显示 skipped。
 - **部分运行不能作为合并证据。** lane 为 `partial` 时 `starter-gate` 必然失败，日志与摘要标注 "PARTIAL RUN"，并单独说明被选 job 是否全部成功。合并前必须再推一个不带 `ci-lanes:` 的提交，在最终 HEAD 上得到全量 CI 与 `starter-gate` 通过。
 - 回归：`node --test scripts/ci-lanes.test.mjs`。
@@ -292,7 +308,7 @@ git commit --allow-empty -m 'ci: rerun selected jobs' -m 'ci-lanes: frontend,pro
 本节记录本机差异，不能据此放宽Linux CI或安全检查。只用已安装工具；不改全局PATH/shell配置、不安装软件，不在共享node_modules安装/修改包。私有快照的Vite须显式设置cacheDir到该任务私有目录，避免默认写共享node_modules/.vite。
 
 - `/var`是指向`/private/var`的符号链接；无参数`mktemp -d`默认可能生成/var/folders路径，生成器会按祖先必须真实目录的安全检查拒绝。用户提供的`/private/tmp/starter-ux/shim/mktemp`仅把这一种调用转到/private/tmp，其余原样转发；不修改生成器。此机器已批准的命令为`PATH=/private/tmp/starter-ux/shim:$PATH bash scripts/verify-generated.sh`，只影响该进程，Linux CI不需要shim。
-- `/bin/bash`为3.2，没有EPOCHREALTIME。verify.sh入口及该计时未本地覆盖（来自upstream d170981c9），不安装Bash、不改入口，按脚本清单逐个执行同SHA/同参数的可运行子检查并记录结果。
+- 本机 `/bin/bash` 为 3.2，缺少 EPOCHREALTIME 时阶段计时回退至秒精度。可在宿主机查看 `--plan`。完整验收使用原生 Linux，不能用宿主机零散子检查替代。
 - 使用tarfile安全提取`filter='data'`的`verify-snapshot-mutant.py`、`measure-cleanup.py`需要Python≥3.12；不要用系统Python3.9声称完成验收。此机器可显式调用已安装的`/opt/homebrew/bin/python3`，不改PATH或安装Python。
 - 仓库锁定@playwright/test/playwright-core 1.61.1，browsers.json要求chromium1228；本机只有1248缓存。这不是脚本解析到另一副本。CI按锁执行playwright install。当地证据可显式设置`PLAYWRIGHT_BROWSERS_PATH=/Users/administrator/Library/Caches/ms-playwright`及`PLAYWRIGHT_CHROMIUM_EXECUTABLE=/Users/administrator/Library/Caches/ms-playwright/chromium-1248/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing`。含空格值须shell引用；脚本仅在设置该变量时传executablePath，不硬编码路径、不下载浏览器。报告注明使用1248。
 - Docker Desktop的host网络位于Linux VM内；Mac主机curl不一定能访问容器loopback。生产容器验证须用本任务独占探针加入精确容器network namespace，仍分别检查`/api/health`与`/readyz`，不只验证容器running。CA证书文件路径也与Linux不同；本地构建调用适配不能替代Linux原制品/TLS/backup/restore流程。
