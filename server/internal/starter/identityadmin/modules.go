@@ -32,6 +32,7 @@ func (moduleRow) TableName() string { return "starter_platform_modules" }
 // module has never been configured. The same version protects both operations.
 type ModuleState struct {
 	ManagementOnly bool       `json:"managementOnly"`
+	LocalConsole   bool       `json:"localConsole"`
 	NoAgentBuild   bool       `json:"noAgentBuild"`
 	DomainSuffix   string     `json:"suffix"`
 	DomainCheck    string     `json:"check"`

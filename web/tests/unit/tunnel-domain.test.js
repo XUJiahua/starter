@@ -33,6 +33,8 @@ test('saved mode, running state and activation prerequisites are independent', (
   assert.equal(tunnelActivation({ ...row, running: false }, 'passed').status, 'stopped')
   assert.deepEqual(tunnelActivation({ noAgentBuild: true }, 'passed'), { ready: false, management: true, status: 'disabled' })
   assert.deepEqual(tunnelActivation({ noAgentBuild: true, catalog: true }, ''), { ready: false, management: false, status: 'disabled' })
+  assert.deepEqual(tunnelActivation({ localConsole: true, catalog: true }, ''), { ready: false, management: false, status: 'disabled' })
+  assert.equal(tunnelActivation({ localConsole: true, noAgentBuild: true }, 'local').management, true)
   assert.equal(tunnelActivation({}, '').management, false)
   assert.equal(tunnelActivation({}, 'tls').management, true)
   for (const locale of Object.values(messages)) {

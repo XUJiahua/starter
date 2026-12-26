@@ -1,6 +1,7 @@
 package identityhttp
 
 import (
+	"strings"
 	"time"
 
 	"github.com/XUJiahua/starter/server/internal/starter/access"
@@ -26,6 +27,7 @@ func RegisterModules(g *gin.RouterGroup, a *identityadmin.Service, controller Mo
 	project := func(state *identityadmin.ModuleState) {
 		console, _, running := controller.Tunnel()
 		state.Running = running
+		state.LocalConsole = strings.HasPrefix(console, "http://")
 		state.NoAgentBuild = controller.NoAgentBuild()
 		if state.CheckedOrigin != console {
 			state.DomainCheck = ""

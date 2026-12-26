@@ -261,8 +261,8 @@ func TestTunnelWildcardVerifiedOriginRestoreAndFailedStart(t *testing.T) {
 	app, e := NewApplication(f.db, broken, zap.NewNop())
 	mustAdmin(t, e)
 	w := toggleCall(t, app, "POST", state, f.token, on)
-	if w.Code == 200 || app.toggle.Module() != nil {
-		t.Fatal("invalid release published")
+	if w.Code != 409 || !strings.Contains(w.Body.String(), "domain_no_agent") || app.toggle.Module() != nil {
+		t.Fatal("invalid release published or misreported", w.Code)
 	}
 	mustAdmin(t, app.Close(t.Context()))
 	app, e = NewApplication(f.db, cfg, zap.NewNop())
@@ -321,5 +321,25 @@ func TestTunnelManagementChoiceSurvivesBuildReplacement(t *testing.T) {
 	w = toggleCall(t, app, "POST", "/api/starter/tunnel/agent/enroll", "", `{}`)
 	if w.Code != 404 {
 		t.Fatal("build replacement exposed a device route", w.Code)
+	}
+}
+
+func TestApprovedCatalogCannotActivateOnHTTPConsole(t *testing.T) {
+	f := newAdminFixture(t, false)
+	mustAdmin(t, platformFixtureGrant(t.Context(), f.db, f.subject, true))
+	mustAdmin(t, f.db.Create(&tunnel.Entry{ID: "19cd44e7-871c-428e-a320-e141281f75ce", BaseProfile: "website-independent", Profile: "website-independent", PublicHost: "a.example.net", PublicHostname: "a.example.net", Enabled: true, Version: 3}).Error)
+	cfg := toggleConfig(f)
+	cfg.Starter.Tunnel.ConsoleURL = "http://127.0.0.1:18904"
+	cfg.Starter.Tunnel.NoAgentBuild = true
+	app, err := NewApplication(f.db, cfg, zap.NewNop())
+	mustAdmin(t, err)
+	defer app.Close(context.Background())
+	w := toggleCall(t, app, "GET", "/api/starter/platform/modules", f.token, "")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"localConsole":true`) || !strings.Contains(w.Body.String(), `"catalog":true`) {
+		t.Fatal("HTTP console was not reported", w.Code)
+	}
+	w = toggleCall(t, app, "POST", "/api/starter/platform/modules/tunnel/state", f.token, `{"enabled":true,"version":0,"reason":"fixed entry"}`)
+	if w.Code != 409 || !strings.Contains(w.Body.String(), "domain_https_required") || app.toggle.Module() != nil {
+		t.Fatal("incompatible console offered activation", w.Code, w.Body.String())
 	}
 }

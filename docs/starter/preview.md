@@ -11,6 +11,7 @@
 443 路由，保留 Host 和 `/.well-known/starter-tunnel-check`，支持 WebSocket 和 SSE。
 使用内置同批 Agent 的[正式发布镜像](production-delivery.md)，在向导中填写
 `apps.example.net` 并检查四项结果。未确认平台提供上述能力时只演示管理流程。
+固定入口目录须通过正式镜像和 HTTPS 控制台启用。本地 HTTP 不提供该开关。
 原有的受管测试拓扑使用受审入口目录，有独立的证书、资源和清理流程。
 
 Preview runs the real embedded Vue/starterd release with an exclusive PostgreSQL

@@ -52,6 +52,7 @@ func run() error {
 	// Vite proxies /api to this exact loopback Host. Development HTTP can
 	// exercise management, never a public tunnel or machine endpoints.
 	cfg.Starter.Tunnel.ConsoleURL = "http://" + listen
+	cfg.Starter.Tunnel.NoAgentBuild = true
 	app, err := runtime.NewApplication(db, cfg, zap.NewNop())
 	if err != nil {
 		return err

@@ -128,9 +128,6 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 				return nil, access.ErrConflict
 			}
 			current := options
-			if !managementOnly && cfg.Starter.Tunnel.NoAgentBuild {
-				return nil, access.Because("domain_no_agent", access.ErrConflict)
-			}
 			if state.DomainSuffix != "" {
 				if state.Catalog || (!managementOnly && (state.DomainCheck != tunneldomain.Passed || state.CheckedAt == nil || state.CheckedOrigin != options.ConsoleURL)) {
 					return nil, access.Because("domain_not_ready", access.ErrConflict)
@@ -143,20 +140,26 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 				if !state.Catalog || managementOnly {
 					return nil, access.Because("domain_required", access.ErrConflict)
 				}
+				if !strings.HasPrefix(options.ConsoleURL, "https://") {
+					return nil, access.Because("domain_https_required", access.ErrConflict)
+				}
 				if err := db.Model(&tunnel.Entry{}).Where("enabled=TRUE").Order("public_host").Limit(tunneldomain.MaxCatalogHosts+1).Pluck("public_host", &current.CatalogHosts).Error; err != nil {
 					return nil, err
 				}
 			}
+			if !managementOnly && cfg.Starter.Tunnel.NoAgentBuild {
+				return nil, access.Because("domain_no_agent", access.ErrConflict)
+			}
 			if path := cfg.Starter.Tunnel.AgentCatalogFile; path != "" {
 				current.AgentCatalog, err = agentartifact.LoadCatalogFile(path)
 				if err != nil {
-					return nil, fmt.Errorf("approved tunnel agent catalogue unavailable")
+					return nil, access.Because("domain_catalog_unavailable", access.ErrConflict)
 				}
 			}
 			if dir := cfg.Starter.Tunnel.AgentBundleDirectory; !managementOnly && dir != "" {
 				current.AgentBundle, err = agentartifact.Load(dir, agentmeta.Current())
 				if err != nil {
-					return nil, fmt.Errorf("approved tunnel agent artifact unavailable")
+					return nil, access.Because("domain_no_agent", access.ErrConflict)
 				}
 			}
 			return tunnel.PrepareModule(ctx, db, current)

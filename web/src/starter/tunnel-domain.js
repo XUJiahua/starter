@@ -15,7 +15,7 @@ export function slugError(err) {
 
 // A build change must never promote a persisted management-only decision.
 export function tunnelActivation(row, result) {
-  const ready = !row.noAgentBuild && (!!row.catalog || result === 'passed')
+  const ready = !row.localConsole && !row.noAgentBuild && (!!row.catalog || result === 'passed')
   const management = !ready && !row.catalog && !!result
   const status = !row.enabled ? 'disabled' : !row.running ? 'stopped' : row.managementOnly ? 'management' : 'enabled'
   return { ready, management, status }

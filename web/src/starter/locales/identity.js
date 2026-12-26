@@ -399,6 +399,8 @@ const entries = [
   ['identity.error.domain_in_use', '已有应用或受审目录，无法更换后缀。', 'Applications or reviewed entries prevent a suffix change.'],
   ['identity.error.domain_required', '请先保存应用域名后缀。', 'Save a domain suffix first.'],
   ['identity.error.domain_not_ready', '入口尚未验证，请重新自检。', 'The domain is not verified. Check it again.'],
+  ['identity.error.domain_https_required', '固定入口需要使用正式发布镜像和 HTTPS 控制台。请在对应部署中启用。', 'Fixed entries require a release image and an HTTPS console. Enable the module in that deployment.'],
+  ['identity.error.domain_catalog_unavailable', '无法读取受审 Agent 清单，模块仍停用。请核对清单及制品后再试。', 'The approved Agent catalog could not be loaded. The module remains off. Check the catalog and artifacts before trying again.'],
   ['identity.error.domain_no_agent', '当前构建不含可用的 Agent 制品。开放访问需要使用正式发布镜像。', 'This build has no usable Agent bundle. Deploy the release image to enable access.'],
   ['tunnel.slug.created', '应用已创建，分配的地址为 {host}', 'Application created with the address {host}'],
   ['tunnel.slug.delete', '地址将永久停用，前缀“{slug}”在 7 天内不能复用。', 'The address will be retired permanently. The prefix “{slug}” cannot be reused for seven days.'],

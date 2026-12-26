@@ -10,7 +10,8 @@
       <p class="hint">{{ t('identity.modules.description.tunnel') }}</p>
       <p v-if="row.enabled && !row.running" role="alert">{{ t('identity.modules.restoreFailed') }}</p>
       <p v-if="row.running" class="hint">{{ t('identity.modules.next') }}</p>
-      <p v-if="row.noAgentBuild" class="warning">{{ t('identity.error.domain_no_agent') }}</p>
+      <p v-if="row.catalog && row.localConsole" class="warning">{{ t('identity.error.domain_https_required') }}</p>
+      <p v-else-if="row.noAgentBuild && (row.catalog || result === 'passed')" class="warning">{{ t('identity.error.domain_no_agent') }}</p>
       <p v-if="row.catalog">{{ t('identity.modules.catalog') }}</p>
       <p v-else-if="reviewRequired" role="status" class="warning">{{ t('identity.modules.reviewRequired') }}</p>
       <template v-else>
@@ -50,13 +51,13 @@
           <p v-if="row.enabled" class="hint">{{ t('identity.modules.stopFirst') }}</p>
         </section>
       </template>
-      <section v-if="!reviewRequired || row.enabled" class="step">
+      <section v-if="row.enabled || (!reviewRequired && (!row.catalog || ready))" class="step">
         <h3>{{ t(row.catalog ? 'identity.modules.switch' : 'identity.modules.enableStep') }}</h3>
         <template v-if="canManage">
-          <label v-if="row.enabled || (row.catalog && ready)" class="starter-control-label">{{ t('identity.common.changeReason') }} *
+          <label v-if="row.enabled || row.catalog" class="starter-control-label">{{ t('identity.common.changeReason') }} *
             <input v-model="reason" class="starter-native-field" required :disabled="busy" maxlength="500" aria-describedby="module-effect">
           </label>
-          <p v-if="row.enabled || !row.catalog || ready" id="module-effect" class="hint">{{ t(effect) }}</p>
+          <p id="module-effect" class="hint">{{ t(effect) }}</p>
           <div class="module-actions">
             <el-button v-if="row.enabled || ready || management" :type="row.enabled ? 'danger' : management ? 'default' : 'primary'" :plain="row.enabled" :disabled="busy" @click="toggle">{{ t(button) }}</el-button>
           </div>
