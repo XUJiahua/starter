@@ -8,7 +8,6 @@ import {join} from 'node:path'
 import {hash,write} from './core.mjs'
 import {restart} from './tunnel-reconnect.mjs'
 import {healthSequence} from './tunnel-health.mjs'
-import {configureTunnelPresentation} from './tunnel-login.mjs'
 // Hold only the first matching *real* response in the fixture browser. Later
 // background reads still reach the server; no auth/body is supplied by the test.
 async function heldResponse(h,method,pathname,start,during,lose=false){
@@ -247,12 +246,10 @@ async function continueAgentSetup(h,expect,oldSetup){
  // The installer is a separate operator, not the browser target/context used
  // by the completed response-loss/fence injections above. Keep the original
  // login, permissions, download/SHA assertions and finite budgets unchanged.
- const previousPage=page
- h.context=await h.browser.newContext({locale:'zh-CN',acceptDownloads:true})
- h.context.setDefaultTimeout(10000)
- await configureTunnelPresentation(h.context,h.c.origins)
- h.page=await h.context.newPage();page=h.page
- await previousPage.close()
+ h.controllerObserver.close()
+ await h.context.close()
+ await h.openController()
+ page=h.page
  await h.login('preparer');await page.goto(root+'/#/starter/tunnel/onboarding?tenant=alpha&setup='+saved.data.setup.id)
  await page.getByRole('heading',{name:'接入配置已保存',exact:true}).waitFor()
  const section=page.locator('.tunnel-onboarding-steps'),state=join(h.d.root,'private/tunnel-data/agent-a')

@@ -510,7 +510,7 @@ test('finite health proof location uses only its exact existing-driver filename 
  }
 })
 
-async function proxyFixture(t){
+async function proxyFixture(t,component='starter-control'){
  const home=await fs.mkdtemp(join(tmpdir(),'starter-proxy-evidence-'))
  t.after(()=>fs.rm(home,{recursive:true,force:true}))
  const instanceId=uuid(),root=join(home,'instances',instanceId),runId=uuid(),datasetId=uuid(),buildId=uuid()
@@ -520,7 +520,7 @@ async function proxyFixture(t){
   targetKind:'tunnel-topology',source,build:{buildId,artifactSHA256,source},dataset:{datasetId},activeBuildId:buildId}
  const closed={...structuredClone(started),state:'destroyed',tunnel:{controlBuildProof,logEvidence:[]}}
  const result={instanceId,runId,datasetId,sourceCommit:source.commit,source,buildId,artifactSHA256,status:'failed',cleanup:'success',error:'original failure'}
- const dir=join(root,'runtime'),path=join(dir,'tunnel-starter-control-'+uuid()+'.log')
+ const dir=join(root,'runtime'),path=join(dir,'tunnel-'+component+'-'+uuid()+'.log')
  await fs.mkdir(dir,{recursive:true,mode:0o700})
  const event={level:'info',caller:'runtime/runtime.go:125',msg:'tunnel_event',kind:'gateway_proxy_failed',reason:'transport_failure',
   request_id:uuid(),proxy_error_class:'cancelled',request_context:'active',root_context:'active',lease_state:'active',lease_reason:'unknown',
@@ -529,12 +529,12 @@ async function proxyFixture(t){
  async function write(rows){
   const bytes=Buffer.from(rows.map(row=>'2026-12-16T13:34:08.604123456Z '+JSON.stringify(row)+'\n').join(''))
   await fs.writeFile(path,bytes,{mode:0o600})
-  const ref={key:'starter-control',path,bytes:bytes.length,sha256:hash(bytes)}
+  const ref={key:component,path,bytes:bytes.length,sha256:hash(bytes)}
   closed.tunnel.logEvidence=[ref]
   return ref
  }
  const ref=await write([event])
- return {project:()=>gatewayProxyEvidence(home,started,closed,result),closed,result,event,write,ref}
+ return {project:()=>gatewayProxyEvidence(home,started,closed,result),home,started,closed,result,event,write,ref}
 }
 
 test('gateway projection keeps only the controller ID and finite ModuleEvent fields after execution failure',async t=>{
@@ -750,19 +750,19 @@ test('actual unifiedLogoutThreeRP entry creates and closes observer and preserve
  assert.equal(context.listenerCount('request'),0,'observer listener closed in finally')
 })
 
-test('lifecycle owns a new browser context per login and never reuses the retained tab',async()=>{
- const calls=[],tab={url:()=> 'about:blank'}
+test('each tunnel operator owns a new browser context and never reuses the retained tab',async()=>{
+ const calls=[],tab=new EventEmitter()
  const browser={
   contexts(){throw Error('retained browser profile accessed')},
   async newContext(settings){
-   assert.deepEqual(settings,{locale:'zh-CN'})
+   assert.deepEqual(settings,{locale:'zh-CN',acceptDownloads:true})
    return {setDefaultTimeout:n=>assert.equal(n,10000),addInitScript:async()=>calls.push('locale'),newPage:async()=>tab,close:async()=>calls.push('context')}
   },close:async()=>calls.push('cdp')
  }
  const attach=()=>Object.assign(new TunnelBrowser(),{browser,c:{origins:{}},owned:[]})
  const first=attach(),second=attach()
  for(const h of [first,second]){
-  await h.openController({isolated:true})
+  await h.openController()
   assert.equal(h.page,tab)
   await h.close()
  }
@@ -770,6 +770,49 @@ test('lifecycle owns a new browser context per login and never reuses the retain
  assert.deepEqual(calls,['locale','context','cdp','locale','context','cdp'])
  const failed=attach(),error=Error('before login')
  browser.newContext=async()=>({setDefaultTimeout(){},addInitScript:async()=>{throw error},close:async()=>calls.push('partial')})
- await assert.rejects(failed.openController({isolated:true}),e=>e===error)
+ await assert.rejects(failed.openController(),e=>e===error)
  assert.deepEqual(calls.slice(-2),['partial','cdp'])
+})
+
+test('failed controller and held requests expose only fixed network outcomes',async()=>{
+ const {observeTunnelPage}=await import('./runtime-env/tunnel-attribution.mjs')
+ const page=new EventEmitter(),origin='https://fixture.invalid',{row}=observeTunnelPage(page,origin)
+ const request=(path,errorText,resource='fetch')=>({method:()=> 'GET',url:()=>new URL(path,origin).href,resourceType:()=>resource,failure:()=>({errorText})})
+ const failure=(...args)=>page.emit('requestfailed',request(...args))
+ page.emit('response',{request:()=>request('/api/starter/auth/providers'),status:()=>503})
+ page.emit('response',{request:()=>request('/api/starter/auth/providers'),status:()=>200})
+ failure('https://private.invalid/held?slot=4','net::ERR_FAILED')
+ failure('/api/starter/accounts?private','net::ERR_ABORTED')
+ failure('/held?slot=5','net::ERR_NETWORK_CHANGED')
+ failure('/assets/private.js','net::ERR_FAILED private','script')
+ page.emit('crash')
+ assert.equal(row.provider,503)
+ assert.equal(row.crashed,true)
+ assert.deepEqual(row.failures,[{resource:'held',code:'ERR_NETWORK_CHANGED'},{resource:'script',code:'unknown'}])
+ for(let i=0;i<50;i++)failure('/held?slot=4','net::ERR_FAILED')
+ assert.equal(row.failures.length,8)
+ assert.doesNotMatch(JSON.stringify(row),/private|https|fixture|slot/)
+})
+
+test('only the failed allocation’s verified browser log can supply crash categories',async t=>{
+ const {browserFailureEvidence}=await import('./runtime-env/tunnel-proxy-evidence.mjs')
+ const {home,started,closed,result,ref}=await proxyFixture(t,'browser')
+ const signal=()=>browserFailureEvidence(home,started,closed,result)
+ const bytes=Buffer.from([
+  '[9:19:0331/091121.001:ERROR:content/browser/network_service_instance_impl.cc:401] Network service crashed, restarting service.',
+  '[9:19:0331/091121.002:ERROR:content/browser/gpu/gpu_process_host.cc:1000] GPU process exited unexpectedly: exit_code=4',
+  '[9:19:0331/091121.003:ERROR:dbus/bus.cc:123] failed to connect to private bus',
+  'private cookie=private https://private.invalid/\n'
+ ].map(line=>'2026-12-16T13:34:08.604123456Z '+line).join('\n'))
+ await fs.writeFile(ref.path,bytes);ref.sha256=hash(bytes);ref.bytes=bytes.length
+ const projected=await signal()
+ assert.equal(projected.networkServiceCrash,true)
+ assert.equal(projected.gpuExit,true)
+ assert.equal(projected.memoryPressure,false)
+ assert.doesNotMatch(JSON.stringify(projected),/cookie|private|https|exit_code|\.cc|2026/)
+ closed.task='foreign'
+ assert.deepEqual(await signal(),{status:'unavailable',reason:'identity'})
+ closed.task=started.task
+ await fs.appendFile(ref.path,'changed')
+ assert.deepEqual(await signal(),{status:'unavailable',reason:'integrity'})
 })

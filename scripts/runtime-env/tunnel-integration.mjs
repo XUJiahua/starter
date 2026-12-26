@@ -62,33 +62,18 @@ export async function readTunnelBusiness(h,sites){
 // form. The separate post-login API check must not replace that observation.
 export async function verifyLifecycleLogin(h,records){
  const {page}=h,origin=h.c.origins.control,buildId=h.d.build.buildId
- const row={buildId,fresh:false,document:null,provider:null,scriptFailed:false,buildMatches:false,passed:false}
+ const row=h.controllerObserver.row
+ Object.assign(row,{buildId,fresh:false,buildMatches:false,passed:false})
  records.push(row)
- const observe=(request,status)=>{
-  const url=new URL(request.url())
-  if(url.origin!==origin||request.method()!=='GET')return
-  const type=request.resourceType()
-  if(type==='document'&&url.pathname==='/')row.document??=status
-  if(url.pathname==='/api/starter/auth/providers')row.provider??=status
-  if(type==='script'&&(status===0||status>=400))row.scriptFailed=true
- }
- const response=r=>observe(r.request(),r.status()),failed=request=>observe(request,0)
- page.on('response',response)
- page.on('requestfailed',failed)
- try{
-  row.fresh=page.url()==='about:blank'&&(await h.context.cookies()).length===0
-  assert.ok(row.fresh,'new browser login context required')
-  await h.login()
-  row.buildMatches=await page.evaluate(({origin,buildId})=>location.origin===origin&&document.querySelector('meta[name="starter-build"]')?.content===buildId,{origin,buildId})
-  assert.equal(row.document,200)
-  assert.equal(row.provider,200)
-  assert.equal(row.scriptFailed,false)
-  assert.equal(row.buildMatches,true)
-  row.passed=true
- }finally{
-  page.off('response',response)
-  page.off('requestfailed',failed)
- }
+ row.fresh=page.url()==='about:blank'&&(await h.context.cookies()).length===0
+ assert.ok(row.fresh,'new browser login context required')
+ await h.login()
+ row.buildMatches=await page.evaluate(({origin,buildId})=>location.origin===origin&&document.querySelector('meta[name="starter-build"]')?.content===buildId,{origin,buildId})
+ assert.equal(row.document,200)
+ assert.equal(row.provider,200)
+ assert.equal(row.scriptFailed,false)
+ assert.equal(row.buildMatches,true)
+ row.passed=true
 }
 
 export async function verifyTunnelLifecycle(artifact,candidateArtifact,originsFile){
@@ -109,7 +94,7 @@ export async function verifyTunnelLifecycle(artifact,candidateArtifact,originsFi
   assert.equal(first.tunnel.readiness.static,'ready');assert.equal(first.tunnel.readiness.smoke,'not-run');assert.equal((await manager.routes(d.instanceId)).public.status,originsFile?'configured':'not-configured');if(originsFile)assert.equal((await manager.routes(d.instanceId)).public.url,first.tunnel.origins.control)
   source=await prepareBrowserSource(manager,worktree,build.source,runId)
   const {chromium}=createRequire(join(source.directory,'source/web/package.json'))('@playwright/test')
-  const connect=async()=>{const dir=join(root,'browser-'+uuid());await fs.mkdir(dir,{mode:0o700});return TunnelBrowser.connect(await manager.select(d.instanceId),chromium,dir,{isolated:true})}
+  const connect=async()=>{const dir=join(root,'browser-'+uuid());await fs.mkdir(dir,{mode:0o700});return TunnelBrowser.connect(await manager.select(d.instanceId),chromium,dir)}
   h=await connect();await verifyLifecycleLogin(h,result.logins);await h.seedEdges()
   const sites=h.sites
   const business=await readTunnelBusiness(h,sites);await write(join(root,'business-snapshot.json'),business)

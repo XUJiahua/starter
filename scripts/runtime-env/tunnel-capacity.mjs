@@ -5,6 +5,7 @@ import * as http from 'node:http'
 import {join} from 'node:path'
 import {createHash} from 'node:crypto'
 import {identity,alive,run,write} from './core.mjs'
+import {observeTunnelPage} from './tunnel-attribution.mjs'
 import {configureTunnelPresentation} from './tunnel-login.mjs'
 import {enterLocalTunnelLogin,humanRequest} from './tunnel-local.mjs'
 
@@ -152,11 +153,23 @@ export async function capacity(h){
   const held={step:'six distinct held responses per edge until explicit cancellation',passed:false,edges:[]}
   h.steps.push(held)
   assert.deepEqual(h.streams.map(s=>s.key).sort(),['a','b'])
-  for(const page of [a,b])await page.evaluate(startHeldRequests)
-  for(const {key,page} of h.streams){
-   await page.waitForFunction(()=>window.capacityHeld.rows.length===6)
-   held.edges.push({key,rows:await page.evaluate(()=>window.capacityHeld.rows)})
-  }
+  const observers=h.streams.map(({key,page})=>{
+   const observer=observeTunnelPage(page,key==='a'?h.c.origins.streamA:h.c.origins.streamB)
+   const edge={key,network:observer.row,rows:[]}
+   held.edges.push(edge)
+   return {observer,edge,page}
+  })
+  try{
+   for(const page of [a,b])await page.evaluate(startHeldRequests)
+   for(const {edge,page} of observers){
+    await page.waitForFunction(()=>window.capacityHeld.rows.length===6)
+    edge.rows=await page.evaluate(()=>window.capacityHeld.rows)
+   }
+  }catch(error){
+   // Preserve partial headers on timeout without masking the original failure.
+   for(const {edge,page} of observers)try{edge.rows=await page.evaluate(()=>window.capacityHeld?.rows||[])}catch{/* target closed */}
+   throw error
+  }finally{for(const {observer} of observers)observer.close()}
   for(const {key,rows} of held.edges)requireHeldRequests(key,rows)
   const overflow=await a.evaluate(async()=>{const results=await Promise.all(Array.from({length:32},(_,i)=>fetch('/held?overflow='+i).then(async r=>{await r.body.cancel();return {status:r.status,code:r.headers.get('x-starter-tunnel-error')}})));return results})
   assert.equal(overflow.length,32);assert.ok(overflow.every(r=>r.status===429&&r.code==='gateway_capacity'))

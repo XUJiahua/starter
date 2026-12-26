@@ -26,6 +26,7 @@
 8. 恢复构建、重放、切换、重置与迁移审批都要绑定完整发布清单和来源。同架构互换合法包或仅替换 starterctl 后，即使 starterd 未变也要拒绝旧审批。用 `node --test scripts/preview.test.mjs` 和 `node scripts/preview-migrations.mjs --artifact …` 验证。
 9. 原生容量用例必须保持两个站点的四条原始 WS/SSE，另有各六个真实 HTTP 200，随后 32 个超额请求全部 429，取消可释放并正常 Drain。用 `node scripts/test-e2e.mjs --suite tunnel --artifact … --case 5a8fe03a3184b72f755e-c6bb050d1e418ed859aa` 复核。慢读端已退出，检查前一请求释放与浏览器提交是否竞争。用状态码、允许的错误类别和相对时序区分并发限额、代理关闭和页面问题，按证据修复。
 10. 同一预览两轮恢复与来回切换须使用真实可信浏览器、相同业务数据和各次独立显式登录。用 `node scripts/preview.integration.mjs --tunnel --artifact … --candidate-artifact …` 复核。比较 CDP 重连的浏览器状态、文档和登录提供方请求结果，定位残留会话或服务未就绪。保留原超时、进程身份和安全断言，不重试写入，不记录 Cookie、令牌或响应内容。两项均不改变业务权限和数据库结构。
+11. 在同一隔离浏览器中，独立入口和共享入口各自使用新建、可清理的浏览器上下文。每个场景内的登录、Cookie、缓存、跨站跳转与连接复用必须发生在该场景原有上下文，保持信任根、OIDC 权限、进程和资源边界。浏览器故障须能区分请求未收到响应、渲染器退出和内存压力。不上传原始浏览器日志。
 
 交付回归补充
 
@@ -38,5 +39,11 @@
 同一版本在独立 Linux ARM64 环境的容量与预览对照都通过，无法仅据此判定原始失败原因。旧容量记录没有逐个响应，改用独立请求标识并逐个验证站点、状态和持续占用。两次切换的 CDP 重连均保留旧文档，最后一次还带有既存 Cookie。每次使用独立上下文，校验首个登录配置响应和实际文档构建编号。两种原生架构的六种撤权用例各自通过，原始 WS 与 SSE 在操作前持续至少 35.5 秒，操作后最慢 609 毫秒断开。保留原 Rosetta 证据，原有部分提前断开的原因尚未确定。
 
 macOS 上直接运行生命周期单测时发现，离线 Go 样本在非 Linux 宿主上默认生成了错误格式，触发产物拒绝。仅样本指定清单声明的 Linux 目标和当前 CPU，样本不运行。使用 Go 1.27.2，`node --test scripts/tunnel-{capacity,attribution,lifecycle}.test.mjs` 在 macOS 和 Linux ARM64 上均通过 165 项。发布和实际进程验证仍须原生 Linux。
+
+[51919373615](https://github.com/XUJiahua/starter/actions/runs/51919373615) 的 `b24627ed` 两种架构预览恢复、来回切换和五次登录均通过。ARM64 的容量检查中 A 站六个请求均成功，B 站两个成功、四个在 55 至 59 毫秒内没有收到 HTTP 响应。控制器没有代理失败记录。ARM64 OIDC 的六项中五项在不同页面失败，其中一次目标已关闭，两次停在登录入口，提供方撤权正常。保留原始记录并停止旧候选。
+
+用同一原生 ARM64 包和真实证书做一次默认标签与独立上下文登录页的只读对照，看到登录按钮即结束。对照页面请求结果、内存事件及浏览器错误类别，区分页面未就绪、网络中断或浏览器资源不足。验证使用 `node --test scripts/tunnel-{attribution,capacity,lifecycle}.test.mjs`、容量单例与 `node scripts/test-e2e.mjs --suite tunnel-oidc --artifact …`，任何登录、写入或资源失败均不重试。沿用既有身份、权限和表结构。
+
+对照期间发现页面会自动 POST 获取验证码。确认该路径后，在同一发布包的独立测试库完成另一组，均未提交登录或业务写入。两组页面和登录配置均返回 200，无 OOM 记录，未复现托管机错误。专用上下文覆盖完整场景，关闭浏览器首次运行、后台联网与组件更新，保留原配额和原生证书链。仅在失败时通过原有结果记录固定错误类别和已校验归属的浏览器日志信号。Linux ARM64 上相关 Node 回归 424 项通过。
 
 执行 `bash scripts/verify.sh`、PostgreSQL 专项、`node scripts/preview.mjs build` 和 `replay`、`node scripts/verify-artifact.mjs`，以及原生 CI 中的 tunnel、tunnel-oidc、共享入口、agent-native、交付恢复和下游验证。

@@ -10,7 +10,7 @@ import { selectSuites,suites,moduleSuite,suiteDirectory } from './runtime-env/su
 import { Environment,describe } from './runtime-env/environment.mjs'
 import {isTunnelSuite,tunnelProfile} from './runtime-env/tunnel-profile.mjs'
 import {verifyFixtureImage} from './runtime-env/tunnel-images.mjs'
-import {gatewayProxyEvidence} from './runtime-env/tunnel-proxy-evidence.mjs'
+import {gatewayProxyEvidence,browserFailureEvidence} from './runtime-env/tunnel-proxy-evidence.mjs'
 import { home,uuid,run,write,json,hash,fail,installCancellation,withCleanup } from './runtime-env/core.mjs'
 import { build as buildArtifact } from './runtime-env/build.mjs'
 import {prepareBrowserSource,releaseBrowserSource} from './runtime-env/browser.mjs'
@@ -118,7 +118,10 @@ async function main(){
       if(isTunnelSuite(suite))result.gatewayProxy={status:'unavailable',reason:'cleanup-incomplete'}
       if(d&&result.cleanup==='success'){
        const closed=await manager.select(d.instanceId)
-       if(isTunnelSuite(suite))result.gatewayProxy=await gatewayProxyEvidence(manager.root,d,closed,result)
+       if(isTunnelSuite(suite)){
+        result.gatewayProxy=await gatewayProxyEvidence(manager.root,d,closed,result)
+        if(result.status==='failed')result.browserFailure=await browserFailureEvidence(manager.root,d,closed,result)
+       }
        result.fixture={version:closed.dataset?.fixtureVersion,codeSHA256:closed.dataset?.fixtureCodeSHA256||null,planHashes:closed.dataset?.planHashes||[]}
        result.datasetDataSHA256=closed.dataset?.dataSHA256||null
        result.privateServiceLogs=closed.dataset?.logEvidence||[]

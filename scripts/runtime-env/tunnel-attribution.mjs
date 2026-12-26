@@ -1,7 +1,7 @@
 // Acceptance-only observations. Never serialize browser URLs, titles or raw errors.
 import {isNativeError} from 'node:util/types'
 const browserOperations=['page.goto','page.waitForURL','page.waitForEvent','page.screenshot','locator.click','locator.waitFor','browserContext.waitForEvent']
-const browserErrorCodes=new Set(['ERR_ABORTED','ERR_CONNECTION_CLOSED','ERR_CONNECTION_RESET','ERR_CONNECTION_REFUSED','ERR_NAME_NOT_RESOLVED','ERR_TIMED_OUT','ERR_HTTP2_PROTOCOL_ERROR','ERR_SSL_PROTOCOL_ERROR','ERR_CERT_AUTHORITY_INVALID','ERR_CERT_COMMON_NAME_INVALID','ERR_CERT_DATE_INVALID','ERR_NETWORK_CHANGED','ERR_EMPTY_RESPONSE','ERR_HTTP_RESPONSE_CODE_FAILURE','ERR_TOO_MANY_REDIRECTS'])
+const browserErrorCodes=new Set(['ERR_ABORTED','ERR_FAILED','ERR_INSUFFICIENT_RESOURCES','ERR_HTTP2_SERVER_REFUSED_STREAM','ERR_CONNECTION_CLOSED','ERR_CONNECTION_RESET','ERR_CONNECTION_REFUSED','ERR_NAME_NOT_RESOLVED','ERR_TIMED_OUT','ERR_HTTP2_PROTOCOL_ERROR','ERR_SSL_PROTOCOL_ERROR','ERR_CERT_AUTHORITY_INVALID','ERR_CERT_COMMON_NAME_INVALID','ERR_CERT_DATE_INVALID','ERR_NETWORK_CHANGED','ERR_EMPTY_RESPONSE','ERR_HTTP_RESPONSE_CODE_FAILURE','ERR_TOO_MANY_REDIRECTS'])
 const nativeStackGetter=Object.getOwnPropertyDescriptor(new Error(),'stack')?.get
 function errorData(error,key){
  if(!error||typeof error!=='object')return
@@ -39,6 +39,35 @@ export function finiteBrowserError(error){
  const code=/^net::(ERR_[A-Z0-9_]+)(?=\s|$)/.exec(detail)?.[1]
  const browserErrorCode=browserErrorCodes.has(code)?code:detail.startsWith('Target page, context or browser has been closed')?'TARGET_CLOSED':'unknown'
  return {name,locations,operation,browserErrorCode}
+}
+// Only the initial GETs and held-stream failures can explain a missing login
+// control or a rejected reservation. Never copy URLs or Chromium error text.
+export function observeTunnelPage(page,origin){
+ const row={document:null,provider:null,scriptFailed:false,crashed:false,failures:[]}
+ const observe=(request,status)=>{
+  const url=new URL(request.url())
+  if(url.origin!==origin||request.method()!=='GET')return
+  const type=request.resourceType()
+  const resource=type==='document'&&url.pathname==='/'?'document':
+   url.pathname==='/api/starter/auth/providers'?'provider':
+   type==='script'?'script':url.pathname==='/held'?'held':null
+  if(!resource)return
+  if(resource==='document'||resource==='provider')row[resource]??=status
+  if(resource==='script'&&(status===0||status>=400))row.scriptFailed=true
+  if(status===0&&row.failures.length<8){
+   const code=/^net::(ERR_[A-Z0-9_]+)$/.exec(request.failure()?.errorText)?.[1]
+   row.failures.push({resource,code:browserErrorCodes.has(code)?code:'unknown'})
+  }
+ }
+ const response=r=>observe(r.request(),r.status()),failed=request=>observe(request,0),crash=()=>{row.crashed=true}
+ page.on('response',response)
+ page.on('requestfailed',failed)
+ page.on('crash',crash)
+ return {row,close(){
+  page.off('response',response)
+  page.off('requestfailed',failed)
+  page.off('crash',crash)
+ }}
 }
 export function routeClass(hash){
  const path=String(hash).replace(/^#/,'').split('?')[0]

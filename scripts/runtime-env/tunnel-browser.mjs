@@ -13,7 +13,7 @@ import {acceptJITPersona,prepareEdgePersonas} from './tunnel-personas.mjs'
 import {tunnelFixtureProfile} from './tunnel-profile.mjs'
 import {enterLocalTunnelLogin,humanRequest} from './tunnel-local.mjs'
 import {openPageTabs} from '../../web/tests/helpers/shell.js'
-import {finiteBrowserError,viewObservation,observeLaunch,observedResult} from './tunnel-attribution.mjs'
+import {finiteBrowserError,viewObservation,observeLaunch,observedResult,observeTunnelPage} from './tunnel-attribution.mjs'
 
 // Test/operator waits are finite; this does not alter any product deadline.
 function bounded(promise,phase){let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('bounded browser phase unavailable: '+phase)),10000)})]).finally(()=>clearTimeout(timer))}
@@ -23,7 +23,7 @@ export class TunnelBrowser {
  coldObservations=[]
  attribution=[]
  privateFailures=[]
- static async connect(target,chromium,evidence,options){
+ static async connect(target,chromium,evidence){
   if(target.mode!=='test'||target.state!=='ready'||target.targetKind!=='tunnel-topology')fail('fresh owned tunnel test Dataset required')
   const profile=tunnelFixtureProfile(target.dataset?.fixtureVersion)
   if(target.fixture!==profile.fixture)fail('fresh owned tunnel test Dataset profile mismatch')
@@ -43,24 +43,28 @@ export class TunnelBrowser {
   for(const ref of d.tunnel.containers){assert.equal((await resources.inspectContainer(ref)).State.Running,true);await resources.endpoints(ref)}
   const browser=await chromium.connectOverCDP(d.tunnel.browserEndpoint,{artifactsDir:d.tunnel.browserArtifacts,isLocal:true})
   const h=new TunnelBrowser();Object.assign(h,{manager,d,c,resources,browser,evidence,sites:{},owned:[],streams:[],events:[],responseObservers:[],steps:[],coldObservations:[]})
-  await h.openController(options)
+  await h.openController()
   return h
  }
- async openController({isolated=false}={}){
-  // CDP disconnect leaves the default profile and its live app tabs running.
-  // A retained browser needs a separate login boundary across Build changes.
+ async openController(){
+  // The default CDP tab and profile outlive the client. Own one fresh context
+  // for the whole journey, including its real IdP, gateway cookies and tabs.
   try{
-   this.context=isolated?await this.browser.newContext({locale:'zh-CN'}):this.browser.contexts()[0]
-   this.ownsContext=isolated
+   this.context=await this.browser.newContext({locale:'zh-CN',acceptDownloads:true})
    this.context.setDefaultTimeout(10000)
    await configureTunnelPresentation(this.context,this.c.origins)
-   this.page=isolated?await this.context.newPage():this.context.pages()[0]||await this.context.newPage()
+   this.page=await this.context.newPage()
+   this.controllerObserver=observeTunnelPage(this.page,this.c.origins.control)
   }catch(error){
    try{await this.close()}catch{/* preserve the first failure, Environment owns the browser */}
    throw error
   }
  }
  async report(status){
+  if(status==='failed'&&this.controllerObserver){
+   this.coldObservations.push({phase:'controller page',...this.controllerObserver.row})
+   await this.coldContainerObservation()
+  }
   let deviceState={status:'not-collected'}
   try{
    const ref=this.d.tunnel.containers.find(r=>r.key==='pg-control'),actual=await this.resources.inspectContainer(ref)
@@ -102,7 +106,8 @@ export class TunnelBrowser {
  async checkpoint(phase){this.phase=phase;await write(join(this.evidence,'tunnel-browser-progress.json'),{source:this.d.source,buildId:this.d.build.buildId,phase,at:Date.now()})}
  async close(){
   for(const page of this.owned){try{await page.evaluate(()=>{const s=window.tunnelStreams;if(s){clearInterval(s.timer);s.ws.close();s.sse.close()}});await page.close()}catch{/* exact Environment cleanup still owns all processes */}}
-  try{if(this.ownsContext)await this.context.close()}finally{await this.browser.close()}
+  this.controllerObserver?.close()
+  try{await this.context?.close()}finally{await this.browser.close()}
  }
  async login(name='alice'){
   assert.ok(Object.hasOwn(this.c.people,name))

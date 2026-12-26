@@ -219,7 +219,7 @@ export TUNNEL_CHROME="$chrome"
 exec setpriv --reuid=${owner.uid} --regid=${owner.gid} --clear-groups --bounding-set=-all sh -c '
  /release/tunnel-fixture /fixture/cdp.json &
  relay=$!
- "$TUNNEL_CHROME" --headless --enable-automation --no-sandbox --no-proxy-server --disable-dev-shm-usage --remote-debugging-port=9222 --user-data-dir="$HOME/profile" about:blank &
+ "$TUNNEL_CHROME" --headless --enable-automation --no-first-run --disable-background-networking --disable-component-update --no-sandbox --no-proxy-server --disable-dev-shm-usage --remote-debugging-port=9222 --user-data-dir="$HOME/profile" about:blank &
  chrome_pid=$!
  trap "kill -TERM $chrome_pid $relay 2>/dev/null || true; wait $chrome_pid $relay 2>/dev/null || true; exit 0" TERM INT
  wait "$chrome_pid"; code=$?
