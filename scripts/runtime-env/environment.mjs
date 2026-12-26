@@ -291,14 +291,19 @@ export class Environment {
    if(!['ready','stopped'].includes(d.state))fail('refresh requires ready or stopped owned environment')
    await requireNativeDocker(run)
    if(d.build)await recheckArtifact(d.build,{allowDirty:d.mode!=='test'})
-   if(d.targetKind==='tunnel-topology'){await stateBudget(this.root);await fs.mkdir(join(d.root,'builds'),{recursive:true,mode:0o700});const candidate=request.build?await recheckArtifact(request.build):request.buildId?await candidateBuild(d,request.buildId):await build(this.root,d.worktree,join(d.root,'builds'),request);return refreshTunnel(this,d,candidate)}
+   if(d.targetKind==='tunnel-topology'){await stateBudget(this.root);await fs.mkdir(join(d.root,'builds'),{recursive:true,mode:0o700});const candidate=request.build||request.buildId?await candidateBuild(d,request.build?.buildId||request.buildId,request.build):await build(this.root,d.worktree,join(d.root,'builds'),request);return refreshTunnel(this,d,candidate)}
    const old=d.build
-   d.pendingBuild={state:'building'};await this.save(d)
+   if(!request.build&&!request.buildId){d.pendingBuild={state:'building'};await this.save(d)}
    try{
     await fs.mkdir(join(d.root,'builds'),{recursive:true,mode:0o700})
     const built=(!request.build&&!request.buildId)?await build(this.root,d.worktree,join(d.root,'builds'),request):null
-    const candidate=await this.registryLock(async()=>{const selected=request.build?await recheckArtifact(request.build):request.buildId?await candidateBuild(d,request.buildId):built;d.pendingBuild={buildId:selected.buildId,directory:selected.directory,releaseDirectory:selected.releaseDirectory,artifactSHA256:selected.artifactSHA256,state:'checking'};await this.save(d);return selected})
-    d.pendingBuild={buildId:candidate.buildId,directory:candidate.directory,releaseDirectory:candidate.releaseDirectory,artifactSHA256:candidate.artifactSHA256,state:'checking'};await this.save(d)
+    const candidate=await this.registryLock(async()=>{
+     const selected=request.build||request.buildId?await candidateBuild(d,request.build?.buildId||request.buildId,request.build):built
+     const {buildId,directory,releaseDirectory,source,manifest,artifactSHA256}=selected
+     d.pendingBuild={buildId,directory,releaseDirectory,source,manifest,artifactSHA256,state:'checking'}
+     await this.save(d)
+     return selected
+    })
     await checkDataset(d.dataset,candidate)
     await ensureImage(this,d,candidate)
     if(d.artifactContainer)await retireArtifact(this,d)

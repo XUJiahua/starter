@@ -16,7 +16,7 @@
         <p v-else-if="!loading && !records[kind.key].length">暂无可访问的{{ kind.label }}。</p>
         <ul v-if="can(kind.key, 'read') && records[kind.key].length" class="tunnel-list" role="list" :aria-label="kind.title">
           <li v-for="row in records[kind.key]" :key="row.id" class="tunnel-card">
-            <header><h3>{{ row.title }}</h3><el-tag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? '已启用' : '已停用' }}</el-tag></header>
+            <header><h3>{{ row.title }}</h3><el-tag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? (domain.managementOnly ? '配置已启用' : '已启用') : '已停用' }}</el-tag></header>
             <dl>
               <dt>完整标识</dt><dd><EntityId :value="row.id" /></dd><dt>版本</dt><dd>{{ row.version }}</dd>
               <template v-if="kind.key === 'agents'"><dt>凭据代次</dt><dd>{{ row.generation }}</dd><template v-if="!domain.managementOnly"><dt>设备连接</dt><dd>{{ statusText(statuses[row.id]?.state) }}</dd></template></template>

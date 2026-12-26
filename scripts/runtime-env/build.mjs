@@ -1,8 +1,9 @@
 import * as fs from 'node:fs/promises'
 import { join,dirname,resolve } from 'node:path'
 import { spawn } from 'node:child_process'
-import { lock, hash, uuid, run, json, fail, write, buildHome, privateRoot, home } from './core.mjs'
-import {loadArtifact} from './artifact.mjs'
+import { lock, hash, uuid, run, json, fail, write, buildHome, privateRoot, home, exists } from './core.mjs'
+import {isDeepStrictEqual} from 'node:util'
+import {loadArtifact,recheckArtifact,assertArtifactIdentity} from './artifact.mjs'
 import { snapshot,verifyFrozen,fingerprint } from './source.mjs'
 import {readReleasePhases,releaseBuildEvidence} from './release-evidence.mjs'
 import {readViteDiagnostics} from './vite-diagnostics.mjs'
@@ -26,7 +27,7 @@ export async function finish(directory, buildId, scratch, execute=run) {
   }
   phase='artifact-check'
   const artifact=await loadArtifact(join(directory,'release/manifest.json'),{sourceCommit:source.commit,allowDirty:source.dirty})
-  if(artifact.buildId!==buildId||artifact.source.sourceHash!==source.sourceHash)fail('artifact differs from requested source or build')
+  if(artifact.buildId!==buildId||!isDeepStrictEqual(artifact.source,source))fail('artifact differs from requested source or build')
   result={...artifact,directory,scratchDirectory:scratch}
   await write(join(directory,'state.json'),{...result,state:'built'})
  }catch(e){
@@ -97,20 +98,51 @@ export async function build(root,worktree,directory,{clean=false}={}){
   }
  })
 }
-export async function resumeBuild(root,directory,buildId){
- if(!/^[a-f0-9-]{36}$/.test(buildId))fail('invalid build ID')
- return lock(join(buildHome(),'build.lock'),async()=>{const state=await json(join(directory,'state.json'));const scratch=state.scratchDirectory;if(state.state==='built'){if(state.buildId!==buildId)fail('build identity mismatch');return {...state,...await loadArtifact(join(directory,'release/manifest.json'),{allowDirty:true})}}if(state.buildId!==buildId||scratch!==join(buildHome(),buildId))fail('resume build identity mismatch');await budget(buildHome());if(!await fs.stat(scratch).then(()=>true,()=>false)){await fs.mkdir(scratch,{mode:0o700});await fs.cp(join(directory,'source'),join(scratch,'source'),{recursive:true,errorOnExist:true,force:false})}if(await fs.stat(join(directory,'release')).then(()=>true,()=>false))await fs.rename(join(directory,'release'),join(directory,'release-failed-'+uuid()));return finish(directory,buildId,scratch)})
+async function checkedRegistration(directory,buildId,state,options){
+ if(state.state!=='built'||state.buildId!==buildId||state.directory!==directory||
+    state.releaseDirectory!==join(directory,'release'))fail('retained build identity mismatch')
+ return recheckArtifact(state,options)
 }
 
-export async function replayBuild(root,original,directory){
+export async function registeredBuild(directory,buildId,options){
+ return checkedRegistration(directory,buildId,await json(join(directory,'state.json')),options)
+}
+
+export async function resumeBuild(root,directory,buildId){
+ if(!/^[a-f0-9-]{36}$/.test(buildId))fail('invalid build ID')
  return lock(join(buildHome(),'build.lock'),async()=>{
-  await stateBudget(root);await budget(buildHome());const checked=await loadArtifact(join(original.directory,'release/manifest.json'))
+  const state=await json(join(directory,'state.json')),scratch=state.scratchDirectory
+  if(state.state==='built')return checkedRegistration(directory,buildId,state,{allowDirty:true})
+  if(state.state!=='building'||state.phase!=='commands'||state.buildId!==buildId||
+     scratch!==join(buildHome(),buildId)||!isDeepStrictEqual(state.source,await json(join(directory,'source.json')))){
+   fail('resume build identity mismatch')
+  }
+  await budget(buildHome())
+  await verifyFrozen(join(directory,'source'),state.source)
+  if(!await exists(scratch)){
+   await fs.mkdir(scratch,{mode:0o700})
+   await fs.cp(join(directory,'source'),join(scratch,'source'),{recursive:true,errorOnExist:true,force:false})
+  }
+  await privateRoot(scratch)
+  await verifyFrozen(join(scratch,'source'),state.source)
+  if(await exists(join(directory,'release')))await fs.rename(join(directory,'release'),join(directory,'release-failed-'+uuid()))
+  return finish(directory,buildId,scratch)
+ })
+}
+
+export async function replayBuild(root,supplied,directory){
+ return lock(join(buildHome(),'build.lock'),async()=>{
+  const checked=await recheckArtifact(supplied)
+  const original=await registeredBuild(join(root,'artifacts',checked.buildId),checked.buildId)
+  assertArtifactIdentity(original,checked)
+  await stateBudget(root);await budget(buildHome())
   await verifyFrozen(join(original.directory,'source'),checked.source)
   const scratch=join(buildHome(),uuid());await fs.mkdir(scratch,{mode:0o700});await fs.mkdir(directory,{mode:0o700})
   await fs.cp(join(original.directory,'source'),join(scratch,'source'),{recursive:true,errorOnExist:true,force:false})
   await fs.cp(join(original.directory,'source'),join(directory,'source'),{recursive:true,errorOnExist:true,force:false});await write(join(directory,'source.json'),checked.source)
   const replay=await finish(directory,checked.buildId,scratch)
-  if(!Buffer.from(await fs.readFile(join(original.directory,'release/SHA256SUMS'))).equals(await fs.readFile(join(directory,'release/SHA256SUMS')))){const error=new Error('replayed frozen source/build metadata produced different release hashes');error.releaseEvidence=releaseBuildEvidence({...replay.releaseEvidence,source:replay.source,phase:'replay-compare',status:'failed'});error.releaseSource=replay.source;throw error}
+  if(!isDeepStrictEqual(checked.manifest,replay.manifest)||
+     !(await fs.readFile(join(original.directory,'release/SHA256SUMS'))).equals(await fs.readFile(join(directory,'release/SHA256SUMS')))){const error=new Error('replayed frozen source/build metadata produced different release hashes');error.releaseEvidence=releaseBuildEvidence({...replay.releaseEvidence,source:replay.source,phase:'replay-compare',status:'failed'});error.releaseSource=replay.source;throw error}
   return replay
  })
 }

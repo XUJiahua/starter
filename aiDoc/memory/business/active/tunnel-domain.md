@@ -23,5 +23,6 @@
 5. 两种架构纳入完整 CI 和 starter-gate，保留独立源码及体验复核。
 6. 文档覆盖环境启动、产物选择、排障和原生验证。
 7. 本地容器登录时不应出现租户成员字段解析错误。角色名称继续仅供本人查看，平台账号列表只见角色数量，沿用现有查询和授权逻辑。通过 identityadmin 回归及一次性 Keycloak 验证。
+8. 恢复构建、重放、切换、重置与迁移审批都要绑定完整发布清单和来源。同架构互换合法包或仅替换 starterctl 后，即使 starterd 未变也要拒绝旧审批。用 `node --test scripts/preview.test.mjs` 和 `node scripts/preview-migrations.mjs --artifact …` 验证。
 
 执行 `bash scripts/verify.sh`、PostgreSQL 专项、`node scripts/preview.mjs build` 和 `replay`、`node scripts/verify-artifact.mjs`，以及原生 CI 中的 tunnel、tunnel-oidc、共享入口、agent-native、交付恢复和下游验证。

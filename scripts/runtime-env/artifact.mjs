@@ -80,11 +80,15 @@ export const releasePath=(build,name='')=>join(build.releaseDirectory||join(buil
 
 // A retained descriptor is an identity commitment. A different manifest at the
 // same path requires an explicit candidate, even if starterd itself is unchanged.
-export async function recheckArtifact(stored,options){
- const actual=await loadArtifact(releasePath(stored,'manifest.json'),options)
+export const releaseIdentitySHA256=({source,manifest})=>hash(JSON.stringify({source,manifest}))
+export function assertArtifactIdentity(stored,actual){
  if(actual.buildId!==stored.buildId||actual.artifactSHA256!==stored.artifactSHA256||
     !isDeepStrictEqual(actual.manifest,stored.manifest)||!isDeepStrictEqual(actual.source,stored.source)){
   fail('retained build identity mismatch')
  }
+}
+export async function recheckArtifact(stored,options){
+ const actual=await loadArtifact(releasePath(stored,'manifest.json'),options)
+ assertArtifactIdentity(stored,actual)
  return {...stored,...actual}
 }

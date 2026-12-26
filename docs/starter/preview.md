@@ -223,6 +223,11 @@ source and raw log outside scratch. Resume never rebuilds an already accepted
 immutable Build. Reproduction of a registered Build uses `preview replay` with
 the original source snapshot and build metadata; exported artifacts can be
 loaded from an arbitrary release directory after hash and executable-mode checks.
+Recovery and replay compare the full source and release manifest with the
+registered build, including each program's digest. A pending candidate records
+both identities. Fixture, reset and migration plans bind their SHA-256 digest
+as well as the server digest. If a retained identity is incomplete or differs,
+select a verified build explicitly and review a new plan before applying it.
 
 Fixture `none` creates no local users and no IdP; it is a real PG environment
 without implicit account fixtures. Explicit reset changes the Dataset while

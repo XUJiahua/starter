@@ -1,6 +1,6 @@
 import {absentInspect} from './containers.mjs'
 import {fixtureHash} from './fixture-action.mjs'
-import {releasePath} from './artifact.mjs'
+import {releasePath,recheckArtifact} from './artifact.mjs'
 import {saveState,saveDataset,datasetPrivate} from './state.mjs'
 import * as fs from 'node:fs/promises'
 import { join,basename,dirname,isAbsolute } from 'node:path'
@@ -53,6 +53,7 @@ export async function createDataset(instance, build, fixture, {empty=false}={}) 
  d.objectIdentity=(await sql(d,"SELECT 'db:'||oid FROM pg_database WHERE datname='business' UNION ALL SELECT rolname||':'||oid FROM pg_roles WHERE rolname IN ('owner','app') ORDER BY 1;")).toString()
  await saveDataset(d); instance.dataset=d; await saveState(instance)
  if(empty){d.migrations=build.manifest.migrations;d.grantsHash=build.manifest.files['runtime-grants.sql'];await saveDataset(d);return d}
+ await recheckArtifact(build,{allowDirty:d.mode!=='test'})
  await run(releasePath(build,'starterctl'),['install'],{env:{...process.env,STARTER_DATABASE_DSN:d.ownerDSN}})
  if(profile.seed) await run('python3',[releasePath(build,'e2e-fixture.py'),'--dataset',datasetPrivate(d),'--ctl',releasePath(build,'starterctl')])
  await run('docker',['exec','-i','-e','PGPASSWORD='+d.passwords.owner,d.containerId,'psql','-X','-h','127.0.0.1','-U','owner','-d','business','-v','ON_ERROR_STOP=1','-v','app_role=app'],{input:await fs.readFile(releasePath(build,'runtime-grants.sql'))})
@@ -77,6 +78,7 @@ export async function checkDataset(d,build) {
  const expectedFixtureHash=await fixtureHash(build,d.fixtureVersion)
  if(d.fixtureVersion!=='none/v1'&&d.fixtureCodeSHA256&&d.fixtureCodeSHA256!==expectedFixtureHash&&!(d.compatibleFixtureHashes||[]).includes(expectedFixtureHash))fail('needs-fixture-action: explicit offline fixture compatibility review required')
  if(JSON.stringify(d.migrations)!==JSON.stringify(build.manifest.migrations)||d.grantsHash!==build.manifest.files['runtime-grants.sql'])fail('needs-migration: explicit reviewed offline action required; old build preserved')
+ await recheckArtifact(build,{allowDirty:d.mode!=='test'})
  await run(releasePath(build,'starterctl'),['check'],{env:{...process.env,STARTER_DATABASE_DSN:d.ownerDSN}})
 }
 // A recorded pre-create failure has no container ID or initialized cluster to

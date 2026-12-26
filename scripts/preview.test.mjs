@@ -582,6 +582,78 @@ async function retentionRegisteredFixture(t){
  const cache=join(root,'images',shared.buildId+'.json');await write(cache,{managerId:target.managerId,buildId:shared.buildId,artifactSHA256:shared.artifactSHA256,id:'sha256:'+'a'.repeat(64),tag:'unit-image-reference-only'})
  return {p,manager,target,peer,shared,privateBuild,states,entries,calls,cache}
 }
+async function buildReuseFixture(t){
+ const f=await retentionRegisteredFixture(t),scratch=join(f.p,'scratch')
+ await fs.mkdir(scratch,{mode:0o700})
+ const previous=process.env.STARTER_PREVIEW_BUILD_HOME
+ process.env.STARTER_PREVIEW_BUILD_HOME=scratch
+ t.after(()=>{if(previous===undefined)delete process.env.STARTER_PREVIEW_BUILD_HOME;else process.env.STARTER_PREVIEW_BUILD_HOME=previous})
+ return f
+}
+async function replaceControl(build,other){
+ const {loadArtifact}=await import('./runtime-env/artifact.mjs')
+ const {write}=await import('./runtime-env/core.mjs')
+ const file=join(build.releaseDirectory,'manifest.json'),manifest=structuredClone(build.manifest)
+ await fs.copyFile(join(other.releaseDirectory,'starterctl'),join(build.releaseDirectory,'starterctl'))
+ manifest.files.starterctl=other.manifest.files.starterctl
+ await write(file,manifest)
+ const sums=join(build.releaseDirectory,'SHA256SUMS'),hashFromManifest=hash(await fs.readFile(file))
+ await fs.writeFile(sums,(await fs.readFile(sums,'utf8')).replace(/^.+  (manifest\.json|starterctl)$/gm,(_,name)=>(name==='starterctl'?manifest.files.starterctl:hashFromManifest)+'  '+name))
+ const actual=await loadArtifact(file)
+ assert.equal(actual.artifactSHA256,build.artifactSHA256)
+ assert.notEqual(actual.manifest.files.starterctl,build.manifest.files.starterctl)
+ return actual
+}
+test('retained recovery refuses a swapped native release, redirected paths and unknown state',async t=>{
+ const {resumeBuild}=await import('./runtime-env/build.mjs'),{write}=await import('./runtime-env/core.mjs')
+ const {manager,shared:a,privateBuild:b}=await buildReuseFixture(t)
+ const resume=()=>resumeBuild(manager.root,a.directory,a.buildId)
+ assert.equal((await resume()).buildId,a.buildId)
+ const swap=join(a.directory,'swap')
+ await fs.rename(a.releaseDirectory,swap);await fs.rename(b.releaseDirectory,a.releaseDirectory)
+ await assert.rejects(resume,/retained build identity mismatch/)
+ await fs.rename(a.releaseDirectory,b.releaseDirectory);await fs.rename(swap,a.releaseDirectory)
+ for(const edit of [{releaseDirectory:b.releaseDirectory},{directory:b.directory},{source:b.source,manifest:b.manifest},{state:'unknown'},{state:'building',phase:'commands',source:{...a.source,dirty:true}}]){
+  await write(join(a.directory,'state.json'),{...a,state:'built',...edit})
+  await assert.rejects(resume,/retained build identity mismatch|resume build identity mismatch/)
+ }
+})
+test('retained replay refuses a separately valid supplied package with changed starterctl',async t=>{
+ const {replayBuild}=await import('./runtime-env/build.mjs')
+ const {p,manager,shared,privateBuild}=await buildReuseFixture(t)
+ const releaseDirectory=join(p,'external','release')
+ await fs.cp(shared.releaseDirectory,releaseDirectory,{recursive:true})
+ const supplied=await replaceControl({...shared,releaseDirectory},privateBuild)
+ const dest=join(p,'replay')
+ await assert.rejects(replayBuild(manager.root,supplied,dest),/retained build identity mismatch/)
+ await assert.rejects(fs.stat(dest),{code:'ENOENT'})
+})
+test('retained candidates and approvals bind starterctl for private and external builds',async t=>{
+ const {candidateBuild,fixturePlan,resetPlan}=await import('./runtime-env/fixture-action.mjs')
+ const {migrationPlan,migrateDataset}=await import('./runtime-env/migration.mjs')
+ const {target,shared,privateBuild:b,p}=await buildReuseFixture(t)
+ const d={...target,build:shared,dataset:{datasetId:'dataset',fixtureVersion:'none/v1',migrations:{}}}
+ assert.equal((await candidateBuild(d,b.buildId)).buildId,b.buildId)
+ const releaseDirectory=join(p,'other','release')
+ await fs.cp(b.releaseDirectory,releaseDirectory,{recursive:true})
+ const pending={...b,directory:join(p,'other'),releaseDirectory}
+ const plans=async pendingBuild=>{
+  const env={...d,pendingBuild}
+  return Promise.all([migrationPlan(env),fixturePlan(env),resetPlan(env,'none',pendingBuild.buildId)])
+ }
+ const reviewed=await plans(pending)
+ const changed=await replaceControl(pending,shared)
+ await assert.rejects(candidateBuild({...d,pendingBuild:pending}),/retained build identity mismatch/)
+ await assert.rejects(candidateBuild({...d,pendingBuild:{buildId:b.buildId,artifactSHA256:b.artifactSHA256,releaseDirectory}}),/retained build identity mismatch/)
+ const revised=await plans(changed)
+ for(const [i,plan] of reviewed.entries())assert.notEqual(plan.planSHA256,revised[i].planSHA256)
+ await assert.rejects(migrateDataset(d,changed,reviewed[0].planSHA256),/exact reviewed plan/)
+ await assert.rejects(migrateDataset(d,pending,reviewed[0].planSHA256),/retained build identity mismatch/)
+ await assert.rejects(candidateBuild({...d,previousBuild:pending},b.buildId,changed),/retained build identity mismatch/)
+ const switched=await replaceControl(b,shared)
+ await assert.rejects(candidateBuild(d,b.buildId,switched),/retained build identity mismatch/)
+ await assert.rejects(candidateBuild(d,b.buildId),/retained build identity mismatch/)
+})
 test('retention control keeps future shared input protected and only plans expiry of registered private B',async t=>{
  const {preparePrivateRetention}=await import('./runtime-env/retention-control.mjs'),{collectBuilds}=await import('./runtime-env/retention.mjs'),{loadArtifact}=await import('./runtime-env/artifact.mjs'),{write}=await import('./runtime-env/core.mjs')
  async function treeBytes(directory){
