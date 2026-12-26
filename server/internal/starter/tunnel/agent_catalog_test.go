@@ -134,7 +134,7 @@ func TestAgentCatalogStoppedGovernanceStaleAuditRollbackAndWithdrawal(t *testing
 	}
 
 	actor, _ := identity.FromContext(f.alice)
-	opts := ModuleOptions{Build: current.Info, ConsoleURL: "https://console.example", ApplicationHosts: []string{"edge.example"}, Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil }, Verify: func(context.Context, SessionReference) (identity.Principal, error) { return actor, nil }}
+	opts := ModuleOptions{Build: current.Info, ConsoleURL: "https://console.example", CatalogHosts: []string{"edge.example"}, Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil }, Verify: func(context.Context, SessionReference) (identity.Principal, error) { return actor, nil }}
 	m, e := NewModule(context.Background(), f.db, opts)
 	if e != nil {
 		t.Fatal("default exact-current Module rejected", e)
@@ -185,6 +185,15 @@ func TestAgentCatalogStoppedGovernanceStaleAuditRollbackAndWithdrawal(t *testing
 		t.Fatal("half-wired multi-build runtime activated")
 	}
 
+	management := opts
+	management.ManagementOnly = true
+	for _, catalog := range []*agentartifact.Catalog{nil, single, dual} {
+		management.AgentCatalog = catalog
+		_, err := loadRuntimeAgentCatalog(t.Context(), f.db, management)
+		if catalog == dual && err != nil || catalog != dual && !errors.Is(err, ErrCatalogRuntimeUnavailable) {
+			t.Fatal("management mode lost the approved catalogue boundary", err)
+		}
+	}
 	if unexpected, e := NewModule(context.Background(), f.db, opts); !errors.Is(e, ErrCatalogRuntimeUnavailable) {
 		if unexpected != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

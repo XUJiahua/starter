@@ -102,11 +102,11 @@ docker compose -f compose.json run --rm ctl-b init -username demo-admin -display
 ```
 
 install 使用 owner 执行 checksummed 离线迁移，再由 operator 明确执行 runtime grants，
-control 另执行 tunnel grants；不在 app 的启动命令中自动迁移或 seed。
+中控与 A/B 均执行同一个 runtime-grants.sql。应用启动时不迁移、不 seed。
 init 只接受空库首管理员，临时密码分别位于私有 `credentials.json`；首次登录轮换。
 已有数据时再次 init/安装的拒绝必须保留，不能 reset 或重写 ledger 换绿。
 
-控制台入口目录另走原有明确 offline plan/apply：
+本示例使用已批准的固定入口。普通泛域名部署请按[在线向导](tunnel.md#由平台管理员启用)操作。本示例使用以下离线计划。
 
 ```bash
 docker compose -f compose.json run --rm ctl-control tunnel-entry-plan -plan /config/entry-catalog.json
@@ -115,6 +115,7 @@ docker compose -f compose.json run --rm ctl-control tunnel-entry-apply -plan /co
 docker compose -f compose.json up -d app-control app-a app-b idp
 ```
 
+中控启动后由平台管理员到“平台 → 模块”填写原因并启用受审入口。
 应用与 PG、IdP 数据持久目录均在新 root 的 `state/`。Compose 不默认启动 Agent，
 没有获批注册材料时不能通过 dummy credential 令其伪在线。
 
@@ -273,7 +274,17 @@ Starter/PG。目标只监听私网 HTTP:8082。`local` 为独立合成口令；`
 
 新 root 仍先运行上面的 `prepare-tunnel-http-demo.mjs --config --artifact --out`。
 共享模式的第一阶段**只启动** `pg-control`、执行 `install-control` / 空库首管理员 `init`，
-再启动 `app-control idp`。不要先 apply 独立 entry catalog，不启动 A/B Starter/PG 或 Agent。
+先仅审阅并应用 `/config/site-bootstrap.json` 的 B 入口，保留 A 给后续共享配置。
+不要应用包含 A 的独立目录，也不启动 A/B Starter、PG 或 Agent。
+
+```bash
+docker compose -f compose.json run --rm ctl-control tunnel-entry-plan -plan /config/site-bootstrap.json
+docker compose -f compose.json run --rm ctl-control tunnel-entry-apply -plan /config/site-bootstrap.json -plan-sha256 <reviewed-sha256> -ack-stopped
+docker compose -f compose.json up -d app-control idp
+```
+
+由平台管理员到“平台 → 模块”启用受审入口。此时只创建站点，不要在 B 创建应用。
+后续应用共享目录时会停用 B。
 
 用正常控制台治理创建租户/成员/角色，再以有权限的主体创建两个真实站点，记录服务器
 返回的 UUID。平台身份不自动获得租户权限。可以沿用现有受认证 API；不得直接写站点表、
@@ -325,7 +336,7 @@ S256、audience、禁止 direct/implicit grants。不要向 client URL 追加任
 
 所有第二阶段命令显式使用 `/private/new-demo/shared/compose.json`，它保持原 project 名和
 绝对受管 mounts。先看 `ctl-control tunnel-entry-plan -plan /config/entry-catalog.json`，
-确认返回 `sharedEntryDigests` 与新 `shared/tunnel.json` 完全一致，并逐项审阅 site/tenant、
+确认返回的 `sharedEntryDigests` 与共享 Compose 中 app-control 的 `STARTER_SHARED_ENTRY_DIGESTS` 完全一致，并逐项审阅 site/tenant、
 HTTP target、build/script 和两个 client。未匹配则停止，不能修改 pin 绕过。
 
 只停止本 project 的 `app-control`（若已运行 Agent 也必须按精确归属停止），然后用同一

@@ -22,7 +22,7 @@ export async function loadArtifact(path,{sourceCommit,allowDirty=false,ignoreMod
   const example=manifest.sharedExample
   if(!manifest.modes||!example||example.adapter!=='example-shared-v1'||example.sha256!==manifest.files['tunnel-issues']||script.length!==1||example.scriptSHA256!==script[0].sha256||!source.files.some(file=>file.path==='examples/tunnel-issues/main.go'))fail('shared example build mismatch')
  }
- if(tunnel)required.push('starteredge','starteredge-version.json','tunnel.json','tunnel-grants.sql','tunnel-control.example.json','tunnel-edge.example.json')
+ if(tunnel)required.push('starteredge','starteredge-version.json','tunnel.json','tunnel-edge.example.json')
  if(admission)required.push('starteredge-artifact.json')
  for(const name of required)if(!manifest.files[name])fail('artifact inventory missing '+name)
  for(const [name,digest] of Object.entries(manifest.files)){

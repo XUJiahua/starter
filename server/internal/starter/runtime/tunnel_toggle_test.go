@@ -20,7 +20,7 @@ func toggleConfig(f *adminFixture) config.Server {
 	cfg.System.RouterPrefix = "/api"
 	cfg.Starter.Projects = true
 	cfg.Starter.Auth.Mode = "local"
-	cfg.Starter.Tunnel = config.StarterTunnel{ConsoleURL: "https://control.example", ApplicationHosts: []string{"edge.example"}}
+	cfg.Starter.Tunnel = config.StarterTunnel{ConsoleURL: "https://control.example"}
 	return cfg
 }
 
@@ -28,6 +28,9 @@ func toggleCall(t *testing.T, app *Application, method, path, token, body string
 	t.Helper()
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.Host = "control.example"
+	if app.toggle != nil {
+		r.Host = app.toggle.consoleHost
+	}
 	r.Header.Set("Content-Type", "application/json")
 	if token != "" {
 		r.Header.Set("x-token", token)
@@ -65,6 +68,7 @@ func TestOnlineTunnelToggleStartsAndStopsTheModule(t *testing.T) {
 	t.Setenv("STARTER_SESSION_KEY", "")
 	t.Setenv("STARTER_PROVIDER_SECRET_KEY", "")
 	mustAdmin(t, platformFixtureGrant(context.Background(), f.db, f.subject, true))
+	mustAdmin(t, f.db.Create(&tunnel.Entry{ID: "19cd44e7-871c-428e-a320-e141281f75ce", BaseProfile: "website-independent", Profile: "website-independent", PublicHost: "edge.example", PublicHostname: "edge.example", Enabled: true, Version: 1}).Error)
 	cfg := toggleConfig(f)
 
 	app, err := NewApplication(f.db, cfg, zap.NewNop())
@@ -175,5 +179,147 @@ func TestOnlineTunnelToggleUnavailableWithoutDeployment(t *testing.T) {
 	}
 	if w = toggleCall(t, app, "GET", "/api/starter/platform/modules", f.token, ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"available":false`) {
 		t.Fatalf("module list: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestTunnelManagementOnlyHTTPBoundariesAndRecovery(t *testing.T) {
+	f := newAdminFixture(t, false)
+	mustAdmin(t, platformFixtureGrant(t.Context(), f.db, f.subject, true))
+	cfg := toggleConfig(f)
+	cfg.Starter.Tunnel.ConsoleURL = "http://127.0.0.1:18904"
+	// Disabled and management-only must not attempt to load downloads.
+	cfg.Starter.Tunnel.AgentBundleDirectory = t.TempDir()
+	app, e := NewApplication(f.db, cfg, zap.NewNop())
+	mustAdmin(t, e)
+	t.Cleanup(func() { _ = app.Close(context.Background()) })
+	const domain = "/api/starter/platform/modules/tunnel/domain"
+	const state = "/api/starter/platform/modules/tunnel/state"
+	const body = `{"suffix":"apps.example.net","version":0,"reason":"control check"}`
+	call := func(path, token, payload string, status int, contains string) {
+		t.Helper()
+		w := toggleCall(t, app, "POST", path, token, payload)
+		if w.Code != status || !strings.Contains(w.Body.String(), contains) {
+			t.Fatalf("%s: status %d, expected %d containing %s: %s", path, w.Code, status, contains, w.Body.String())
+		}
+	}
+	call(domain, "", body, 401, "")
+	call(domain, f.token, `{"suffix":"apps.example.net","version":0,"check":"passed","reason":"fake"}`, 400, "")
+	call(domain, f.token, body, 200, `"check":"local"`)
+	call(state, f.token, `{"version":1,"reason":"open","enabled":true}`, 409, "domain_not_ready")
+	if app.toggle.Module() != nil {
+		t.Fatal("failed enable published resources")
+	}
+	call(state, f.token, `{"version":1,"reason":"management","enabled":true,"managementOnly":true}`, 200, `"running":true`)
+	if !hasModule(enabledModules(t, app, f.token), "tunnel") {
+		t.Fatal("management unavailable")
+	}
+	reject := func() {
+		t.Helper()
+		for _, test := range []struct{ method, path string }{
+			{"POST", "/api/starter/tunnel/agent/enroll"}, {"GET", "/api/starter/tunnel/agent/connect"}, {"GET", "/api/starter/tunnel/agent/catalog"},
+			{"POST", "/api/starter/tenants/alpha/tunnel/agents/unknown/rotate"}, {"GET", "/api/starter/tenants/alpha/tunnel/agents/unknown/status"},
+			{"POST", "/api/starter/tenants/alpha/tunnel/applications/unknown/launch"}, {"POST", "/api/starter/tenants/alpha/tunnel/applications/unknown/probe"},
+		} {
+			if w := toggleCall(t, app, test.method, test.path, f.token, `{}`); w.Code != 404 {
+				t.Errorf("exposed %s: %d", test.path, w.Code)
+			}
+		}
+		for _, host := range []string{"reports-0123456789abcdef.apps.example.net", "other.example.net"} {
+			r := httptest.NewRequest("GET", "/api/health", nil)
+			r.Host = host
+			r.Header.Set("X-Forwarded-Host", app.toggle.consoleHost)
+			w := httptest.NewRecorder()
+			app.Handler.ServeHTTP(w, r)
+			if w.Code != 404 {
+				t.Errorf("console exposed on %q", host)
+			}
+		}
+	}
+	reject()
+	mustAdmin(t, app.Close(t.Context()))
+	app, e = NewApplication(f.db, cfg, zap.NewNop())
+	mustAdmin(t, e)
+	if app.toggle.Module() == nil {
+		t.Fatal("management-only not restored")
+	}
+	reject()
+	call(state, f.token, `{"version":2,"reason":"stop","enabled":false}`, 200, `"running":false`)
+	if app.toggle.Module() != nil {
+		t.Fatal("management-only shutdown failed")
+	}
+}
+
+func TestTunnelWildcardVerifiedOriginRestoreAndFailedStart(t *testing.T) {
+	f := newAdminFixture(t, false)
+	mustAdmin(t, platformFixtureGrant(t.Context(), f.db, f.subject, true))
+	cfg := toggleConfig(f)
+	mustAdmin(t, f.db.Exec("INSERT INTO starter_platform_modules(module,enabled,version,updated_at,domain_suffix,domain_check,checked_at,checked_origin) VALUES('tunnel',FALSE,1,?,'apps.example.net','passed',?,?)", time.Now().UTC(), time.Now().UTC(), cfg.Starter.Tunnel.ConsoleURL).Error)
+	const state = "/api/starter/platform/modules/tunnel/state"
+	const on = `{"version":1,"enabled":true,"reason":"enable after check"}`
+	broken := cfg
+	broken.Starter.Tunnel.AgentBundleDirectory = t.TempDir()
+	app, e := NewApplication(f.db, broken, zap.NewNop())
+	mustAdmin(t, e)
+	w := toggleCall(t, app, "POST", state, f.token, on)
+	if w.Code == 200 || app.toggle.Module() != nil {
+		t.Fatal("invalid release published")
+	}
+	mustAdmin(t, app.Close(t.Context()))
+	app, e = NewApplication(f.db, cfg, zap.NewNop())
+	mustAdmin(t, e)
+	if w = toggleCall(t, app, "POST", state, f.token, on); w.Code != 200 || app.toggle.Module() == nil {
+		t.Fatalf("activation after repair: %d %s", w.Code, w.Body.String())
+	}
+	mustAdmin(t, app.Close(t.Context()))
+	app, e = NewApplication(f.db, cfg, zap.NewNop())
+	mustAdmin(t, e)
+	if app.toggle.Module() == nil {
+		t.Fatal("approved ingress did not restore")
+	}
+	mustAdmin(t, app.Close(t.Context()))
+	cfg.Starter.Tunnel.ConsoleURL = "https://replacement.example"
+	app, e = NewApplication(f.db, cfg, zap.NewNop())
+	mustAdmin(t, e)
+	defer app.Close(context.Background())
+	if app.toggle.Module() != nil {
+		t.Fatal("old proof activated for a new origin")
+	}
+	if w = toggleCall(t, app, "GET", "/api/starter/platform/modules", f.token, ""); w.Code != 200 || strings.Contains(w.Body.String(), `"passed"`) || !strings.Contains(w.Body.String(), `"running":false`) {
+		t.Fatal("wrong recovery presentation", w.Code)
+	}
+	if w = toggleCall(t, app, "POST", state, f.token, `{"version":2,"enabled":false,"reason":"recover"}`); w.Code != 200 {
+		t.Fatal("operator cannot recover", w.Code)
+	}
+}
+
+func TestTunnelManagementChoiceSurvivesBuildReplacement(t *testing.T) {
+	f := newAdminFixture(t, false)
+	mustAdmin(t, platformFixtureGrant(t.Context(), f.db, f.subject, true))
+	cfg := toggleConfig(f)
+	cfg.Starter.Tunnel.NoAgentBuild = true
+	mustAdmin(t, f.db.Exec("INSERT INTO starter_platform_modules(module,enabled,version,updated_at,domain_suffix,domain_check,checked_at,checked_origin) VALUES('tunnel',FALSE,1,?,'apps.example.net','passed',?,?)", time.Now().UTC(), time.Now().UTC(), cfg.Starter.Tunnel.ConsoleURL).Error)
+	const path = "/api/starter/platform/modules/tunnel/state"
+	app, e := NewApplication(f.db, cfg, zap.NewNop())
+	mustAdmin(t, e)
+	w := toggleCall(t, app, "POST", path, f.token, `{"version":1,"enabled":true,"reason":"public"}`)
+	if w.Code != 409 || !strings.Contains(w.Body.String(), "domain_no_agent") || app.toggle.Module() != nil {
+		t.Fatal("build without Agent activated", w.Code, w.Body.String())
+	}
+	w = toggleCall(t, app, "POST", path, f.token, `{"version":1,"enabled":true,"managementOnly":true,"reason":"manage"}`)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"managementOnly":true`) || !strings.Contains(w.Body.String(), `"noAgentBuild":true`) {
+		t.Fatal("missing management status", w.Code, w.Body.String())
+	}
+	mustAdmin(t, app.Close(t.Context()))
+	cfg.Starter.Tunnel.NoAgentBuild = false
+	app, e = NewApplication(f.db, cfg, zap.NewNop())
+	mustAdmin(t, e)
+	defer app.Close(context.Background())
+	w = toggleCall(t, app, "GET", "/api/starter/platform/modules", f.token, "")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"managementOnly":true`) || !strings.Contains(w.Body.String(), `"check":"passed"`) || !strings.Contains(w.Body.String(), `"running":true`) {
+		t.Fatal("choice changed after replacement", w.Code, w.Body.String())
+	}
+	w = toggleCall(t, app, "POST", "/api/starter/tunnel/agent/enroll", "", `{}`)
+	if w.Code != 404 {
+		t.Fatal("build replacement exposed a device route", w.Code)
 	}
 }

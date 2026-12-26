@@ -48,6 +48,7 @@ type Setup struct {
 func (Setup) TableName() string { return "starter_tunnel_setups" }
 
 type SetupInput struct {
+	Slug          string `json:"slug,omitempty"`
 	RequestID     string `json:"requestId"`
 	EntryID       string `json:"entryId"`
 	Title         string `json:"title"`
@@ -145,8 +146,18 @@ func (s *Service) ListEntries(ctx context.Context, tenant string) ([]Entry, erro
 	}
 	return visible, nil
 }
+func (s *Service) setupNextStep(a Agent) string {
+	if s.options.ManagementOnly {
+		return "management_only"
+	}
+	if a.CredentialHash != "" {
+		return "target_probe"
+	}
+	return "agent_installation"
+}
+
 func (s *Service) setupView(ctx context.Context, tx *gorm.DB, d access.Decision, row Setup) (SetupView, error) {
-	out := SetupView{Setup: row, NextStep: "agent_installation"}
+	out := SetupView{Setup: row}
 	if e := scopedResource(tx, d, "sites").Where("id = ?", row.SiteID).Take(&out.Site).Error; e != nil {
 		return SetupView{}, notFound(e)
 	}
@@ -156,9 +167,7 @@ func (s *Service) setupView(ctx context.Context, tx *gorm.DB, d access.Decision,
 	if e := scopedResource(tx, d, "applications").Where("id = ? AND site_id = ?", row.ApplicationID, row.SiteID).Take(&out.Application).Error; e != nil {
 		return SetupView{}, notFound(e)
 	}
-	if out.Agent.CredentialHash != "" {
-		out.NextStep = "target_probe"
-	}
+	out.NextStep = s.setupNextStep(out.Agent)
 	return out, nil
 }
 func (s *Service) GetSetup(ctx context.Context, tenant, id string, byRequest bool) (SetupView, error) {
@@ -219,7 +228,7 @@ func (s *Service) CreateSetup(ctx context.Context, tenant string, input SetupInp
 		if e != nil {
 			return e
 		}
-		if !validID(input.RequestID) || !validID(input.EntryID) || (input.SiteID == "" && (input.ParentVersion != 0 || input.AgentID != "" || input.AgentVersion != 0)) || (input.SiteID != "" && (!validID(input.SiteID) || input.ParentVersion < 1)) || (input.AgentID != "" && (!validID(input.AgentID) || input.AgentVersion < 1)) || (input.AgentID == "" && input.AgentVersion != 0) {
+		if !validID(input.RequestID) || (s.options.Suffix == "" && (!validID(input.EntryID) || input.Slug != "")) || (s.options.Suffix != "" && input.EntryID != "") || (input.SiteID == "" && (input.ParentVersion != 0 || input.AgentID != "" || input.AgentVersion != 0)) || (input.SiteID != "" && (!validID(input.SiteID) || input.ParentVersion < 1)) || (input.AgentID != "" && (!validID(input.AgentID) || input.AgentVersion < 1)) || (input.AgentID == "" && input.AgentVersion != 0) {
 			return ErrInvalid
 		}
 		input.Title, e = title(input.Title)
@@ -247,12 +256,23 @@ func (s *Service) CreateSetup(ctx context.Context, tenant string, input SetupInp
 		if !errors.Is(found, gorm.ErrRecordNotFound) {
 			return found
 		}
-		if e = lockEntryQuota(tx, input.EntryID); e != nil {
-			return e
-		}
-		entry, e := s.entry(ctx, tx, input.EntryID)
-		if e != nil {
-			return e
+		var entry Entry
+		var entryID *string
+		var slug string
+		if s.options.Suffix != "" {
+			slug, entry.PublicHost, e = s.allocateHost(tx, input.Slug, input.Title)
+			if e != nil {
+				return e
+			}
+		} else {
+			if e = lockEntryQuota(tx, input.EntryID); e != nil {
+				return e
+			}
+			entry, e = s.entry(ctx, tx, input.EntryID)
+			if e != nil {
+				return e
+			}
+			entryID = &entry.ID
 		}
 		target, e := s.applicationTarget(ApplicationInput{PublicHost: entry.PublicHost, TargetURL: input.TargetURL})
 		if e != nil {
@@ -320,7 +340,7 @@ func (s *Service) CreateSetup(ctx context.Context, tenant string, input SetupInp
 		if count >= 32 {
 			return ErrCapacity
 		}
-		app := Application{Shared: entry.Profile == sharedProfile, Record: newRecord(d, input.Title, true), SiteID: site.ID, PublicHost: entry.PublicHost, PublicHostname: target.public.Hostname(), TargetURL: input.TargetURL, EntryID: &entry.ID}
+		app := Application{Slug: slug, Shared: entry.Profile == sharedProfile, Record: newRecord(d, input.Title, true), SiteID: site.ID, PublicHost: entry.PublicHost, PublicHostname: target.public.Hostname(), TargetURL: input.TargetURL, EntryID: entryID}
 		app.TenantID = tenant
 		if e = tx.Create(&app).Error; e != nil {
 			return e
@@ -340,10 +360,7 @@ func (s *Service) CreateSetup(ctx context.Context, tenant string, input SetupInp
 		if e = writeAudit(tx, tenant, d.Principal().Subject, "setups.create", setup.ID); e != nil {
 			return e
 		}
-		out = SetupView{Setup: setup, Site: site, Agent: agent, Application: app, NextStep: "agent_installation"}
-		if agent.CredentialHash != "" {
-			out.NextStep = "target_probe"
-		}
+		out = SetupView{Setup: setup, Site: site, Agent: agent, Application: app, NextStep: s.setupNextStep(agent)}
 		return nil
 	})
 	if err != nil {
@@ -394,14 +411,16 @@ func (s *Service) UpdateSetup(ctx context.Context, tenant, id string, input Setu
 		if _, e = s.applicationTarget(ApplicationInput{PublicHost: app.PublicHost, TargetURL: input.TargetURL}); e != nil {
 			return e
 		}
-		if app.EntryID == nil {
+		if app.EntryID == nil && !s.managed(app) {
 			return ErrConflict
 		}
 		if app.Shared && input.TargetURL != app.TargetURL {
 			return ErrConflict
 		}
-		if _, e = s.entry(ctx, tx, *app.EntryID); e != nil {
-			return e
+		if app.EntryID != nil {
+			if _, e = s.entry(ctx, tx, *app.EntryID); e != nil {
+				return e
+			}
 		}
 		displayOnly := app.TargetURL == input.TargetURL
 		values := map[string]any{"title": clean, "target_url": input.TargetURL}

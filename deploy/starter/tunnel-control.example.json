@@ -1,7 +1,0 @@
-{
-  "applicationHosts": [
-    "edge-a.example.com",
-    "edge-b.example.com"
-  ],
-  "agentBundleDirectory": "/usr/share/starter/agent"
-}

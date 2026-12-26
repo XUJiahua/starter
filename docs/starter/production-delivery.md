@@ -12,11 +12,15 @@
 
 ## 可选隧道部署
 
-隧道默认关闭；`make image` 不会自动启用、配置公网路由或部署内网 Agent。
-准备时先按[隧道手册](tunnel.md)完成声明检查、离线迁移和独立 grants，再挂载受信任
-`STARTER_TUNNEL_CONFIG`；之后由平台管理员在“平台 → 模块”中启用。
-发布目录提供 `starteredge`、版本/SHA 清单及
-`tunnel-control.example.json`、`tunnel-edge.example.json`。
+隧道默认关闭。生产发布镜像自带 `starteredge` 与 `starteredge-artifact.json`，
+启用时核对同批构建标识、平台和 SHA。解包运行时两者须与 `starterd` 放在同一受保护目录。
+只读发布包同时提供 Agent 配置样例 `tunnel-edge.example.json` 和版本清单。
+
+部署人员按常规设置 `STARTER_PUBLIC_URL`、数据库和身份等基础参数。控制台使用
+`https://console.example.com` 时可将 `*.apps.example.net` 的泛解析、证书与
+HTTPS 443 入口指向同一中控。保留原始 Host 和挑战路径，关闭该路径的缓存和重定向。
+无需额外的应用域名文件、逐个注册 DNS 或执行隧道专用授权。平台管理员在
+“平台 → 模块”保存后缀、检查入口并启用。详见[隧道向导](tunnel.md#由平台管理员启用)。
 
 部署通常是一个中控部署、每个内网站点一个独立 Agent，以及已有目标应用。
 Agent 无需安装数据库、Vue 或另一套 Starter；目标应用无需由 Starter 生成。
@@ -30,8 +34,9 @@ Host/Origin 并支持 WSS/WS/SSE 和流式传输。TLS 可以在部署入口终�
 HTTP 目标的 Agent 到应用这一段仍是明文。目标自身登录方式及公网 base/回调
 需另核对，尤其是网关过滤 `Authorization`/`x-token` 的适配限制，见[目标应用登录](tunnel.md#目标应用与独立登录)。
 
-启用当前版本还需按当前 catalog 追加离线迁移至 `0024_tunnel_shared.sql`（0017–0024），并按同源清单重授基础 `runtime-grants.sql` 与独立 `deploy/starter/tunnel-grants.sql`（及
-入口 catalog、新增角色键/健康委托等显式 operator plan/apply），并完成
+全新数据库使用常规安装。已有当前库在停机窗口执行主线追加迁移至
+`0027_tunnel_activation_mode.sql`，重新执行同源 `deploy/starter/runtime-grants.sql`。
+保留的受审入口目录、旧角色扩权和健康委托按需另走 operator plan/apply。完成
 [责任分工、兼容边界、升级/回退/备份恢复与人工验收步骤](tunnel.md#首期可交付范围的责任人与人工验收)。
 恢复备份到独立目标后必须先执行 `starterctl tunnel-restore-reset` 再启用服务；共享入口的受审合作应用与标准公网 native SSO 已提供，部署与范围见
 [HTTP Demo](tunnel-http-demo.md)及隧道手册；受限浏览器不能直达公网 IdP 的 P6 场景

@@ -125,7 +125,7 @@ export async function startTunnel(manager,d,request){
  }
  if(!oidc)for(const [name,person]of Object.entries(people))materials.secret('local-persona:'+name,'operator',person.password)
  config.onboardingEntry={id:uuid(),publicHost:new URL(origins.onboarding).host}
- const entries=[config.onboardingEntry]
+ const entries=[config.onboardingEntry,...['a','b','streamA','streamB'].map(k=>({id:uuid(),publicHost:new URL(origins[k]).host}))]
  if(origins.demo)entries.push({id:uuid(),publicHost:new URL(origins.demo).host})
  await materials.seed('pg-control','entry-catalog.json',{consoleURL:origins.control,entries,mappings:[]})
  const databaseInputs={},postgresEnvironments={}
@@ -157,7 +157,7 @@ export async function startTunnel(manager,d,request){
    await resources.exec(ref,['/release/starterctl','module-enable','-module','tunnel','-reason','tunnel fixture'],{environment:{STARTER_DATABASE_DSN:ownerDSN}})
   }
 
-  for(const name of ['runtime-grants.sql',...(key==='control'?['tunnel-grants.sql']:[])])await resources.exec(ref,['psql','-X','-U','operator','-d','business','-v','ON_ERROR_STOP=1','-v','app_role=app'],{input:await fs.readFile(releasePath(b,name))})
+  await resources.exec(ref,['psql','-X','-U','operator','-d','business','-v','ON_ERROR_STOP=1','-v','app_role=app'],{input:await fs.readFile(releasePath(b,'runtime-grants.sql'))})
   config.databases[key]={containerId:ref.id,dataDirectory,ownerDSN,appDSN,systemIdentifier:(await sql('SELECT system_identifier FROM pg_control_system();')).toString().trim(),objectIdentity:(await sql("SELECT datname||':'||oid FROM pg_database WHERE datname='business' UNION ALL SELECT rolname||':'||oid FROM pg_roles WHERE rolname IN ('owner','app') ORDER BY 1;")).toString()}
   config.fixtureOperators[key]={temporary:random(),password:random()};config.fixtureOperators[key].subject=await seedDatabase(resources,ref,key,ownerDSN,config.fixtureOperators[key]);delete config.fixtureOperators[key].temporary
   if(!oidc)for(const name of key==='control'?Object.keys(people).filter(name=>!['preparer','registrar'].includes(name)):['alice','connector']){
@@ -265,10 +265,7 @@ exec setpriv --reuid=${owner.uid} --regid=${owner.gid} --clear-groups --bounding
   const network=networks[key==='control'?'control':'edge-'+key],env={STARTER_LISTEN:resources.ip(network,3)+':8080',STARTER_PUBLIC_URL:origins[key],STARTER_DATABASE_DSN:config.databases[key].appDSN,STARTER_OBSERVE_TOKEN:random(),STARTER_AUTH_MODE:oidc?'mixed':'local',...(oidc?{STARTER_OIDC_CONFIG:'/fixture/oidc.json',STARTER_PROVIDER_SECRET_KEY:randomBytes(32).toString('base64'),STARTER_SESSION_KEY:randomBytes(32).toString('base64')}:{}),STARTER_PREVIEW_INSTANCE:d.instanceId,...pgTrust,...(key==='control'?{SSL_CERT_FILE:'/fixture/trust.crt'}:oidc?{SSL_CERT_FILE:'/fixture/idp-ca.crt'}:{})}
   const policy=oidc?{allowedHttpsPorts:[8443],allowedPrivateTargets:[{host:idpHost,port:8443,cidrs:[networks.public.subnet,...(key==='control'?[]:[networks['egress-'+key].subnet])]}]}:null
   if(oidc)await materials.config('starter-'+key,'oidc.json','config:oidc-'+key,{'provider-secret-key-env':'STARTER_PROVIDER_SECRET_KEY','session-key-env':'STARTER_SESSION_KEY',ssrf:policy})
-  if(key==='control'){
-   Object.assign(env,{STARTER_TUNNEL_CONFIG:'/fixture/tunnel.json'})
-   await materials.config('starter-control','tunnel.json','config:control',{...(profile.shared?{sharedEntryDigests:config.sharedEntryDigests}:{}),applicationHosts:hosts.filter(host=>host!==new URL(origins.control).host),agentBundleDirectory:'/release'})
-  }
+  if(key==='control'&&profile.shared)env.STARTER_SHARED_ENTRY_DIGESTS=JSON.stringify(config.sharedEntryDigests)
   const environmentResources={STARTER_DATABASE_DSN:'db-app:'+key}
   for(const name of ['STARTER_OBSERVE_TOKEN',...(oidc?['STARTER_PROVIDER_SECRET_KEY','STARTER_SESSION_KEY']:[])]){const id='runtime:'+key+':'+name;materials.secret(id,'starter-'+key,env[name]);environmentResources[name]=id}
   config.runtimeEnvironments[key]=env;await write(join(privateRoot,'config.json'),config)

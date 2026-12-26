@@ -20,6 +20,18 @@ GRANT SELECT,INSERT ON starter_identity_audit_events TO :"app_role";
 GRANT SELECT,INSERT,UPDATE,DELETE ON starter_projects,starter_workorders,starter_attachment_blobs TO :"app_role";
 GRANT SELECT,INSERT,UPDATE ON starter_customers,starter_attachments TO :"app_role";
 GRANT SELECT,INSERT ON starter_audit_events TO :"app_role";
+-- Online tunnel enablement requires these bounded grants even while disabled.
+GRANT EXECUTE ON FUNCTION pg_catalog.pg_advisory_xact_lock(integer,integer) TO :"app_role";
+GRANT SELECT ON starter_tunnel_agent_catalog TO :"app_role";
+GRANT SELECT ON starter_tunnel_entries TO :"app_role";
+GRANT SELECT,INSERT,UPDATE ON starter_tunnel_setups TO :"app_role";
+GRANT SELECT,INSERT,UPDATE ON starter_tunnel_agent_approvals TO :"app_role";
+GRANT SELECT,INSERT,UPDATE ON starter_tunnel_health_profiles,starter_tunnel_health_delegations TO :"app_role";
+GRANT SELECT,INSERT,DELETE ON starter_tunnel_health_samples TO :"app_role";
+GRANT SELECT ON starter_tunnel_health_capacity TO :"app_role";
+GRANT UPDATE(id) ON starter_tunnel_health_capacity TO :"app_role";
+GRANT SELECT,INSERT,UPDATE ON starter_tunnel_sites,starter_tunnel_agents,starter_tunnel_applications TO :"app_role";
+GRANT SELECT,INSERT,UPDATE,DELETE ON starter_tunnel_enrollments,starter_tunnel_tickets,starter_tunnel_sessions,starter_tunnel_logout_pending TO :"app_role";
 COMMIT;
 -- No default privileges: every new module requires a reviewed grant update.
 -- Runtime can govern accounts/providers through authorized audited services, but

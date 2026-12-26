@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"github.com/XUJiahua/starter/server/config"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel"
 	"go.uber.org/zap"
 	"net/http/httptest"
 	"testing"
@@ -40,7 +41,7 @@ func TestTunnelDisabledDoesNotRequireTablesSecretsOrEntrypoints(t *testing.T) {
 	}
 }
 func TestEnabledTunnelRejectsIncompleteAssemblyBeforeIdentityDiscovery(t *testing.T) {
-	cfg := config.Server{Starter: config.Starter{Projects: true, Tunnel: config.StarterTunnel{ConsoleURL: "https://console.example", ApplicationHosts: []string{"edge.example"}}}, System: config.System{RouterPrefix: "/api"}}
+	cfg := config.Server{Starter: config.Starter{Projects: true, Tunnel: config.StarterTunnel{ConsoleURL: "https://console.example"}}, System: config.System{RouterPrefix: "/api"}}
 	if _, e := NewApplication(nil, cfg, zap.NewNop()); e == nil {
 		t.Fatal("missing control OIDC config accepted")
 	}
@@ -49,8 +50,7 @@ func TestEnabledTunnelRejectsIncompleteAssemblyBeforeIdentityDiscovery(t *testin
 	}
 	cfg.Starter.OIDC = config.StarterOIDC{PublicBaseURL: "https://console.example/api"}
 	for _, hosts := range [][]string{{"console.example:443"}, {"edge.example", "edge.example:8443"}, {"*.example"}, {}} {
-		cfg.Starter.Tunnel.ApplicationHosts = hosts
-		if _, e := NewApplication(nil, cfg, zap.NewNop()); e == nil {
+		if e := tunnel.ValidateTopology(cfg.Starter.Tunnel.ConsoleURL, hosts); e == nil {
 			t.Fatal("conflicting/unbounded topology accepted")
 		}
 	}
@@ -64,7 +64,7 @@ func TestEnabledLocalTunnelUsesCanonicalOpaqueIdentityWithoutOIDCSecrets(t *test
 	cfg.System.RouterPrefix = "/api"
 	cfg.Starter.Projects = true
 	cfg.Starter.Auth.Mode = "local"
-	cfg.Starter.Tunnel = config.StarterTunnel{ConsoleURL: "https://control.example", ApplicationHosts: []string{"edge.example"}}
+	cfg.Starter.Tunnel = config.StarterTunnel{ConsoleURL: "https://control.example"}
 	app, e := NewApplication(f.db, cfg, zap.NewNop())
 	if e != nil {
 		t.Fatal("local tunnel required retired/OIDC secret", e)
@@ -80,7 +80,7 @@ func TestEnabledLocalTunnelUsesCanonicalOpaqueIdentityWithoutOIDCSecrets(t *test
 }
 
 func TestTunnelRejectsAmbiguousCatalogAndSingleBundleBeforeAssembly(t *testing.T) {
-	cfg := config.Server{Starter: config.Starter{Tunnel: config.StarterTunnel{ApplicationHosts: []string{"edge.example"}, AgentCatalogFile: "/private/catalog.json", AgentBundleDirectory: "/private/bundle"}}}
+	cfg := config.Server{Starter: config.Starter{Tunnel: config.StarterTunnel{ConsoleURL: "https://console.example", AgentCatalogFile: "/private/catalog.json", AgentBundleDirectory: "/private/bundle"}}}
 	if _, err := NewApplication(nil, cfg, zap.NewNop()); err == nil {
 		t.Fatal("two overlapping artifact sources accepted")
 	}

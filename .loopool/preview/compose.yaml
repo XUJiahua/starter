@@ -1,7 +1,5 @@
 # 演示环境：starterd 使用 SQLite，数据库类型由 STARTER_DATABASE_DRIVER 控制。不是生产部署。
 # STARTER_PUBLIC_URL 与 STARTER_DEMO_PASSWORD 来自演示面板所选项目凭证，缺失时部署直接失败。
-# 可选 STARTER_TUNNEL_APP_HOSTS（逗号分隔的应用域名，须与控制台域名不同）：提供后隧道处于
-# 已准备状态，由平台管理员在“平台 → 模块”中启用；不提供则该页显示“未提供隧道配置”。
 x-loopool-preview:
   service: starter
   port: 8080
@@ -14,4 +12,3 @@ services:
       STARTER_PORT: "8080"
       STARTER_DATABASE_DRIVER: sqlite
       STARTER_PUBLIC_URL: ${STARTER_PUBLIC_URL:?missing STARTER_PUBLIC_URL}
-      STARTER_TUNNEL_APP_HOSTS: ${STARTER_TUNNEL_APP_HOSTS:-}

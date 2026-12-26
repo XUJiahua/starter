@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
 	"github.com/XUJiahua/starter/server/internal/starter/access"
+	"github.com/XUJiahua/starter/server/internal/starter/identityadmin"
 	"github.com/XUJiahua/starter/server/internal/starter/routecontract"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel"
+	"github.com/XUJiahua/starter/server/internal/starter/tunneldomain"
 	"github.com/gin-gonic/gin"
 )
 
@@ -28,10 +31,12 @@ type tunnelInstance struct {
 // no module, so no worker, broker, lease or agent connection exists. Enabling
 // builds a fresh module; disabling drains and closes it. A module is single-use.
 type tunnelSwitch struct {
-	build       func() (*tunnel.Module, error)
-	console     http.Handler
-	consoleHost string
-	appHosts    map[string]bool
+	build        func(int64, bool) (*tunnel.Module, error)
+	console      http.Handler
+	noAgentBuild bool
+	consoleHost  string
+	consoleURL   string
+	checker      tunneldomain.Checker
 
 	change  sync.Mutex // serializes enable/disable decisions end to end
 	mu      sync.RWMutex
@@ -39,12 +44,8 @@ type tunnelSwitch struct {
 	stopped bool
 }
 
-func newTunnelSwitch(build func() (*tunnel.Module, error), consoleHost string, applicationHosts []string) *tunnelSwitch {
-	hosts := map[string]bool{}
-	for _, h := range applicationHosts {
-		hosts[h] = true
-	}
-	return &tunnelSwitch{build: build, consoleHost: consoleHost, appHosts: hosts}
+func newTunnelSwitch(build func(int64, bool) (*tunnel.Module, error), console *url.URL) *tunnelSwitch {
+	return &tunnelSwitch{build: build, consoleHost: console.Host, consoleURL: console.String()}
 }
 
 func (s *tunnelSwitch) instance() *tunnelInstance {
@@ -64,8 +65,8 @@ func (s *tunnelSwitch) Module() *tunnel.Module {
 func (s *tunnelSwitch) Enabled() bool { return s.instance() != nil }
 
 // prepare builds a module and its handlers without publishing it.
-func (s *tunnelSwitch) prepare() (*tunnelInstance, error) {
-	m, err := s.build()
+func (s *tunnelSwitch) prepare(version int64, managementOnly bool) (*tunnelInstance, error) {
+	m, err := s.build(version, managementOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -87,6 +88,7 @@ func (s *tunnelSwitch) publish(i *tunnelInstance) error {
 	if s.stopped {
 		return errTunnelStopped
 	}
+	i.module.Start()
 	s.current = i
 	return nil
 }
@@ -109,14 +111,14 @@ func closeModule(m *tunnel.Module) error {
 // Apply runs one decision: commit persists it. Enabling prepares the module
 // before commit so a failed build never records "enabled"; disabling withdraws
 // only after commit and then drops every agent and gateway connection.
-func (s *tunnelSwitch) Apply(enabled bool, commit func() error) error {
+func (s *tunnelSwitch) Apply(in identityadmin.ModuleStateInput, commit func() error) error {
 	s.change.Lock()
 	defer s.change.Unlock()
-	if enabled {
+	if in.Enabled {
 		if s.Enabled() {
 			return commit()
 		}
-		i, err := s.prepare()
+		i, err := s.prepare(in.Version, in.ManagementOnly)
 		if err != nil {
 			return err
 		}
@@ -140,8 +142,8 @@ func (s *tunnelSwitch) Apply(enabled bool, commit func() error) error {
 }
 
 // Restore applies the persisted state at startup without a new audit event.
-func (s *tunnelSwitch) Restore() error {
-	return s.Apply(true, func() error { return nil })
+func (s *tunnelSwitch) Restore(state identityadmin.ModuleState) error {
+	return s.Apply(identityadmin.ModuleStateInput{Enabled: true, Version: state.Version, ManagementOnly: state.ManagementOnly}, func() error { return nil })
 }
 
 // Handler routes machine and application-host traffic to the current module.
@@ -153,7 +155,10 @@ func (s *tunnelSwitch) Handler() http.Handler {
 			i.host.ServeHTTP(w, r)
 			return
 		}
-		if s.appHosts[r.Host] {
+		if s.checker.Respond(w, r) {
+			return
+		}
+		if r.Host != s.consoleHost {
 			http.NotFound(w, r)
 			return
 		}
@@ -217,12 +222,19 @@ func (s *tunnelSwitch) Close(ctx context.Context) error {
 type runtimeModules struct{ toggle *tunnelSwitch }
 
 func (m runtimeModules) Available(id string) bool { return id == "tunnel" && m.toggle != nil }
-func (m runtimeModules) Apply(id string, enabled bool, commit func() error) error {
+func (m runtimeModules) Tunnel() (string, *tunneldomain.Checker, bool) {
+	if m.toggle == nil {
+		return "", nil, false
+	}
+	return m.toggle.consoleURL, &m.toggle.checker, m.toggle.Enabled()
+}
+func (m runtimeModules) NoAgentBuild() bool { return m.toggle != nil && m.toggle.noAgentBuild }
+func (m runtimeModules) Apply(id string, in identityadmin.ModuleStateInput, commit func() error) error {
 	if !m.Available(id) {
 		return access.Because("module_unavailable", access.ErrConflict)
 	}
-	err := m.toggle.Apply(enabled, commit)
-	if err != nil && enabled && !isGovernanceError(err) {
+	err := m.toggle.Apply(in, commit)
+	if err != nil && in.Enabled && !isGovernanceError(err) {
 		return access.Because("module_start_failed", err)
 	}
 	return err

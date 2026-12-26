@@ -415,3 +415,41 @@ func TestEntryCataloguePreservesLegacyAndRevokesBinding(t *testing.T) {
 	_, e = f.s.UpdateApplication(f.alice, "alpha", app.ID, appInput(site, "other.example"), saved.Version)
 	requireError(t, e, ErrConflict)
 }
+
+func TestApprovedCatalogCapacityMatchesGatewayAndRetainedHistory(t *testing.T) {
+	f := setupService(t)
+	c := EntryCatalog{ConsoleURL: "https://console.example"}
+	makeBatch := func(n, count int) []string {
+		c.Entries = nil
+		hosts := make([]string, count)
+		for i := range hosts {
+			hosts[i] = fmt.Sprintf("host-%d-%d.example", n, i)
+			c.Entries = append(c.Entries, EntryDefinition{ID: uuid.NewString(), PublicHost: hosts[i]})
+		}
+		return hosts
+	}
+	hosts := makeBatch(0, 65)
+	if _, err := normalizeCatalog(c); !errors.Is(err, ErrInvalid) || !errors.Is(ValidateTopology(c.ConsoleURL, hosts), ErrInvalid) {
+		t.Fatal("accepted an unpublishable catalogue")
+	}
+	for n := 0; n < 4; n++ {
+		hosts = makeBatch(n, 64)
+		if err := ValidateTopology(c.ConsoleURL, hosts); err != nil {
+			t.Fatal(err)
+		}
+		plan, err := PlanEntries(t.Context(), f.db, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = ApplyEntries(t.Context(), f.db, c, plan.SHA256, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := PlanEntries(t.Context(), f.db, c); err != nil {
+		t.Fatal("current catalogue cannot be reused", err)
+	}
+	makeBatch(4, 1)
+	if _, err := PlanEntries(t.Context(), f.db, c); !errors.Is(err, ErrCapacity) {
+		t.Fatal("plan would exhaust the retained history", err)
+	}
+}

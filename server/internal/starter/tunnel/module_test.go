@@ -38,7 +38,7 @@ func TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation(t *t
 	appHost := net.JoinHostPort("127.0.0.2", controlPort)
 	appOrigin := "https://" + appHost
 	principal, _ := identity.FromContext(f.alice)
-	module, e := NewModule(context.Background(), f.db, ModuleOptions{Build: testConnectionHello().Info, ConsoleURL: console, ApplicationHosts: []string{appHost}, Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil }, Verify: func(ctx context.Context, ref SessionReference) (identity.Principal, error) {
+	module, e := NewModule(context.Background(), f.db, ModuleOptions{Build: testConnectionHello().Info, ConsoleURL: console, CatalogHosts: []string{appHost}, Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil }, Verify: func(ctx context.Context, ref SessionReference) (identity.Principal, error) {
 		if ref.Reference != fixtureReference().Reference {
 			return identity.Principal{}, identity.ErrUnauthenticated
 		}
@@ -396,4 +396,34 @@ func TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation(t *t
 		t.Fatal("disable/drain removed persisted data")
 	}
 	t.Logf("classification=loopback-module-not-TN08 trustedFixtureIdentity=true streamSeconds=%.2f echoedWSFrames=%d revocationMilliseconds=%d", time.Since(started).Seconds(), messages, elapsed.Milliseconds())
+}
+
+func TestModuleActivationDefersWorkerUntilPublish(t *testing.T) {
+	f := setupService(t)
+	opts := ModuleOptions{ConsoleURL: "https://console.example", Suffix: fixtureDomain,
+		Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil },
+		Verify:  func(context.Context, SessionReference) (identity.Principal, error) { return identity.Principal{}, nil },
+	}
+	for _, mode := range []string{"commit", "rollback", "management"} {
+		opts.ManagementOnly = mode == "management"
+		m, err := PrepareModule(t.Context(), f.db, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.workerStarted || opts.ManagementOnly && m.broker != nil {
+			t.Fatal("started before activation")
+		}
+		if mode == "rollback" {
+			m.Drain()
+		}
+		m.Start()
+		m.Start()
+		if err = m.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		m.Start()
+		if m.workerStarted != (mode == "commit") {
+			t.Fatalf("unexpected worker state after %v", mode)
+		}
+	}
 }

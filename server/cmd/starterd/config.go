@@ -8,10 +8,15 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/XUJiahua/starter/server/config"
+	"github.com/XUJiahua/starter/server/internal/starter/httpinput"
 	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 )
 
 type runtimeConfig struct {
@@ -42,11 +47,11 @@ func readConfig(env func(string) string) (runtimeConfig, error) {
 	if err != nil || port == "" {
 		return r, fmt.Errorf("invalid STARTER_LISTEN")
 	}
-	r.PublicURL = env("STARTER_PUBLIC_URL")
-	public, err := url.Parse(r.PublicURL)
-	if err != nil || public.Hostname() == "" || public.User != nil || public.Path != "" || public.RawQuery != "" || public.Fragment != "" {
+	public, err := tunnel.ConsoleOrigin(env("STARTER_PUBLIC_URL"))
+	if err != nil {
 		return r, fmt.Errorf("STARTER_PUBLIC_URL must be an absolute origin without trailing slash")
 	}
+	r.PublicURL = public.String()
 	r.Driver = env("STARTER_DATABASE_DRIVER")
 	if r.Driver == "" {
 		r.Driver = "pgsql"
@@ -162,30 +167,34 @@ func readConfig(env func(string) string) (runtimeConfig, error) {
 	if test != "1" || r.Server.Starter.Auth.EffectiveMode() != "local" {
 		r.Server.Starter.OIDC.PublicBaseURL = r.PublicURL + "/api"
 	}
-	if file := env("STARTER_TUNNEL_CONFIG"); file != "" {
-		f, e := os.Open(file)
+	// Normal installations need only the public origin. Release images ship
+	// the verified Agent; an unpacked release carries it beside starterd.
+	edge := &r.Server.Starter.Tunnel
+	edge.ConsoleURL = r.PublicURL
+	edge.NoAgentBuild = !agentmeta.Current().Valid()
+	edge.AgentCatalogFile = env("STARTER_EDGE_CATALOG")
+	if edge.AgentCatalogFile == "" && !edge.NoAgentBuild {
+		exe, e := os.Executable()
 		if e != nil {
-			return r, fmt.Errorf("tunnel config unavailable")
+			return r, fmt.Errorf("release path unavailable")
 		}
-		defer f.Close()
-		data, e := io.ReadAll(io.LimitReader(f, 32769))
-		if e != nil || len(data) > 32768 {
-			return r, fmt.Errorf("tunnel config exceeds 32 KiB")
+		edge.AgentBundleDirectory = filepath.Dir(exe)
+		if exe == "/starterd" {
+			edge.AgentBundleDirectory = "/usr/share/starter/agent"
 		}
-		// An explicit null must not silently select the legacy integer default.
-		var budget struct {
-			Value json.RawMessage `json:"gatewayAdmissionMilliseconds"`
+	}
+	// Advanced shared examples still require an independent operator pin.
+	if pins := env("STARTER_SHARED_ENTRY_DIGESTS"); pins != "" {
+		if len(pins) > 32768 || httpinput.Decode([]byte(pins), &edge.SharedEntryDigests) != nil || len(edge.SharedEntryDigests) == 0 {
+			return r, fmt.Errorf("invalid shared entry pins")
 		}
-		if json.Unmarshal(data, &budget) == nil && strings.TrimSpace(string(budget.Value)) == "null" {
-			return r, fmt.Errorf("invalid tunnel gateway admission milliseconds")
+	}
+	if budget := env("STARTER_GATEWAY_ADMISSION_MS"); budget != "" {
+		n, e := strconv.Atoi(budget)
+		if e != nil || strconv.Itoa(n) != budget || n < 2000 || n > 5000 {
+			return r, fmt.Errorf("invalid gateway admission budget")
 		}
-		dec := json.NewDecoder(strings.NewReader(string(data)))
-		dec.DisallowUnknownFields()
-		if dec.Decode(&r.Server.Starter.Tunnel) != nil || dec.Decode(new(any)) != io.EOF || !r.Server.Starter.Tunnel.Prepared() {
-			return r, fmt.Errorf("invalid tunnel config")
-		}
-		// The control console is the public origin; it is not configured twice.
-		r.Server.Starter.Tunnel.ConsoleURL = r.PublicURL
+		edge.GatewayAdmissionMilliseconds = n
 	}
 	if err = r.Server.ValidateStarter(); err != nil {
 		return r, err

@@ -31,7 +31,7 @@ func run() error {
 		return checkAdvanced(os.Args[2:], os.Stdout)
 	}
 	if len(os.Args) < 2 {
-		return fmt.Errorf("usage: starterctl init|module-enable|module-disable|audit-read|install|migrate|check|attachment-import-check|attachment-import-apply|customer-import-scan|customer-import-check|customer-import-apply -driver pgsql|sqlite (DSN from STARTER_DATABASE_DSN)")
+		return fmt.Errorf("usage: starterctl init|tunnel-domain|module-enable|module-disable|audit-read|install|migrate|check|attachment-import-check|attachment-import-apply|customer-import-scan|customer-import-check|customer-import-apply -driver pgsql|sqlite (DSN from STARTER_DATABASE_DSN)")
 	}
 	flags := flag.NewFlagSet("starterctl", flag.ContinueOnError)
 	ackStopped := flags.Bool("ack-stopped", false, "acknowledge all deployment HTTP processes stopped before offline trust reset")
@@ -48,6 +48,7 @@ func run() error {
 	scanLimit := flags.Int("limit", 100, "customer-import-scan page size 1..100")
 	passwordEnv := flags.String("password-env", "", "environment variable with first administrator temporary password (init only)")
 	planSHA := flags.String("plan-sha256", "", "exact reviewed plan SHA-256 for offline apply")
+	suffix := flags.String("suffix", "", "application DNS suffix (tunnel-domain)")
 	moduleID := flags.String("module", "", "toggleable module id (module-enable/module-disable)")
 	reason := flags.String("reason", "", "audited reason (module-enable/module-disable)")
 	if err := flags.Parse(os.Args[2:]); err != nil {
@@ -55,7 +56,7 @@ func run() error {
 	}
 	command := os.Args[1]
 	switch command {
-	case "tunnel-agent-catalog-plan", "tunnel-agent-catalog-apply", "tunnel-health-owner-permission-plan", "tunnel-health-owner-permission-apply", "tunnel-owner-permission-plan", "tunnel-owner-permission-apply", "tunnel-entry-plan", "tunnel-entry-apply", "identity-sessions-reset", "tunnel-restore-reset", "module-enable", "module-disable", "init", "install", "migrate", "check", "audit-read", "attachment-import-check", "attachment-import-apply", "customer-import-scan", "customer-import-check", "customer-import-apply":
+	case "tunnel-domain", "tunnel-agent-catalog-plan", "tunnel-agent-catalog-apply", "tunnel-health-owner-permission-plan", "tunnel-health-owner-permission-apply", "tunnel-owner-permission-plan", "tunnel-owner-permission-apply", "tunnel-entry-plan", "tunnel-entry-apply", "identity-sessions-reset", "tunnel-restore-reset", "module-enable", "module-disable", "init", "install", "migrate", "check", "audit-read", "attachment-import-check", "attachment-import-apply", "customer-import-scan", "customer-import-check", "customer-import-apply":
 	default:
 		return fmt.Errorf("unknown or retired command; manage accounts, tenants and roles in the platform UI")
 	}
@@ -76,6 +77,19 @@ func run() error {
 		}
 	}
 
+	if command == "tunnel-domain" {
+		valid := *suffix != ""
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name != "suffix" && f.Name != "driver" {
+				valid = false
+			}
+		})
+		if !valid {
+			return fmt.Errorf("tunnel-domain requires -suffix")
+		}
+	} else if *suffix != "" {
+		return fmt.Errorf("-suffix requires tunnel-domain")
+	}
 	if command == "module-enable" || command == "module-disable" {
 		valid := *moduleID != "" && *reason != ""
 		flags.Visit(func(f *flag.Flag) {
@@ -201,6 +215,15 @@ func run() error {
 			return fmt.Errorf("identity session reset failed")
 		}
 		return json.NewEncoder(os.Stdout).Encode(report)
+	case "tunnel-domain":
+		if e := migrate.Check(ctx, db); e != nil {
+			return e
+		}
+		state, e := identityadmin.OperatorTunnelDomain(ctx, db, *suffix, os.Getenv("STARTER_PUBLIC_URL"))
+		if e != nil {
+			return fmt.Errorf("invalid or locked tunnel domain")
+		}
+		return json.NewEncoder(os.Stdout).Encode(state)
 	case "module-enable", "module-disable":
 		if e := migrate.Check(ctx, db); e != nil {
 			return e
@@ -274,7 +297,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if len(os.Args) > 1 && (os.Args[1] == "tunnel-agent-catalog-plan" || os.Args[1] == "tunnel-agent-catalog-apply" || os.Args[1] == "tunnel-health-owner-permission-plan" || os.Args[1] == "tunnel-health-owner-permission-apply" || os.Args[1] == "tunnel-owner-permission-plan" || os.Args[1] == "tunnel-owner-permission-apply" || os.Args[1] == "agent-build-stamp" || os.Args[1] == "tunnel-entry-plan" || os.Args[1] == "tunnel-entry-apply" || os.Args[1] == "advanced-check" || os.Args[1] == "identity-sessions-reset" || os.Args[1] == "tunnel-restore-reset" || os.Args[1] == "init" || os.Args[1] == "audit-read" || os.Args[1] == "attachment-import-check" || os.Args[1] == "attachment-import-apply" || os.Args[1] == "customer-import-scan" || os.Args[1] == "customer-import-check" || os.Args[1] == "customer-import-apply") {
+	if len(os.Args) > 1 && (os.Args[1] == "tunnel-domain" || os.Args[1] == "module-enable" || os.Args[1] == "module-disable" || os.Args[1] == "tunnel-agent-catalog-plan" || os.Args[1] == "tunnel-agent-catalog-apply" || os.Args[1] == "tunnel-health-owner-permission-plan" || os.Args[1] == "tunnel-health-owner-permission-apply" || os.Args[1] == "tunnel-owner-permission-plan" || os.Args[1] == "tunnel-owner-permission-apply" || os.Args[1] == "agent-build-stamp" || os.Args[1] == "tunnel-entry-plan" || os.Args[1] == "tunnel-entry-apply" || os.Args[1] == "advanced-check" || os.Args[1] == "identity-sessions-reset" || os.Args[1] == "tunnel-restore-reset" || os.Args[1] == "init" || os.Args[1] == "audit-read" || os.Args[1] == "attachment-import-check" || os.Args[1] == "attachment-import-apply" || os.Args[1] == "customer-import-scan" || os.Args[1] == "customer-import-check" || os.Args[1] == "customer-import-apply") {
 		return
 	}
 	fmt.Println("starter operation completed")

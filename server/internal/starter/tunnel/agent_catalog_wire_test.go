@@ -239,7 +239,7 @@ func TestModuleCatalogAuditRollbackAndPostCommitWithdrawalRejectLatePublication(
 	if a.m.publishApproval(context.Background(), binding, approved) || a.m.Ready(context.Background()) == nil {
 		t.Fatal("readded catalogue revived old Module/proof")
 	}
-	opts := ModuleOptions{Build: current.Info, AgentCatalog: catalog, ConsoleURL: a.cfg.ControlURL, ApplicationHosts: []string{a.app.PublicHost}, Capture: a.m.options.Capture, Verify: a.m.options.Verify}
+	opts := ModuleOptions{Build: current.Info, AgentCatalog: catalog, ConsoleURL: a.cfg.ControlURL, CatalogHosts: []string{a.app.PublicHost}, Capture: a.m.options.Capture, Verify: a.m.options.Verify}
 	fresh, err := NewModule(context.Background(), a.f.db, opts)
 	if err != nil {
 		t.Fatal(err)

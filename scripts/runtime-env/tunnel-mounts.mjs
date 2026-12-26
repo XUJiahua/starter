@@ -16,7 +16,7 @@ function policies(){
   browser:{'tls/front-ca.crt':'ca:front','tls/idp-ca.crt':'ca:idp','tls/ca.crt':'bundle:browser','fetch-trusted.mjs':'source:fetch-trusted','browser-apt-verify.cjs':'source:browser-apt-verify','cdp.json':'config:browser-cdp'},
   idp:{'realm.json':'realm:idp','tls/server.crt':'leaf:idp','tls/server.key':'leaf-key:idp'},
   front:{'front.json':'config:front','tls/server.crt':'leaf:front','tls/server.key':'leaf-key:front'},
-  'starter-control':{'oidc.json':'config:oidc-control','tls/ca.crt':'ca:pg-control','tunnel.json':'config:control','trust.crt':'bundle:control'}
+  'starter-control':{'oidc.json':'config:oidc-control','tls/ca.crt':'ca:pg-control','trust.crt':'bundle:control'}
  }
  for(const key of ['a','b']){
   policies['starter-'+key]={'oidc.json':'config:oidc-'+key,'idp-ca.crt':'ca:idp','tls/ca.crt':'ca:pg-'+key}

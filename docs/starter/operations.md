@@ -28,17 +28,24 @@ Migration 0012 replaces old identity tables only when all existing application d
 
 ## 可选边缘隧道的启用与使用
 
-隧道默认关闭。部署完成下列准备后，由内置平台管理员在“平台 → 模块”中在线启用/停用，或用 `starterctl module-enable -module tunnel -reason ...` 离线启用（见[隧道手册](tunnel.md#由平台管理员启用)）。部署人员先在受信 clean 源码 checkout 只读核对整包发布清单：
-`node scripts/verify-artifact.mjs --source "$(git rev-parse HEAD)" /absolute/release/manifest.json`
-（不带 `--restore-modes`/`--repo`），再对已验证 release 执行
-`/absolute/release/starterctl advanced-check -manifest /absolute/release/tunnel.json`
-（校验 `starter-advanced/v1` 声明清单，不是 release manifest）和
-`/absolute/release/starteredge version`（对照 manifest/descriptor 的版本）；上述校验
-不连接 DB/网络，源码 checkout 预检不是独立 release 的运行前置。随后在停机窗口用
-operator 执行离线迁移、基础 runtime grants 和独立 `tunnel-grants.sql`，再配置
-`STARTER_TUNNEL_CONFIG`、公网域名及 TLS。启用/停用隧道不改变登录 Cookie，无需停机或会话重置；
-恢复备份另走[隧道手册](tunnel.md)的独立信任隔离流程。
-普通应用启动和 HTTP 请求不代做迁移、授权或清理。
+隧道默认关闭。全新部署沿用常规 `starterctl install` 与 `runtime-grants.sql`，
+已有当前库按校验和清单追加迁移至 0027 并重授同一文件。普通启用只需要控制台的
+`STARTER_PUBLIC_URL`，保留其余常规数据库、身份和观测配置。发布镜像已带同批 Agent。
+在受信源码目录执行 `node scripts/verify-artifact.mjs --source "$(git rev-parse HEAD)" /absolute/release/manifest.json`
+核对发布包。可再执行 `starterctl advanced-check -manifest /absolute/release/tunnel.json`
+和 `starteredge version` 核对声明及版本。
+
+1. 部署人员将独立可注册域名下的应用泛域名，例如 `*.apps.example.net`，通过 DNS、
+   HTTPS 证书和保留 Host 的入口代理指向该中控，允许 443 和 WS/SSE。
+2. 平台管理员在“平台 → 模块”填写 `apps.example.net` 和变更原因，保存并自检。
+   DNS、TLS、路由、实例均通过才可启用访问。未通过时可修复后重试，或显式选择仅管理。
+3. 启用后无需重启即可从租户空间创建应用。停用会断开连接并保留数据，再次自检需先停用。
+   仅管理模式单独持久化，重启或更换镜像后仍需管理员明确启用访问。
+   维护窗口可用 `starterctl tunnel-domain -suffix apps.example.net` 预填未验证草稿。
+   离线启停、自检排障和受审目录见[隧道手册](tunnel.md#由平台管理员启用)。
+
+启停不改变控制台登录 Cookie。恢复备份另走[信任隔离流程](tunnel.md)，
+恢复的泛域名需重新验证。应用启动和 HTTP 请求不执行迁移、授权或数据清理。
 
 租户授权人员按动作分配站点/设备/应用管理、设备凭据、应用探测和连接权限。
 维护人员在“边缘隧道”创建站点、设备及应用，运维在对应内网使用一次性注册材料
@@ -81,7 +88,7 @@ tree 与验收源 `0a6a7d25...` 相同；[full CI](https://github.com/XUJiahua/s
 实际通过，精确 Source/Build 与未覆盖项见[共享入口交付边界](tunnel.md#p4-已交付本地核心与取消登录边界)。
 
 此能力默认关闭，仅供 operator 明确批准的同构建合作 Go 示例。先按同源 catalog 离线追加
-`0024_tunnel_shared.sql` 并核对原 runtime/tunnel 最小 grants；历史0001–0023字节不变。
+`0024_tunnel_shared.sql` 并核对统一 runtime 最小 grants；历史0001–0023字节不变。
 每页独立证明与私有 jar 不恢复；该P4切片不提供同源恶意脚本隔离。标准共享Keycloak/
 同入口SSO由后续PR80补齐，当前部署接线见下节。
 
@@ -279,7 +286,7 @@ redirect URI `<STARTER_PUBLIC_BASE_URL>/api/starter/auth/logout/callback`（Keyc
 front/backchannel 同步撤销，其他 RP 剩余有效期取决于逐请求 introspection/本地到期。迁移
 `0022_oidc_logout_states.sql` 及其 runtime-grants/reset/restore/catalog 消费者须随版本成组升级；
 控制面 tunnel 的 `0023_tunnel_logout_pending.sql` 一次性 gateway/RP pending 上下文及其
-tunnel-grants/schema/verify-delivery/restore/offline-reset 消费者也须同批升级（不改变历史
+runtime-grants/schema/verify-delivery/restore/offline-reset 消费者也须同批升级（不改变历史
 0001–0022）；恢复/重置后旧 pending/consumed logout state 与旧 gateway pending 均不得复活。
 
 以下两个 owned 人工预览是 2026-12-19 运维交付历史快照（已退出服务/回退选择；本轮实际停机与未完成项见上节；当时均按固定 168h 创建、不自动续期：

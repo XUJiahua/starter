@@ -41,7 +41,7 @@ tenant/owner 或平台/租户治理权限及可授范围、Cookie 写操作 Orig
 
 `/starter/me` 与 `/starter/capabilities` 返回 `Cache-Control: no-store`。
 `/me` 返回当前账号及成员资料；capabilities 的 `format=starter-capabilities/v4`，包含
-`enabledModules: string[]`（实际静态启用的模块 ID）、`spaces` 和 `fingerprint`，不再使用
+`enabledModules: string[]`（当前进程实际启用的模块 ID）、`spaces` 和 `fingerprint`，不再使用
 旧 memberManagement/managedTenants/attachments/customers 能力字段。两条请求均成功后才提交上下文；它们不是权限凭证或线性一致快照。
 Starter 客户端独立于 legacy Axios 副作用；sessionEpoch 裁决凭据/401，viewEpoch 裁决业务视图。
 静态 descriptor 和模块显式安装不改变服务实时 tenant/owner/role 授权。
@@ -65,3 +65,16 @@ HTTP路径、read/create/update/delete权限与身份边界不变；GET单条仍
 projects 和 attachments 列表同样提供有限查询与 meta：q 分别匹配 title/name，sort 为 id/title或name/createdAt/updatedAt，方向与边界同上。附件大小/摘要字段可读取但不接受任意查询列。GET详情、附件content及原版本/事务审计边界不变，未新增schema。
 
 生成模块采用 crud/v2、bundle/v5、generator/v5；有限 search/filter/sort 在声明时编译，enum/boolean过滤为 `filter.<field>=<raw value>`。每个过滤独立AND，字符串查询在声明列间OR，所有scope前置；无可搜索字段时拒绝非空q，无过滤字段时拒绝filter参数。生成静态list/detail/form及两语言字段/帮助/分组/caption，数据值不翻译。unknown结果（网络丢响应/不带稳定应用拒绝key的网关5xx）锁住原草稿，不自动重试；显式读取核对与人工确认结束后才能开启新草稿。
+
+## 隧道入口
+
+`GET /api/starter/platform/modules` 返回启停状态、实际运行状态、版本、域名及最近检查。
+`POST /api/starter/platform/modules/tunnel/domain` 仅接收 suffix、version、reason。
+`POST /api/starter/platform/modules/tunnel/state` 接收 enabled、version、reason 和显式
+managementOnly。两项写入要求 platform.modules.read 和 platform.modules.manage，
+均写平台审计。检查失败可保存，不能授权公网访问。状态切换后重新读取 capabilities。
+
+`GET /api/starter/tenants/:tenantID/tunnel/domain` 使用 tunnel.sites.read，返回 suffix 和
+managementOnly。泛域名下两个创建入口均允许可选 slug，服务端分配完整 publicHost。
+同请求重放保持同一地址。创建冲突从 tunnelCode 区分 slug_taken 和 slug_cooling，
+不自动重发。修改显示名称不改变地址。详见[隧道手册](../../docs/starter/tunnel.md)。

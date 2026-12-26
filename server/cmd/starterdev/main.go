@@ -40,10 +40,6 @@ func run() error {
 	if err = cfg.ValidateStarter(); err != nil {
 		return err
 	}
-	engine, err := runtime.New(db, cfg, zap.NewNop())
-	if err != nil {
-		return err
-	}
 	listen := os.Getenv("STARTER_LISTEN")
 	if listen == "" {
 		listen = "127.0.0.1:8888"
@@ -53,7 +49,15 @@ func run() error {
 	if err != nil || parseErr != nil || host != "127.0.0.1" || number < 1025 || number > 65535 {
 		return fmt.Errorf("STARTER_LISTEN requires an explicit loopback development port")
 	}
-	return http.ListenAndServe(listen, engine)
+	// Vite proxies /api to this exact loopback Host. Development HTTP can
+	// exercise management, never a public tunnel or machine endpoints.
+	cfg.Starter.Tunnel.ConsoleURL = "http://" + listen
+	app, err := runtime.NewApplication(db, cfg, zap.NewNop())
+	if err != nil {
+		return err
+	}
+	defer app.Close(context.Background())
+	return http.ListenAndServe(listen, app.Handler)
 }
 func main() {
 	if err := run(); err != nil {

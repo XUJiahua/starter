@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
+import { slugError } from '../../src/starter/tunnel-domain.js'
 import { readPage } from '../../src/starter/records.js'
 
 // Execute the actual renderer load function, without the outer router's epoch
@@ -203,7 +204,7 @@ test('onboarding catalogue refresh preserves an explicitly selected authorized s
   const source = await readFile(new URL('../../src/view/starter/tunnel/onboarding.vue', import.meta.url), 'utf8')
   const code = source.match(/async function load\(\) \{[\s\S]*?\n\}/)[0]
   const chosen = { id: 'selected-site', title: 'chosen', version: 3 }, sites = { value: [chosen] }, fields = { title: 'draft', targetURL: 'http://draft.example', siteId: chosen.id, entryId: 'entry' }, history = Array.from({ length: 20 }, (_, i) => ({ id: 'other-' + i }))
-  const scope = { sequence: 0, revision: 0, operation: null, session: { capture: () => ({}) }, fields, initialized: { value: true }, available: { value: true }, readable: { value: true }, loading: { value: false }, error: { value: '' }, saved: { value: null }, dirty: { value: true }, unknown: { value: false }, current: () => true, tenant: { value: 'alpha' }, entries: { value: [] }, recent: { value: [] }, sites, route: { query: {} }, listEntries: async () => ({ data: [] }), listSites: async () => ({ data: history }), listSetups: async () => ({ data: [] }), errorText: () => 'failed' }
+  const scope = { sequence: 0, revision: 0, operation: null, session: { capture: () => ({}) }, fields, initialized: { value: true }, available: { value: true }, readable: { value: true }, loading: { value: false }, error: { value: '' }, saved: { value: null }, dirty: { value: true }, unknown: { value: false }, current: () => true, tenant: { value: 'alpha' }, entries: { value: [] }, recent: { value: [] }, sites, route: { query: {} }, domain: { value: {} }, getTunnelDomain: async () => ({ data: { suffix: 'apps.example.net' } }), listEntries: async () => ({ data: [] }), listSites: async () => ({ data: history }), listSetups: async () => ({ data: [] }), errorText: () => 'failed' }
   await vm.runInNewContext('(' + code + ')', scope)()
   assert.equal(sites.value.some(s => s.id === chosen.id && s.version === 3), true)
   assert.equal(fields.siteId, chosen.id); assert.equal(fields.title, 'draft'); assert.equal(sites.value.length, 21)
@@ -216,10 +217,11 @@ async function setupEditorController(t, { creating = false } = {}) {
   const code = source.split('<script setup>')[1].split('</script>')[0].replace(/^import .*$/gm, '')
   const record = version => ({ setup: { id: 'setup', version }, application: { title: 'stored', targetURL: 'http://target.example', entryId: 'entry', version: version + 10 }, site: { id: 'site' }, agent: { id: 'agent' } })
   const fixture = { edits: [], creates: [], reads: [], record, response: record(1), editError: null, readError: null, active: true, approved: [{ id: 'entry', enabled: true }], site: { id: 'site', version: 3, enabled: true }, agents: [{ id: 'agent', version: 4 }] }, controller = {}, stamp = {}, scope = vue.effectScope()
-  const context = { ...vue, controller, useId: () => 'setup-unit', useRoute: () => ({ query: {} }), useRouter: () => ({}), usePageContext: () => ({ tenant: vue.ref('alpha'), principal: vue.ref('user'), available: vue.ref(true) }), useModalPause: () => {}, useDirty: () => {}, usePageLoader: () => {}, onMounted: () => {}, onBeforeUnmount: () => {}, canAct: () => true, session: { capture: () => stamp, current: s => s === stamp && fixture.active }, errorText: () => 'finite failure',
+  const context = { ...vue, controller, slugError, t: key => key, useId: () => 'setup-unit', useRoute: () => ({ query: {} }), useRouter: () => ({}), usePageContext: () => ({ tenant: vue.ref('alpha'), principal: vue.ref('user'), available: vue.ref(true) }), useModalPause: () => {}, useDirty: () => {}, usePageLoader: () => {}, onMounted: () => {}, onBeforeUnmount: () => {}, canAct: () => true, session: { capture: () => stamp, current: s => s === stamp && fixture.active }, errorText: () => 'finite failure',
     confirmSetup: async (_tenant, id) => { fixture.reads.push('request:' + id); if (fixture.requestError) throw fixture.requestError; if (fixture.confirmBarrier) { fixture.confirmEntered?.resolve(); await fixture.confirmBarrier } if (fixture.confirmed) return { data: fixture.confirmed }; throw { response: { status: 404 } } }, listEntries: async () => { fixture.reads.push('entries'); if (fixture.catalogError) throw fixture.catalogError; return { data: fixture.approved } }, getSite: async (_tenant, id) => { fixture.reads.push('site:' + id); if (fixture.siteBarrier) { fixture.siteEntered?.resolve(); await fixture.siteBarrier } if (fixture.siteError) throw fixture.siteError; return { data: fixture.site } }, listChildren: async (_tenant, id) => { fixture.reads.push('agents:' + id); if (fixture.agentsError) throw fixture.agentsError; return { data: fixture.agents } }, saveSetup: async (_tenant, input) => { fixture.creates.push(input); if (fixture.editError) throw fixture.editError; return { data: fixture.response } },
+    getTunnelDomain: async () => ({ data: fixture.domain || {} }),
     editSetup: async (_tenant, _id, body) => { fixture.edits.push(body); if (fixture.editError) throw fixture.editError; return { data: fixture.response } }, getSetup: async () => { if (fixture.readError) throw fixture.readError; return { data: fixture.response } } }
-  scope.run(() => vm.runInNewContext(code + '\nObject.assign(controller,{accept,submit,reloadSaved,recover,fields,conflict,unknown,busy,dirty,notice,saved,requestId,confirmedRequest,sites,entries,selectedAgent});', context))
+  scope.run(() => vm.runInNewContext(code + '\nObject.assign(controller,{accept,submit,reloadSaved,recover,fields,conflict,unknown,busy,dirty,notice,saved,requestId,confirmedRequest,sites,entries,selectedAgent,error,domain});', context))
   t.after(() => scope.stop())
   if (creating) { Object.assign(controller.fields, { title: 'draft title', targetURL: 'http://draft.example', entryId: 'entry', siteId: 'site' }); controller.requestId.value = 'original-request'; controller.sites.value = [{ ...fixture.site, version: 1 }]; controller.selectedAgent.value = { ...fixture.agents[0], version: 1 } }
   else controller.accept(fixture.response)
@@ -238,7 +240,8 @@ test('setup conflict blocks direct and native submission until explicit reload s
   await c.submit(); assert.equal(fixture.edits.length, 1, 'direct/native submit must not replay conflicted input')
   fixture.readError = { response: { status: 503 } }; await c.reloadSaved(); await c.submit()
   assert.equal(c.conflict.value, true); assert.equal(fixture.edits.length, 1); assert.equal(c.fields.title, 'unsaved')
-  fixture.readError = null; fixture.response = fixture.record(2); await c.reloadSaved()
+  fixture.readError = null; fixture.response = fixture.record(2); fixture.domain = { managementOnly: true }; await c.reloadSaved()
+  assert.equal(c.domain.value.managementOnly, true)
   assert.equal(c.conflict.value, false); assert.equal(c.dirty.value, false)
   c.fields.title = 'reviewed'; await c.submit()
   assert.equal(fixture.edits.length, 2); assert.equal(fixture.edits[1].version, 2); assert.equal(fixture.edits[1].applicationVersion, 12)
@@ -544,4 +547,24 @@ test('maintenance successful confirmation returns focus to the current maintenan
   fixture.confirmations[0][2].onVnodeUnmounted()
   assert.equal(resultFocus, 1); assert.equal(invokerFocus, 0)
   assert.equal(c.status.value.state, 'pending')
+})
+
+test('a slug conflict is editable without replaying the create or discarding the draft', async t => {
+  const { c, fixture } = await setupEditorController(t, { creating: true })
+  c.domain.value = { suffix: 'apps.example.net' }
+  c.fields.slug = 'stock'
+  fixture.editError = { response: { status: 409, data: { tunnelCode: 'slug_taken' } } }
+  await c.submit()
+  assert.equal(c.conflict.value, false)
+  assert.equal(c.unknown.value, false)
+  assert.equal(c.error.value, 'identity.error.slug_taken')
+  assert.equal(c.fields.slug, 'stock')
+  assert.equal(fixture.creates.length, 1)
+  assert.equal(fixture.creates[0].slug, 'stock')
+  assert(!Object.hasOwn(fixture.creates[0], 'entryId'))
+  fixture.editError = null
+  c.fields.slug = 'stock-eu'
+  await c.submit()
+  assert.equal(fixture.creates[1].slug, 'stock-eu')
+  assert.equal(fixture.creates[1].requestId, fixture.creates[0].requestId)
 })

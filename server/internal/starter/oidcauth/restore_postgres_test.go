@@ -261,9 +261,6 @@ func TestDedicatedPostgresWholeRestoreQuarantinesTrust(t *testing.T) {
 	ctx := context.Background()
 	restoreRequire(t, migrate.Check(ctx, source), "source schema")
 	restoreRequire(t, migrate.Check(ctx, target), "empty target schema")
-	grants, e := os.ReadFile(filepath.Join(filepath.Dir(c.Starterctl), "tunnel-grants.sql"))
-	restoreRequire(t, e, "release finite tunnel grants")
-	restoreCommand(t, c, c.Source, "psql", grants, "-X", "-v", "ON_ERROR_STOP=1", "-v", "app_role=app")
 	f := setupDatabase(t, source, []string{"openid", "profile", "email", "offline_access"}, false, false)
 	first := f.login(0)
 	principalRow := f.row(first.Token)
@@ -540,7 +537,7 @@ func TestDedicatedPostgresWholeRestoreQuarantinesTrust(t *testing.T) {
 	restoreRequire(t, e, "fresh control login")
 	freshReference := tunnel.SessionReference{Kind: "oidc", Reference: freshHandle.TokenHash, ExpiresAt: freshHandle.AbsoluteExpiresAt}
 	cert, _, roots := testutil.ProcessTrustedCertificate(t)
-	module, e := tunnel.NewModule(ctx, appDB, tunnel.ModuleOptions{Build: testfixture.AgentBuild(), ConsoleURL: console, ApplicationHosts: []string{host}, Capture: func(context.Context, *http.Request) (tunnel.SessionReference, error) { return freshReference, nil }, Verify: func(ctx context.Context, ref tunnel.SessionReference) (identity.Principal, error) {
+	module, e := tunnel.NewModule(ctx, appDB, tunnel.ModuleOptions{Build: testfixture.AgentBuild(), ConsoleURL: console, CatalogHosts: []string{host}, Capture: func(context.Context, *http.Request) (tunnel.SessionReference, error) { return freshReference, nil }, Verify: func(ctx context.Context, ref tunnel.SessionReference) (identity.Principal, error) {
 		verified, _, e := restoredControl.AuthenticateReference(ctx, ref.Reference)
 		if e != nil {
 			return identity.Principal{}, e

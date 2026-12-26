@@ -107,7 +107,7 @@ func TestHealthWorkerAdvancesPastDeniedAndWriteRejectedCandidates(t *testing.T) 
 	}
 	t.Cleanup(func() { f.db.Callback().Update().Remove(hook) })
 	actor, _ := identity.FromContext(f.alice)
-	m, e := NewModule(context.Background(), f.db, ModuleOptions{Build: testConnectionHello().Info, ConsoleURL: "https://console.example", ApplicationHosts: []string{"edge.example", "other.example", "third.example"}, Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil }, Verify: func(context.Context, SessionReference) (identity.Principal, error) { return actor, nil }})
+	m, e := NewModule(context.Background(), f.db, ModuleOptions{Build: testConnectionHello().Info, ConsoleURL: "https://console.example", CatalogHosts: []string{"edge.example", "other.example", "third.example"}, Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil }, Verify: func(context.Context, SessionReference) (identity.Principal, error) { return actor, nil }})
 	if e != nil {
 		t.Fatal(e)
 	}

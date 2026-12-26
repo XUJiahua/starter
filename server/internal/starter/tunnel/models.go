@@ -30,6 +30,7 @@ type Agent struct {
 func (Agent) TableName() string { return "starter_tunnel_agents" }
 
 type Application struct {
+	Slug    string  `json:"slug,omitempty"`
 	Shared  bool    `json:"shared,omitempty"`
 	EntryID *string `json:"entryId,omitempty"`
 	Record

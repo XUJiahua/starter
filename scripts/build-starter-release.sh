@@ -96,7 +96,7 @@ release_phase advanced-check
 "$out/starterctl" advanced-check -manifest "$PWD/contracts/advanced/tunnel.json" > "$out/advanced-check.json"
 release_phase package
 cp contracts/advanced/tunnel.json "$out/tunnel.json"
-cp deploy/starter/tunnel-control.example.json deploy/starter/tunnel-edge.example.json deploy/starter/tunnel-grants.sql deploy/starter/Dockerfile.edge "$out/"
+cp deploy/starter/tunnel-edge.example.json deploy/starter/Dockerfile.edge "$out/"
 cp docs/starter/tunnel.md "$out/TUNNEL.md"
 cp docs/starter/advanced-modules.md "$out/ADVANCED-MODULES.md"
 cp server/third_party/remotedialer/LICENSE "$out/remotedialer-LICENSE"

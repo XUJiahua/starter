@@ -92,7 +92,7 @@ func newAgentRuntimeCatalog(t *testing.T, target http.HandlerFunc, build agentme
 	host := net.JoinHostPort("127.0.0.2", port)
 	principal, _ := identity.FromContext(a.f.alice)
 	var err error
-	options := ModuleOptions{Build: build, AgentCatalog: catalog, ConsoleURL: console, ApplicationHosts: []string{host}, Verify: func(_ context.Context, ref SessionReference) (identity.Principal, error) {
+	options := ModuleOptions{Build: build, AgentCatalog: catalog, ConsoleURL: console, CatalogHosts: []string{host}, Verify: func(_ context.Context, ref SessionReference) (identity.Principal, error) {
 		if ref.Reference != fixtureReference().Reference {
 			return identity.Principal{}, identity.ErrUnauthenticated
 		}
@@ -100,6 +100,10 @@ func newAgentRuntimeCatalog(t *testing.T, target http.HandlerFunc, build agentme
 	}, Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil }}
 	for _, apply := range configure {
 		apply(&options)
+	}
+	if options.Suffix != "" {
+		activateFixtureDomain(t, a.f, console)
+		host = ""
 	}
 	a.m, err = NewModule(context.Background(), a.f.db, options)
 	if err != nil {
@@ -637,7 +641,6 @@ func TestModuleDelayedWithdrawalCannotCancelNewApprovalOrNewLongStream(t *testin
 func TestModuleVerificationReferencesFailedMemberOfCompleteTargetSet(t *testing.T) {
 	a := newAgentRuntime(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
 	otherHost := strings.Replace(a.app.PublicHost, "127.0.0.2", "127.0.0.3", 1)
-	a.m.options.ApplicationHosts = append(a.m.options.ApplicationHosts, otherHost)
 	a.f.s.options.AllowedHosts = append(a.f.s.options.AllowedHosts, otherHost)
 	var deniedReads atomic.Int32
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { deniedReads.Add(1); w.WriteHeader(200) }))

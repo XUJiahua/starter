@@ -1,6 +1,7 @@
 <template>
   <PageContainer class="tunnel-page tunnel-onboarding-page" :title="saved ? saved.application.title : '接入内网应用'" :description="`当前空间：${tenant} · ${saved ? '管理内网接入' : '选择业务入口和接入位置。'}`" :notice="notice">
-    <template #actions><StatusBadge v-if="saved" :label="unknown ? '结果待核对' : connectionView.label" :tone="unknown ? 'warning' : connectionView.tone" /></template>
+    <template #actions><StatusBadge v-if="saved && domain.managementOnly" :label="t('identity.modules.management')" tone="warning" />
+      <StatusBadge v-else-if="saved" :label="unknown ? '结果待核对' : connectionView.label" :tone="unknown ? 'warning' : connectionView.tone" /></template>
     <RouterLink class="tunnel-back" :to="{ name: 'StarterTunnel', query: { tenant } }">返回应用接入与站点管理</RouterLink>
     <p v-if="!readable">当前权限不能读取应用接入记录。需要站点、设备和应用的读取权限。</p>
     <p v-else-if="loading && !initialized" role="status">正在核对接入记录…</p>
@@ -9,15 +10,18 @@
       <p v-if="error && !editing" ref="errorSummary" class="tunnel-notice is-error" role="alert" tabindex="-1">{{ error }}</p>
       <div v-if="unknown && !editing" class="tunnel-notice" role="status"><p>保存结果尚不明确。请先核对原请求；不会自动重放写入或生成新注册材料。</p><el-button v-if="saved" :disabled="busy || !available" @click="reloadSaved">重新读取已保存配置</el-button></div>
       <div v-if="!saved && conflict" class="tunnel-notice" role="status"><p>保存发生冲突，输入仍保留。请显式核对原请求、业务入口与接入位置，再决定是否保存。</p><RouterLink v-if="confirmedRequest" :to="{ name: 'StarterTunnelOnboarding', query: { tenant, setup: confirmedRequest } }">打开原请求已保存的接入</RouterLink></div>
-      <p v-if="!saved && !entries.length">尚无可用的已批准业务入口。请部署人员使用离线入口登记命令；此页面不能新增公网域名。</p>
-      <form v-if="!saved && entries.length" ref="form" class="tunnel-editor tunnel-create" method="post" :action="formAction" :aria-labelledby="`${id}-form-title`" @submit.prevent="submit">
+      <p v-if="domain.managementOnly" class="tunnel-notice" role="status">{{ t('tunnel.management') }}</p>
+      <p v-if="!saved && !domain.suffix && !entries.length && !error">当前没有可用入口。请联系平台管理员核对应用域名。</p>
+      <form v-if="!saved && (domain.suffix || entries.length)" ref="form" class="tunnel-editor tunnel-create" method="post" :action="formAction" :aria-labelledby="`${id}-form-title`" @submit.prevent="submit">
         <h2 :id="`${id}-form-title`">保存应用接入</h2>
         <fieldset :disabled="busy || !available || unknown"><legend>应用与接入位置</legend>
           <div class="tunnel-field"><label :for="`${id}-title`">应用名称（必填）</label><el-input :id="`${id}-title`" v-model="fields.title" name="title" required maxlength="200" /></div>
           <div class="tunnel-field"><label :for="`${id}-target`">内网应用地址（必填）</label><el-input :id="`${id}-target`" v-model="fields.targetURL" name="targetURL" type="url" required maxlength="2048" autocorrect="off" autocapitalize="none" :spellcheck="false" :aria-describedby="`${id}-target-help`" /><small :id="`${id}-target-help`">仅填写 HTTP/HTTPS origin，不含路径或尾斜杠。HTTPS 校验证书；HTTP 的内网一段为明文。保存不会扩大 Agent 本机 ACL。</small></div>
-          <div class="tunnel-field"><label :for="`${id}-entry`">已批准业务入口（必填）</label><select :id="`${id}-entry`" v-model="fields.entryId" name="entryId" required><option value="" disabled>选择业务入口</option><option v-for="entry in entries" :key="entry.id" :value="entry.id" :disabled="usedEntries.has(entry.id)">{{ entry.publicHost }} · {{ usedEntries.has(entry.id) ? '已接入' : entry.profile === 'example-shared-v1' ? '共享事项应用' : '独立网站' }}</option></select><small>入口由部署人员批准。已标出最近接入使用的入口，保存时会再次检查占用情况。</small></div>
-          <div class="tunnel-field"><label :for="`${id}-site`">接入位置</label><select :id="`${id}-site`" v-model="fields.siteId" name="siteId" @change="selectSite"><option value="">新位置（需在主机安装）</option><option v-for="site in sites" :key="site.id" :value="site.id">已有：{{ site.title }}</option></select></div>
+          <ApplicationSlug v-if="domain.suffix" v-model="fields.slug" :suffix="domain.suffix" />
+          <div v-else class="tunnel-field"><label :for="`${id}-entry`">已批准业务入口（必填）</label><select :id="`${id}-entry`" v-model="fields.entryId" name="entryId" required><option value="" disabled>选择业务入口</option><option v-for="entry in entries" :key="entry.id" :value="entry.id" :disabled="usedEntries.has(entry.id)">{{ entry.publicHost }} · {{ usedEntries.has(entry.id) ? '已接入' : entry.profile === 'example-shared-v1' ? '共享事项应用' : '独立网站' }}</option></select><small>入口由部署人员批准。已标出最近接入使用的入口，保存时会再次检查占用情况。</small></div>
+          <div class="tunnel-field"><label :for="`${id}-site`">接入位置</label><select :id="`${id}-site`" v-model="fields.siteId" name="siteId" @change="selectSite"><option value="">{{ domain.managementOnly ? '新位置' : '新位置（需在主机安装）' }}</option><option v-for="site in sites" :key="site.id" :value="site.id">已有：{{ site.title }}</option></select></div>
           <p v-if="sharedEntry" class="tunnel-help">共享入口仅支持已审核的事项应用。请选择{{ approvedPlace ? '“' + approvedPlace.title + '”' : '部署人员批准的已有位置' }}，并填写该位置批准的完整内网地址。</p>
+          <p v-else-if="domain.managementOnly && !fields.siteId" class="tunnel-help">新位置会同时保存站点和设备记录，暂不注册设备。</p>
           <p v-else-if="!fields.siteId" class="tunnel-help">首次接入将创建站点和设备，需主机管理员安装并注册 Agent。已有在线设备？选择它所在的位置即可复用，保存后仍需验证。</p>
           <p v-else class="tunnel-help">{{ selectedAgent ? `复用已有设备：${selectedAgent.title}` : '此站点没有设备，将按独立创建设备权限创建。' }}</p>
           <p v-if="fields.siteId && sites.length >= 20" class="tunnel-help">此处显示首批站点与当前已选草稿；也可在站点详情从“在此站点接入应用”进入。</p>
@@ -29,11 +33,12 @@
         <summary>保存结果不明确？核对接入请求</summary>
         <div class="tunnel-actions"><EntityId :value="requestId" /><el-button :disabled="busy || !available" @click="recover">{{ conflict ? '核对原请求与接入位置' : '核对原请求' }}</el-button></div>
       </details>
-      <OnboardingSteps v-if="saved" ref="installation" :setup="saved" :blocked="busy || unknown || dirty" :setup-unknown="unknown" @dirty="installationDirty = $event" @state="connectionView = $event">
+      <OnboardingSteps v-if="saved" :key="String(domain.managementOnly)" :management-only="domain.managementOnly" ref="installation" :setup="saved" :blocked="busy || unknown || dirty" :setup-unknown="unknown" @dirty="installationDirty = $event" @state="connectionView = $event">
         <template #summary><aside class="tunnel-card tunnel-config-summary" aria-label="接入配置摘要">
           <header><h2>接入配置已保存</h2><el-button ref="editInvoker" native-type="button" text :disabled="busy || !available || connectionView.busy" @click="openEditor">修改配置</el-button></header>
-          <dl><dt>接入位置</dt><dd>{{ saved.site.title }}</dd><dt>内网应用地址</dt><dd><code>{{ saved.application.targetURL }}</code></dd><dt>已批准业务入口</dt><dd><code>{{ saved.application.publicHost }}</code></dd><dt>出站设备</dt><dd>{{ saved.agent.title }}</dd></dl>
-          <p class="tunnel-help">应用自己的登录和业务权限保持独立。保存配置不代表设备已上线或目标可达。</p>
+          <dl><dt>接入位置</dt><dd>{{ saved.site.title }}</dd><dt>内网应用地址</dt><dd><code>{{ saved.application.targetURL }}</code></dd><dt>{{ domain.suffix ? '应用地址' : '已批准业务入口' }}</dt><dd><code>{{ saved.application.publicHost }}</code></dd><dt>出站设备</dt><dd>{{ saved.agent.title }}</dd></dl>
+          <RouterLink v-if="domain.managementOnly" :to="{ name: 'StarterTunnelSite', params: { id: saved.site.id }, query: { tenant } }">查看站点与应用</RouterLink>
+          <p v-else class="tunnel-help">应用自己的登录和业务权限保持独立。保存配置不代表设备已上线或目标可达。</p>
           <el-button v-if="!editing && !unknown" native-type="button" text :disabled="busy || !available" @click="reloadSaved">重新读取已保存配置</el-button>
         </aside></template>
       </OnboardingSteps>
@@ -66,14 +71,18 @@ import { canAct } from '@/starter/permissions'
 import { usePageContext, usePageLoader, useDirty, errorText, confirmAction } from '@/starter/page'
 import { session } from '@/starter/session'
 import { refreshContext } from '@/starter/context'
-import { listEntries, listSetups, listSites, listChildren, getSite, getSetup, confirmSetup, saveSetup, editSetup } from '@/api/starter/tunnel'
+import { t } from '@/starter/locale'
+import { slugError } from '@/starter/tunnel-domain'
+import ApplicationSlug from './ApplicationSlug.vue'
+import { getTunnelDomain, listEntries, listSetups, listSites, listChildren, getSite, getSetup, confirmSetup, saveSetup, editSetup } from '@/api/starter/tunnel'
 import './tunnel.css'
 import OnboardingSteps from './OnboardingSteps.vue'
 const { tenant, principal, available, contextError } = usePageContext(), route = useRoute(), router = useRouter(), id = useId()
 const loading = ref(true), initialized = ref(false), busy = ref(false), unknown = ref(false), error = ref(''), notice = ref(''), errorSummary = ref(null), form = ref(null)
+const domain = ref({})
 const entries = ref([]), sites = ref([]), recent = ref([]), saved = ref(null), selectedAgent = ref(null), requestId = ref(''), confirmedRequest = ref('')
 const usedEntries = computed(() => new Set(recent.value.map(row => row.entryId)))
-const fields = reactive({ title: '', targetURL: '', entryId: '', siteId: '' })
+const fields = reactive({ slug: '', title: '', targetURL: '', entryId: '', siteId: '' })
 const sharedEntry = computed(() => entries.value.find(entry => entry.id === fields.entryId && entry.profile === 'example-shared-v1'))
 const approvedPlace = computed(() => sites.value.find(site => site.id === sharedEntry.value?.approvedSiteId))
 let mounted = true, sequence = 0, revision = 0, operation = null
@@ -120,12 +129,12 @@ async function load() {
   if (!available.value || !readable.value) { loading.value = false; return }
   loading.value = true; error.value = ''
   try {
-    const [approved, places, history] = await Promise.all([listEntries(tenant.value), listSites(tenant.value), listSetups(tenant.value)])
+    const [info, approved, places, history] = await Promise.all([getTunnelDomain(tenant.value), listEntries(tenant.value), listSites(tenant.value), listSetups(tenant.value)])
     if (!current(seq, stamp)) return
     // Preserve the already-authorized selected row as draft, even when UUID
     // pagination moves it beyond the first page. Save still rechecks its version.
     const selectedPlace = sites.value.find(site => site.id === fields.siteId)
-    entries.value = approved.data; sites.value = places.data; recent.value = history.data
+    domain.value = info.data; entries.value = approved.data; sites.value = places.data; recent.value = history.data
     if (!saved.value && selectedPlace && !sites.value.some(site => site.id === selectedPlace.id)) sites.value.push(selectedPlace)
     // Background refresh updates the catalogue/list, never an existing editor
     // or an in-flight action. Initial/unknown-create confirmation may adopt a
@@ -148,7 +157,14 @@ async function selectSite() {
 async function reloadSaved() {
   if (!saved.value || busy.value || !available.value) return
   const own = beginOperation(); error.value = ''
-  try { const found = await getSetup(tenant.value, saved.value.setup.id); if (ownsOperation(own)) { accept(found.data); notice.value = '已读取当前版本；请核对后再修改。' } } catch (err) { if (ownsOperation(own)) error.value = errorText(err) } finally { finishOperation(own) }
+  try {
+    const [found, info] = await Promise.all([getSetup(tenant.value, saved.value.setup.id), getTunnelDomain(tenant.value)])
+    if (ownsOperation(own)) {
+      domain.value = info.data
+      accept(found.data)
+      notice.value = '已读取当前版本，请核对后再修改。'
+    }
+  } catch (err) { if (ownsOperation(own)) error.value = errorText(err) } finally { finishOperation(own) }
 }
 async function recover() {
   if (!saved.value && conflict.value) return reconcileCreateConflict()
@@ -172,7 +188,7 @@ async function reconcileCreateConflict() {
     if (!currentDraft()) return
     const approved = await listEntries(tenant.value)
     if (!currentDraft()) return
-    if (!approved.data.some(row => row.id === entry)) { error.value = '当前业务入口不可用。请选择已批准入口，再显式核对。'; return }
+    if (!domain.value.suffix && !approved.data.some(row => row.id === entry)) { error.value = '当前业务入口不可用。请选择已批准入口，再显式核对。'; return }
     let place = null, device = null
     if (site) {
       place = (await getSite(tenant.value, site)).data
@@ -197,11 +213,11 @@ async function submit() {
   try {
     let response
     if (saved.value) response = await editSetup(target, saved.value.setup.id, { title: fields.title.trim(), targetURL: fields.targetURL.trim(), version: saved.value.setup.version, applicationVersion: saved.value.application.version })
-    else { const place = sites.value.find(s => s.id === fields.siteId); response = await saveSetup(target, { requestId: requestId.value, entryId: fields.entryId, title: fields.title.trim(), targetURL: fields.targetURL.trim(), siteId: fields.siteId, parentVersion: place?.version || 0, agentId: selectedAgent.value?.id || '', agentVersion: selectedAgent.value?.version || 0 }) }
+    else { const place = sites.value.find(s => s.id === fields.siteId); response = await saveSetup(target, { requestId: requestId.value, ...(domain.value.suffix ? { slug: fields.slug.trim() } : { entryId: fields.entryId }), title: fields.title.trim(), targetURL: fields.targetURL.trim(), siteId: fields.siteId, parentVersion: place?.version || 0, agentId: selectedAgent.value?.id || '', agentVersion: selectedAgent.value?.version || 0 }) }
     if (ownsOperation(own)) { accept(response.data); editing.value = false; notice.value = '配置已保存。' }
-  } catch (err) { if (ownsOperation(own)) { unknown.value = !err.response || err.response.status >= 500; conflict.value = err.response?.status === 409; error.value = errorText(err); if (saved.value && unknown.value) error.value += ' 请重新读取配置核对当前版本后再决定是否修改。'; await nextTick(); if (ownsOperation(own)) errorSummary.value?.focus() } } finally { finishOperation(own) }
+  } catch (err) { if (ownsOperation(own)) { unknown.value = !err.response || err.response.status >= 500; conflict.value = err.response?.status === 409 && !slugError(err); error.value = slugError(err) ? t(slugError(err)) : errorText(err); if (saved.value && unknown.value) error.value += ' 请重新读取配置核对当前版本后再决定是否修改。'; await nextTick(); if (ownsOperation(own)) errorSummary.value?.focus() } } finally { finishOperation(own) }
 }
-function reset() { sequence++; revision++; operation = null; busy.value = false; initialized.value = false; saved.value = null; editing.value = false; conflict.value = false; connectionView.value = { label: '正在核对', tone: 'neutral', busy: false }; selectedAgent.value = null; entries.value = []; sites.value = []; recent.value = []; unknown.value = false; requestId.value = ''; confirmedRequest.value = ''; Object.assign(fields, { title: '', targetURL: '', siteId: '', entryId: '' }); baseline.value = JSON.stringify(fields); load() }
+function reset() { sequence++; revision++; operation = null; busy.value = false; initialized.value = false; saved.value = null; editing.value = false; conflict.value = false; connectionView.value = { label: '正在核对', tone: 'neutral', busy: false }; selectedAgent.value = null; domain.value = {}; entries.value = []; sites.value = []; recent.value = []; unknown.value = false; requestId.value = ''; confirmedRequest.value = ''; Object.assign(fields, { slug: '', title: '', targetURL: '', siteId: '', entryId: '' }); baseline.value = JSON.stringify(fields); load() }
 watch([tenant, principal], reset)
 watch(() => route.query.setup, reset)
 usePageLoader(load)

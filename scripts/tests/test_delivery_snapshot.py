@@ -71,7 +71,7 @@ class DeliverySnapshot(unittest.TestCase):
         self.assertNotEqual(before, after)
         self.assertNotEqual(before['starter_tunnel_agent_approvals'], after['starter_tunnel_agent_approvals'])
 
-    def test_default_off_denial_matrix_includes_approval(self):
+    def test_soft_delete_denial_matrix_includes_approval(self):
         tree = ast.parse(SOURCE.read_text())
         lists = [ast.literal_eval(node.iter) for node in ast.walk(tree)
                  if isinstance(node, ast.For) and isinstance(node.target, ast.Name)
@@ -93,11 +93,18 @@ class DeliverySnapshot(unittest.TestCase):
                 after, _ = self.execute(names, rows)
                 self.assertNotEqual(before[table], after[table])
 
-    def test_default_off_capacity_has_four_actual_column_denials(self):
+    def test_capacity_grants_only_read_and_lock(self):
         tree = ast.parse(SOURCE.read_text())
         queries = [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)
                    and isinstance(node.value, str) and 'starter_tunnel_health_capacity' in node.value]
-        # Its schema has no tenant_id: each denied statement must be executable
+        probes = [ast.literal_eval(node.iter) for node in ast.walk(tree)
+                  if isinstance(node, ast.For) and isinstance(node.target, ast.Name)
+                  and node.target.id == 'query' and isinstance(node.iter, ast.List)]
+        self.assertIn(['SELECT * FROM starter_tunnel_entries LIMIT 0',
+                       'SELECT * FROM starter_tunnel_agent_catalog LIMIT 0',
+                       'SELECT * FROM starter_tunnel_health_capacity LIMIT 0',
+                       'UPDATE starter_tunnel_health_capacity SET id=id WHERE FALSE'], probes)
+        # Its schema has no tenant_id: each permission check must be executable
         # against the real table, rather than failing on a nonexistent column.
         for expected in ['SELECT * FROM starter_tunnel_health_capacity LIMIT 0',
                          'INSERT INTO starter_tunnel_health_capacity(id) VALUES(1)',
@@ -105,7 +112,7 @@ class DeliverySnapshot(unittest.TestCase):
                          'DELETE FROM starter_tunnel_health_capacity WHERE FALSE']:
             self.assertIn(expected, queries)
 
-    def test_agent_catalog_is_exact_fully_hashed_and_default_off_denied(self):
+    def test_agent_catalog_is_exact_fully_hashed_and_read_only(self):
         _, names = snapshot_contract()
         table = 'starter_tunnel_agent_catalog'
         self.assertEqual(names.count(table), 1)

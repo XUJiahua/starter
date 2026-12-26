@@ -258,6 +258,9 @@ jobs:
       - name: Check local target interaction binding
         working-directory: examples/tunnel-issues
         run: go test -race -count=1 ./...
+      - name: Wildcard ingress with two application hosts, isolated cookies, WebSocket and SSE
+        working-directory: server
+        run: STARTER_WILDCARD_BROWSER=1 go test -count=1 -race ./internal/starter/tunnel -run '^TestWildcardBrowser$'
       - name: Shared HTTPS example with two real WSS Agents and the built console
         working-directory: server
         run: STARTER_SHARED_BROWSER=1 go test -count=1 -race ./internal/starter/runtime -run '^TestSharedBrowser$'

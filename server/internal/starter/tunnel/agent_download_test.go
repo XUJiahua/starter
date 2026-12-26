@@ -83,7 +83,7 @@ func TestAgentDownloadScopesActualBytesAndBoundsConcurrentCancellation(t *testin
 	f := setupService(t)
 	site := createSite(t, f, f.alice, "alpha")
 	agent := createAgent(t, f, f.alice, site)
-	m, err := NewModule(context.Background(), f.db, ModuleOptions{Build: bundle.Descriptor().Info, AgentBundle: bundle, ConsoleURL: f.s.options.ConsoleURL, ApplicationHosts: f.s.options.AllowedHosts, Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil }, Verify: func(context.Context, SessionReference) (identity.Principal, error) {
+	m, err := NewModule(context.Background(), f.db, ModuleOptions{Build: bundle.Descriptor().Info, AgentBundle: bundle, ConsoleURL: f.s.options.ConsoleURL, CatalogHosts: f.s.options.AllowedHosts, Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil }, Verify: func(context.Context, SessionReference) (identity.Principal, error) {
 		return identity.FromContext(f.alice)
 	}})
 	if err != nil {

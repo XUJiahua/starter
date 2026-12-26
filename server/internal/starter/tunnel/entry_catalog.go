@@ -5,6 +5,7 @@ import (
 	"math"
 	"sort"
 
+	"github.com/XUJiahua/starter/server/internal/starter/tunneldomain"
 	"gorm.io/gorm"
 )
 
@@ -37,7 +38,7 @@ type entrySnapshot struct {
 }
 
 func normalizeCatalog(c EntryCatalog) (EntryCatalog, error) {
-	if len(c.Entries) > 256 || len(c.Mappings) > 256 {
+	if len(c.Entries) > tunneldomain.MaxCatalogHosts || len(c.Mappings) > 256 {
 		return EntryCatalog{}, ErrInvalid
 	}
 	c.Entries = append([]EntryDefinition{}, c.Entries...)
@@ -80,6 +81,13 @@ func cataloguePlan(ctx context.Context, db *gorm.DB, input EntryCatalog) (EntryP
 	if e != nil {
 		return EntryPlan{}, entrySnapshot{}, c, e
 	}
+	var configured int64
+	if err := db.WithContext(ctx).Table("starter_platform_modules").Where("module='tunnel' AND domain_suffix<>''").Count(&configured).Error; err != nil {
+		return EntryPlan{}, entrySnapshot{}, c, err
+	}
+	if configured != 0 {
+		return EntryPlan{}, entrySnapshot{}, c, ErrConflict
+	}
 	state := entrySnapshot{Entries: []Entry{}, Applications: []Application{}}
 	if e = db.WithContext(ctx).Order("id").Limit(257).Find(&state.Entries).Error; e != nil {
 		return EntryPlan{}, state, c, e
@@ -96,8 +104,17 @@ func cataloguePlan(ctx context.Context, db *gorm.DB, input EntryCatalog) (EntryP
 	for _, v := range c.Entries {
 		byID[v.ID] = v
 	}
+	retained := len(byID)
 	for _, v := range state.Entries {
 		old[v.ID] = v
+		if _, active := byID[v.ID]; !active {
+			retained++
+		}
+	}
+	// Disabled rows remain reserved. Never approve a plan that makes
+	// the next snapshot unreadable.
+	if retained > 256 {
+		return EntryPlan{}, state, c, ErrCapacity
 	}
 	for _, m := range c.Mappings {
 		mappings[m.ApplicationID] = m

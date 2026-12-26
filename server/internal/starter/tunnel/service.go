@@ -12,6 +12,7 @@ import (
 	"github.com/XUJiahua/starter/server/internal/starter/audit"
 	"github.com/XUJiahua/starter/server/internal/starter/identity"
 	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/tunneldomain"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -34,6 +35,8 @@ type Change struct {
 	ApprovalRevision     int64
 }
 type ServiceOptions struct {
+	Suffix             string
+	ManagementOnly     bool
 	SharedEntryDigests map[string]string
 	ConsoleURL         string
 	AllowedHosts       []string
@@ -60,6 +63,7 @@ type AgentInput struct {
 	ParentVersion int64  `json:"parentVersion"`
 }
 type ApplicationInput struct {
+	Slug          string `json:"slug,omitempty"`
 	Title         string `json:"title"`
 	Enabled       bool   `json:"enabled"`
 	ParentVersion int64  `json:"parentVersion"`
@@ -248,6 +252,16 @@ func (s *Service) applicationTarget(input ApplicationInput) (Target, error) {
 	if len(input.TargetURL) > 2048 || len(input.PublicHost) > 259 {
 		return Target{}, ErrInvalid
 	}
+	if s.options.Suffix != "" {
+		if tunneldomain.Slug(input.PublicHost, s.options.Suffix) == "" {
+			return Target{}, ErrTarget
+		}
+		public, e := originURL("https://" + input.PublicHost)
+		if e != nil {
+			return Target{}, ErrTarget
+		}
+		return checkedUpstream(public, input.TargetURL)
+	}
 	return ValidateTarget("https://"+input.PublicHost, input.TargetURL, s.options.ConsoleURL, s.options.AllowedHosts)
 }
 func (s *Service) CreateApplication(ctx context.Context, tenant, siteID string, input ApplicationInput) (Application, error) {
@@ -267,6 +281,17 @@ func (s *Service) CreateApplication(ctx context.Context, tenant, siteID string, 
 		clean, e := title(input.Title)
 		if e != nil {
 			return e
+		}
+		if s.options.Suffix != "" {
+			if input.PublicHost != "" {
+				return ErrInvalid
+			}
+			input.Slug, input.PublicHost, e = s.allocateHost(tx, input.Slug, clean)
+			if e != nil {
+				return e
+			}
+		} else if input.Slug != "" {
+			return ErrInvalid
 		}
 		target, e := s.applicationTarget(input)
 		if e != nil {
@@ -290,7 +315,7 @@ func (s *Service) CreateApplication(ctx context.Context, tenant, siteID string, 
 		if e != nil {
 			return e
 		}
-		row = Application{Record: newRecord(d, clean, input.Enabled), SiteID: siteID, PublicHost: input.PublicHost, PublicHostname: target.public.Hostname(), TargetURL: input.TargetURL, EntryID: entryID}
+		row = Application{Slug: input.Slug, Record: newRecord(d, clean, input.Enabled), SiteID: siteID, PublicHost: input.PublicHost, PublicHostname: target.public.Hostname(), TargetURL: input.TargetURL, EntryID: entryID}
 		row.TenantID = tenant
 		if e = tx.Create(&row).Error; e != nil {
 			return e
@@ -453,12 +478,18 @@ func (s *Service) UpdateApplication(ctx context.Context, tenant, id string, inpu
 		if e != nil {
 			return Change{}, e
 		}
-		target, e := s.applicationTarget(input)
-		if e != nil {
-			return Change{}, e
-		}
 		var original Application
 		if e = scopedResource(tx, d, "applications").Where("id = ?", id).Take(&original).Error; e != nil {
+			return Change{}, e
+		}
+		if original.Slug != "" {
+			if input.PublicHost != "" && input.PublicHost != original.PublicHost || input.Slug != "" && input.Slug != original.Slug {
+				return Change{}, ErrInvalid
+			}
+			input.PublicHost = original.PublicHost
+		}
+		target, e := s.applicationTarget(input)
+		if e != nil {
 			return Change{}, e
 		}
 		entryID := original.EntryID

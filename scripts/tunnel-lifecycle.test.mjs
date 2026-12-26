@@ -44,13 +44,13 @@ test('private source rejects symlink, hardlink, public mode and changed receipt 
 })
 test('candidate refuses ledger/grants/recipe changes before any stop or manager save',async()=>{
  const paths=[...tunnelFixtureFiles,'contracts/advanced/tunnel.json','scripts/runtime-env/tunnel-profile.mjs','scripts/runtime-env/tunnel-identity.mjs',...['environment','resources','materials','mounts','lifecycle'].map(n=>'scripts/runtime-env/tunnel-'+n+'.mjs')]
- const b={buildId:uuid(),source:{dirty:false,files:paths.map(path=>({path,mode:0o644,sha256:hash(path)}))},manifest:{migrations:{'0001.sql':hash('sql')},files:{starteredge:hash('edge'),'tunnel-fixture':hash('fixture'),'runtime-grants.sql':hash('runtime'),'tunnel-grants.sql':hash('tunnel')}}},d={fixture:'tunnel/v1',state:'ready',build:b,tunnel:{fixtureBuild:b}}
+ const b={buildId:uuid(),source:{dirty:false,files:paths.map(path=>({path,mode:0o644,sha256:hash(path)}))},manifest:{migrations:{'0001.sql':hash('sql')},files:{starteredge:hash('edge'),'tunnel-fixture':hash('fixture'),'runtime-grants.sql':hash('runtime')}}},d={fixture:'tunnel/v1',state:'ready',build:b,tunnel:{fixtureBuild:b}}
  assertTunnelCandidate(d,structuredClone(b))
  assert.throws(()=>assertTunnelCandidate({...d,fixture:'unknown/v1'},b),/unknown finite tunnel fixture/)
  for(const mutation of ['ledger','grants','recipe','dirty']){
   const c=structuredClone(b)
   if(mutation==='ledger')c.manifest.migrations['0002.sql']=hash('new')
-  if(mutation==='grants')c.manifest.files['tunnel-grants.sql']=hash('new')
+  if(mutation==='grants')c.manifest.files['runtime-grants.sql']=hash('new')
   if(mutation==='recipe')c.source.files[0].mode=0o755
   if(mutation==='dirty')c.source.dirty=true
   let saves=0;await assert.rejects(refreshTunnel({save:async()=>saves++},d,c));assert.equal(saves,0);assert.equal(d.state,'ready')
@@ -58,7 +58,7 @@ test('candidate refuses ledger/grants/recipe changes before any stop or manager 
 })
 test('actual lifecycle integration preflight declares its finite local fixture before allocation',async()=>{
  const paths=[...tunnelFixtureFiles,'contracts/advanced/tunnel.json','scripts/runtime-env/tunnel-profile.mjs','scripts/runtime-env/tunnel-identity.mjs',...['environment','resources','materials','mounts','lifecycle'].map(n=>'scripts/runtime-env/tunnel-'+n+'.mjs')]
- const original={buildId:uuid(),source:{dirty:false,files:paths.map(path=>({path,mode:0o644,sha256:hash(path)}))},manifest:{migrations:{'0001.sql':hash('sql')},files:{starteredge:hash('edge'),'tunnel-fixture':hash('fixture'),'runtime-grants.sql':hash('runtime'),'tunnel-grants.sql':hash('tunnel')}}}
+ const original={buildId:uuid(),source:{dirty:false,files:paths.map(path=>({path,mode:0o644,sha256:hash(path)}))},manifest:{migrations:{'0001.sql':hash('sql')},files:{starteredge:hash('edge'),'tunnel-fixture':hash('fixture'),'runtime-grants.sql':hash('runtime')}}}
  const candidate={...structuredClone(original),buildId:uuid()},sentinel=Error('allocation boundary reached'),seen=[]
  const key='starter.lifecycle-entry.'+uuid(),url=new URL('./runtime-env/tunnel-integration.mjs',import.meta.url),prefix='starter-lifecycle-entry:'+key+'/'
  globalThis[Symbol.for(key)]={
@@ -83,7 +83,7 @@ test('actual lifecycle integration preflight declares its finite local fixture b
  }finally{hooks.deregister();delete globalThis[Symbol.for(key)]}
 })
 test('three actual PG identities, ledgers and minimum privileges are checked independently',async t=>{
- const root=await directory(t),files=['runtime-grants.sql','tunnel-grants.sql'];for(const name of files)await fs.copyFile(new URL('../deploy/starter/'+name,import.meta.url),join(root,name))
+ const root=await directory(t),files=['runtime-grants.sql'];for(const name of files)await fs.copyFile(new URL('../deploy/starter/'+name,import.meta.url),join(root,name))
  const build={releaseDirectory:root,manifest:{migrations:{'0001_projects.sql':hash('migration'),'v2/0001_accounts_postgres.sql':hash('pg-baseline')}}},config={databases:{}},d={tunnel:{containers:[]}},calls=[]
  for(const key of ['control','a','b']){const id=hash(key);config.databases[key]={containerId:id,systemIdentifier:'system-'+key,objectIdentity:'business:'+key+'\n'};d.tunnel.containers.push({key:'pg-'+key,id})}
  let bad=null
@@ -96,7 +96,7 @@ test('three actual PG identities, ledgers and minimum privileges are checked ind
  }}
  const proof=await liveTunnelDatabases(resources,d,config,build);assert.deepEqual(Object.keys(proof),['control','a','b'])
  for(const key of ['control','a','b'])assert.ok(calls.some(c=>c.key===key&&c.input.includes('has_schema_privilege')))
- assert.ok(calls.some(c=>c.key==='control'&&c.input.includes('pg_advisory_xact_lock')))
+ for(const key of ['control','a','b'])assert.ok(calls.some(c=>c.key===key&&c.input.includes('pg_advisory_xact_lock')))
  bad='b';await assert.rejects(liveTunnelDatabases(resources,d,config,build),/cluster\/OID/)
  assert.ok(calls.every(c=>!/^\s*(CREATE|GRANT|ALTER|DROP|UPDATE|INSERT|DELETE)/i.test(c.input)))
 })
@@ -136,11 +136,11 @@ async function lifecycleFixture(t){
  const paths=[...tunnelFixtureFiles,'contracts/advanced/tunnel.json','server/internal/starter/tunnel/agentartifact/bundle.go','scripts/runtime-env/tunnel-profile.mjs','scripts/runtime-env/tunnel-identity.mjs',...['environment','resources','materials','mounts','lifecycle'].map(n=>'scripts/runtime-env/tunnel-'+n+'.mjs')]
  const files=paths.map(path=>({path,mode:0o644,sha256:hash(path)})),source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files,sourceHash:hash(JSON.stringify(files))}
  async function artifact(){
-  const buildId=uuid(),dir=join(root,'build-'+buildId),bytes={starterd:'unit-server-'+buildId,starterctl:'unit-ctl',starteredge:'unit-edge-'+buildId,'tunnel-fixture':'unit-fixture','assets.json':'{}','e2e-fixture.py':'# unit','starter_fixture.py':'# unit','tunnel.json':'{}','tunnel-control.example.json':'{}','tunnel-edge.example.json':'{}','source.json':JSON.stringify(source)}
+  const buildId=uuid(),dir=join(root,'build-'+buildId),bytes={starterd:'unit-server-'+buildId,starterctl:'unit-ctl',starteredge:'unit-edge-'+buildId,'tunnel-fixture':'unit-fixture','assets.json':'{}','e2e-fixture.py':'# unit','starter_fixture.py':'# unit','tunnel.json':'{}','tunnel-edge.example.json':'{}','source.json':JSON.stringify(source)}
   const info={revision:source.commit,sourceHash:source.sourceHash,buildId,goos:'linux',goarch:'amd64',protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'}
   bytes['starteredge-version.json']=JSON.stringify({...info,command:'starteredge'})
   bytes['starteredge-artifact.json']=JSON.stringify({format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:'go1.27.2',size:Buffer.byteLength(bytes.starteredge),sha256:hash(bytes.starteredge)})
-  for(const name of ['runtime-grants.sql','tunnel-grants.sql'])bytes[name]=await fs.readFile(new URL('../deploy/starter/'+name,import.meta.url),'utf8')
+  for(const name of ['runtime-grants.sql'])bytes[name]=await fs.readFile(new URL('../deploy/starter/'+name,import.meta.url),'utf8')
   await fs.mkdir(dir,{mode:0o700});const modes={},digests={}
   for(const [name,raw]of Object.entries(bytes)){modes[name]=['starterd','starterctl','starteredge','tunnel-fixture'].includes(name)?0o755:0o644;await fs.writeFile(join(dir,name),raw,{mode:modes[name]});await fs.chmod(join(dir,name),modes[name]);digests[name]=hash(raw)}
   await write(join(dir,'manifest.json'),{format:'starter-release/v1',buildId,sourceHash:source.sourceHash,revision:source.commit,sourceDateEpoch:1,files:digests,modes,migrations:{'0001_projects.sql':hash('migration'),'v2/0001_accounts_postgres.sql':hash('pg-baseline')},toolchain:{go:'go version go1.27.2 linux/amd64'}})

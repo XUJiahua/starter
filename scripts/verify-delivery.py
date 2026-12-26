@@ -153,11 +153,16 @@ def main():
     (REPORT/'personas.json').write_text(json.dumps({'password':PASSWORD}));(REPORT/'personas.json').chmod(0o600)
     grants()
     denied = ["CREATE TABLE should_deny (id int)", "CREATE TEMP TABLE should_deny (id int)", "UPDATE starter_v2_schema_migrations SET checksum='x' WHERE false", "TRUNCATE starter_projects", "DELETE FROM starter_accounts WHERE false", "DELETE FROM starter_tenants WHERE false", "DELETE FROM starter_oidc_providers WHERE false", "DELETE FROM starter_customer_imports WHERE false", "DELETE FROM starter_attachment_imports WHERE false", "UPDATE starter_audit_events SET actor='x' WHERE false", "DELETE FROM starter_audit_events WHERE false", "UPDATE starter_identity_audit_events SET actor='x' WHERE false", "DELETE FROM starter_identity_audit_events WHERE false"]
-    # Default-off runtime grants must not acquire any optional tunnel access.
-    for table in ['starter_tunnel_agent_approvals','starter_tunnel_sites','starter_tunnel_agents','starter_tunnel_applications','starter_tunnel_enrollments','starter_tunnel_tickets','starter_tunnel_sessions','starter_tunnel_logout_pending','starter_tunnel_health_profiles','starter_tunnel_health_delegations','starter_tunnel_health_samples']:
-        denied += [f'SELECT * FROM {table}',f'INSERT INTO {table} DEFAULT VALUES',f'UPDATE {table} SET tenant_id=tenant_id WHERE false',f'DELETE FROM {table} WHERE false']
-    denied += ['SELECT * FROM starter_tunnel_agent_catalog LIMIT 0','INSERT INTO starter_tunnel_agent_catalog(id) VALUES(1)','UPDATE starter_tunnel_agent_catalog SET id=id WHERE FALSE','DELETE FROM starter_tunnel_agent_catalog WHERE FALSE']
-    denied += ['SELECT * FROM starter_tunnel_health_capacity LIMIT 0','INSERT INTO starter_tunnel_health_capacity(id) VALUES(1)','UPDATE starter_tunnel_health_capacity SET id=id WHERE FALSE','DELETE FROM starter_tunnel_health_capacity WHERE FALSE']
+    # Activation is online. Protect operator catalogues, retained history and
+    # the single lock row while allowing the same runtime role on either state.
+    for table in ['starter_platform_modules','starter_tunnel_agent_approvals','starter_tunnel_sites','starter_tunnel_agents','starter_tunnel_applications','starter_tunnel_setups','starter_tunnel_health_profiles','starter_tunnel_health_delegations']:
+        denied += [f'DELETE FROM {table} WHERE false']
+    for query in ['SELECT * FROM starter_tunnel_entries LIMIT 0','SELECT * FROM starter_tunnel_agent_catalog LIMIT 0',
+                  'SELECT * FROM starter_tunnel_health_capacity LIMIT 0','UPDATE starter_tunnel_health_capacity SET id=id WHERE FALSE']:
+        sql(query, role=APP, password='app-ci-only')
+    denied += ['INSERT INTO starter_tunnel_entries DEFAULT VALUES','UPDATE starter_tunnel_entries SET enabled=enabled WHERE FALSE','DELETE FROM starter_tunnel_entries WHERE FALSE']
+    denied += ['INSERT INTO starter_tunnel_agent_catalog(id) VALUES(1)','UPDATE starter_tunnel_agent_catalog SET id=id WHERE FALSE','DELETE FROM starter_tunnel_agent_catalog WHERE FALSE']
+    denied += ['INSERT INTO starter_tunnel_health_capacity(id) VALUES(1)','DELETE FROM starter_tunnel_health_capacity WHERE FALSE','UPDATE starter_tunnel_health_samples SET id=id WHERE FALSE']
     for query in denied:
         result = sql(query, role=APP, password='app-ci-only', check=False)
         assert result.returncode != 0 and b'permission denied' in result.stderr, (query, result.stderr)

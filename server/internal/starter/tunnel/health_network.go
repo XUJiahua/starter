@@ -145,7 +145,7 @@ func (m *Module) checkHealthTarget(ctx context.Context, binding connectionBindin
 	if err != nil {
 		return "target_configuration_invalid", "configuration", 0
 	}
-	target, err := ValidateTarget("https://"+app.PublicHost, app.TargetURL, m.options.ConsoleURL, m.options.ApplicationHosts)
+	target, err := m.service.applicationTarget(ApplicationInput{PublicHost: app.PublicHost, TargetURL: app.TargetURL})
 	if err != nil {
 		return "target_configuration_invalid", "configuration", 0
 	}

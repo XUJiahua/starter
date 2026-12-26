@@ -1,5 +1,18 @@
 # Owned local preview
 
+## 应用泛域名预览
+
+本地 Vite 和 `starterdev` 使用回环 HTTP，可在“平台 → 模块”保存后缀并选择“仅启用管理”。
+随后切到租户空间创建站点、设备和应用。页面明确显示入口未验证，不能打开应用、注册设备或探测目标。
+`.loopool/preview` 的 SQLite 数据库在重建时重置。单域名演示不自动提供泛解析、证书或注册制品。
+
+只有部署平台能把额外的泛域名指向同一个服务时，才可验证公网入口。以控制台
+`console.example.com` 为例，在平台入口配置 `*.apps.example.net` 的 DNS、受信证书和 HTTPS
+443 路由，保留 Host 和 `/.well-known/starter-tunnel-check`，支持 WebSocket 和 SSE。
+使用内置同批 Agent 的[正式发布镜像](production-delivery.md)，在向导中填写
+`apps.example.net` 并检查四项结果。未确认平台提供上述能力时只演示管理流程。
+原有的受管测试拓扑使用受审入口目录，有独立的证书、资源和清理流程。
+
 Preview runs the real embedded Vue/starterd release with an exclusive PostgreSQL
 Dataset and the existing application roles. It never deploys or changes public DNS.
 The manager requires Linux, Node24, Go1.27.2+, pnpm10.34.8, Docker, flock,

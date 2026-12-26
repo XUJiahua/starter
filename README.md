@@ -6,7 +6,7 @@
 
 可选的[边缘隧道](docs/starter/tunnel.md)让用户从统一入口访问已有内网 HTTP/HTTPS 应用。
 内网站点运行独立 `starteredge` Agent，主动出站连接中控；目标应用无需安装 Starter，
-核心功能无需 Keycloak。模块默认关闭，部署人员显式配置域名/TLS、迁移、权限与 Agent 后使用。
+核心功能无需 Keycloak。模块默认关闭。部署人员配置泛域名和 TLS 后，平台管理员可在线自检并启用。租户创建应用时自动分配地址。
 公网控制台和应用入口使用 HTTPS，Agent 到内网目标可使用 HTTP 或 HTTPS。
 
 ## 本地启动

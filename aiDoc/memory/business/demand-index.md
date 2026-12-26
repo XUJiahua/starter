@@ -2,6 +2,8 @@
 
 ## Active
 
+- [隧道泛域名接入一期](active/tunnel-domain.md)：平台在线自检与启停，租户自动分配应用地址。
+
 - [HTTP 内网应用人工 Demo](active/tunnel-http-demo.md)：当前主线A–E已交付，PR81/main64964e9a及PR/main完整CI通过；共享native七服务预览、实际用户/维护旅程与交接清理完成。此项作为现行架构参考保留，P6受限变体单列后续。
 
 - [身份体系替换复盘](active/starter-identity-tenancy-retro.md)：退役守卫已实施；Linux本地入口、脚本类型检查、CI脱敏摘要待单独任务。

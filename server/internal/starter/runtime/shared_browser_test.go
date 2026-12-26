@@ -190,7 +190,7 @@ func TestSharedBrowser(t *testing.T) {
 	cfg.System.RouterPrefix = "/api"
 	cfg.Starter.Projects = true
 	cfg.Starter.Auth.Mode = "local"
-	cfg.Starter.Tunnel = config.StarterTunnel{ConsoleURL: console, ApplicationHosts: []string{host}, SharedEntryDigests: plan.SharedEntryDigests}
+	cfg.Starter.Tunnel = config.StarterTunnel{ConsoleURL: console, SharedEntryDigests: plan.SharedEntryDigests}
 	oldExample := buildmeta.SharedExampleHash
 	t.Cleanup(func() { buildmeta.SharedExampleHash = oldExample })
 	buildmeta.SharedExampleHash = strings.Repeat("0", 64)

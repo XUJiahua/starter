@@ -105,9 +105,9 @@ test('runtime transports are local sockets, system-root WSS and exact HTTP targe
  }
  assert(!Object.keys(files).some(v=>/\.(?:crt|key|pem)$/.test(v)))
  assert(!Object.keys(s).some(v=>v.includes('edge-tls')||v==='front'))
- const tunnelConfig=JSON.parse(files['config/tunnel.json']);assert.equal(tunnelConfig.agentBundleDirectory,'/agent-bundle')
- assert.deepEqual(Object.keys(tunnelConfig).filter(key=>key!=='gatewayAdmissionMilliseconds').sort(),['agentBundleDirectory','applicationHosts'],'tunnel control config has only deployment topology')
- assert.deepEqual(s['app-control'].volumes.filter(v=>v.target.startsWith('/agent-bundle')).map(v=>({target:v.target,readonly:v.read_only})),[{target:'/agent-bundle/starteredge',readonly:true},{target:'/agent-bundle/starteredge-artifact.json',readonly:true}])
+ assert.deepEqual(s['app-control'].entrypoint,['/starterd'])
+ assert(s['app-control'].volumes.some(v=>v.read_only&&v.target==='/starterd'))
+ assert.deepEqual(s['app-control'].volumes.filter(v=>v.target.startsWith('/usr/share/starter/agent')).map(v=>({target:v.target,readonly:v.read_only})),[{target:'/usr/share/starter/agent/starteredge',readonly:true},{target:'/usr/share/starter/agent/starteredge-artifact.json',readonly:true}])
  for(const value of Object.values(s))for(const port of value.ports||[])assert.equal(port.host_ip,'127.0.0.1')
 })
 
@@ -151,7 +151,7 @@ async function release(root){
  const dir=join(root,'release');await fs.mkdir(dir)
  const runtime='server/cmd/starterd/config.go',bytes=await fs.readFile(runtime)
  const source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files:[{path:runtime,sha256:hash(bytes),mode:0o644,size:bytes.length}]};source.sourceHash=hash(JSON.stringify(source.files))
- const raw={'source.json':JSON.stringify(source),'starterd':'binary','starterctl':'binary','starteredge':'binary','assets.json':'{}','runtime-grants.sql':'sql','tunnel-grants.sql':'sql','ca-certificates.crt':'public root bundle','starteredge-artifact.json':'{}','e2e-fixture.py':'fixture','starter_fixture.py':'fixture'}
+ const raw={'source.json':JSON.stringify(source),'starterd':'binary','starterctl':'binary','starteredge':'binary','assets.json':'{}','runtime-grants.sql':'sql','ca-certificates.crt':'public root bundle','starteredge-artifact.json':'{}','e2e-fixture.py':'fixture','starter_fixture.py':'fixture'}
  const manifest={format:'starter-release/v1',revision:source.commit,buildId:randomUUID(),sourceHash:source.sourceHash,sourceDateEpoch:1,files:{},modes:{}}
  for(const [name,bytes]of Object.entries(raw)){const mode=['starterd','starterctl','starteredge'].includes(name)?0o755:0o644;await fs.writeFile(join(dir,name),bytes);await fs.chmod(join(dir,name),mode);manifest.files[name]=hash(bytes);manifest.modes[name]=mode}
  await fs.writeFile(join(dir,'manifest.json'),JSON.stringify(manifest));return join(dir,'manifest.json')
@@ -220,8 +220,8 @@ test('explicit proxy refuses an older otherwise-valid release before output crea
 })
 
 test('gateway budget is optional, operator-owned, finite, and release-bound before writes',async t=>{
- assert(!('gatewayAdmissionMilliseconds' in JSON.parse(getPlan(configuration()).files['config/tunnel.json'])))
- for(const ms of [2000,2500,5000])assert.equal(JSON.parse(getPlan({...configuration(),gatewayAdmissionMilliseconds:ms}).files['config/tunnel.json']).gatewayAdmissionMilliseconds,ms)
+ assert(!getPlan(configuration()).files['env/app-control.env'].includes('STARTER_GATEWAY_ADMISSION_MS='))
+ for(const ms of [2000,2500,5000])assert(getPlan({...configuration(),gatewayAdmissionMilliseconds:ms}).files['env/app-control.env'].includes('STARTER_GATEWAY_ADMISSION_MS='+ms+'\n'))
  for(const ms of [null,false,'5000',0,-1,1999,5001,2500.5,Infinity])assert.throws(()=>getPlan({...configuration(),gatewayAdmissionMilliseconds:ms}))
  const root=await fs.mkdtemp(join(tmpdir(),'demo-admission-consumer-'));t.after(()=>fs.rm(root,{recursive:true,force:true}))
  const artifactFile=await release(root),configFile=join(root,'input.json'),output=join(root,'new-demo')

@@ -1,15 +1,16 @@
 <template>
-  <PageContainer class="tunnel-page" :title="site?.title || '站点详情'" description="设备连接与应用可达性分别诊断。所有操作使用当前版本，写入失败后不会自动重试。" :notice="notice">
+  <PageContainer class="tunnel-page" :title="site?.title || '站点详情'" :description="domain.managementOnly ? '管理当前站点的设备和应用记录。' : '设备连接与应用可达性分别诊断。所有操作使用当前版本，写入失败后不会自动重试。'" :notice="notice">
     <template #actions><el-button ref="refreshButton" :disabled="!available || loading || busy" @click="load">刷新详情</el-button></template>
     <RouterLink class="tunnel-back" :to="listLocation()">返回边缘隧道</RouterLink>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <p v-if="loading && !site" role="status">正在加载站点…</p>
+    <p v-if="domain.managementOnly" class="tunnel-notice" role="status">{{ t('tunnel.management') }}</p>
     <template v-if="site">
       <RouterLink :to="{ name: 'StarterTunnelOnboarding', query: { tenant, site: site.id } }">在此站点接入应用</RouterLink>
       <dl class="tunnel-summary"><dt>站点状态</dt><dd>{{ site.enabled ? '已启用' : '已停用' }}</dd><dt>完整标识</dt><dd><EntityId :value="site.id" /></dd><dt>所有者</dt><dd><EntityId :value="site.ownerId" /></dd><dt>版本</dt><dd>{{ site.version }}</dd></dl>
-      <RecordEditor v-if="editor" :key="`${editor.kind}-${editor.row?.id || 'new'}`" :kind="editor.kind" :row="editor.row" :available="available && snapshotReady && !loading && can(editor.kind, editor.row ? 'update' : 'create', editor.row || site)" :busy="busy" :error="editError" @save="save" @cancel="cancelEdit" />
+      <RecordEditor v-if="editor" :key="`${editor.kind}-${editor.row?.id || 'new'}`" :kind="editor.kind" :suffix="domain.suffix" :row="editor.row" :available="available && snapshotReady && !loading && can(editor.kind, editor.row ? 'update' : 'create', editor.row || site)" :busy="busy" :error="editError" @save="save" @cancel="cancelEdit" />
       <section v-for="kind in kinds" :key="kind.key" class="tunnel-section" :aria-labelledby="`${sectionId}-${kind.key}`">
-        <header class="tunnel-section-heading"><div><h2 :id="`${sectionId}-${kind.key}`">{{ kind.title }}</h2><p class="tunnel-help">{{ kind.help }}</p></div><el-button v-if="can(kind.key, 'create', site)" type="primary" :disabled="!available || !snapshotReady || loading || busy || !!editor || !site.enabled || (kind.key === 'agents' && records.agents.length > 0)" @click="edit(kind.key, null, $event)">新建{{ kind.label }}</el-button></header>
+        <header class="tunnel-section-heading"><div><h2 :id="`${sectionId}-${kind.key}`">{{ kind.title }}</h2><p v-if="!domain.managementOnly" class="tunnel-help">{{ kind.help }}</p></div><el-button v-if="can(kind.key, 'create', site)" type="primary" :disabled="!available || !snapshotReady || loading || busy || !!editor || !site.enabled || (kind.key === 'agents' && records.agents.length > 0)" @click="edit(kind.key, null, $event)">新建{{ kind.label }}</el-button></header>
         <p v-if="!can(kind.key, 'read')">当前授权不允许读取{{ kind.title }}。</p>
         <p v-else-if="sectionErrors[kind.key]" role="alert">{{ sectionErrors[kind.key] }}</p>
         <p v-else-if="!loading && !records[kind.key].length">暂无可访问的{{ kind.label }}。</p>
@@ -18,20 +19,20 @@
             <header><h3>{{ row.title }}</h3><el-tag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? '已启用' : '已停用' }}</el-tag></header>
             <dl>
               <dt>完整标识</dt><dd><EntityId :value="row.id" /></dd><dt>版本</dt><dd>{{ row.version }}</dd>
-              <template v-if="kind.key === 'agents'"><dt>凭据代次</dt><dd>{{ row.generation }}</dd><dt>设备连接</dt><dd>{{ statusText(statuses[row.id]?.state) }}</dd></template>
-              <template v-else><dt>公网入口</dt><dd>{{ row.publicHost }}</dd><dt>边缘目标</dt><dd>{{ row.targetURL }}</dd><dt>最近探测</dt><dd>{{ probeText(probes[row.id]) }}</dd><template v-if="probes[row.id]?.requestId"><dt>关联标识</dt><dd>{{ probes[row.id].requestId }}</dd></template></template>
+              <template v-if="kind.key === 'agents'"><dt>凭据代次</dt><dd>{{ row.generation }}</dd><template v-if="!domain.managementOnly"><dt>设备连接</dt><dd>{{ statusText(statuses[row.id]?.state) }}</dd></template></template>
+              <template v-else><dt>{{ domain.managementOnly ? '预留地址' : '公网入口' }}</dt><dd>{{ row.publicHost }}</dd><dt>边缘目标</dt><dd>{{ row.targetURL }}</dd><template v-if="!domain.managementOnly"><dt>最近探测</dt><dd>{{ probeText(probes[row.id]) }}</dd></template><template v-if="probes[row.id]?.requestId"><dt>关联标识</dt><dd>{{ probes[row.id].requestId }}</dd></template></template>
             </dl>
             <p v-if="kind.key === 'agents' && admissionUnknown[row.id]" role="status">验证或撤准入结果未知，请先刷新连接状态核对；不会重放原写入。</p>
             <p v-if="kind.key === 'applications' && diagnostics[row.id]" role="status">{{ diagnostics[row.id].code }} / {{ diagnostics[row.id].stage }} · 关联标识 {{ diagnostics[row.id].requestId }}。可达不等于业务健康。</p>
             <div class="tunnel-actions">
-              <template v-if="kind.key === 'agents'">
+              <template v-if="kind.key === 'agents' && !domain.managementOnly">
                 <el-button :disabled="!available || !snapshotReady || loading || busy" @click="checkStatus(row)">刷新连接状态</el-button>
                 <el-button v-if="can('agents', 'verify', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor || !statuses[row.id]?.online || admissionUnknown[row.id]" @click="verify(row)">指定验证并准入</el-button>
                 <el-button v-if="can('agents', 'unapprove', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor || !statuses[row.id]?.approvalVersion || admissionUnknown[row.id]" @click="unapprove(row)">撤销准入</el-button>
                 <el-button v-if="can('agents', 'credential', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor || !site.enabled || !row.enabled" @click="rotate(row, $event)">注册 / 轮换</el-button>
                 <el-button v-if="can('agents', 'credential', row)" type="danger" plain :disabled="!available || !snapshotReady || loading || busy || !!editor" @click="revoke(row)">撤销凭据</el-button>
               </template>
-              <template v-else>
+              <template v-else-if="!domain.managementOnly">
                 <el-button v-if="can('applications', 'connect', row)" type="primary" :disabled="!available || !snapshotReady || loading || busy || !!editor || !site.enabled || !row.enabled" @click="launch(row)">打开应用</el-button>
                 <el-button v-if="can('applications', 'diagnostics', row)" :disabled="!available || !snapshotReady || loading || busy" @click="diagnose(row)">查看分层诊断</el-button>
                 <el-button v-if="can('applications', 'probe', row)" :disabled="!available || !snapshotReady || loading || busy || !site.enabled || !row.enabled" @click="probe(row)">探测目标</el-button>
@@ -55,7 +56,9 @@ import EntityId from '@/components/starter/EntityId.vue'
 import { canAct } from '@/starter/permissions'
 import { session } from '@/starter/session'
 import { confirmAction, errorText, usePageContext, usePageLoader } from '@/starter/page'
-import { agentStatus, createRecord, deleteRecord, getSite, launchApplication, listChildren, probeApplication, revokeAgent, rotateAgent, updateRecord, verifyAgent, unapproveAgent, diagnoseApplication } from '@/api/starter/tunnel'
+import { t } from '@/starter/locale'
+import { slugError } from '@/starter/tunnel-domain'
+import { getTunnelDomain, agentStatus, createRecord, deleteRecord, getSite, launchApplication, listChildren, probeApplication, revokeAgent, rotateAgent, updateRecord, verifyAgent, unapproveAgent, diagnoseApplication } from '@/api/starter/tunnel'
 import RecordEditor from './RecordEditor.vue'
 import EnrollmentDialog from './EnrollmentDialog.vue'
 import './tunnel.css'
@@ -63,6 +66,7 @@ const { available, tenant } = usePageContext()
 const route = useRoute(), router = useRouter(), sectionId = useId(), refreshButton = ref(null)
 let editorInvoker
 const snapshotReady = ref(false)
+const domain = ref({})
 const site = ref(null), loading = ref(false), busy = ref(false), error = ref(''), notice = ref(''), editor = ref(null), editError = ref(''), materialDialog = ref(null)
 const records = reactive({ agents: [], applications: [] }), offsets = reactive({ agents: 0, applications: 0 }), sectionErrors = reactive({ agents: '', applications: '' }), statuses = reactive({}), probes = reactive({}), admissionUnknown = reactive({}), diagnostics = reactive({})
 const kinds = [ { key: 'agents', title: '边缘设备', label: '设备', help: '每个站点一个 Agent。注册材料一次显示，设备运行凭据不会返回给管理界面。' }, { key: 'applications', title: '应用目标', label: '应用', help: '设备在线不等于目标可达。打开应用需要独立连接权限，边缘应用仍单独认证。' } ]
@@ -77,8 +81,9 @@ async function load() {
   loading.value = true; error.value = ''
   try {
     const target = tenant.value, id = route.params.id
-    const result = await getSite(target, id)
+    const [result, info] = await Promise.all([getSite(target, id), getTunnelDomain(target)])
     if (!mounted || seq !== sequence) return
+    domain.value = info.data
     site.value = result.data
     await Promise.all(kinds.map(async ({ key }) => {
       sectionErrors[key] = ''
@@ -108,18 +113,25 @@ async function operation(work, success, targetError = error, unknownResult) {
   const stamp = session.capture()
   if (!available.value || !snapshotReady.value || loading.value || busy.value) return
   busy.value = true; targetError.value = ''; notice.value = ''
-  try { const response = await work(); if (mounted && session.current(stamp)) { await success(response, stamp); return true } } catch (err) { if (mounted && session.current(stamp)) { targetError.value = errorText(err); if ((!err.response || err.response.status >= 500) && unknownResult) unknownResult() } } finally { if (mounted) busy.value = false }
+  try { const response = await work(); if (mounted && session.current(stamp)) { await success(response, stamp); return true } } catch (err) { if (mounted && session.current(stamp)) { targetError.value = slugError(err) ? t(slugError(err)) : errorText(err); if ((!err.response || err.response.status >= 500) && unknownResult) unknownResult() } } finally { if (mounted) busy.value = false }
   return false
 }
 async function save(fields) {
   if (!editor.value || !available.value || !snapshotReady.value || loading.value || busy.value) return
   const { kind, row } = editor.value, target = tenant.value
   if (!can(kind, row ? 'update' : 'create', row || site.value)) return
-  await operation(() => row ? updateRecord(target, kind, row, fields) : createRecord(target, kind, fields, site.value), async () => { editor.value = null; notice.value = '已保存。'; await load() }, editError)
+  await operation(() => row ? updateRecord(target, kind, row, fields) : createRecord(target, kind, fields, site.value), async response => {
+    editor.value = null
+    notice.value = !row && kind === 'applications' && response.data?.publicHost
+      ? t('tunnel.slug.created', { host: response.data.publicHost })
+      : '已保存。'
+    await load()
+  }, editError)
 }
 async function remove(kind, row) {
   if (!available.value || !snapshotReady.value || loading.value || busy.value || !can(kind.key, 'delete', row)) return
-  try { await confirmAction(`确认删除${kind.label}“${row.title}”？相关连接和访问将停止。`, `删除${kind.label}`, { type: 'warning' }); await operation(() => deleteRecord(tenant.value, kind.key, row), async () => { notice.value = '已删除。'; await load() }) } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
+  const impact = row.slug ? t('tunnel.slug.delete', { slug: row.slug }) : '相关连接和访问将停止。'
+  try { await confirmAction(`确认删除${kind.label}“${row.title}”？${impact}`, `删除${kind.label}`, { type: 'warning' }); await operation(() => deleteRecord(tenant.value, kind.key, row), async () => { notice.value = '已删除。'; await load() }) } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
 }
 async function checkStatus(row) { await operation(() => agentStatus(tenant.value, row.id), (response) => { statuses[row.id] = response.data; delete admissionUnknown[row.id] }) }
 async function rotate(row, event) {

@@ -96,6 +96,12 @@ func (e Entry) allows(tenant, site, target string) bool {
 	return false
 }
 func (s *Service) entryAdmitted(tx *gorm.DB, app Application) error {
+	if s.options.Suffix != "" || app.Slug != "" {
+		if !s.managed(app) {
+			return ErrForbidden
+		}
+		return nil
+	}
 	_, shared := s.options.SharedEntryDigests[app.PublicHost]
 	if app.Shared != shared {
 		return ErrForbidden

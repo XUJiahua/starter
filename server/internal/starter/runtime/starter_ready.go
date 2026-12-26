@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/XUJiahua/starter/server/internal/starter/migrate"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel"
 )
 
 // The catalog check probes columns without loading people, tokens or secrets.
@@ -14,6 +15,8 @@ func (r *Runtime) starterReady(ctx context.Context) error {
 			if e := m.Ready(ctx); e != nil {
 				return e
 			}
+		} else if e := tunnel.CheckSchema(ctx, r.DB); e != nil {
+			return e
 		}
 	}
 	db := r.DB.WithContext(ctx)

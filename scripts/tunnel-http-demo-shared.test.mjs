@@ -32,9 +32,12 @@ test('formal shared deployment is seven services, no target PG, and exact origin
  assert.deepEqual(Object.keys(s).filter(k=>k.startsWith('agent-')),['agent-a','agent-b'])
  for(const name of ['app-a','pg-a','app-b','pg-b','ctl-a','install-b'])assert(!s[name])
  assert.equal(compose.name,config.project);assert.equal(owner.sharedOrigin,config.origins.a)
- const entry=JSON.parse(files['entry-catalog.json']).entries[0],tunnel=JSON.parse(files['tunnel.json'])
- assert.deepEqual(tunnel.applicationHosts,[new URL(config.origins.a).host])
- assert.equal(tunnel.sharedEntryDigests[entry.publicHost],sha(JSON.stringify(entry)))
+ const entry=JSON.parse(files['entry-catalog.json']).entries[0],pins=JSON.parse(s['app-control'].environment.STARTER_SHARED_ENTRY_DIGESTS)
+ const bootstrap=JSON.parse(base.files['config/site-bootstrap.json'])
+ assert.deepEqual(bootstrap.entries.map(e=>e.publicHost),[new URL(config.origins.b).host])
+ assert(!bootstrap.entries.some(e=>e.publicHost===entry.publicHost||e.id===entry.id))
+ assert(s['ctl-control'].volumes.some(v=>v.target==='/config/site-bootstrap.json'&&v.read_only))
+ assert.deepEqual(pins,{[entry.publicHost]:sha(JSON.stringify(entry))})
  assert.equal(entry.shared.build,artifact.manifest.files['tunnel-issues']);assert.equal(entry.shared.adapter,'example-shared-v1')
  for(const k of ['a','b']){
   const app=s['issues-'+k],oidc=JSON.parse(files['oidc-'+k+'.json']),client=JSON.parse(files['client-'+k+'.json']),route=entry.shared.routes.find(r=>r.siteId===input.sites[k].siteId)
@@ -54,15 +57,15 @@ test('formal shared deployment is seven services, no target PG, and exact origin
  assert.notEqual(JSON.parse(files['oidc-a.json']).clientSecret,JSON.parse(files['oidc-b.json']).clientSecret)
  for(const service of Object.values(s))for(const v of service.volumes||[])assert(v.source.startsWith('/'))
  // The prepared base remains an immutable bootstrap/rollback description.
- assert(!base.files['compose.json'].includes('/release/tunnel-issues'));assert(!base.files['config/tunnel.json'].includes('sharedEntryDigests'))
+ assert(!base.files['compose.json'].includes('/release/tunnel-issues'));assert(!base.files['compose.json'].includes('STARTER_SHARED_ENTRY_DIGESTS'))
  assert(!Object.keys(files).some(k=>/\.crt|\.key|\.pem/.test(k)))
 })
 
 test('shared child retains the exact explicit operator admission envelope',()=>{
  const base=compileDemo({...config,gatewayAdmissionMilliseconds:5000},{artifact,uid:1000,gid:1000,output:deployment,releaseDirectory:deployment+'/release'})
  const child=compileSharedDemo({input:binding(),baseOwner:base.owner,baseFiles:base.files,artifact,scriptSHA256:'e'.repeat(64),output})
- assert.equal(JSON.parse(child.files['tunnel.json']).gatewayAdmissionMilliseconds,5000)
- assert.equal(JSON.parse(base.files['config/tunnel.json']).gatewayAdmissionMilliseconds,5000)
+ assert.deepEqual(child.compose.services['app-control'].env_file,[join(deployment,'env/app-control.env')])
+ assert(base.files['env/app-control.env'].includes('STARTER_GATEWAY_ADMISSION_MS=5000\n'))
 })
 
 test('real Compose consumer accepts binding without starting services or leaking secrets',async t=>{
@@ -113,7 +116,7 @@ async function syntheticRelease(root){
  const paths=['server/cmd/starterd/config.go','scripts/runtime-env/tunnel-http-demo-shared.mjs','examples/tunnel-issues/oidc_transport.go','examples/tunnel-issues/oidc_proxy.go']
  const files=await Promise.all(paths.map(async path=>{const raw=await fs.readFile(path);return {path,sha256:sha(raw),mode:0o644,size:raw.length}}))
  const source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files,sourceHash:sha(JSON.stringify(files))}
- const raw={'source.json':JSON.stringify(source),'starterd':'synthetic binary','starterctl':'synthetic binary','starteredge':'synthetic binary','tunnel-issues':'synthetic binary','assets.json':'{}','runtime-grants.sql':'sql','tunnel-grants.sql':'sql','ca-certificates.crt':'synthetic public roots','starteredge-artifact.json':'{}','e2e-fixture.py':'fixture','starter_fixture.py':'fixture'}
+ const raw={'source.json':JSON.stringify(source),'starterd':'synthetic binary','starterctl':'synthetic binary','starteredge':'synthetic binary','tunnel-issues':'synthetic binary','assets.json':'{}','runtime-grants.sql':'sql','ca-certificates.crt':'synthetic public roots','starteredge-artifact.json':'{}','e2e-fixture.py':'fixture','starter_fixture.py':'fixture'}
  const manifest={format:'starter-release/v1',revision:source.commit,buildId:randomUUID(),sourceHash:source.sourceHash,sourceDateEpoch:1,files:{},sharedExample:{scriptSHA256:sha(await fs.readFile('server/internal/starter/tunnel/issues.js'))}}
  for(const [name,value]of Object.entries(raw)){await fs.writeFile(join(dir,name),value);manifest.files[name]=sha(value)}
  await fs.writeFile(join(dir,'manifest.json'),JSON.stringify(manifest));return join(dir,'manifest.json')
@@ -144,7 +147,7 @@ test('actual preparer and CLI preserve base bytes, private output and fail befor
  await fs.symlink(bindingFile,join(root,'input-link.json'))
  await assert.rejects(prepareSharedDemo({deployment:base,inputFile:join(root,'input-link.json'),output:join(base,'shared-link')}))
  await assert.rejects(fs.stat(join(base,'shared-link')),{code:'ENOENT'})
- await fs.appendFile(join(base,'config/tunnel.json'),' ')
+ await fs.appendFile(join(base,'config/entry-catalog.json'),' ')
  await assert.rejects(prepareSharedDemo({deployment:base,inputFile:bindingFile,output:join(base,'shared-drift')}))
  await assert.rejects(fs.stat(join(base,'shared-drift')),{code:'ENOENT'})
 })

@@ -20,7 +20,7 @@ func (t Target) PublicHost() string    { return t.public.Host }
 func (t Target) UpstreamURL() url.URL  { return t.upstream }
 func (t Target) TLSServerName() string { return t.upstream.Hostname() }
 
-// ValidateTarget is called with an operator-provided public host allowlist.
+// ValidateTarget validates a public host against its trusted origin set.
 // Resource authorization is a separate mandatory service check. Root targets
 // preserve the entire edge application's paths (including its OIDC callback).
 func ValidateTarget(publicURL, upstreamURL, consoleURL string, allowedHosts []string) (Target, error) {
@@ -45,6 +45,9 @@ func ValidateTarget(publicURL, upstreamURL, consoleURL string, allowedHosts []st
 	if !allowed {
 		return Target{}, ErrTarget
 	}
+	return checkedUpstream(p, upstreamURL)
+}
+func checkedUpstream(p *url.URL, upstreamURL string) (Target, error) {
 	u, e := originURL(upstreamURL)
 	if e != nil {
 		return Target{}, ErrTarget
@@ -57,6 +60,31 @@ func ValidateTarget(publicURL, upstreamURL, consoleURL string, allowedHosts []st
 	}
 	return Target{*p, *u}, nil
 }
+
+// ConsoleOrigin canonicalizes the deployment setting once so the exact
+// Host sent by a browser also matches the stored verification origin.
+func ConsoleOrigin(raw string) (*url.URL, error) {
+	u, err := originURL(strings.ToLower(raw))
+	if err != nil {
+		return nil, err
+	}
+	host := u.Hostname()
+	if ip, err := netip.ParseAddr(host); err == nil {
+		host = ip.String()
+		if ip.Is6() {
+			host = "[" + host + "]"
+		}
+	}
+	if port := u.Port(); port != "" {
+		n, _ := strconv.Atoi(port) // validated by originURL
+		if !(u.Scheme == "https" && n == 443 || u.Scheme == "http" && n == 80) {
+			host += ":" + strconv.Itoa(n)
+		}
+	}
+	u.Host = host
+	return u, nil
+}
+
 func originURL(raw string) (*url.URL, error) {
 	u, e := url.Parse(raw)
 	if e != nil || strings.Contains(raw, "#") || u.Opaque != "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawFragment != "" || u.Path != "" || u.RawPath != "" || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {

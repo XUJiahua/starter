@@ -12,11 +12,6 @@ root=$(mktemp -d /tmp/starter-demo.XXXXXX)
 export STARTER_DATABASE_DRIVER="${STARTER_DATABASE_DRIVER:-sqlite}"
 export STARTER_DATABASE_DSN="${STARTER_DATABASE_DSN:-$root/starter.sqlite}"
 export STARTER_LISTEN="0.0.0.0:${STARTER_PORT:-8080}"
-if [[ -n "${STARTER_TUNNEL_APP_HOSTS:-}" ]]; then
-  # Prepared tunnel only: nothing starts until a platform administrator enables it.
-  node -e 'const h=process.env.STARTER_TUNNEL_APP_HOSTS.split(",").map(s=>s.trim()).filter(Boolean);process.stdout.write(JSON.stringify({applicationHosts:h}))' > "$root/tunnel.json"
-  export STARTER_TUNNEL_CONFIG="$root/tunnel.json"
-fi
 export STARTER_OBSERVE_TOKEN="$(head -c 48 /dev/urandom | base64 | tr -d '/+=\n' | head -c 48)"
 starterctl install -driver "$STARTER_DATABASE_DRIVER"
 STARTER_INIT_PASSWORD="$STARTER_DEMO_PASSWORD" starterctl init -driver "$STARTER_DATABASE_DRIVER" -username firstuser -display-name '首位平台管理员' -password-env STARTER_INIT_PASSWORD

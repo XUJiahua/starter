@@ -152,7 +152,7 @@ func (m *Module) unapproveAgent(ctx context.Context, tenant, id string, version 
 // URL, redirect, cookie or identity header is sent. HTTP401/503 are reachable;
 // this is deliberately not business health or an authentication check.
 func (m *Module) checkFixedTarget(ctx context.Context, binding connectionBinding, app Application) (string, string, int) {
-	target, err := ValidateTarget("https://"+app.PublicHost, app.TargetURL, m.options.ConsoleURL, m.options.ApplicationHosts)
+	target, err := m.service.applicationTarget(ApplicationInput{PublicHost: app.PublicHost, TargetURL: app.TargetURL})
 	if err != nil {
 		return "target_configuration_invalid", "configuration", 0
 	}

@@ -10,6 +10,7 @@ import (
 
 func TestModuleStateRequiresPlatformKeysVersionAndAudits(t *testing.T) {
 	f := setup(t)
+	must(t, f.db.Exec("INSERT INTO starter_tunnel_entries(id, public_host, public_hostname, base_profile, enabled, version) VALUES ('19cd44e7-871c-428e-a320-e141281f75ce','edge.example','edge.example','website-independent',TRUE,1)").Error)
 	available := func(id string) bool { return id == "tunnel" }
 
 	states, err := f.s.Modules(ctx(f.platform), available)
@@ -62,6 +63,7 @@ func TestModuleStateRequiresPlatformKeysVersionAndAudits(t *testing.T) {
 
 func TestOperatorModuleDecisionIsAuditedAndIdempotent(t *testing.T) {
 	f := setup(t)
+	must(t, f.db.Exec("INSERT INTO starter_tunnel_entries(id, public_host, public_hostname, base_profile, enabled, version) VALUES ('19cd44e7-871c-428e-a320-e141281f75ce','edge.example','edge.example','website-independent',TRUE,1)").Error)
 	if _, err := OperatorSetModule(context.Background(), f.db, "projects", true, "x"); !errors.Is(err, access.ErrInvalid) {
 		t.Fatal("unknown module accepted")
 	}

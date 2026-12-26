@@ -49,7 +49,7 @@ export function validateSharedBinding(input){
 export function compileSharedDemo({input,baseOwner,baseFiles,artifact,scriptSHA256,output}){
  validateSharedBinding(input)
  if(!/^[a-f0-9]{64}$/.test(scriptSHA256)||!artifact.manifest.files['tunnel-issues']||!bindingOutput(baseOwner.root,output)||baseOwner.sourceHash!==artifact.source.sourceHash||baseOwner.sourceCommit!==artifact.source.commit||baseOwner.buildId!==artifact.buildId||baseOwner.artifactSHA256!==artifact.artifactSHA256)fail()
- const compose=structuredClone(JSON.parse(baseFiles['compose.json'])),config=JSON.parse(baseFiles['config/tunnel.json']),files={},root=baseOwner.root
+ const compose=structuredClone(JSON.parse(baseFiles['compose.json'])),files={},root=baseOwner.root
  for(const key of ['a','b'])for(const prefix of ['app','pg','install','ctl'])delete compose.services[prefix+'-'+key]
  // Compose files live in different directories. Materialize absolute sources
  // rather than depend on invocation order or a second Compose project.
@@ -88,11 +88,10 @@ export function compileSharedDemo({input,baseOwner,baseFiles,artifact,scriptSHA2
  // Preserve the Go EntryDefinition/SharedProfile JSON field order. Only bounded
  // ASCII identifiers/URLs enter this digest. The actual offline plan must agree.
  const entry={shared,id:input.entryId??randomUUID(),publicHost:new URL(baseOwner.origins.a).host}
- config.applicationHosts=[entry.publicHost]
- config.sharedEntryDigests={[entry.publicHost]:hash(JSON.stringify(entry))}
- files['tunnel.json']=json(config)
+ compose.services['app-control'].environment={...compose.services['app-control'].environment,STARTER_SHARED_ENTRY_DIGESTS:JSON.stringify({[entry.publicHost]:hash(JSON.stringify(entry))})}
  files['entry-catalog.json']=json({consoleURL:baseOwner.origins.control,entries:[entry],mappings:[]})
- for(const [service,target,source]of [['app-control','/config/tunnel.json','tunnel.json'],['ctl-control','/config/entry-catalog.json','entry-catalog.json']])compose.services[service].volumes=compose.services[service].volumes.map(v=>v.target===target?fileBind(join(output,source),target):v)
+ const ctl=compose.services['ctl-control']
+ ctl.volumes=ctl.volumes.map(v=>v.target==='/config/entry-catalog.json'?fileBind(join(output,'entry-catalog.json'),v.target):v)
  files['credentials.json']=json(credentials);files['compose.json']=json(compose)
  const owner={format:'starter-http-demo-shared-owner/v1',root:output,entryId:entry.id,mode:input.mode,project:baseOwner.project,baseRoot:root,sourceCommit:artifact.source.commit,sourceHash:artifact.source.sourceHash,buildId:artifact.buildId,artifactSHA256:artifact.artifactSHA256,origins:baseOwner.origins,sharedOrigin:baseOwner.origins.a,realm:baseOwner.realm,releaseDirectory:baseOwner.releaseDirectory,runtimeState:'not-started',dataPersistence:'control-pg-durable; issues-in-memory-synthetic',sites:Object.fromEntries(['a','b'].map(k=>[k,{siteId:input.sites[k].siteId,tenant:input.sites[k].tenant}])),files:Object.fromEntries(Object.entries(files).map(([p,v])=>[p,hash(v)]))}
  return {files,owner,compose}

@@ -1,5 +1,6 @@
 <template>
-  <section class="tunnel-onboarding-steps" :aria-labelledby="`${id}-title`">
+  <slot v-if="managementOnly" name="summary" />
+  <section v-else class="tunnel-onboarding-steps" :aria-labelledby="`${id}-title`">
     <h2 :id="`${id}-title`" class="tunnel-sr-only">应用接入状态</h2>
     <div class="tunnel-task-grid"><div class="tunnel-main-task">
       <p v-if="blocked" class="tunnel-notice">请先保存或核对应用编辑，再继续设备操作。安装准备和注册结果不会自动重放。</p>
@@ -105,7 +106,7 @@ import { epochs, session } from '@/starter/session'
 import { confirmAction, errorText, usePageContext, usePageLoader } from '@/starter/page'
 import { agentPreparation, agentArtifact, agentStatus, registrationStatus, rotateAgent, verifyAgent, unapproveAgent, launchApplication, diagnoseApplication, getApplication } from '@/api/starter/tunnel'
 import EnrollmentDialog from './EnrollmentDialog.vue'
-const props = defineProps({ setup: { type: Object, required: true }, blocked: Boolean, setupUnknown: Boolean })
+const props = defineProps({ managementOnly: Boolean, setup: { type: Object, required: true }, blocked: Boolean, setupUnknown: Boolean })
 const emit = defineEmits(['dirty', 'state'])
 const { tenant, principal, available } = usePageContext(), id = useId()
 const panel = ref('overview'), overviewHeading = ref(null)
@@ -161,6 +162,7 @@ async function action(work, success, mutation = '') {
   finally { if (operation === own) { operation = null; if (mounted) busy.value = false } }
 }
 async function refresh() {
+  if (props.managementOnly) return
   if (!available.value) return
   const seq = ++sequence, stamp = session.capture(), observed = revision
   reading.value = true
