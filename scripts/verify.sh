@@ -71,7 +71,7 @@ stage_end() {
   if [[ -n "$active_stage" ]]; then
     local ended=${EPOCHREALTIME:-$(date +%s)}
     LC_ALL=C awk -v budget="$stage_budget" -v stage="$active_stage" -v category="$active_category" -v start="$stage_started" -v end="$ended" -v code="$status" \
-      'BEGIN { printf "{\"format\":\"starter-stage/v1\",\"event\":\"end\",\"stage\":\"%s\",\"category\":\"%s\",\"startedAtEpoch\":%s,\"endedAtEpoch\":%s,\"durationMs\":%.3f,\"status\":\"%s\",\"exitCode\":%d,\"budgetSeconds\":%d,\"overBudget\":%s}\n",stage,category,start,end,(end-start)*1000,code==0?"passed":"failed",code,budget,(end-start>budget?"true":"false")
+      'BEGIN { printf "{\"format\":\"starter-stage/v1\",\"event\":\"end\",\"stage\":\"%s\",\"category\":\"%s\",\"startedAtEpoch\":%s,\"endedAtEpoch\":%s,\"durationMs\":%.3f,\"status\":\"%s\",\"exitCode\":%d,\"budgetSeconds\":%d,\"overBudget\":%s}\n",stage,category,start,end,(end-start)*1000,(code==0?"passed":"failed"),code,budget,(end-start>budget?"true":"false")
         if(end-start>budget)printf "{\"format\":\"starter-budget/v1\",\"stage\":\"%s\",\"next\":\"inspect stage timings and resource contention before another run\"}\n",stage
       }' >&2
     active_stage=''

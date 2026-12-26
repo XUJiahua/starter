@@ -46,7 +46,8 @@ function checkout(t){
  const stub=['#!/bin/bash','if [[ $1 == scripts/local-verification.mjs ]]; then exec "$REAL_NODE" "$@"; fi',
   'echo "$*" >> "$COMMAND_LOG"','if [[ "$*" == *"run test:state"* ]]; then',
   '  if [[ $MODIFY == 1 ]]; then echo change >> ../README.md; fi',
-  '  if [[ $SLOW == 1 ]]; then sleep 1.05; fi',
+  // Bash 3 uses whole-second timestamps. Cross two ticks for a one-second budget.
+  '  if [[ $SLOW == 1 ]]; then sleep 2.05; fi',
   '  if [[ -n $STATUS ]]; then exit "$STATUS"; fi','fi','exit 0',''].join('\n')
  for(const name of ['go','corepack','node','python3'])writeFileSync(join(bin,name),stub,{mode:0o700})
  for(const name of ['backend','generated'])put('scripts/verify-'+name+'.sh',stub)
