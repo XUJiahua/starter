@@ -3,9 +3,11 @@ import * as fs from 'node:fs/promises'
 import {dirname,join} from 'node:path'
 import {parseArgs} from 'node:util'
 import {fingerprint} from './runtime-env/source.mjs'
+import {requireNativeLinux} from './runtime-env/platform.mjs'
 import {loadArtifact} from './runtime-env/artifact.mjs'
 const {values,positionals}=parseArgs({allowPositionals:true,options:{'restore-modes':{type:'boolean'},source:{type:'string'},repo:{type:'string'}}})
 if(positionals.length!==1)throw new Error('one manifest path required')
+requireNativeLinux()
 const artifact=await loadArtifact(positionals[0],{ignoreModes:values['restore-modes'],sourceCommit:values.source})
 if(values['restore-modes']){
  if(!artifact.manifest.modes)throw new Error('manifest has no file modes')

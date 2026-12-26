@@ -141,7 +141,7 @@ async function lifecycleFixture(t){
   for(const name of Object.keys(bytes))bytes[name]=fixtureBytes(name,bytes[name])
   const info={revision:source.commit,sourceHash:source.sourceHash,buildId,goos:'linux',goarch:arch,protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'}
   bytes['starteredge-version.json']=JSON.stringify({...info,command:'starteredge'})
-  bytes['starteredge-artifact.json']=JSON.stringify({format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:'go1.27.2',size:Buffer.byteLength(bytes.starteredge),sha256:hash(bytes.starteredge)})
+  bytes['starteredge-artifact.json']=JSON.stringify({format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:platform.toolchain.go.split(' ')[2],size:Buffer.byteLength(bytes.starteredge),sha256:hash(bytes.starteredge)})
   for(const name of ['runtime-grants.sql'])bytes[name]=await fs.readFile(new URL('../deploy/starter/'+name,import.meta.url),'utf8')
   await fs.mkdir(dir,{mode:0o700});const modes={},digests={}
   for(const [name,raw]of Object.entries(bytes)){modes[name]=['starterd','starterctl','starteredge','tunnel-fixture'].includes(name)?0o755:0o644;await fs.writeFile(join(dir,name),raw,{mode:modes[name]});await fs.chmod(join(dir,name),modes[name]);digests[name]=hash(raw)}

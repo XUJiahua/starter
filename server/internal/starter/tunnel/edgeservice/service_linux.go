@@ -5,6 +5,7 @@ package edgeservice
 import (
 	"context"
 	"crypto/sha256"
+	"debug/elf"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -62,12 +64,26 @@ func result(id string) Result {
 	return Result{Format: "starter-edge-service/v1", InstanceID: id, Stage: "platform", Code: "unsupported_platform", RequestID: uuid.NewString(), NextAction: "inspect_local_service"}
 }
 
+// Under binfmt an executable can report its own GOARCH on a different CPU.
+// A systemd installation must agree with the running init, before any writes.
+func nativeInit(path string) bool {
+	init, err := elf.Open(path)
+	if err != nil {
+		return false
+	}
+	defer init.Close()
+	return init.Class == elf.ELFCLASS64 && init.Data == elf.ELFDATA2LSB &&
+		(init.Type == elf.ET_DYN || init.Type == elf.ET_EXEC) &&
+		((runtime.GOARCH == "amd64" && init.Machine == elf.EM_X86_64) ||
+			(runtime.GOARCH == "arm64" && init.Machine == elf.EM_AARCH64))
+}
+
 func supported() bool {
 	if os.Geteuid() != 0 {
 		return false
 	}
 	b, err := os.ReadFile("/proc/1/comm")
-	if err != nil || strings.TrimSpace(string(b)) != "systemd" {
+	if err != nil || strings.TrimSpace(string(b)) != "systemd" || !nativeInit("/proc/1/exe") {
 		return false
 	}
 	b, err = os.ReadFile("/etc/os-release")

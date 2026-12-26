@@ -4,11 +4,37 @@ package edgeservice
 
 import (
 	"context"
+	"debug/elf"
+	"encoding/binary"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
+
+func TestServiceRequiresNativeInitBeforeHostChanges(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "init")
+	if !nativeInit("/proc/self/exe") || nativeInit(file) {
+		t.Fatal("expected a readable native executable")
+	}
+	data, err := os.ReadFile("/proc/self/exe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := elf.EM_X86_64
+	if runtime.GOARCH == "amd64" {
+		other = elf.EM_AARCH64
+	}
+	binary.LittleEndian.PutUint16(data[18:], uint16(other))
+	if err := os.WriteFile(file, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if nativeInit(file) {
+		t.Fatal("foreign init accepted")
+	}
+}
 
 func TestPreparationCleanupValidatesAllEntriesBeforeRemovingAnything(t *testing.T) {
 	dir := t.TempDir()

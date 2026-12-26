@@ -1,6 +1,7 @@
 // The original local-core UI case now also exercises the real onboarding slice.
 // No mock auth, new manager, fixture HTTP seed, or KC dependency.
 import assert from 'node:assert/strict'
+import {linuxTarget,native} from './platform.mjs'
 import {humanRequest} from './tunnel-local.mjs'
 import * as fs from 'node:fs/promises'
 import {join} from 'node:path'
@@ -260,6 +261,13 @@ async function continueAgentSetup(h,expect,oldSetup){
  await fingerprint.locator('summary').click()
  await section.getByText(h.d.build.manifest.files.starteredge,{exact:true}).waitFor()
  await page.getByRole('button',{name:'查看安装步骤',exact:true}).click()
+ assert.equal(h.d.build.manifest.target,linuxTarget)
+ await section.getByText('Linux/'+native.arch,{exact:true}).waitFor()
+ const commands=await section.locator('.tunnel-install code').textContent()
+ let last=-1
+ for(const part of ['set -eu','test "$(uname -sm)" = "Linux '+native.machine+'"','test "$(dpkg --print-architecture)" = "'+native.arch+'"',h.d.build.manifest.files.starteredge,'sha256sum --check -','sudo ./starteredge service-install -instance '+h.sites.a.agent.id]){
+  const at=commands.indexOf(part);assert.ok(at>last,'ordered local Agent installation guard: '+part);last=at
+ }
  let pending=page.waitForEvent('download');await section.getByRole('button',{name:'下载并校验 Agent',exact:true}).click()
  const binary=join(state,'wizard-approved-starteredge');await (await pending).saveAs(binary)
  assert.equal(hash(await fs.readFile(binary)),h.d.build.manifest.files.starteredge);await fs.unlink(binary)

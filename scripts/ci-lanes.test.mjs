@@ -193,3 +193,26 @@ test('a partial run never passes starter-gate, even when every selected job succ
  assert.match(readFileSync(summary,'utf8'),/starter-gate: PARTIAL \(not passing\)[\s\S]*must never be used as merge evidence/)
  rmSync(join(summary,'..'),{recursive:true,force:true})
 })
+
+test('both native CPUs must run the release and its real consumers with isolated artifacts',()=>{
+ const jobs=readFileSync('.github/workflows/ci.yaml','utf8').split('\njobs:\n')[1]
+ const chunk=id=>jobs.split('\n  '+id+':\n')[1].split(/^  [\w-]+:/m)[0]
+ const consumers=['preview-manager','delivery','tunnel','tunnel-oidc','agent-native']
+ const suffix='-${{ matrix.arch }}'
+ const postgres=JSON.parse(readFileSync('contracts/advanced/postgres16/index.json'))
+ const pg=arch=>'postgres@'+postgres.manifests.find(m=>m.platform.os==='linux'&&m.platform.architecture===arch).digest
+ for(const id of ['release','backend','postgres','frontend','keycloak',...consumers]){
+  const job=chunk(id)
+  assert.ok(job.includes('fail-fast: false\n      matrix:\n        arch: [amd64, arm64]'),id)
+  assert.ok(job.includes("runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}"),id)
+  assert.ok(job.includes('test "$(uname -sm)" = "Linux '),id)
+  assert.doesNotMatch(job,/continue-on-error: true/)
+  for(const [,name] of job.matchAll(/^          name: (.+)$/gm))assert.ok(name.endsWith(suffix),id+' '+name)
+  if(id==='release'||consumers.includes(id))assert.ok(job.includes('name: starter-shared-embedded'+suffix+'\n'),id)
+  if(consumers.includes(id))assert.match(job,/needs: \[changes, release\]/)
+  if(['postgres','delivery'].includes(id))assert.ok(job.includes("image: ${{ matrix.arch == 'arm64' && '"+pg('arm64')+"' || '"+pg('amd64')+"' }}"),id)
+ }
+ assert.ok(chunk('module-quality').includes('name: starter-shared-embedded-amd64\n'))
+ assert.ok(chunk('backend').includes('run: bash scripts/dev-linux.sh --check'))
+ assert.ok(chunk('fresh-postgres').includes('image: '+pg('amd64')+'\n'))
+})

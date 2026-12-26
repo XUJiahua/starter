@@ -12,7 +12,7 @@ import {randomBytes} from 'node:crypto'
 import {createServer} from 'node:net'
 import {run,write,json,uuid,hash,fail} from './core.mjs'
 import {build as buildArtifact} from './build.mjs'
-import {releasePath,loadArtifact} from './artifact.mjs'
+import {releasePath,recheckArtifact} from './artifact.mjs'
 import {verifyTunnelImage} from './tunnel-images.mjs'
 import {TunnelResources} from './tunnel-resources.mjs'
 import {TunnelMaterials,assertTunnelCertificateValidityHours} from './tunnel-materials.mjs'
@@ -77,7 +77,7 @@ export async function startTunnel(manager,d,request){
  const resources=new TunnelResources(manager,d),privateRoot=join(d.root,'private/tunnel')
  await fs.mkdir(privateRoot,{recursive:true,mode:0o700})
  if(!d.build){await fs.mkdir(join(d.root,'builds'),{mode:0o700});d.build=await buildArtifact(manager.root,d.worktree,join(d.root,'builds'),{clean:true})}
- const b=await loadArtifact(releasePath(d.build,'manifest.json'))
+ const b=await recheckArtifact(d.build)
  d.tunnel.fixtureSource=await verifyTunnelSource(d.worktree,b.source)
  if(!b.manifest.files['tunnel-fixture']||!b.source.files.some(file=>file.path==='server/internal/starter/e2e/tunnel/main.go'))fail('pinned release needs source-built tunnel acceptance fixture')
  d.build={...d.build,...b};d.source={commit:b.source.commit,sourceHash:b.source.sourceHash,dirty:false};d.dataset={datasetId:uuid(),fixtureVersion:profile.fixture,path:join(d.root,'datasets')};await manager.save(d)

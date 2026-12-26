@@ -8,7 +8,7 @@ import { home,buildHome,privateRoot,run,installCancellation,uuid } from './runti
 import { budget,stateBudget } from './runtime-env/build.mjs'
 import {selectSuites,suites} from './runtime-env/suites.mjs'
 import {absentInspect} from './runtime-env/containers.mjs'
-import {linuxTarget,native,requireNativeLinux} from './runtime-env/platform.mjs'
+import {linuxTarget,native,requireNativeDocker} from './runtime-env/platform.mjs'
 import {fixtureImageReference,fixtureImageMissing} from './runtime-env/tunnel-images.mjs'
 import {isTunnelSuite,tunnelProfile} from './runtime-env/tunnel-profile.mjs'
 
@@ -57,12 +57,16 @@ export async function checkImages(raw,{prepare=false,execute=run,signal,log,chec
   }
   if(!info?.Id){const error=new Error('image inspection returned no identity: '+image);if(prepared)imageFailure(error,image,'post-pull-inspect',null,inspectSignal,signal);throw error}
   await check()
-  if(info.Os!=='linux'||info.Architecture!==native.arch)throw Error('image must match native '+linuxTarget)
+  if(info.Os!=='linux'||info.Architecture!==native.arch){
+   const error=Error('image must match native '+linuxTarget)
+   if(prepared)imageFailure(error,image,'post-pull-inspect',null,inspectSignal,signal)
+   throw error
+  }
   result.push({reference:image,imageId:info.Id})
  }
  return result
 }
-const validGo=go=>/^go version go1\.(2[7-9]|[3-9][0-9])\./.test(go)||/^go version go1\.26\.(1[0-9]|[2-9][0-9])\b/.test(go)
+const validGo=go=>/^go version go1\.(?:27\.(?:[2-9]|[1-9]\d+)|(?:2[89]|[3-9]\d)\.\d+)\b/.test(go)
 // Probe only installed executables. Keep build-time toolchain selection unchanged.
 export async function probeToolchains({execute=run,signal}={}){
  signal?.throwIfAborted()
@@ -83,7 +87,7 @@ export async function probeToolchains({execute=run,signal}={}){
  catch(error){signal?.throwIfAborted();if(error.code!=='ENOENT'||error.syscall!=='spawn pnpm')throw error}
  if(pnpm!=='10.34.8'){signal?.throwIfAborted();pnpm=(await execute('corepack',['pnpm','--version'],pnpmOptions)).toString().trim()}
  signal?.throwIfAborted()
- if(!/^v24\./.test(process.version)||pnpm!=='10.34.8'||!validGo(go))throw new Error('requires locally installed Node24, pnpm10.34.8 and Go1.26.10+; probe will not install/download')
+ if(!/^v24\./.test(process.version)||pnpm!=='10.34.8'||!validGo(go))throw new Error('requires locally installed Node24, pnpm10.34.8 and Go1.27.2+; probe will not install/download')
  return {go,pnpm}
 }
 export async function setup({root=home(),suite,budgetOnly=false,prepareImages=false,signal}={}){
@@ -98,9 +102,8 @@ export async function setup({root=home(),suite,budgetOnly=false,prepareImages=fa
   const bounded={signal:AbortSignal.any([...(signal?[signal]:[]),AbortSignal.timeout(15000)])}
   for(const [name,args] of [['node',['--version']],['flock',['--version']],['docker',['version','--format','{{.Server.Version}}']],['python3',['--version']],['tar',['--version']],['openssl',['version']],['curl',['--version']]]){const raw=(await execute(name,args,bounded)).toString().split('\n')[0];checks.push(name+': '+raw)}
   const {go,pnpm}=await probeToolchains({execute,signal:bounded.signal})
-  requireNativeLinux()
-  const docker=(await execute('docker',['version','--format','{{.Server.Os}}/{{.Server.Arch}}'],bounded)).toString().trim()
-  if(docker!==linuxTarget||!go.endsWith(' '+linuxTarget))throw Error('Docker and Go must match native '+linuxTarget)
+  await requireNativeDocker(execute,bounded)
+  if(!go.endsWith(' '+linuxTarget))throw Error('Go must match native '+linuxTarget)
   checks.push('native '+linuxTarget,go,'pnpm '+pnpm)
   if(suite){
    let log

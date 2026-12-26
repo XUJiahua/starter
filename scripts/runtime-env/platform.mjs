@@ -21,6 +21,14 @@ export function requireNativeLinux() {
  return native.arch
 }
 
+export async function requireNativeDocker(execute, {signal}={}) {
+ requireNativeLinux()
+ const timeout = AbortSignal.timeout(15000)
+ const actual = await execute('docker', ['version','--format','{{.Server.Os}}/{{.Server.Arch}}'],
+  {signal:signal ? AbortSignal.any([signal,timeout]) : timeout})
+ if (actual.toString().trim() !== linuxTarget) throw Error('Docker must match native '+linuxTarget)
+}
+
 export function requireNativeExecutable(bytes, name) {
  // ET_EXEC, ELF64, little endian, current ELF version and exact e_machine.
  if (bytes.length < 64 || bytes.readUInt32BE(0) !== 0x7f454c46 ||

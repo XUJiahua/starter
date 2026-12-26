@@ -15,7 +15,9 @@ async function fixture(name='postgres'){
  const config=JSON.parse(blobs[configFile]),reference=fixtureImageReference(name)
  let local={Id:'sha256:'+hash(blobs[configFile]),RepoDigests:[reference],Os:'linux',Architecture:arch,RootFS:{Layers:config.rootfs.diff_ids},Config:config.config}
  const calls=[],execute=async(command,args)=>{
-  assert.equal(command,'docker');calls.push(args)
+  assert.equal(command,'docker')
+  if(args[0]==='version')return Buffer.from('linux/'+arch+'\n')
+  calls.push(args)
   if(args[0]==='buildx'){
    const digest=args[3].split('@sha256:')[1]
    return Object.values(blobs).find(raw=>hash(raw)===digest)||Buffer.from('mismatched remote')
@@ -123,4 +125,11 @@ test('native image selectors and NSS pins identify exact platform children, neve
   f.setLocal({...f.getLocal(),Id:'sha256:'+hash(opposite)})
   await assert.rejects(createFixtureImageVerifier(f.execute)(fixtureImageSource,key),/local identity mismatch/)
  }
+})
+
+test('a foreign Docker server is refused before registry reads or image execution',async()=>{
+ const calls=[]
+ const verify=createFixtureImageVerifier(async(command,args)=>{calls.push(args);return 'linux/'+foreign})
+ await assert.rejects(verify(fixtureImageSource,'postgres16'),/Docker must match native/)
+ assert.deepEqual(calls,[['version','--format','{{.Server.Os}}/{{.Server.Arch}}']])
 })

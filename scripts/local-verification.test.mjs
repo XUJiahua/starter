@@ -316,7 +316,7 @@ test('actual --home/root overrides env in overlap checks and full setup child gu
  await fs.writeFile(join(bin,'corepack'),'#!/bin/sh\n[ "$COREPACK_ENABLE_NETWORK" = 0 ] || exit 92\necho 10.34.8\n',{mode:0o700})
  process.env.PATH=bin+':'+saved.PATH;process.env.STARTER_PREVIEW_HOME=scratch
  await docker(foreign)
- await assert.rejects(setup({root:state}),/Docker and Go must match native/)
+ await assert.rejects(setup({root:state}),/Docker must match native/)
  await docker(arch)
  assert.equal((await setup({root:state})).status,'passed')
  const cli=spawnSync(process.execPath,['scripts/preview-setup.mjs','--home',state],{encoding:'utf8',env:process.env})
@@ -434,4 +434,15 @@ test('verify --part slices together run exactly the full stage set, sharing only
  assert.deepEqual([...new Set([...core,...e2e,...generated])].sort(),[...all].sort())
  for(const part of [core,e2e,generated])assert.deepEqual(part,all.filter(s=>part.includes(s)),'parts keep main order')
  for(const bad of [['--part'],['--part','other'],['core']])assert.equal(spawnSync('/bin/bash',['scripts/verify.sh',...bad],{cwd:root,encoding:'utf8'}).status,2)
+})
+
+test('the preview probe enforces the project minimum installed Go version',async()=>{
+ const {probeToolchains}=await import('./preview-setup.mjs')
+ const probe=version=>probeToolchains({execute:async(name,args)=>{
+  if(name==='pnpm')return '10.34.8'
+  if(args[0]==='env')return ''
+  return 'go version go'+version+' linux/'+arch
+ }})
+ for(const version of ['1.26.12','1.27.0','1.27.1'])await assert.rejects(probe(version),/project Go toolchain/)
+ for(const version of ['1.27.2','1.27.10','1.28.0'])assert.ok((await probe(version)).go.endsWith('linux/'+arch))
 })

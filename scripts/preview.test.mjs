@@ -503,13 +503,26 @@ test('admission release requires descriptor exact Source Build platform toolchai
  const source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files,sourceHash:hash(JSON.stringify(files))}
  const manifest={format:'starter-release/v1',...platform,revision:source.commit,sourceDateEpoch:1,buildId:'11111111-1111-4111-8111-111111111111',sourceHash:source.sourceHash,files:{}}
  const info={revision:source.commit,sourceHash:source.sourceHash,buildId:manifest.buildId,goos:'linux',goarch:arch,protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'}
- const binary=fixtureBytes('starteredge','finite test bytes; actual ELF inspection is exercised in Go with a real compiled binary')
- const descriptor={format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:'go1.27.2',size:binary.length,sha256:hash(binary)}
+ const binary=fixtureBytes('starteredge','test payload')
+ const descriptor={format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:platform.toolchain.go.split(' ')[2],size:binary.length,sha256:hash(binary)}
  const put=async(name,value)=>{const b=Buffer.isBuffer(value)?value:typeof value==='object'?JSON.stringify(value):value;await fs.writeFile(join(release,name),b);manifest.files[name]=hash(b)}
  for(const name of ['starterd','starterctl','tunnel-fixture','assets.json','runtime-grants.sql','e2e-fixture.py','starter_fixture.py','tunnel.json','tunnel-edge.example.json'])await put(name,fixtureBytes(name,'test fixture'))
  await put('source.json',source);await put('starteredge',binary);await put('starteredge-version.json',{command:'starteredge',...info});await put('starteredge-artifact.json',descriptor)
  const path=join(release,'manifest.json');await write(path,manifest)
  assert.equal((await loadArtifact(path)).buildId,manifest.buildId)
+ const {recheckArtifact}=await import('./runtime-env/artifact.mjs')
+ const retained=await loadArtifact(path)
+ await recheckArtifact(retained)
+ for(const edit of [b=>{b.manifest.target='linux/'+foreign},b=>{b.manifest.files.starterctl='0'.repeat(64)},b=>{b.source.commit='0'.repeat(40)}]){
+  const stale=structuredClone(retained);edit(stale)
+  await assert.rejects(recheckArtifact(stale),/retained build identity mismatch/)
+ }
+ const original=await fs.readFile(join(release,'starterctl'))
+ await put('starterctl',fixtureBytes('starterd','rehashed'));await write(path,manifest)
+ await assert.rejects(loadArtifact(path),/release Go program or platform mismatch/)
+ await put('starterctl',original.subarray(0,64));await write(path,manifest)
+ await assert.rejects(loadArtifact(path),/unreadable Go build information/)
+ await put('starterctl',original);await write(path,manifest)
  for(const change of [{target:undefined},{target:'linux/'+foreign},{target:'linux/s390x'},{toolchain:{go:'go version go1.27.2 linux/'+foreign}}]){
   await write(path,{...manifest,...change})
   await assert.rejects(loadArtifact(path),/target and Go toolchain/)
@@ -545,7 +558,7 @@ async function retentionRegisteredFixture(t){
   const info={revision:source.commit,sourceHash:source.sourceHash,buildId:id,goos:'linux',goarch:arch,protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'},binary=fixtureBytes('starteredge','unit binary metadata only '+id)
   const put=async(name,value)=>{const b=Buffer.isBuffer(value)?value:typeof value==='object'?JSON.stringify(value):value;await fs.writeFile(join(release,name),b);const mode=['starterd','starterctl','starteredge','tunnel-fixture'].includes(name)?0o755:0o644;await fs.chmod(join(release,name),mode);manifest.files[name]=hash(b);manifest.modes[name]=mode}
   for(const name of ['starterd','starterctl','tunnel-fixture','assets.json','runtime-grants.sql','e2e-fixture.py','starter_fixture.py','tunnel.json','tunnel-edge.example.json'])await put(name,fixtureBytes(name,'unit fixture '+id))
-  await put('source.json',source);await put('starteredge',binary);await put('starteredge-version.json',{command:'starteredge',...info});await put('starteredge-artifact.json',{format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:'go1.27.2',size:binary.length,sha256:hash(binary)})
+  await put('source.json',source);await put('starteredge',binary);await put('starteredge-version.json',{command:'starteredge',...info});await put('starteredge-artifact.json',{format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:platform.toolchain.go.split(' ')[2],size:binary.length,sha256:hash(binary)})
   await write(join(release,'manifest.json'),manifest)
   const names=[...Object.keys(manifest.files),'manifest.json'].sort(),sums=(await Promise.all(names.map(async name=>`${hash(await fs.readFile(join(release,name)))}  ${name}\n`))).join('')
   await fs.writeFile(join(release,'SHA256SUMS'),sums,{mode:0o644})
@@ -771,4 +784,18 @@ test('retention control rejects unowned or unavailable peer and restores after e
   for(let i=0;i<121;i++)await f.manager.probe(f.target,f.candidate)
  }),/finite candidate probe budget/)
  assert.equal(f.manager.probe,original);assert.equal(Object.hasOwn(f.manager,'probe'),false)
+})
+
+test('new and retained preview images must bind to the local CPU and the exact owned build',async()=>{
+ const {requireArtifactImage}=await import('./runtime-env/artifact-process.mjs')
+ const d={task:'test',managerId:'owner'},build={buildId:'build',artifactSHA256:'a'.repeat(64)}
+ const image={Id:'sha256:'+'b'.repeat(64),Os:'linux',Architecture:arch,Config:{Labels:{task:d.task,'starter.manager':d.managerId,'starter.build':build.buildId,'starter.artifact':build.artifactSHA256}}}
+ for(const ref of [{},{id:image.Id}]){
+  requireArtifactImage(image,ref,d,build)
+  for(const edit of [x=>{x.Os='windows'},x=>{x.Architecture=foreign},x=>{x.Id='short'},...Object.keys(image.Config.Labels).map(k=>x=>{delete x.Config.Labels[k]})]){
+   const broken=structuredClone(image);edit(broken)
+   assert.throws(()=>requireArtifactImage(broken,ref,d,build),/image platform or ownership mismatch/)
+  }
+ }
+ assert.throws(()=>requireArtifactImage(image,{id:'sha256:'+'c'.repeat(64)},d,build),/ownership mismatch/)
 })

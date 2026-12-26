@@ -49,7 +49,8 @@ private='PRIVATE_SECRET https://invalid.example/?token=secret'
 if command=='docker':
  d=Path('contracts/advanced/playwright161')
  image_id='sha256:'+hashlib.sha256((d/config_name).read_bytes()).hexdigest()
- if args[0]=='buildx':
+ if args[0]=='version': print('linux/'+arch)
+ elif args[0]=='buildx':
   name=arch+'-manifest' if args[3]==json.loads((cache/'manifest.json').read_text())['baseImage'] else 'index'
   sys.stdout.buffer.write((d/(name+'.json')).read_bytes())
  elif args[0]=='image':

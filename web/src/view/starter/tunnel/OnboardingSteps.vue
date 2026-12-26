@@ -36,7 +36,9 @@
       <template v-else-if="preparation">
         <p v-if="!preparation.artifact">部署人员尚未配置同批 Agent 交付包。请先完成交付配置，不能拿旧版本或未知二进制替代。</p>
         <template v-else>
-          <el-button native-type="button" :disabled="!usable || busy || reading" @click="downloadArtifact">下载并校验 Agent</el-button>
+          <p v-if="installCommands">安装目标为 <strong>Linux/{{ preparation.build.goarch }}</strong>，请先确认 Agent 主机架构与此构建一致。</p>
+          <p v-else role="alert">无法确认 Agent 的平台或校验值。请联系部署人员核对同批交付包。</p>
+          <el-button native-type="button" :disabled="!installCommands || !usable || busy || reading" @click="downloadArtifact">下载并校验 Agent</el-button>
           <p v-if="artifactChecked">浏览器已核对下载字节与本构建 SHA256；请在 Agent 主机继续校验并安装。</p>
         </template>
         <form method="post" :action="preparationAction" :aria-labelledby="`${id}-acl`" @submit.prevent="downloadConfig">
@@ -52,7 +54,7 @@
         <p>已有有效运行凭据可以保留；普通重启或同批二进制升级不需要重新注册。新增目标时，在本机保留其他批准规则并追加所需 ACL，不能用单目标样例覆盖现有配置。</p>
         <p>控制面证书由系统受信 CA 校验，无需另配 CA 文件。运行凭据使用独立私有文件 <code>{{ preparation.config.credentialFile }}</code>。文件和凭据都应由本机操作者按交付步骤设置权限。</p>
 </details>
-        <details v-if="preparation.artifact"><summary>Ubuntu 24.04 / systemd 本机安装步骤</summary><p>首次安装 version=0；已有安装先 stop，并使用 status 返回的精确版本，保留有效凭据。准备不会启动服务、签发材料或注册。未知结果先 status，不自动重放 install。安装助手最多保留两个 slot；未发布失败目录按 status 的精确 slot 引用清理，未知文件拒绝清理。</p><pre class="tunnel-command"><code>{{ installCommands }}</code></pre><el-button native-type="button" @click="copyText(installCommands, '安装命令')">复制安装命令</el-button><p>请只在自己有权操作的 Agent 主机执行；不要跳过校验值或本机 ACL 确认。</p></details>
+        <details v-if="installCommands" class="tunnel-install"><summary>Ubuntu 24.04 / systemd 本机安装步骤</summary><p>首次安装 version=0；已有安装先 stop，并使用 status 返回的精确版本，保留有效凭据。准备不会启动服务、签发材料或注册。未知结果先 status，不自动重放 install。安装助手最多保留两个 slot；未发布失败目录按 status 的精确 slot 引用清理，未知文件拒绝清理。</p><pre class="tunnel-command"><code>{{ installCommands }}</code></pre><el-button native-type="button" @click="copyText(installCommands, '安装命令')">复制安装命令</el-button><p>请只在自己有权操作的 Agent 主机执行；不要跳过校验值或本机 ACL 确认。</p></details>
       </template>
       <div v-if="can('agents', 'credential', setup.agent)" class="tunnel-checkbox"><input :id="`${id}-prepared`" v-model="localPrepared" name="localPrepared" type="checkbox" :disabled="!usable || busy || reading || !!unknown" /><label :for="`${id}-prepared`">我已核对本人或有权同事完成本机下载校验、CA、ACL 与运行准备</label></div>
       <p v-if="can('agents', 'credential', setup.agent)">准备可由有下载权限的同事完成；此确认不会授予下载权限或自动确认准备，也不会自动签发材料。</p>
@@ -68,8 +70,8 @@
         <div class="tunnel-actions"><el-button native-type="button" :disabled="!usable || busy || reading || !!unknown" @click="checkRegistration">核对注册记录</el-button><el-button native-type="button" :disabled="!usable || busy || reading || !!unknown || !localPrepared || !status" @click="issueMaterial">生成 / 轮换一次性材料</el-button></div>
         <p v-if="!localPrepared">请先返回下载步骤确认本机准备。关闭页面后需要重新确认，不会重新签发材料。</p>
       </template>
-      <p>在 Agent 主机用私有材料文件执行注册，再启动独立 Agent。设备必须与此控制面的 Source/Build 和 capability 匹配，旧版本不会回退接入。</p>
-      <details><summary>私有材料注册与启动命令</summary><pre class="tunnel-command"><code>{{ registerCommands }}</code></pre><el-button native-type="button" @click="copyText(registerCommands, '注册命令')">复制注册命令</el-button><p>注册报结果未知或本地落盘失败时先在本页核对；不要重复消费旧材料。确认需要恢复时显式轮换，并修改配置到新的私有 credential 文件名后重新准备。</p></details>
+      <p>在 Agent 主机用私有材料文件执行注册。确认结果并更新版本后，去掉启动命令前的 # 再执行。设备必须与此控制面的 Source/Build 和 capability 匹配，旧版本不会回退接入。</p>
+      <details v-if="registerCommands"><summary>私有材料注册与启动命令</summary><pre class="tunnel-command"><code>{{ registerCommands }}</code></pre><el-button native-type="button" @click="copyText(registerCommands, '注册命令')">复制注册命令</el-button><p>注册报结果未知或本地落盘失败时先在本页核对；不要重复消费旧材料。确认需要恢复时显式轮换，并修改配置到新的私有 credential 文件名后重新准备。</p></details>
       <div class="tunnel-step-footer"><el-button native-type="button" :disabled="busy" @click="changeStep(1)">返回下载与本机准备</el-button><el-button type="primary" native-type="button" :disabled="busy || !available" @click="changeStep(3)">下一步：指定验证</el-button></div>
     </article>
     <article v-if="step === 3">
@@ -86,7 +88,7 @@
     </article>
 
       </section>
-      <details v-if="preparation?.artifact" class="tunnel-card tunnel-deployment"><summary>部署信息 · {{ preparation.build.goos }}/{{ preparation.build.goarch }}</summary><dl class="tunnel-summary"><dt>Source</dt><dd><EntityId :value="preparation.build.revision" /></dd><dt>Build</dt><dd><EntityId :value="preparation.build.buildId" /></dd><dt>SHA256</dt><dd><EntityId :value="preparation.artifact.sha256" /></dd><dt>大小</dt><dd>{{ preparation.artifact.size }} bytes</dd></dl><p class="tunnel-help">正式安装前核对受信清单与完整 SHA256。下载校验不会代替 Agent 主机上的 CA 和 ACL 确认。</p></details>
+      <details v-if="preparation?.artifact" class="tunnel-card tunnel-deployment"><summary>部署信息 · {{ preparation.build?.goos }}/{{ preparation.build?.goarch }}</summary><dl class="tunnel-summary"><dt>Source</dt><dd><EntityId :value="preparation.build.revision" /></dd><dt>Build</dt><dd><EntityId :value="preparation.build.buildId" /></dd><dt>SHA256</dt><dd><EntityId :value="preparation.artifact.sha256" /></dd><dt>大小</dt><dd>{{ preparation.artifact.size }} bytes</dd></dl><p class="tunnel-help">正式安装前核对受信清单与完整 SHA256。下载校验不会代替 Agent 主机上的 CA 和 ACL 确认。</p></details>
     </div><slot name="summary" /></div>
     <EnrollmentDialog ref="materialDialog" />
     <dialog ref="copyDialog" class="tunnel-copy-dialog" :aria-labelledby="`${id}-copy-title`" @close="closeCopy"><h2 :id="`${id}-copy-title`">{{ copyLabel }}</h2><p>{{ copyFallback ? '浏览器未允许复制。以下是完整原值，可手动复制。' : '已复制完整原值。' }}</p><label :for="`${id}-copy-value`">{{ copyLabel }}原值</label><textarea :id="`${id}-copy-value`" ref="copyInput" :value="copyValue" readonly rows="7" @focus="$event.target.select()" /><el-button native-type="button" @click="copyDialog?.close()">返回</el-button></dialog>
@@ -102,6 +104,7 @@ import HealthPanel from './HealthPanel.vue'
 import { discardOptions, useModalPause } from '@/starter/presentation'
 import EntityId from '@/components/starter/EntityId.vue'
 import { canAct } from '@/starter/permissions'
+import { installAgentCommands, validAgentId } from '@/starter/tunnel-install'
 import { epochs, session } from '@/starter/session'
 import { confirmAction, errorText, usePageContext, usePageLoader } from '@/starter/page'
 import { agentPreparation, agentArtifact, agentStatus, registrationStatus, rotateAgent, verifyAgent, unapproveAgent, launchApplication, diagnoseApplication, getApplication } from '@/api/starter/tunnel'
@@ -216,7 +219,7 @@ async function unapprove(event) {
 }
 async function changeStep(value) { if (busy.value || !available.value) return; const stamp = session.capture(); panel.value = 'steps'; step.value = value; await nextTick(); if (mounted && session.current(stamp)) stepHeading.value?.focus() }
 async function downloadArtifact() {
-  if (!can('agents', 'artifact', props.setup.agent) || !preparation.value?.artifact) return
+  if (!can('agents', 'artifact', props.setup.agent) || !installCommands.value) return
   await action(signal => agentArtifact(tenant.value, props.setup.agent.id, signal), async (response, own) => {
     const expected = preparation.value.artifact
     if (response.data.size !== expected.size || response.headers['x-starter-artifact-sha256'] !== expected.sha256) throw new Error('交付大小或摘要与批准构建不匹配')
@@ -282,25 +285,15 @@ async function diagnose() {
   if (target.id === props.setup.application.id) targetObservation.value = null
   await action(signal => diagnoseApplication(tenant.value, target.id, signal), result => { diagnosis.value = { ...result.data, title: target.title, applicationId: target.id }; if (target.id === props.setup.application.id && observed === targetStamp()) targetObservation.value = { stamp: observed, kind: 'diagnosis', reachable: result.data.reachable } })
 }
-const installCommands = computed(() => {
-  if (!preparation.value?.artifact) return ''
-  const arch = preparation.value.build?.goarch
-  if (!['amd64', 'arm64'].includes(arch)) return ''
-  const agent = props.setup.agent.id, sha = preparation.value.artifact.sha256
-  return `# 在 Ubuntu 24.04 Linux/${arch} Agent 主机，先核对受信 SHA256；不执行未知 binary
-sha256sum ./starteredge
-# 预期：${sha}
-chmod 0755 ./starteredge
-# 先核对配置全部 ACL
-sudo ./starteredge service-install -instance ${agent} -version 0 -config "$(pwd)/starteredge-config-${agent}.json" -binary-sha256 ${sha} -approve-local-acl
-sudo ./starteredge service-status -instance ${agent}`
-})
+const installCommands = computed(() => installAgentCommands(props.setup.agent.id, preparation.value))
 const registerCommands = computed(() => {
   const agent = props.setup.agent.id
-  return `# 仅在准备成功后生成材料，私有文件 chmod 0600；N 替换为 service-status 的 version
+  if (!validAgentId(agent)) return ''
+  return `# 仅在已校验的主机上分步执行，私有文件 chmod 0600
+# N 替换为 service-status 的当前版本
 sudo ./starteredge service-register -instance ${agent} -version N -enrollment-file /private/enrollment.json
-# 仅在注册已确认成功后，清除自己选定的私有材料文件
-sudo ./starteredge service-start -instance ${agent} -version N
+# 确认注册成功后清除私有材料文件，用最新的 service-status 版本替换 M
+# sudo ./starteredge service-start -instance ${agent} -version M
 sudo ./starteredge service-status -instance ${agent}`
 })
 async function launch() {

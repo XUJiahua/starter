@@ -9,18 +9,10 @@ if [[ -n "${STARTER_SOURCE_METADATA:-}" ]]; then
   IFS=$'\t' read -r revision SOURCE_DATE_EPOCH STARTER_SOURCE_HASH <<< "$source_values"
   [[ "$revision" =~ ^[0-9a-f]{40}$ && "$SOURCE_DATE_EPOCH" =~ ^[0-9]{1,10}$ && "$STARTER_SOURCE_HASH" =~ ^[0-9a-f]{64}$ ]] || exit 1
   export SOURCE_DATE_EPOCH STARTER_SOURCE_HASH
-else
-  revision=$(git rev-parse HEAD)
-  export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git show -s --format=%ct HEAD)}
-  # Direct builds still receive the same finite source fingerprint. Formal
-  # acceptance uses the manager's immutable STARTER_SOURCE_METADATA snapshot.
-  export STARTER_SOURCE_HASH=$(node --input-type=module -e 'import {fingerprint} from "./scripts/runtime-env/source.mjs"; console.log((await fingerprint(process.cwd())).sourceHash)')
 fi
 arch=$(node --input-type=module -e 'import {requireNativeLinux} from "./scripts/runtime-env/platform.mjs"; console.log(requireNativeLinux())')
 [[ "$(cd server && go env GOHOSTOS GOHOSTARCH)" == $'linux\n'"$arch" ]] || { echo 'native Linux Go toolchain required' >&2; exit 1; }
 export GOOS=linux GOARCH="$arch" CGO_ENABLED=0
-export STARTER_BUILD_ID=${STARTER_BUILD_ID:-$(REVISION="$revision" python3 -c 'import os,uuid;print(uuid.uuid5(uuid.NAMESPACE_URL,"starter-release:"+os.environ["REVISION"]+":"+os.environ["GOARCH"]))')}
-[[ "$STARTER_BUILD_ID" =~ ^[0-9a-f-]{36}$ ]] || exit 1
 out=${STARTER_RELEASE_DIR:-$PWD/starter-release}
 # Both Go builds run from server/, so anchor relative output paths first.
 case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
@@ -29,6 +21,23 @@ if [[ -e "$out" ]]; then
 fi
 mkdir -p "$out"
 export STARTER_RELEASE_DIR="$out"
+if [[ -z "${STARTER_SOURCE_METADATA:-}" ]]; then
+  # Direct builds record the same finite inventory as the snapshot manager.
+  # Keep the production UI mode and preserve dirty-source rejection at admission.
+  node --input-type=module <<'JS'
+import {sourceMetadata} from './scripts/runtime-env/source.mjs'
+import {writeFile} from 'node:fs/promises'
+import {join} from 'node:path'
+const source=await sourceMetadata(process.cwd())
+if(process.env.SOURCE_DATE_EPOCH)source.sourceDateEpoch=Number(process.env.SOURCE_DATE_EPOCH)
+await writeFile(join(process.env.STARTER_RELEASE_DIR,'source.json'),JSON.stringify(source,null,2)+'\n',{flag:'wx',mode:0o600})
+JS
+  source_values=$(python3 scripts/runtime-env/validate-source.py "$out/source.json")
+  IFS=$'\t' read -r revision SOURCE_DATE_EPOCH STARTER_SOURCE_HASH <<< "$source_values"
+  export SOURCE_DATE_EPOCH STARTER_SOURCE_HASH
+fi
+export STARTER_BUILD_ID=${STARTER_BUILD_ID:-$(REVISION="$revision" python3 -c 'import os,uuid;print(uuid.uuid5(uuid.NAMESPACE_URL,"starter-release:"+os.environ["REVISION"]+":"+os.environ["GOARCH"]+":"+os.environ["STARTER_SOURCE_HASH"]))')}
+[[ "$STARTER_BUILD_ID" =~ ^[0-9a-f-]{36}$ ]] || exit 1
 release_phase vite
 (cd web && VITE_STARTER_ENTRY=1 VITE_STARTER_BUILD_ID="$STARTER_BUILD_ID" VITE_STARTER_PREVIEW="${STARTER_SOURCE_METADATA:+1}" VITE_BASE_API=/api VITE_FILE_API=/api corepack pnpm run build)
 release_phase embed-assets
@@ -124,7 +133,11 @@ for path in sorted(Path('web/tests/modules').glob('*/fixture.json')):
     recipes[name]=value
 Path(os.environ['STARTER_RELEASE_DIR'],'module-fixtures.json').write_text(json.dumps(recipes,sort_keys=True,indent=2)+'\n')
 PYMODULES
-if [[ -n "${STARTER_SOURCE_METADATA:-}" ]]; then cp "$STARTER_SOURCE_METADATA" "$out/source.json"; fi
+if [[ -n "${STARTER_SOURCE_METADATA:-}" ]]; then
+  cp "$STARTER_SOURCE_METADATA" "$out/source.json"
+else
+  [[ "$(git rev-parse HEAD)" == "$revision" && "$(python3 scripts/runtime-env/validate-source.py "$out/source.json")" == "$source_values" ]] || { echo 'source changed during direct build' >&2; exit 1; }
+fi
 cp /etc/ssl/certs/ca-certificates.crt "$out/ca-certificates.crt"
 cp deploy/starter/Dockerfile "$out/Dockerfile"
 cp deploy/starter/runtime-grants.sql "$out/runtime-grants.sql"

@@ -6,7 +6,7 @@ import {isDeepStrictEqual} from 'node:util'
 import {run,hash,fail} from './core.mjs'
 import {absentInspect} from './containers.mjs'
 import {fileURLToPath} from 'node:url'
-import {native,linuxTarget} from './platform.mjs'
+import {native,linuxTarget,requireNativeDocker} from './platform.mjs'
 
 // Baseline artifacts can predate009. Their acceptance driver owns image
 // provenance; it must not require009 metadata inside the old product artifact.
@@ -48,6 +48,7 @@ export function createFixtureImageVerifier(execute=run){
  const prepared=new Map(),localIdentities=new Map()
  return async function verifyFixtureImage(source,name){
  if(!Object.hasOwn(definitions,name))fail('unknown tunnel fixture image')
+ await requireNativeDocker(execute)
  const d=definitions[name]
  const {child,config:configDigest}=d[native.arch]
  const manifestName=native.arch+'-manifest',configName=native.arch==='amd64'?'config':'arm64-config'

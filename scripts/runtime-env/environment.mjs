@@ -17,7 +17,8 @@ import { createServer } from 'node:net'
 import { randomBytes } from 'node:crypto'
 import { home, privateRoot, lock, run, json, write, uuid, exists, fail, identity, alive, stopProcess, buildHome, withCleanup, throwIfCancelled, hash } from './core.mjs'
 import { restoreDataset,rowSnapshot } from './recovery.mjs'
-import { loadArtifact,releasePath } from './artifact.mjs'
+import {requireNativeLinux,requireNativeDocker} from './platform.mjs'
+import { recheckArtifact,releasePath } from './artifact.mjs'
 import { migrationPlan, migrateDataset } from './migration.mjs'
 import { build, resumeBuild, budget, stateBudget } from './build.mjs'
 import { fingerprint } from './source.mjs'
@@ -36,6 +37,10 @@ export function loopbackRuntime(instance,base){
  const listen='127.0.0.1:'+instance.slot
  if(instance.origins.local!=='http://'+listen)fail('loopback origin does not match the allocated slot')
  return {...base,STARTER_LISTEN:listen,STARTER_PUBLIC_URL:instance.origins.local,STARTER_PREVIEW_INSTANCE:instance.instanceId}
+}
+async function requirePreviewHost(kind){
+ if(kind==='dev-fixture'||kind==='readme-dev')requireNativeLinux()
+ else await requireNativeDocker(run)
 }
 export class Environment {
  constructor(root=home()){if(!isAbsolute(root))fail('preview home must be absolute');this.root=resolve(root)}
@@ -81,7 +86,7 @@ export class Environment {
   if((request.fixture==='readme'||request.targetKind==='readme-dev')&&(request.fixture!=='readme'||request.targetKind!=='readme-dev'))fail('README replay requires its explicit readme fixture')
   if((request.fixture?.startsWith('dev:')||request.targetKind==='dev-fixture')&&(request.fixture!=='dev:'+request.suite||request.targetKind!=='dev-fixture'||suites[request.suite]?.kind!=='dev-fixture'))fail('explicit suite-owned development fixture required')
   if(request.reuseDataset&&!request.replicaProof)fail('Dataset sharing is restricted to a verified replica test operation')
-  if(request.build){const checked=await loadArtifact(releasePath(request.build,'manifest.json'),{allowDirty:request.mode!=='test'});if(checked.buildId!==request.build.buildId||checked.artifactSHA256!==request.build.artifactSHA256)fail('supplied build identity mismatch');request={...request,build:{...request.build,...checked}}}
+  if(request.build)request={...request,build:await recheckArtifact(request.build,{allowDirty:request.mode!=='test'})}
   if(request.restoreBackup&&request.mode!=='test')fail('restore requires explicit isolated test allocation')
   await this.init()
   const worktree=await fs.realpath(request.worktree||process.cwd())
@@ -90,17 +95,21 @@ export class Environment {
   if(common===git)fail('main checkout refused; use isolated linked worktree')
   let descriptor=await this.registryLock(async()=>{
    const r=await this.registry(), prior=request.mode==='test'?null:r.instances.find(d=>d.worktree===worktree&&!d.destroyed&&d.mode!=='test')
-   if(prior)return json(join(this.root,'instances',prior.instanceId,'environment.json'))
+   if(prior){
+    const existing=await json(join(this.root,'instances',prior.instanceId,'environment.json'))
+    await requirePreviewHost(existing.targetKind)
+    return existing
+   }
    const tunnel=isTunnelSuite(request.suite)&&request.fixture===tunnelProfile(request.suite).fixture&&request.targetKind==='tunnel-topology'&&['test','preview'].includes(request.mode)
    if(!tunnel&&!(request.mode==='test'?['roles-basic','none','embedded-delivery','oidc-strict','readme','tunnel-restore'].includes(request.fixture)||request.fixture==='dev:'+request.suite&&suites[request.suite]?.kind==='dev-fixture'||/^module:[a-z][a-z0-9]{1,30}$/.test(request.fixture||''):['roles-basic','none'].includes(request.fixture)))fail('new up requires explicit --fixture roles-basic|none or finite tunnel allocation')
    const used=r.instances.filter(d=>!d.destroyed).map(d=>d.slot)
    const port=request.slot?Number(request.slot):r.slots.find(p=>!used.includes(p))
    if(!r.slots.includes(port)||used.includes(port))fail('unknown or full slot')
    await portFree(port)
+   await requirePreviewHost(request.targetKind)
    await budget(buildHome());await privateRoot(buildHome());await stateBudget(this.root)
    const instanceId=uuid(),root=join(this.root,'instances',instanceId)
    await fs.mkdir(root,{recursive:true,mode:0o700})
-   if(request.build)await loadArtifact(releasePath(request.build,'manifest.json'),{allowDirty:request.mode!=='test'})
    const d={...(request.build?{build:request.build}:{}),format:'starter-environment/v1',instanceId,allocationId:uuid(),managerId:r.managerId,task:r.task||'starter-preview',root,worktree,slot:port,mode:request.mode||'preview',targetKind:'artifact',runId:request.runId||null,state:'allocated',fixture:request.fixture,origins:{local:`http://127.0.0.1:${port}`,public:null},readiness:{local:'not-ready',public:'not-configured'},activeBuildId:null}
    await this.save(d);r.instances.push({instanceId,allocationId:d.allocationId,worktree,slot:port,mode:d.mode});await write(join(this.root,'registry.json'),r)
    return d
@@ -112,6 +121,7 @@ export class Environment {
    if(d.state!=='allocated'&&request.build&&d.build&&(request.build.buildId!==d.build.buildId||request.build.artifactSHA256!==d.build.artifactSHA256))fail('existing Build differs; use explicit refresh')
    if(request.fixture&&request.fixture!==d.fixture)fail('needs-fixture-action: existing Dataset is never implicitly reset')
    if(d.targetKind==='tunnel-topology'&&d.state==='stopped')fail('stopped tunnel requires explicit recover; up never reseeds')
+   if(d.build&&['artifact','tunnel-topology'].includes(d.targetKind))await recheckArtifact(d.build,{allowDirty:d.mode!=='test'})
    if(d.state==='ready'){if(d.targetKind==='tunnel-topology'){await probeTunnel(this,d);return d}if(d.targetKind==='readme-dev'){await probeDocumented(d);return d}if(d.targetKind==='dev-fixture'){await probeDev(d);return d}if(!await artifactAlive(d))fail('registered artifact process is gone; recover explicitly');await this.probe(d,d.build);return d}
    if(d.state!=='allocated'&&d.state!=='stopped')fail('failed/interrupted allocation requires explicit diagnosis; no implicit reset')
    try {
@@ -162,14 +172,18 @@ export class Environment {
   await retirementGuard(d)
   if(d.cleanupJournal)fail('cleanup is pending; finish exact destroy, never rebootstrap')
   if(d.resetJournal&&['stopping','creating','starting'].includes(d.resetJournal.stage))fail('interrupted reset requires reset-recover with exact original plan SHA; no implicit Dataset selection')
+  await requireNativeDocker(run)
   if(d.targetKind==='tunnel-topology'){await recoverTunnel(this,d,buildId,expectedOperation);await probeTunnel(this,d);d.readiness.local='ready';await this.save(d);return d}
   if(d.targetKind!=='artifact'||d.state==='destroyed')fail('recover requires an owned artifact allocation')
+  if(d.build&&(!buildId||buildId===d.build.buildId))await recheckArtifact(d.build,{allowDirty:d.mode!=='test'})
   if(await artifactAlive(d))fail('live owned artifact requires explicit stop before recovery')
   if(d.artifactContainer)await retireArtifact(this,d)
   d.process=null
   try {
-   if(d.build&&(!buildId||buildId===d.build.buildId))d.build={...d.build,...await loadArtifact(releasePath(d.build,'manifest.json'),{allowDirty:true})}
-   else {if(!buildId)fail('interrupted build requires explicit build UUID');d.build=await resumeBuild(this.root,join(d.root,'builds',buildId),buildId)}
+   if(!d.build||buildId&&buildId!==d.build.buildId){
+    if(!buildId)fail('interrupted build requires explicit build UUID')
+    d.build=await resumeBuild(this.root,join(d.root,'builds',buildId),buildId)
+   }
    if(d.dataset){await reconcileDataset(d.dataset);const file=join(d.root,'private/runtime-env.json');if(await exists(file)){const runtime=await json(file);runtime.STARTER_DATABASE_DSN=d.dataset.appDSN;await write(file,runtime)}}
    else d.dataset=await createDataset(d,d.build,d.fixture)
    await checkDataset(d.dataset,d.build);await this.start(d,d.build);return d
@@ -178,6 +192,7 @@ export class Environment {
  async prepareReplica(id,worktree){return this.operation(id,async owner=>{
   await retirementGuard(owner)
   if(owner.mode!=='test'||owner.datasetOwner||owner.state!=='ready'||!owner.runId)fail('replica requires a live primary in an explicit isolated test run')
+  await requireNativeDocker(run);await recheckArtifact(owner.build)
   await checkDataset(owner.dataset,owner.build);const runtime=await json(owner.privateEnvironmentFile)
   const replica=await this.up({worktree,mode:'test',runId:owner.runId,fixture:owner.fixture,build:owner.build,reuseDataset:owner.dataset,datasetOwner:{instanceId:owner.instanceId,allocationId:owner.allocationId,datasetId:owner.dataset.datasetId},replicaProof:true,replicaEnvironment:runtime,prepareOnly:true})
   return this.recover(replica.instanceId)
@@ -201,6 +216,7 @@ export class Environment {
   if(d.targetKind==='tunnel-topology')fail('tunnel identity reset requires a new allocation')
   await this.noDatasetLeases(d)
   const {plan,planSHA256,candidate}=await resetPlan(d,fixture,buildId);if(expected!==planSHA256)fail('reset requires exact reviewed plan SHA256')
+  await recheckArtifact(d.build,{allowDirty:d.mode!=='test'})
   await ensureImage(this,d,candidate)
   const old=d.dataset,oldBuild=d.build,oldFixture=d.fixture,oldIdp=d.idp,oldEnv=await json(d.privateEnvironmentFile)
   await write(join(d.root,'private','reset-old-runtime.json'),oldEnv)
@@ -230,6 +246,7 @@ export class Environment {
   if(!journal||!['stopping','creating','starting','failed-recovery-required'].includes(journal.stage)||journal.planSHA256!==expected)fail('reset-recover requires exact pending reset plan SHA256')
   const oldRecord=[...(d.retiredDatasets||[]),{...d.dataset,...(d.idp?{idp:d.idp}:{})}].find(item=>item.datasetId===journal.plan.fromDatasetId)
   if(!oldRecord)fail('original reset Dataset identity missing; manual diagnosis required')
+  await requireNativeDocker(run);await recheckArtifact(journal.oldBuild,{allowDirty:d.mode!=='test'})
   const {idp:oldIdp,...old}=oldRecord
   if(d.artifactContainer)await retireArtifact(this,d)
   if(d.idp&&d.idp.resource?.id!==oldIdp?.resource?.id)await stopIdP(d.idp)
@@ -257,6 +274,7 @@ export class Environment {
   await retirementGuard(d)
   if(d.targetKind==='tunnel-topology')fail('tunnel migration needs explicit three-Dataset offline plan')
   await this.noDatasetLeases(d)
+  await requireNativeDocker(run)
   const {plan,planSHA256,candidate}=await migrationPlan(d,buildId)
   if(expectedPlan!==planSHA256)fail('offline migration requires exact reviewed plan SHA256')
   if(d.artifactContainer)await retireArtifact(this,d)
@@ -271,13 +289,15 @@ export class Environment {
    await retirementGuard(d)
    if(d.cleanupJournal)fail('cleanup in progress')
    if(!['ready','stopped'].includes(d.state))fail('refresh requires ready or stopped owned environment')
-   if(d.targetKind==='tunnel-topology'){await stateBudget(this.root);await fs.mkdir(join(d.root,'builds'),{recursive:true,mode:0o700});const candidate=request.build?await loadArtifact(releasePath(request.build,'manifest.json')):request.buildId?await candidateBuild(d,request.buildId):await build(this.root,d.worktree,join(d.root,'builds'),request);return refreshTunnel(this,d,candidate)}
+   await requireNativeDocker(run)
+   if(d.build)await recheckArtifact(d.build,{allowDirty:d.mode!=='test'})
+   if(d.targetKind==='tunnel-topology'){await stateBudget(this.root);await fs.mkdir(join(d.root,'builds'),{recursive:true,mode:0o700});const candidate=request.build?await recheckArtifact(request.build):request.buildId?await candidateBuild(d,request.buildId):await build(this.root,d.worktree,join(d.root,'builds'),request);return refreshTunnel(this,d,candidate)}
    const old=d.build
    d.pendingBuild={state:'building'};await this.save(d)
    try{
     await fs.mkdir(join(d.root,'builds'),{recursive:true,mode:0o700})
     const built=(!request.build&&!request.buildId)?await build(this.root,d.worktree,join(d.root,'builds'),request):null
-    const candidate=await this.registryLock(async()=>{const selected=request.build?await loadArtifact(releasePath(request.build,'manifest.json'),{allowDirty:false}):request.buildId?await candidateBuild(d,request.buildId):built;d.pendingBuild={buildId:selected.buildId,directory:selected.directory,releaseDirectory:selected.releaseDirectory,artifactSHA256:selected.artifactSHA256,state:'checking'};await this.save(d);return selected})
+    const candidate=await this.registryLock(async()=>{const selected=request.build?await recheckArtifact(request.build):request.buildId?await candidateBuild(d,request.buildId):built;d.pendingBuild={buildId:selected.buildId,directory:selected.directory,releaseDirectory:selected.releaseDirectory,artifactSHA256:selected.artifactSHA256,state:'checking'};await this.save(d);return selected})
     d.pendingBuild={buildId:candidate.buildId,directory:candidate.directory,releaseDirectory:candidate.releaseDirectory,artifactSHA256:candidate.artifactSHA256,state:'checking'};await this.save(d)
     await checkDataset(d.dataset,candidate)
     await ensureImage(this,d,candidate)

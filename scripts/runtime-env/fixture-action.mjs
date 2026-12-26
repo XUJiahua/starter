@@ -1,7 +1,7 @@
 import * as fs from 'node:fs/promises'
 import { join } from 'node:path'
 import { hash,fail } from './core.mjs'
-import { loadArtifact,releasePath } from './artifact.mjs'
+import { loadArtifact,recheckArtifact,releasePath } from './artifact.mjs'
 export async function fixtureHash(build,version=''){
  const inputs=await Promise.all(['e2e-fixture.py','starter_fixture.py'].map(name=>fs.readFile(releasePath(build,name))))
  if(version.startsWith('module:')){const module=version.slice(7).replace(/\/v1$/,''),recipes=JSON.parse(await fs.readFile(releasePath(build,'module-fixtures.json')));if(!recipes[module])fail('module fixture missing from immutable artifact');inputs.push(Buffer.from(JSON.stringify(recipes[module])))}
@@ -9,7 +9,7 @@ export async function fixtureHash(build,version=''){
 }
 export async function candidateBuild(d,id=d.pendingBuild?.buildId){
  if(!id)fail('a built candidate is required')
- if(id===d.build?.buildId)return {...d.build,...await loadArtifact(releasePath(d.build,'manifest.json'),{allowDirty:true})}
+ if(id===d.build?.buildId)return recheckArtifact(d.build,{allowDirty:d.mode!=='test'})
  if(!/^[a-f0-9-]{36}$/.test(id))fail('invalid candidate build ID')
  const candidate=await loadArtifact(join(d.pendingBuild?.buildId===id&&d.pendingBuild.releaseDirectory?d.pendingBuild.releaseDirectory:join(d.root,'builds',id,'release'),'manifest.json'),{allowDirty:true});
  if(d.pendingBuild?.buildId===id&&d.pendingBuild.artifactSHA256&&candidate.artifactSHA256!==d.pendingBuild.artifactSHA256)fail('pending artifact hash changed');if(candidate.buildId!==id)fail('candidate identity mismatch');return candidate
