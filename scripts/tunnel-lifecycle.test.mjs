@@ -1,3 +1,4 @@
+import {platform,fixtureBytes,arch} from './tests/release-fixture.mjs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
@@ -137,13 +138,14 @@ async function lifecycleFixture(t){
  const files=paths.map(path=>({path,mode:0o644,sha256:hash(path)})),source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files,sourceHash:hash(JSON.stringify(files))}
  async function artifact(){
   const buildId=uuid(),dir=join(root,'build-'+buildId),bytes={starterd:'unit-server-'+buildId,starterctl:'unit-ctl',starteredge:'unit-edge-'+buildId,'tunnel-fixture':'unit-fixture','assets.json':'{}','e2e-fixture.py':'# unit','starter_fixture.py':'# unit','tunnel.json':'{}','tunnel-edge.example.json':'{}','source.json':JSON.stringify(source)}
-  const info={revision:source.commit,sourceHash:source.sourceHash,buildId,goos:'linux',goarch:'amd64',protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'}
+  for(const name of Object.keys(bytes))bytes[name]=fixtureBytes(name,bytes[name])
+  const info={revision:source.commit,sourceHash:source.sourceHash,buildId,goos:'linux',goarch:arch,protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'}
   bytes['starteredge-version.json']=JSON.stringify({...info,command:'starteredge'})
   bytes['starteredge-artifact.json']=JSON.stringify({format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:'go1.27.2',size:Buffer.byteLength(bytes.starteredge),sha256:hash(bytes.starteredge)})
   for(const name of ['runtime-grants.sql'])bytes[name]=await fs.readFile(new URL('../deploy/starter/'+name,import.meta.url),'utf8')
   await fs.mkdir(dir,{mode:0o700});const modes={},digests={}
   for(const [name,raw]of Object.entries(bytes)){modes[name]=['starterd','starterctl','starteredge','tunnel-fixture'].includes(name)?0o755:0o644;await fs.writeFile(join(dir,name),raw,{mode:modes[name]});await fs.chmod(join(dir,name),modes[name]);digests[name]=hash(raw)}
-  await write(join(dir,'manifest.json'),{format:'starter-release/v1',buildId,sourceHash:source.sourceHash,revision:source.commit,sourceDateEpoch:1,files:digests,modes,migrations:{'0001_projects.sql':hash('migration'),'v2/0001_accounts_postgres.sql':hash('pg-baseline')},toolchain:{go:'go version go1.27.2 linux/amd64'}})
+  await write(join(dir,'manifest.json'),{format:'starter-release/v1',...platform,buildId,sourceHash:source.sourceHash,revision:source.commit,sourceDateEpoch:1,files:digests,modes,migrations:{'0001_projects.sql':hash('migration'),'v2/0001_accounts_postgres.sql':hash('pg-baseline')}})
   return loadArtifact(join(dir,'manifest.json'))
  }
  const A=await artifact(),B=await artifact(),C=await artifact(),profile=tunnelProfile('tunnel'),d={root,worktree:root,instanceId:uuid(),allocationId:uuid(),managerId:uuid(),task:'unit',targetKind:'tunnel-topology',mode:'test',fixture:profile.fixture,state:'ready',slot:40001,build:A,source:A.source,readiness:{local:'ready'},dataset:{datasetId:uuid()},tunnel:{authentication:'local',identityProof:{authentication:'local'},runtimeOwner:fixtureOwner(),origins:{control:'https://control.tunnel.test:8443',a:'https://edge-a.tunnel.test:8443',b:'https://edge-b.tunnel.test:8443'},images:{postgres:{reference:'fixed-unit-image'}},networks:['control','public','edge-a','edge-b','egress-a','egress-b'].map(key=>({key,id:hash(key)})),containers:[],preflights:[]}},states=new Map(),events=[],snapshots=[],fault={candidate:false,rollback:false,static:false}
@@ -268,7 +270,7 @@ test('rollback reload rejects self-consistent changed old artifact or inventory 
   await assert.rejects(refreshTunnel(f.manager,f.d,f.B),error=>error===f.first)
   f.fault.rollback=false
   const operationId=f.d.tunnel.refreshJournal.operationId,path=join(f.A.releaseDirectory,'manifest.json'),manifest=JSON.parse(await fs.readFile(path)),inventory=f.d.tunnel.containers.map(r=>r.id)
-  const name=kind==='server-bytes'?'starterd':kind==='other-file'?'assets.json':'extra.txt',bytes=kind==='other-file'?'{}\n':'different owned fixture bytes'
+  const name=kind==='server-bytes'?'starterd':kind==='other-file'?'assets.json':'extra.txt',bytes=fixtureBytes(name,kind==='other-file'?'{}\n':'different owned fixture bytes')
   await fs.writeFile(join(f.A.releaseDirectory,name),bytes,{mode:0o644})
   if(kind==='inventory'){
    // The fixture deliberately declares this new file as public artifact bytes;

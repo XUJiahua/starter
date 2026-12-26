@@ -1,4 +1,4 @@
-//go:build linux && amd64
+//go:build linux && (amd64 || arm64)
 
 package edgeservice
 
@@ -70,7 +70,7 @@ func (h *upgradeJournalFiles) pending() (journalPending, bool, error) {
 		if !st.Mode().IsRegular() {
 			return out, false, journalFailed("pending_target_rejected", nil)
 		}
-		links = st.Sys().(*syscall.Stat_t).Nlink
+		links = uint64(st.Sys().(*syscall.Stat_t).Nlink)
 		if links != 1 && links != 2 {
 			return out, false, journalFailed("pending_target_rejected", nil)
 		}

@@ -43,16 +43,18 @@ args=sys.argv[1:]
 root=Path(os.environ['STARTER_PREVIEW_HOME'])
 cache=Path(os.environ['TEST_APT_CACHE'])
 fault=os.environ['TEST_APT_FAULT']
+arch={'x86_64':'amd64','aarch64':'arm64'}[os.uname().machine]
+config_name='config.json' if arch=='amd64' else 'arm64-config.json'
 private='PRIVATE_SECRET https://invalid.example/?token=secret'
 if command=='docker':
  d=Path('contracts/advanced/playwright161')
- image_id='sha256:'+hashlib.sha256((d/'config.json').read_bytes()).hexdigest()
+ image_id='sha256:'+hashlib.sha256((d/config_name).read_bytes()).hexdigest()
  if args[0]=='buildx':
-  name='amd64-manifest' if args[3]==json.loads((cache/'manifest.json').read_text())['baseImage'] else 'index'
+  name=arch+'-manifest' if args[3]==json.loads((cache/'manifest.json').read_text())['baseImage'] else 'index'
   sys.stdout.buffer.write((d/(name+'.json')).read_bytes())
  elif args[0]=='image':
-  config=json.loads((d/'config.json').read_bytes())
-  print(json.dumps([dict(Id=image_id,Os='linux',Architecture='amd64',Config=config['config'],RepoDigests=[args[2]],RootFS=dict(Layers=config['rootfs']['diff_ids']))]))
+  config=json.loads((d/config_name).read_bytes())
+  print(json.dumps([dict(Id=image_id,Os='linux',Architecture=arch,Config=config['config'],RepoDigests=[args[2]],RootFS=dict(Layers=config['rootfs']['diff_ids']))]))
  elif args[0]=='create':
   labels=dict(args[i+1].split('=',1) for i,v in enumerate(args) if v=='--label')
   (root/'labels').write_text(json.dumps(labels))
@@ -79,7 +81,7 @@ elif command=='curl':
    assert url==prefix+'InRelease'
    phase='release'
   else:
-   prefix+='main/binary-amd64/'
+   prefix+='main/binary-'+arch+'/'
    phase='index' if url==prefix+'by-hash/SHA256/'+meta['signedIndex']['sha256'] else 'index-named'
    if phase=='index-named': assert url==prefix+'Packages.xz'
    assert args[0]=='-q' and '--location' not in args and '--insecure' not in args

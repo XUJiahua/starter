@@ -1,4 +1,4 @@
-//go:build linux && amd64
+//go:build linux && (amd64 || arm64)
 
 package tunnel
 
@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -61,7 +62,7 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 
 	evidence := report{Format: "starter-edge-native/v1", Status: "failed", AllocationID: os.Getenv("STARTER_NATIVE_SERVICE_ALLOCATION"), ManagerID: os.Getenv("STARTER_NATIVE_SERVICE_MANAGER"), Cleanup: "not-created"}
 	// Source identity is supplied only by the already manifest-checked CI caller.
-	info := agentmeta.Info{Revision: os.Getenv("STARTER_NATIVE_SERVICE_REVISION"), SourceHash: os.Getenv("STARTER_NATIVE_SERVICE_SOURCE_HASH"), BuildID: os.Getenv("STARTER_NATIVE_SERVICE_BUILD_ID"), GOOS: "linux", GOARCH: "amd64", Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
+	info := agentmeta.Info{Revision: os.Getenv("STARTER_NATIVE_SERVICE_REVISION"), SourceHash: os.Getenv("STARTER_NATIVE_SERVICE_SOURCE_HASH"), BuildID: os.Getenv("STARTER_NATIVE_SERVICE_BUILD_ID"), GOOS: "linux", GOARCH: runtime.GOARCH, Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
 	bundle, err := agentartifact.Load(release, info)
 	if err != nil {
 		t.Fatal("native release static inspection failed")

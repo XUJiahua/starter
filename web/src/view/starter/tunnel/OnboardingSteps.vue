@@ -284,8 +284,10 @@ async function diagnose() {
 }
 const installCommands = computed(() => {
   if (!preparation.value?.artifact) return ''
+  const arch = preparation.value.build?.goarch
+  if (!['amd64', 'arm64'].includes(arch)) return ''
   const agent = props.setup.agent.id, sha = preparation.value.artifact.sha256
-  return `# 在 Ubuntu 24.04 Linux/amd64 Agent 主机，先核对受信 SHA256；不执行未知 binary
+  return `# 在 Ubuntu 24.04 Linux/${arch} Agent 主机，先核对受信 SHA256；不执行未知 binary
 sha256sum ./starteredge
 # 预期：${sha}
 chmod 0755 ./starteredge

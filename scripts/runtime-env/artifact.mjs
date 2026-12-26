@@ -1,12 +1,16 @@
 import * as fs from 'node:fs/promises'
 import { dirname,basename,join,resolve } from 'node:path'
 import { hash,json,fail } from './core.mjs'
+import {native,linuxTarget,requireNativeExecutable} from './platform.mjs'
+
+const executables = new Set(['starterd','starterctl','starteredge','tunnel-fixture','tunnel-issues'])
 export async function loadArtifact(path,{sourceCommit,allowDirty=false,ignoreModes=false}={}){
  path=resolve(path)
  if(await fs.realpath(path)!==path)fail('artifact symlink path refused')
  const manifest=await json(path),release=dirname(path),source=await json(join(release,'source.json'))
  if(manifest.modes&&JSON.stringify(Object.keys(manifest.modes).sort())!==JSON.stringify(Object.keys(manifest.files||{}).sort()))fail('artifact mode inventory must exactly match files')
  if(manifest.format!=='starter-release/v1'||source.format!=='starter-source/v1')fail('unknown artifact/source format')
+ if(manifest.target!==linuxTarget||!/^go version go\d+\.\d+\.\d+ linux\/(?:amd64|arm64)$/.test(manifest.toolchain?.go)||manifest.toolchain.go.split(' ')[3]!==linuxTarget)fail('release target and Go toolchain must match native '+linuxTarget)
  if(!/^[a-f0-9-]{36}$/.test(manifest.buildId)||!/^[a-f0-9]{64}$/.test(manifest.sourceHash))fail('artifact requires immutable build identity')
  if(hash(JSON.stringify(source.files))!==source.sourceHash||source.sourceDateEpoch!==manifest.sourceDateEpoch)fail('artifact source inventory hash/epoch mismatch')
  if(source.sourceHash!==manifest.sourceHash||source.commit!==manifest.revision||(sourceCommit&&source.commit!==sourceCommit)||(!allowDirty&&source.dirty))fail('artifact source mismatch or dirty gate source')
@@ -22,19 +26,21 @@ export async function loadArtifact(path,{sourceCommit,allowDirty=false,ignoreMod
   const example=manifest.sharedExample
   if(!manifest.modes||!example||example.adapter!=='example-shared-v1'||example.sha256!==manifest.files['tunnel-issues']||script.length!==1||example.scriptSHA256!==script[0].sha256||!source.files.some(file=>file.path==='examples/tunnel-issues/main.go'))fail('shared example build mismatch')
  }
- if(tunnel)required.push('starteredge','starteredge-version.json','tunnel.json','tunnel-edge.example.json')
+ if(tunnel)required.push('starteredge','starteredge-version.json','tunnel.json','tunnel-edge.example.json','tunnel-fixture')
  if(admission)required.push('starteredge-artifact.json')
  for(const name of required)if(!manifest.files[name])fail('artifact inventory missing '+name)
  for(const [name,digest] of Object.entries(manifest.files)){
   if(name!==basename(name)||!/^[a-f0-9]{64}$/.test(digest))fail('unsafe artifact inventory')
   const stat=await fs.lstat(join(release,name));if(!stat.isFile()||stat.isSymbolicLink())fail('artifact must contain ordinary files')
-  if(hash(await fs.readFile(join(release,name)))!==digest)fail('artifact hash mismatch')
-  if(manifest.modes){const expected=['starterd','starterctl','starteredge','tunnel-fixture','tunnel-issues'].includes(name)?0o755:0o644;if(manifest.modes[name]!==expected||!ignoreModes&&(stat.mode&0o777)!==expected)fail('artifact file mode mismatch')}
+  const bytes=await fs.readFile(join(release,name))
+  if(hash(bytes)!==digest)fail('artifact hash mismatch')
+  if(executables.has(name))requireNativeExecutable(bytes,name)
+  if(manifest.modes){const expected=executables.has(name)?0o755:0o644;if(manifest.modes[name]!==expected||!ignoreModes&&(stat.mode&0o777)!==expected)fail('artifact file mode mismatch')}
  }
  if(tunnel){const edge=await json(join(release,'starteredge-version.json'));if(edge.command!=='starteredge'||edge.revision!==source.commit||edge.protocol!=='starter-tunnel/2')fail('edge binary metadata does not match release source/protocol')}
  if(admission){
   const descriptor=await json(join(release,'starteredge-artifact.json')),edge=await json(join(release,'starteredge-version.json'))
-  const info={revision:source.commit,sourceHash:source.sourceHash,buildId:manifest.buildId,goos:'linux',goarch:'amd64',protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'}
+  const info={revision:source.commit,sourceHash:source.sourceHash,buildId:manifest.buildId,goos:'linux',goarch:native.arch,protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'}
   const keys=['format','filename','info','goVersion','size','sha256'].sort()
   if(JSON.stringify(Object.keys(descriptor).sort())!==JSON.stringify(keys)||!descriptor.info||JSON.stringify(Object.keys(descriptor.info).sort())!==JSON.stringify(Object.keys(info).sort())||Object.entries(info).some(([key,value])=>descriptor.info[key]!==value||edge[key]!==value))fail('agent artifact descriptor does not match exact release identity')
   const size=(await fs.stat(join(release,'starteredge'))).size,go=manifest.toolchain?.go?.split(' ')[2]

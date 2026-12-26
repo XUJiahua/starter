@@ -1,4 +1,4 @@
-//go:build linux && amd64
+//go:build linux && (amd64 || arm64)
 
 package tunnel
 
@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -69,7 +70,7 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 			t.Fatal("explicit native upgrade paths required")
 		}
 	}
-	infoB := agentmeta.Info{Revision: os.Getenv("STARTER_NATIVE_SERVICE_REVISION"), SourceHash: os.Getenv("STARTER_NATIVE_SERVICE_SOURCE_HASH"), BuildID: os.Getenv("STARTER_NATIVE_SERVICE_BUILD_ID"), GOOS: "linux", GOARCH: "amd64", Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
+	infoB := agentmeta.Info{Revision: os.Getenv("STARTER_NATIVE_SERVICE_REVISION"), SourceHash: os.Getenv("STARTER_NATIVE_SERVICE_SOURCE_HASH"), BuildID: os.Getenv("STARTER_NATIVE_SERVICE_BUILD_ID"), GOOS: "linux", GOARCH: runtime.GOARCH, Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
 	infoA := infoB
 	infoA.BuildID = os.Getenv("STARTER_NATIVE_UPGRADE_BUILD_A")
 	// LoadCatalog performs exactly the original full Load per bundle and owns

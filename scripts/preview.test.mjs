@@ -1,3 +1,4 @@
+import {platform,fixtureBytes,arch,foreign} from './tests/release-fixture.mjs'
 import './release-evidence.test.mjs'
 import {sessionCookieName,secureCookiePrefix} from './runtime-env/identity-contract.mjs'
 import {retiredContract} from './retired-identity-contract.mjs'
@@ -249,7 +250,7 @@ test('exact Docker absence never swallows daemon, permission, network or differe
 
 test('cold fixed official PostgreSQL image accepts only its exact Docker familiar-name absence',async()=>{
  const {fixtureImageMissing}=await import('./runtime-env/tunnel-images.mjs')
- const pin='58b1ad1807d86ca43d0e37fded9f0a899a7ab8763fa9576a63059a52de223e1b',reference='docker.io/library/postgres@sha256:'+pin
+ const pin=arch==='arm64'?'a4230815d0ed0963b4273796bd1b271c1c73db36f846c5f29d97fef63eba811e':'9d4105e2fcb1308961d4ee01f0ebc14fdd0497b11243982a4a0935fdb1a8f8dc',reference='docker.io/library/postgres@sha256:'+pin
  const error=cause=>({exitCode:1,stdout:Buffer.from('[]\n'),cause})
  const absent='Error response from daemon: No such image: postgres@sha256:'+pin
  assert.equal(fixtureImageMissing(error(absent),reference),true)
@@ -386,8 +387,8 @@ test('a real concurrent source edit after copy begins rejects the entire snapsho
 
 test('artifact mode restoration refuses an extra parent path before touching outside files',async t=>{
  const {loadArtifact}=await import('./runtime-env/artifact.mjs'),{write}=await import('./runtime-env/core.mjs'),p=await temp(t),release=join(p,'release'),outside=join(p,'outside');await fs.mkdir(release);await fs.writeFile(outside,'outside marker',{mode:0o600});await fs.chmod(outside,0o600)
- const source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files:[],sourceHash:hash('[]')},manifest={format:'starter-release/v1',revision:source.commit,sourceDateEpoch:1,buildId:'11111111-1111-1111-1111-111111111111',sourceHash:source.sourceHash,files:{},modes:{}}
- for(const name of ['starterd','starterctl','starteredge','starteredge-version.json','tunnel.json','tunnel-edge.example.json','assets.json','runtime-grants.sql','source.json','e2e-fixture.py','starter_fixture.py']){const bytes=name==='source.json'?JSON.stringify(source):'fixture bytes';await fs.writeFile(join(release,name),bytes);manifest.files[name]=hash(bytes);manifest.modes[name]=['starterd','starterctl','starteredge'].includes(name)?0o755:0o644}
+ const source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files:[],sourceHash:hash('[]')},manifest={format:'starter-release/v1',...platform,revision:source.commit,sourceDateEpoch:1,buildId:'11111111-1111-1111-1111-111111111111',sourceHash:source.sourceHash,files:{},modes:{}}
+ for(const name of ['starterd','starterctl','starteredge','starteredge-version.json','tunnel.json','tunnel-edge.example.json','assets.json','runtime-grants.sql','source.json','e2e-fixture.py','starter_fixture.py']){const bytes=name==='source.json'?JSON.stringify(source):fixtureBytes(name,'fixture bytes');await fs.writeFile(join(release,name),bytes);manifest.files[name]=hash(bytes);manifest.modes[name]=['starterd','starterctl','starteredge'].includes(name)?0o755:0o644}
  manifest.modes['../outside']=0o777;const path=join(release,'manifest.json');await write(path,manifest)
  await assert.rejects(loadArtifact(path,{ignoreModes:true}),/mode inventory/)
  await assert.rejects(run(process.execPath,['scripts/verify-artifact.mjs','--restore-modes',path]));assert.equal((await fs.stat(outside)).mode&0o777,0o600)
@@ -500,16 +501,27 @@ test('admission release requires descriptor exact Source Build platform toolchai
  const {loadArtifact}=await import('./runtime-env/artifact.mjs'),{write}=await import('./runtime-env/core.mjs'),p=await temp(t),release=join(p,'release');await fs.mkdir(release)
  const files=['contracts/advanced/tunnel.json','server/internal/starter/tunnel/agentartifact/bundle.go'].map(path=>({path,mode:420,size:1,sha256:'0'.repeat(64)}))
  const source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files,sourceHash:hash(JSON.stringify(files))}
- const manifest={format:'starter-release/v1',revision:source.commit,sourceDateEpoch:1,buildId:'11111111-1111-4111-8111-111111111111',sourceHash:source.sourceHash,toolchain:{go:'go version go1.27.2 linux/amd64'},files:{}}
- const info={revision:source.commit,sourceHash:source.sourceHash,buildId:manifest.buildId,goos:'linux',goarch:'amd64',protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'}
- const binary=Buffer.from('finite test bytes; actual ELF inspection is exercised in Go with a real compiled binary')
+ const manifest={format:'starter-release/v1',...platform,revision:source.commit,sourceDateEpoch:1,buildId:'11111111-1111-4111-8111-111111111111',sourceHash:source.sourceHash,files:{}}
+ const info={revision:source.commit,sourceHash:source.sourceHash,buildId:manifest.buildId,goos:'linux',goarch:arch,protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'}
+ const binary=fixtureBytes('starteredge','finite test bytes; actual ELF inspection is exercised in Go with a real compiled binary')
  const descriptor={format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:'go1.27.2',size:binary.length,sha256:hash(binary)}
  const put=async(name,value)=>{const b=Buffer.isBuffer(value)?value:typeof value==='object'?JSON.stringify(value):value;await fs.writeFile(join(release,name),b);manifest.files[name]=hash(b)}
- for(const name of ['starterd','starterctl','assets.json','runtime-grants.sql','e2e-fixture.py','starter_fixture.py','tunnel.json','tunnel-edge.example.json'])await put(name,'test fixture')
+ for(const name of ['starterd','starterctl','tunnel-fixture','assets.json','runtime-grants.sql','e2e-fixture.py','starter_fixture.py','tunnel.json','tunnel-edge.example.json'])await put(name,fixtureBytes(name,'test fixture'))
  await put('source.json',source);await put('starteredge',binary);await put('starteredge-version.json',{command:'starteredge',...info});await put('starteredge-artifact.json',descriptor)
  const path=join(release,'manifest.json');await write(path,manifest)
  assert.equal((await loadArtifact(path)).buildId,manifest.buildId)
- for(const edit of [d=>{d.info.buildId='22222222-2222-4222-8222-222222222222'},d=>{d.info.sourceHash='0'.repeat(64)},d=>{d.info.goarch='arm64'},d=>{d.filename='../starteredge'},d=>{d.goVersion='go1.0.0'},d=>{d.size++},d=>{d.size=16*1024**2+1},d=>{d.sha256='0'.repeat(64)},d=>{d.unreviewed='extra'}]){
+ for(const change of [{target:undefined},{target:'linux/'+foreign},{target:'linux/s390x'},{toolchain:{go:'go version go1.27.2 linux/'+foreign}}]){
+  await write(path,{...manifest,...change})
+  await assert.rejects(loadArtifact(path),/target and Go toolchain/)
+ }
+ for(const name of ['starterd','starterctl','starteredge','tunnel-fixture','tunnel-issues']){
+  const previous=manifest.files[name]&&await fs.readFile(join(release,name))
+  await put(name,fixtureBytes(name,'foreign',foreign));await write(path,manifest)
+  await assert.rejects(loadArtifact(path),/release executable requires native/)
+  if(previous)await put(name,previous)
+  else delete manifest.files[name]
+ }
+ for(const edit of [d=>{d.info.buildId='22222222-2222-4222-8222-222222222222'},d=>{d.info.sourceHash='0'.repeat(64)},d=>{d.info.goarch=foreign},d=>{d.filename='../starteredge'},d=>{d.goVersion='go1.0.0'},d=>{d.size++},d=>{d.size=16*1024**2+1},d=>{d.sha256='0'.repeat(64)},d=>{d.unreviewed='extra'}]){
   const bad=structuredClone(descriptor);edit(bad);await put('starteredge-artifact.json',bad);await write(path,manifest)
   await assert.rejects(loadArtifact(path),/agent artifact descriptor/)
  }
@@ -529,10 +541,10 @@ async function retentionRegisteredFixture(t){
   const release=join(directory,'release');await mkdir(release);await mkdir(join(directory,'source'))
   for(const [path,bytes] of content){const target=join(directory,'source',path);await mkdir(join(target,'..'));await fs.writeFile(target,bytes,{mode:0o644});await fs.chmod(target,0o644)} // match the real snapshot producer, independent of caller umask
   await write(join(directory,'source.json'),source)
-  const manifest={format:'starter-release/v1',revision:source.commit,sourceDateEpoch:1,buildId:id,sourceHash:source.sourceHash,toolchain:{go:'go version go1.27.2 linux/amd64'},files:{},modes:{}}
-  const info={revision:source.commit,sourceHash:source.sourceHash,buildId:id,goos:'linux',goarch:'amd64',protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'},binary=Buffer.from('unit binary metadata only '+id)
-  const put=async(name,value)=>{const b=Buffer.isBuffer(value)?value:typeof value==='object'?JSON.stringify(value):value;await fs.writeFile(join(release,name),b);const mode=['starterd','starterctl','starteredge'].includes(name)?0o755:0o644;await fs.chmod(join(release,name),mode);manifest.files[name]=hash(b);manifest.modes[name]=mode}
-  for(const name of ['starterd','starterctl','assets.json','runtime-grants.sql','e2e-fixture.py','starter_fixture.py','tunnel.json','tunnel-edge.example.json'])await put(name,'unit fixture '+id)
+  const manifest={format:'starter-release/v1',...platform,revision:source.commit,sourceDateEpoch:1,buildId:id,sourceHash:source.sourceHash,files:{},modes:{}}
+  const info={revision:source.commit,sourceHash:source.sourceHash,buildId:id,goos:'linux',goarch:arch,protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'},binary=fixtureBytes('starteredge','unit binary metadata only '+id)
+  const put=async(name,value)=>{const b=Buffer.isBuffer(value)?value:typeof value==='object'?JSON.stringify(value):value;await fs.writeFile(join(release,name),b);const mode=['starterd','starterctl','starteredge','tunnel-fixture'].includes(name)?0o755:0o644;await fs.chmod(join(release,name),mode);manifest.files[name]=hash(b);manifest.modes[name]=mode}
+  for(const name of ['starterd','starterctl','tunnel-fixture','assets.json','runtime-grants.sql','e2e-fixture.py','starter_fixture.py','tunnel.json','tunnel-edge.example.json'])await put(name,fixtureBytes(name,'unit fixture '+id))
   await put('source.json',source);await put('starteredge',binary);await put('starteredge-version.json',{command:'starteredge',...info});await put('starteredge-artifact.json',{format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:'go1.27.2',size:binary.length,sha256:hash(binary)})
   await write(join(release,'manifest.json'),manifest)
   const names=[...Object.keys(manifest.files),'manifest.json'].sort(),sums=(await Promise.all(names.map(async name=>`${hash(await fs.readFile(join(release,name)))}  ${name}\n`))).join('')

@@ -1,4 +1,4 @@
-//go:build linux && amd64
+//go:build linux && (amd64 || arm64)
 
 package tunnel
 
@@ -180,7 +180,7 @@ func TestNativeUpgradeJournalOptionalPreparationIsStrictAndNeverCleanupIntent(t 
 		t.Fatal("exact maintenance tombstone cannot be inventoried")
 	}
 
-	descriptor := agentartifact.Descriptor{Format: "starter-edge-artifact/v1", Filename: "starteredge", GoVersion: runtime.Version(), Size: 1, SHA256: strings.Repeat("c", 64), Info: agentmeta.Info{Revision: strings.Repeat("a", 40), SourceHash: strings.Repeat("b", 64), BuildID: id, GOOS: "linux", GOARCH: "amd64", Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}}
+	descriptor := agentartifact.Descriptor{Format: "starter-edge-artifact/v1", Filename: "starteredge", GoVersion: runtime.Version(), Size: 1, SHA256: strings.Repeat("c", 64), Info: agentmeta.Info{Revision: strings.Repeat("a", 40), SourceHash: strings.Repeat("b", 64), BuildID: id, GOOS: "linux", GOARCH: runtime.GOARCH, Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}}
 	fields["phase"] = "candidate-started"
 	fields["candidateSHA256"] = descriptor.SHA256
 	fields["stagePreparation"] = map[string]any{"descriptor": descriptor, "slotRecordSHA256": strings.Repeat("d", 64), "markerSHA256": strings.Repeat("e", 64)}

@@ -25,9 +25,9 @@ export async function finish(directory, buildId, scratch, execute=run) {
    const size=Number((await execute('du',['-sb',scratch])).toString().split(/\s/)[0]);if(size>8*1024**3)fail('build exceeds 8GiB budget')
   }
   phase='artifact-check'
-  const manifest=await json(join(directory,'release/manifest.json'))
-  for(const [name,digest] of Object.entries(manifest.files))if(hash(await fs.readFile(join(directory,'release',name)))!==digest)fail('artifact checksum mismatch')
-  result={buildId,source,manifest,releaseDirectory:join(directory,'release'),artifactSHA256:manifest.files.starterd,directory,scratchDirectory:scratch}
+  const artifact=await loadArtifact(join(directory,'release/manifest.json'),{sourceCommit:source.commit,allowDirty:source.dirty})
+  if(artifact.buildId!==buildId||artifact.source.sourceHash!==source.sourceHash)fail('artifact differs from requested source or build')
+  result={...artifact,directory,scratchDirectory:scratch}
   await write(join(directory,'state.json'),{...result,state:'built'})
  }catch(e){
   error=e

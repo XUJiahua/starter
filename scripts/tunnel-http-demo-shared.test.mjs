@@ -1,3 +1,4 @@
+import {platform,fixtureBytes} from './tests/release-fixture.mjs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID,createHash} from 'node:crypto'
@@ -117,7 +118,8 @@ async function syntheticRelease(root){
  const files=await Promise.all(paths.map(async path=>{const raw=await fs.readFile(path);return {path,sha256:sha(raw),mode:0o644,size:raw.length}}))
  const source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files,sourceHash:sha(JSON.stringify(files))}
  const raw={'source.json':JSON.stringify(source),'starterd':'synthetic binary','starterctl':'synthetic binary','starteredge':'synthetic binary','tunnel-issues':'synthetic binary','assets.json':'{}','runtime-grants.sql':'sql','ca-certificates.crt':'synthetic public roots','starteredge-artifact.json':'{}','e2e-fixture.py':'fixture','starter_fixture.py':'fixture'}
- const manifest={format:'starter-release/v1',revision:source.commit,buildId:randomUUID(),sourceHash:source.sourceHash,sourceDateEpoch:1,files:{},sharedExample:{scriptSHA256:sha(await fs.readFile('server/internal/starter/tunnel/issues.js'))}}
+ for(const name of Object.keys(raw))raw[name]=fixtureBytes(name,raw[name])
+ const manifest={format:'starter-release/v1',...platform,revision:source.commit,buildId:randomUUID(),sourceHash:source.sourceHash,sourceDateEpoch:1,files:{},sharedExample:{scriptSHA256:sha(await fs.readFile('server/internal/starter/tunnel/issues.js'))}}
  for(const [name,value]of Object.entries(raw)){await fs.writeFile(join(dir,name),value);manifest.files[name]=sha(value)}
  await fs.writeFile(join(dir,'manifest.json'),JSON.stringify(manifest));return join(dir,'manifest.json')
 }

@@ -95,9 +95,12 @@ func CanonicalUUID(s string) bool {
 	return err == nil && u != uuid.Nil && u.String() == s
 }
 
+// A release carries one native Agent. Bind all active and previous slots to
+// the controller's architecture, including records inspected before execution.
 func (i Info) Valid() bool {
 	return Digest(i.Revision, 20) && Digest(i.SourceHash, 32) && CanonicalUUID(i.BuildID) &&
-		i.GOOS == "linux" && i.GOARCH == "amd64" && i.Protocol == Protocol && i.Capability == Capability
+		i.GOOS == "linux" && i.GOARCH == runtime.GOARCH && (i.GOARCH == "amd64" || i.GOARCH == "arm64") &&
+		i.Protocol == Protocol && i.Capability == Capability
 }
 
 type Hello struct {

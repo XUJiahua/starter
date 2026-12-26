@@ -1,4 +1,4 @@
-//go:build linux && amd64
+//go:build linux && (amd64 || arm64)
 
 package tunnel
 
@@ -246,7 +246,7 @@ func nativeFixedNamespaces(ctx context.Context, id string) nativeNamespaceFacts 
 	return out
 }
 func nativeExclusiveVM() bool {
-	if os.Getenv("GITHUB_ACTIONS") != "true" || os.Getenv("RUNNER_ENVIRONMENT") != "github-hosted" || os.Getenv("STARTER_NATIVE_SERVICE_JOB") != "starter-edge-native/v1" || os.Geteuid() == 0 || runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+	if os.Getenv("GITHUB_ACTIONS") != "true" || os.Getenv("RUNNER_ENVIRONMENT") != "github-hosted" || os.Getenv("STARTER_NATIVE_SERVICE_JOB") != "starter-edge-native/v1" || os.Geteuid() == 0 || runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") || os.Getenv("RUNNER_ARCH") != map[string]string{"amd64": "X64", "arm64": "ARM64"}[runtime.GOARCH] {
 		return false
 	}
 	pid, e := os.ReadFile("/proc/1/comm")

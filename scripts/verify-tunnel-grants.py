@@ -13,7 +13,18 @@ import time
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
-IMAGE = 'docker.io/library/postgres@sha256:58b1ad1807d86ca43d0e37fded9f0a899a7ab8763fa9576a63059a52de223e1b'
+ARCH = {'aarch64': 'arm64', 'arm64': 'arm64', 'x86_64': 'amd64'}.get(os.uname().machine)
+if not ARCH:
+    raise SystemExit('unsupported native architecture')
+INDEX = '58b1ad1807d86ca43d0e37fded9f0a899a7ab8763fa9576a63059a52de223e1b'
+CHILD, CONFIG = {
+    'amd64': ('9d4105e2fcb1308961d4ee01f0ebc14fdd0497b11243982a4a0935fdb1a8f8dc',
+              '41d7a92bda0ef66b5d0bb6b8d0f5b253976a9e538173596bcdb813c209faa3b5'),
+    'arm64': ('a4230815d0ed0963b4273796bd1b271c1c73db36f846c5f29d97fef63eba811e',
+              'a90b2b787a20047f3f8168b5e8629320da7983336c3e94f7111892feb543c893'),
+}[ARCH]
+REPO = 'docker.io/library/postgres@sha256:'
+IMAGE = REPO + CHILD
 TASK = os.environ.get('STARTER_PREVIEW_TASK', 'starter-tunnel-module-11my3o3u')
 PURPOSE = 'tunnel-schema-grants'
 
@@ -97,31 +108,37 @@ def main():
             raise RuntimeError('source-dirty')
         summary['source'] = source
         phase = 'registry-manifest'
-        digest = json.loads(run(['docker', 'buildx', 'imagetools', 'inspect', IMAGE, '--format', '{{json .Manifest.Digest}}']).decode())
-        if digest != IMAGE.split('@')[1]:
-            raise RuntimeError('remote-digest-mismatch')
-        summary['verifiedRegistryDigest'] = digest
-        phase = 'image'
+        if run(['docker', 'version', '--format', '{{.Server.Os}}/{{.Server.Arch}}']).decode().strip() != 'linux/'+ARCH:
+            raise RuntimeError('native-docker-required')
         receipt_dir = ROOT/'contracts/advanced/postgres17'
-        expected = {'index':'58b1ad1807d86ca43d0e37fded9f0a899a7ab8763fa9576a63059a52de223e1b',
-                    'amd64-manifest':'9d4105e2fcb1308961d4ee01f0ebc14fdd0497b11243982a4a0935fdb1a8f8dc',
-                    'config':'41d7a92bda0ef66b5d0bb6b8d0f5b253976a9e538173596bcdb813c209faa3b5'}
+        manifest_file = ARCH+'-manifest'
+        config_file = 'config' if ARCH=='amd64' else 'arm64-config'
         receipt = {}
-        for kind, sha in expected.items():
+        for kind, sha in [('index',INDEX), (manifest_file,CHILD), (config_file,CONFIG)]:
             raw = (receipt_dir/(kind+'.json')).read_bytes()
             if hashlib.sha256(raw).hexdigest() != sha:
                 raise RuntimeError('public-image-receipt-changed')
+            if kind != config_file and run(['docker','buildx','imagetools','inspect',REPO+sha,'--raw']) != raw:
+                raise RuntimeError('remote-digest-mismatch')
             receipt[kind] = json.loads(raw)
-        amd64 = [m for m in receipt['index']['manifests'] if m.get('platform',{}).get('os')=='linux' and m.get('platform',{}).get('architecture')=='amd64']
-        if len(amd64)!=1 or amd64[0]['digest']!='sha256:'+expected['amd64-manifest'] or receipt['amd64-manifest']['config']['digest']!='sha256:'+expected['config']:
+        platform = {'os':'linux','architecture':ARCH}
+        if ARCH=='arm64':
+            platform['variant']='v8'
+        matched = [m for m in receipt['index']['manifests'] if m.get('platform')==platform]
+        public_config = receipt[config_file]
+        if (len(matched)!=1 or matched[0]['digest']!='sha256:'+CHILD or
+                receipt[manifest_file]['config']['digest']!='sha256:'+CONFIG or
+                public_config['os']!='linux' or public_config['architecture']!=ARCH):
             raise RuntimeError('public-image-receipt-chain-invalid')
+        summary['verifiedRegistryDigest'] = 'sha256:'+INDEX
+        phase = 'image'
         local = run(['docker', 'image', 'inspect', IMAGE], check=False)
         if local.returncode:
             message = local.stderr.decode(errors='replace').lower()
             references = [IMAGE, IMAGE.removeprefix('docker.io/library/')]
             if not any(('no such image: '+reference.lower()) in message or ('no such object: '+reference.lower()) in message for reference in references):
                 raise RuntimeError('image-inspect-unavailable')
-            run(['docker', 'pull', IMAGE], timeout=180)
+            run(['docker', 'pull', '--platform', 'linux/'+ARCH, IMAGE], timeout=180)
             local = run(['docker', 'image', 'inspect', IMAGE], check=False)
             if local.returncode:
                 raise RuntimeError('pulled-image-unavailable')
@@ -129,17 +146,18 @@ def main():
         else:
             summary['imageChannel'] = 'existing-pinned-registry-image'
         image = json.loads(local.stdout)[0]
-        public_config = receipt['config']
+        if image['Architecture']!=ARCH or image['Os']!='linux' or image['Id'] not in ('sha256:'+CHILD, 'sha256:'+CONFIG):
+            raise RuntimeError('local-platform-or-image-mismatch')
         if image['RootFS']['Layers'] != public_config['rootfs']['diff_ids']:
             raise RuntimeError('image-rootfs-diffids-mismatch')
         fields = ['Env','Entrypoint','Cmd','WorkingDir','User','ExposedPorts','Labels','StopSignal']
         if any(image['Config'].get(k) != public_config['config'].get(k) for k in fields):
             raise RuntimeError('image-public-config-mismatch')
-        if not any(reference.endswith('@'+digest) and reference.split('@')[0] in ('postgres','library/postgres','docker.io/library/postgres') for reference in image.get('RepoDigests',[])):
+        if not any(reference.endswith('@sha256:'+CHILD) and reference.split('@')[0] in ('postgres','library/postgres','docker.io/library/postgres') for reference in image.get('RepoDigests',[])):
             raise RuntimeError('image-registry-reference-mismatch')
-        summary['imageIdentity'] = {'engineImageId':image['Id'], 'remoteIndexDigest':digest,
-                                    'amd64ManifestDigest':'sha256:'+expected['amd64-manifest'],
-                                    'configDigest':'sha256:'+expected['config'], 'rootfsDiffIDsMatched':len(image['RootFS']['Layers']),
+        summary['imageIdentity'] = {'engineImageId':image['Id'], 'remoteIndexDigest':'sha256:'+INDEX, 'platform':'linux/'+ARCH,
+                                    ARCH+'ManifestDigest':'sha256:'+CHILD,
+                                    'configDigest':'sha256:'+CONFIG, 'rootfsDiffIDsMatched':len(image['RootFS']['Layers']),
                                     'publicConfigFieldsMatched':fields}
 
         phase = 'network'

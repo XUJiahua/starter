@@ -6,6 +6,23 @@ import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import {registerHooks} from 'node:module'
 import {EventEmitter} from 'node:events'
+import {requireContinuousStreams} from './runtime-env/tunnel-revocation.mjs'
+
+test('pre-revocation evidence retains both edges without weakening the original thresholds',async()=>{
+ const live={milliseconds:35000,wsCount:51,sseCount:51,wsClosed:false,sseErrors:0}
+ const fixture=change=>({steps:[],streams:['a','b'].map(key=>({key,page:{evaluate:async()=>({...live,...(key==='a'?change:{})})}}))})
+ const good=fixture({})
+ await requireContinuousStreams(good,'role')
+ assert.deepEqual(good.steps.map(row=>row.passed),[true,true])
+ for(const change of [{milliseconds:34999},{wsCount:50},{sseCount:50},{wsClosed:true,wsClosedAt:12000},{sseErrors:1,sseClosedAt:11000},{sseCount:'private error'}]){
+  const h=fixture(change)
+  await assert.rejects(requireContinuousStreams(h,'role'),/35s before revocation/)
+  assert.deepEqual(h.steps.map(row=>row.passed),[false,true])
+  assert.equal(h.steps[0].metrics.wsClosedAt,change.wsClosedAt??null)
+  assert.equal(h.steps[0].metrics.sseClosedAt,change.sseClosedAt??null)
+  assert.doesNotMatch(JSON.stringify(h.steps),/private error/)
+ }
+})
 import * as attribution from './runtime-env/tunnel-attribution.mjs'
 import {hash,uuid} from './runtime-env/core.mjs'
 import {gatewayProxyEvidence} from './runtime-env/tunnel-proxy-evidence.mjs'

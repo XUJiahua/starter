@@ -21,4 +21,4 @@ if(values.repo){
  }
  if((await fingerprint(values.repo)).sourceHash!==source.sourceHash)throw Error('prepared Source mode/hash mismatch')
 }
-await loadArtifact(positionals[0],{sourceCommit:values.source});console.log(JSON.stringify({status:'passed',buildId:artifact.buildId,sourceCommit:artifact.source.commit,sourceHash:artifact.source.sourceHash,artifactSHA256:artifact.artifactSHA256}))
+await loadArtifact(positionals[0],{sourceCommit:values.source});console.log(JSON.stringify({status:'passed',target:artifact.manifest.target,buildId:artifact.buildId,sourceCommit:artifact.source.commit,sourceHash:artifact.source.sourceHash,artifactSHA256:artifact.artifactSHA256}))

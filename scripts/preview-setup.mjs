@@ -8,13 +8,14 @@ import { home,buildHome,privateRoot,run,installCancellation,uuid } from './runti
 import { budget,stateBudget } from './runtime-env/build.mjs'
 import {selectSuites,suites} from './runtime-env/suites.mjs'
 import {absentInspect} from './runtime-env/containers.mjs'
+import {linuxTarget,native,requireNativeLinux} from './runtime-env/platform.mjs'
 import {fixtureImageReference,fixtureImageMissing} from './runtime-env/tunnel-images.mjs'
 import {isTunnelSuite,tunnelProfile} from './runtime-env/tunnel-profile.mjs'
 
 // Only this producer can associate a finite observation with its original error.
 // Neither an error's message nor caller-supplied metadata is a public classifier.
 const imageFailures=new WeakMap(),imageKeys=new Map([
- ['postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a','postgres16'],
+ [fixtureImageReference('postgres16'),'postgres16'],
  [fixtureImageReference('postgres'),'postgres17'],[fixtureImageReference('keycloak'),'keycloak']
 ])
 const domNameGetter=Object.getOwnPropertyDescriptor(DOMException.prototype,'name').get
@@ -35,7 +36,7 @@ export function requiredImages(raw){
  for(const name of selected){
   if(isTunnelSuite(name)){for(const key of tunnelProfile(name).images)images.add(fixtureImageReference(key));continue}
   if(name==='tunnel-restore'){images.add(fixtureImageReference('postgres'));continue}
-  if(name!=='smoke'&&(suites[name]?.kind==='artifact'||name.startsWith('module:')))images.add('postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a')
+  if(name!=='smoke'&&(suites[name]?.kind==='artifact'||name.startsWith('module:')))images.add(fixtureImageReference('postgres16'))
   if(name==='oidc')images.add(fixtureImageReference('keycloak'))
  }
  return [...images]
@@ -51,11 +52,12 @@ export async function checkImages(raw,{prepare=false,execute=run,signal,log,chec
    if(!absentInspect(error,image,'image')&&!fixtureImageMissing(error,image))throw new Error('image inspection failed: '+image,{cause:error})
    if(!prepare)throw new Error('required image missing: '+image+'; explicitly run preview-setup --suite SELECTION --prepare-images')
    let operation='pull',pullSignal
-   try{pullSignal=AbortSignal.any([...(signal?[signal]:[]),AbortSignal.timeout(120000)]);await execute('docker',['pull',image],{...(log!==undefined?{log}:{}),signal:pullSignal});operation='post-pull-inspect';info=await inspect();prepared=true}
+   try{pullSignal=AbortSignal.any([...(signal?[signal]:[]),AbortSignal.timeout(120000)]);await execute('docker',['pull','--platform',linuxTarget,image],{...(log!==undefined?{log}:{}),signal:pullSignal});operation='post-pull-inspect';info=await inspect();prepared=true}
    catch(cause){const error=new Error('bounded image preparation failed: '+image,{cause});imageFailure(error,image,operation,cause,operation==='pull'?pullSignal:inspectSignal,signal);throw error}
   }
   if(!info?.Id){const error=new Error('image inspection returned no identity: '+image);if(prepared)imageFailure(error,image,'post-pull-inspect',null,inspectSignal,signal);throw error}
   await check()
+  if(info.Os!=='linux'||info.Architecture!==native.arch)throw Error('image must match native '+linuxTarget)
   result.push({reference:image,imageId:info.Id})
  }
  return result
@@ -96,7 +98,10 @@ export async function setup({root=home(),suite,budgetOnly=false,prepareImages=fa
   const bounded={signal:AbortSignal.any([...(signal?[signal]:[]),AbortSignal.timeout(15000)])}
   for(const [name,args] of [['node',['--version']],['flock',['--version']],['docker',['version','--format','{{.Server.Version}}']],['python3',['--version']],['tar',['--version']],['openssl',['version']],['curl',['--version']]]){const raw=(await execute(name,args,bounded)).toString().split('\n')[0];checks.push(name+': '+raw)}
   const {go,pnpm}=await probeToolchains({execute,signal:bounded.signal})
-  checks.push(go,'pnpm '+pnpm)
+  requireNativeLinux()
+  const docker=(await execute('docker',['version','--format','{{.Server.Os}}/{{.Server.Arch}}'],bounded)).toString().trim()
+  if(docker!==linuxTarget||!go.endsWith(' '+linuxTarget))throw Error('Docker and Go must match native '+linuxTarget)
+  checks.push('native '+linuxTarget,go,'pnpm '+pnpm)
   if(suite){
    let log
    const path=prepareImages?join(root,'image-prepare-'+uuid()+'.log'):null

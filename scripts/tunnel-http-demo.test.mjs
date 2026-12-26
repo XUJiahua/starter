@@ -1,3 +1,4 @@
+import {platform,fixtureBytes} from './tests/release-fixture.mjs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
@@ -152,7 +153,8 @@ async function release(root){
  const runtime='server/cmd/starterd/config.go',bytes=await fs.readFile(runtime)
  const source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files:[{path:runtime,sha256:hash(bytes),mode:0o644,size:bytes.length}]};source.sourceHash=hash(JSON.stringify(source.files))
  const raw={'source.json':JSON.stringify(source),'starterd':'binary','starterctl':'binary','starteredge':'binary','assets.json':'{}','runtime-grants.sql':'sql','ca-certificates.crt':'public root bundle','starteredge-artifact.json':'{}','e2e-fixture.py':'fixture','starter_fixture.py':'fixture'}
- const manifest={format:'starter-release/v1',revision:source.commit,buildId:randomUUID(),sourceHash:source.sourceHash,sourceDateEpoch:1,files:{},modes:{}}
+ for(const name of Object.keys(raw))raw[name]=fixtureBytes(name,raw[name])
+ const manifest={format:'starter-release/v1',...platform,revision:source.commit,buildId:randomUUID(),sourceHash:source.sourceHash,sourceDateEpoch:1,files:{},modes:{}}
  for(const [name,bytes]of Object.entries(raw)){const mode=['starterd','starterctl','starteredge'].includes(name)?0o755:0o644;await fs.writeFile(join(dir,name),bytes);await fs.chmod(join(dir,name),mode);manifest.files[name]=hash(bytes);manifest.modes[name]=mode}
  await fs.writeFile(join(dir,'manifest.json'),JSON.stringify(manifest));return join(dir,'manifest.json')
 }
@@ -165,7 +167,7 @@ test('fresh prepare validates actual files, writes private modes and refuses ove
  assert.equal(result.status,'prepared-not-started');assert.equal(result.publicCutover,false)
  const owner=JSON.parse(await fs.readFile(join(output,'owner.json'),'utf8'))
  assert.equal(owner.releaseDirectory,join(output,'release'));assert.equal(owner.sourceReleaseDirectory,join(root,'release'))
- assert.equal(await fs.readFile(join(output,'release/starterd'),'utf8'),'binary')
+ assert.deepEqual(await fs.readFile(join(output,'release/starterd')),fixtureBytes('starterd','binary'))
  assert.equal((await fs.stat(output)).mode&0o777,0o700)
  for(const [name,expected]of Object.entries(owner.files)){
   assert.equal(hash(await fs.readFile(join(output,name))),expected)
@@ -177,7 +179,7 @@ test('fresh prepare validates actual files, writes private modes and refuses ove
  await fs.appendFile(join(root,'release/starterd'),'tamper')
  await assert.rejects(prepareDemo({configFile,artifactFile,output:join(root,'tampered')}))
  assert.equal(await fs.stat(join(root,'tampered')).then(()=>true,()=>false),false)
- assert.equal(await fs.readFile(join(output,'release/starterd'),'utf8'),'binary','source artifact mutation affected owned deployment copy')
+ assert.deepEqual(await fs.readFile(join(output,'release/starterd')),fixtureBytes('starterd','binary'),'source artifact mutation affected owned deployment copy')
 })
 
 test('real Compose consumer accepts generated schema and operator/Agent profiles',async t=>{

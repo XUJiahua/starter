@@ -1,4 +1,4 @@
-//go:build linux && amd64
+//go:build linux && (amd64 || arm64)
 
 package edgeservice
 
@@ -55,7 +55,7 @@ func switchPinFixture(operation string) (deploymentV2, upgradeJournal, slotV2, s
 	if operation == "rollback" {
 		d.PreviousSlot = j.CandidateSlot
 	}
-	info := agentmeta.Info{Revision: strings.Repeat("a", 40), SourceHash: strings.Repeat("b", 64), BuildID: "77777777-7777-4777-8777-777777777777", GOOS: "linux", GOARCH: "amd64", Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
+	info := agentmeta.Info{Revision: strings.Repeat("a", 40), SourceHash: strings.Repeat("b", 64), BuildID: "77777777-7777-4777-8777-777777777777", GOOS: "linux", GOARCH: runtime.GOARCH, Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
 	current := slotV2{Format: "starter-edge-slot/v2", InstanceID: j.InstanceID, SlotID: j.CurrentSlot, OperationID: "88888888-8888-4888-8888-888888888888", Descriptor: agentartifact.Descriptor{Format: "starter-edge-artifact/v1", Filename: "starteredge", Info: info, GoVersion: runtime.Version(), Size: 1, SHA256: j.CurrentSHA}}
 	candidate := current
 	candidate.SlotID = j.CandidateSlot

@@ -1,3 +1,6 @@
+import {arch,foreign} from './tests/release-fixture.mjs'
+import verifier from './runtime-env/browser-apt-verify.cjs'
+const configFile=arch==='arm64'?'arm64-config':'config'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
@@ -7,10 +10,10 @@ import {createFixtureImageVerifier,fixtureImageSource,fixtureImageReference} fro
 import {hash} from './runtime-env/core.mjs'
 
 async function fixture(name='postgres'){
- const directory={postgres:'postgres17',browser:'playwright161'}[name],blobs={}
- for(const file of ['index','amd64-manifest','config'])blobs[file]=await fs.readFile(join(fixtureImageSource,'contracts/advanced',directory,file+'.json'))
- const config=JSON.parse(blobs.config),reference=fixtureImageReference(name)
- let local={Id:'sha256:'+hash(blobs.config),RepoDigests:[reference],Os:'linux',Architecture:'amd64',RootFS:{Layers:config.rootfs.diff_ids},Config:config.config}
+ const directory={postgres:'postgres17',postgres16:'postgres16',keycloak:'keycloak26',browser:'playwright161'}[name],blobs={}
+ for(const file of ['index',arch+'-manifest',configFile])blobs[file]=await fs.readFile(join(fixtureImageSource,'contracts/advanced',directory,file+'.json'))
+ const config=JSON.parse(blobs[configFile]),reference=fixtureImageReference(name)
+ let local={Id:'sha256:'+hash(blobs[configFile]),RepoDigests:[reference],Os:'linux',Architecture:arch,RootFS:{Layers:config.rootfs.diff_ids},Config:config.config}
  const calls=[],execute=async(command,args)=>{
   assert.equal(command,'docker');calls.push(args)
   if(args[0]==='buildx'){
@@ -34,7 +37,7 @@ test('runner preparation verifies remote once; every allocation rechecks its loc
  assert.equal(f.calls.filter(args=>args[0]==='image').length,4)
  assert.ok(prepared.remoteVerifiedAt)
  const good=f.getLocal()
- for(const drift of [{Id:'sha256:'+'0'.repeat(64)},{RepoDigests:[]},{RootFS:{Layers:[]}},{Config:{...good.Config,User:'foreign'}},{Architecture:'arm64'}]){
+ for(const drift of [{Id:'sha256:'+'0'.repeat(64)},{RepoDigests:[]},{RootFS:{Layers:[]}},{Config:{...good.Config,User:'foreign'}},{Architecture:foreign}]){
   f.setLocal({...good,...drift})
   await assert.rejects(verify(fixtureImageSource,'postgres'),/local identity mismatch/)
  }
@@ -48,7 +51,7 @@ test('prepared proof never skips frozen source metadata verification',async t=>{
  const dir=join(root,'contracts/advanced',f.directory);await fs.mkdir(dir,{recursive:true})
  for(const [file,raw]of Object.entries(f.blobs))await fs.writeFile(join(dir,file+'.json'),raw)
  await verify(root,'postgres')
- await fs.appendFile(join(dir,'config.json'),' ')
+ await fs.appendFile(join(dir,configFile+'.json'),' ')
  await assert.rejects(verify(root,'postgres'),/metadata hash mismatch/)
  assert.equal(f.calls.filter(args=>args[0]==='buildx').length,2)
 })
@@ -103,4 +106,21 @@ test('Docker index identities remain valid but cached preparation cannot hide lo
  offline=true
  await assert.rejects(verify(fixtureImageSource,'postgres'),error=>error===sentinel)
  assert.equal(f.calls.filter(args=>args[0]==='buildx').length,2)
+})
+
+test('native image selectors and NSS pins identify exact platform children, never an index',async()=>{
+ assert.equal(fixtureImageReference('browser'),verifier.pins.image)
+ for(const key of ['postgres16','postgres','keycloak','browser']){
+  const f=await fixture(key),verify=createFixtureImageVerifier(f.execute)
+  const proof=await verify(fixtureImageSource,key)
+  assert.equal(proof.target,'linux/'+arch)
+  assert.ok(proof.reference.endsWith('@sha256:'+hash(f.blobs[arch+'-manifest'])))
+  const config=JSON.parse(f.blobs[configFile])
+  assert.equal(config.architecture,arch)
+  assert.equal(proof.configSHA256,hash(f.blobs[configFile]))
+  const opposite=await fs.readFile(join(fixtureImageSource,'contracts/advanced',f.directory,foreign+'-manifest.json'))
+  assert.notEqual(proof.childSHA256,hash(opposite))
+  f.setLocal({...f.getLocal(),Id:'sha256:'+hash(opposite)})
+  await assert.rejects(createFixtureImageVerifier(f.execute)(fixtureImageSource,key),/local identity mismatch/)
+ }
 })

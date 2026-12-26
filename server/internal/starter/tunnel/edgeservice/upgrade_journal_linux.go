@@ -1,4 +1,4 @@
-//go:build linux && amd64
+//go:build linux && (amd64 || arm64)
 
 package edgeservice
 
@@ -175,7 +175,7 @@ func (h *upgradeJournalFiles) readNamed(name string, links uint64) (upgradeJourn
 		return value, journalFileIdentity{}, false, journalFailed("stat_failed", err)
 	}
 	identity, ok := journalIdentity(st)
-	if !ok || st.Mode() != 0600 || identity.uid != h.identity.uid || identity.gid != h.identity.gid || st.Sys().(*syscall.Stat_t).Nlink != links || st.Size() < 1 || st.Size() > journalLimit {
+	if !ok || st.Mode() != 0600 || identity.uid != h.identity.uid || identity.gid != h.identity.gid || uint64(st.Sys().(*syscall.Stat_t).Nlink) != links || st.Size() < 1 || st.Size() > journalLimit {
 		return value, identity, false, journalFailed("file_metadata_rejected", nil)
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, journalLimit+1))

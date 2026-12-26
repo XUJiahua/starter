@@ -1,4 +1,4 @@
-import {fixtureImageReference} from './tunnel-images.mjs'
+import {fixtureImageSource,verifyFixtureImage} from './tunnel-images.mjs'
 import {saveState} from './state.mjs'
 import * as fs from 'node:fs/promises'
 import { createServer } from 'node:net'
@@ -10,6 +10,7 @@ import { startOwned,inspectOwned,removeOwned } from './containers.mjs'
 const random=()=>randomBytes(32).toString('hex')
 const freePort=()=>new Promise((yes,no)=>{const s=createServer();s.once('error',no);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>yes(p))})})
 export async function createDevIdP(instance,templates){
+ const image=await verifyFixtureImage(fixtureImageSource,'keycloak')
  const path=join(instance.root,'private','idp',instance.dataset.datasetId);await fs.mkdir(path,{recursive:true,mode:0o700})
  const port=await freePort(),template=async name=>json(join(templates,name+'.json')),realm=await template('realm');realm.realm='starter-'+instance.dataset.datasetId;realm.id=uuid();realm.sslRequired='none'
  realm.clients=await template('clients');realm.users=await template('users')
@@ -22,10 +23,10 @@ export async function createDevIdP(instance,templates){
  const env={...process.env,KC_BOOTSTRAP_ADMIN_USERNAME:d.adminUsername,KC_BOOTSTRAP_ADMIN_PASSWORD:d.adminPassword}
  const args=['--user','0:0','--cap-drop=ALL','--cap-add=DAC_OVERRIDE','--security-opt=no-new-privileges','--memory=1g','--cpus=2','--pids-limit=512','--label','starter.dataset='+instance.dataset.datasetId,'--label','starter.realm='+realm.id,'--label','starter.client='+d.clientUUID,'-e','KC_BOOTSTRAP_ADMIN_USERNAME','-e','KC_BOOTSTRAP_ADMIN_PASSWORD','-v',imports+':/opt/keycloak/data/import:ro']
  args.push('-p',`127.0.0.1:${port}:8080`)
- args.push(fixtureImageReference('keycloak'),'start-dev','--import-realm','--hostname='+d.origin)
+ args.push(image.reference,'start-dev','--import-realm','--hostname='+d.origin)
  await startOwned({name:'starter-idp-'+instance.dataset.datasetId,allocationId:instance.allocationId,managerId:instance.managerId,task:instance.task,args,env,record})
  for(let n=0;n<180;n++){
-  const c=await inspectOwned(d.resource);if(!c.State.Running)fail('owned Keycloak exited before discovery')
+  const c=await inspectOwned(d.resource);if(c.Image!==image.imageId||c.Config.Image!==image.reference)fail('Keycloak fixture image identity mismatch');if(!c.State.Running)fail('owned Keycloak exited before discovery')
   try{const response=await idpRequest(d,d.issuer+'/.well-known/openid-configuration');if(response.status===200&&response.body.issuer===d.issuer)break;if(n===179)fail('IdP discovery mismatch')}catch(e){if(n===179)throw e}
   await new Promise(r=>setTimeout(r,500))
  }

@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -134,7 +135,7 @@ func TestSharedBrowser(t *testing.T) {
 	t.Cleanup(func() {
 		agentmeta.Revision, agentmeta.SourceHash, agentmeta.BuildID, agentmeta.ReleaseStamp = oldRev, oldSource, oldID, oldStamp
 	})
-	info := agentmeta.Info{Revision: strings.Repeat("a", 40), SourceHash: strings.Repeat("b", 64), BuildID: uuid.NewString(), GOOS: "linux", GOARCH: "amd64", Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
+	info := agentmeta.Info{Revision: strings.Repeat("a", 40), SourceHash: strings.Repeat("b", 64), BuildID: uuid.NewString(), GOOS: "linux", GOARCH: runtime.GOARCH, Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
 	agentmeta.Revision, agentmeta.SourceHash, agentmeta.BuildID, agentmeta.ReleaseStamp = info.Revision, info.SourceHash, info.BuildID, agentmeta.IdentityStamp(info)
 	service := tunnel.NewService(f.db, tunnel.ServiceOptions{})
 	cert, pem, _ := testutil.ProcessTrustedCertificate(t)

@@ -11,7 +11,7 @@ import (
 )
 
 func TestCatalogResponseExactIdentityCanonicalDigestAndBoundedDescriptors(t *testing.T) {
-	info := agentmeta.Info{Revision: strings.Repeat("a", 40), SourceHash: strings.Repeat("b", 64), BuildID: "11111111-1111-4111-8111-111111111111", GOOS: "linux", GOARCH: "amd64", Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
+	info := agentmeta.Info{Revision: strings.Repeat("a", 40), SourceHash: strings.Repeat("b", 64), BuildID: "11111111-1111-4111-8111-111111111111", GOOS: "linux", GOARCH: runtime.GOARCH, Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
 	d := Descriptor{Format: "starter-edge-artifact/v1", Filename: binaryName, Info: info, GoVersion: runtime.Version(), Size: MaxSize, SHA256: strings.Repeat("c", 64)}
 	other := d
 	other.Info.BuildID = "22222222-2222-4222-8222-222222222222"

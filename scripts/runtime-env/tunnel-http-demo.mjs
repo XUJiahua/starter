@@ -6,6 +6,7 @@ import {randomBytes,randomUUID,createHash} from 'node:crypto'
 import {isIP} from 'node:net'
 import {fileURLToPath} from 'node:url'
 import {loadArtifact} from './artifact.mjs'
+import {linuxTarget} from './platform.mjs'
 import {fixtureImageReference} from './tunnel-images.mjs'
 
 export const demoFormat='starter-http-demo/v1'
@@ -89,7 +90,7 @@ export function compileDemo(input,{releaseDirectory,artifact,uid,gid,output}){
  const services={},networks={'control-egress':{},'site-a':{ipam:{config:[{subnet:siteSubnets.a}]}},'site-b':{ipam:{config:[{subnet:siteSubnets.b}]}},'idp-ingress':{internal:false,ipam:{config:[{subnet:config.idpIngressSubnet,gateway:config.idpGateway}]}}}
  for(const n of Object.values(networks))n.labels=labels
  const credentials={format:'starter-http-demo-credentials/v1',realm,idp:{adminUsername:'demo-operator',adminPassword:secret(),username:'demo-person',password:secret()},applications:{},clients:{}}
- const base={image:pg,user:uid+':'+gid,cap_drop:['ALL'],security_opt:['no-new-privileges:true'],init:true,labels,mem_limit:'256m',pids_limit:128,tmpfs:['/tmp:rw,size=64m,mode=1777']}
+ const base={image:pg,platform:linuxTarget,user:uid+':'+gid,cap_drop:['ALL'],security_opt:['no-new-privileges:true'],init:true,labels,mem_limit:'256m',pids_limit:128,tmpfs:['/tmp:rw,size=64m,mode=1777']}
  const add=(name,spec)=>{services[name]={...structuredClone(base),...spec,labels:{...labels,'starter.demo.component':name}}}
  const put=(path,value)=>{files[path]=typeof value==='string'?value:json(value)}
  put('config/oidc.json',{'provider-secret-key-env':'STARTER_PROVIDER_SECRET_KEY','session-key-env':'STARTER_SESSION_KEY',ssrf:{allowedHttpsPorts:[Number(new URL(origins.idp).port||443)],...(config.oidcEgressProxy?{egressProxy:config.oidcEgressProxy}:{})}})

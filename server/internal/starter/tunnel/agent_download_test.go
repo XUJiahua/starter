@@ -1,4 +1,4 @@
-//go:build linux && amd64
+//go:build linux && (amd64 || arm64)
 
 package tunnel
 
@@ -37,7 +37,7 @@ func ownedDownloadBundleInfo(t *testing.T, info agentmeta.Info) *agentartifact.B
 	flags := "-s -w -buildid= -X " + pkg + ".Revision=" + info.Revision + " -X " + pkg + ".SourceHash=" + info.SourceHash + " -X " + pkg + ".BuildID=" + info.BuildID + " -X " + pkg + ".ReleaseStamp=" + agentmeta.IdentityStamp(info)
 	binary := filepath.Join(dir, "starteredge")
 	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags="+flags, "-o", binary, "github.com/XUJiahua/starter/server/cmd/starteredge")
-	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0")
+	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+runtime.GOARCH, "CGO_ENABLED=0")
 	if cmd.Run() != nil {
 		t.Fatal("owned actual agent artifact build failed")
 	}

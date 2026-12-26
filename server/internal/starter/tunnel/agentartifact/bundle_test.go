@@ -24,7 +24,7 @@ func TestBundleUsesOneVerifiedImmutableSnapshotOfActualGoExecutable(t *testing.T
 	if err := os.Chmod(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	info := agentmeta.Info{Revision: strings.Repeat("a", 40), SourceHash: strings.Repeat("b", 64), BuildID: "11111111-1111-4111-8111-111111111111", GOOS: "linux", GOARCH: "amd64", Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
+	info := agentmeta.Info{Revision: strings.Repeat("a", 40), SourceHash: strings.Repeat("b", 64), BuildID: "11111111-1111-4111-8111-111111111111", GOOS: "linux", GOARCH: runtime.GOARCH, Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
 	binary := filepath.Join(dir, binaryName)
 	// One actual native artifact for all cases. Synthetic metadata tests binding;
 	// final release Source/Build and native service acceptance are separate.
@@ -35,7 +35,7 @@ func TestBundleUsesOneVerifiedImmutableSnapshotOfActualGoExecutable(t *testing.T
 	}
 	flags := "-s -w -buildid= -X " + metadataPackage + ".Revision=" + info.Revision + " -X " + metadataPackage + ".SourceHash=" + info.SourceHash + " -X " + metadataPackage + ".BuildID=" + info.BuildID + " -X " + metadataPackage + ".ReleaseStamp=" + strings.TrimSpace(string(formatted))
 	command := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags="+flags, "-o", binary, commandPackage)
-	command.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0")
+	command.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+runtime.GOARCH, "CGO_ENABLED=0")
 	if err := command.Run(); err != nil {
 		t.Fatal("owned native artifact preparation failed")
 	}
@@ -105,9 +105,11 @@ func TestBundleUsesOneVerifiedImmutableSnapshotOfActualGoExecutable(t *testing.T
 		t.Fatal("builder to compiled Current to static inspector identity drift")
 	}
 	for name, edit := range map[string]func(*Descriptor){
-		"path_traversal":     func(v *Descriptor) { v.Filename = "../starteredge" },
-		"wrong_build":        func(v *Descriptor) { v.Info.BuildID = "22222222-2222-4222-8222-222222222222" },
-		"declared_platform":  func(v *Descriptor) { v.Info.GOARCH = "arm64" },
+		"path_traversal": func(v *Descriptor) { v.Filename = "../starteredge" },
+		"wrong_build":    func(v *Descriptor) { v.Info.BuildID = "22222222-2222-4222-8222-222222222222" },
+		"declared_platform": func(v *Descriptor) {
+			v.Info.GOARCH = map[string]string{"arm64": "amd64", "amd64": "arm64"}[runtime.GOARCH]
+		},
 		"oversize":           func(v *Descriptor) { v.Size = MaxSize + 1 },
 		"wrong_size":         func(v *Descriptor) { v.Size++ },
 		"wrong_digest":       func(v *Descriptor) { v.SHA256 = strings.Repeat("0", 64) },

@@ -16,9 +16,11 @@ else
   # acceptance uses the manager's immutable STARTER_SOURCE_METADATA snapshot.
   export STARTER_SOURCE_HASH=$(node --input-type=module -e 'import {fingerprint} from "./scripts/runtime-env/source.mjs"; console.log((await fingerprint(process.cwd())).sourceHash)')
 fi
-export STARTER_BUILD_ID=${STARTER_BUILD_ID:-$(REVISION="$revision" python3 -c 'import os,uuid;print(uuid.uuid5(uuid.NAMESPACE_URL,"starter-release:"+os.environ["REVISION"]))')}
+arch=$(node --input-type=module -e 'import {requireNativeLinux} from "./scripts/runtime-env/platform.mjs"; console.log(requireNativeLinux())')
+[[ "$(cd server && go env GOHOSTOS GOHOSTARCH)" == $'linux\n'"$arch" ]] || { echo 'native Linux Go toolchain required' >&2; exit 1; }
+export GOOS=linux GOARCH="$arch" CGO_ENABLED=0
+export STARTER_BUILD_ID=${STARTER_BUILD_ID:-$(REVISION="$revision" python3 -c 'import os,uuid;print(uuid.uuid5(uuid.NAMESPACE_URL,"starter-release:"+os.environ["REVISION"]+":"+os.environ["GOARCH"]))')}
 [[ "$STARTER_BUILD_ID" =~ ^[0-9a-f-]{36}$ ]] || exit 1
-export GOOS=linux GOARCH=amd64 CGO_ENABLED=0
 out=${STARTER_RELEASE_DIR:-$PWD/starter-release}
 # Both Go builds run from server/, so anchor relative output paths first.
 case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
@@ -84,7 +86,7 @@ out=Path(os.environ['OUT'])
 version=json.loads((out/'starteredge-version.json').read_text())
 keys=['revision','sourceHash','buildId','goos','goarch','protocol','capability']
 info={k:version[k] for k in keys}
-assert info==dict(zip(keys,[os.environ['RELEASE_REVISION'],os.environ['STARTER_SOURCE_HASH'],os.environ['STARTER_BUILD_ID'],'linux','amd64','starter-tunnel/2','starter-edge-admission/1']))
+assert info==dict(zip(keys,[os.environ['RELEASE_REVISION'],os.environ['STARTER_SOURCE_HASH'],os.environ['STARTER_BUILD_ID'],'linux',os.environ['GOARCH'],'starter-tunnel/2','starter-edge-admission/1']))
 assert len(info['revision'])==40 and len(info['sourceHash'])==64 and len(info['buildId'])==36
 binary=out/'starteredge';size=binary.stat().st_size
 assert 0<size<=16*1024*1024,'native agent exceeds unchanged artifact snapshot bound'
@@ -132,7 +134,7 @@ REVISION="$revision" OUT="$out" python3 - <<'PY'
 from pathlib import Path
 import hashlib,json,os
 out=Path(os.environ['OUT'])
-manifest={'format':'starter-release/v1','fixtureStorage':'private-dataset/v1','revision':os.environ['REVISION'],'sourceDateEpoch':int(os.environ['SOURCE_DATE_EPOCH']),'buildId':os.environ['STARTER_BUILD_ID'],'sourceHash':os.environ['STARTER_SOURCE_HASH'],'toolchain':{k:__import__('subprocess').check_output(cmd,cwd=wd,text=True).strip() for k,cmd,wd in [('go',['go','version'],'server'),('node',['node','--version'],'web'),('pnpm',['corepack','pnpm','--version'],'web')]},'lockSHA256':hashlib.sha256(Path('web/pnpm-lock.yaml').read_bytes()).hexdigest(),'target':'linux/amd64','files':{},'modes':{},'migrations':{}}
+manifest={'format':'starter-release/v1','fixtureStorage':'private-dataset/v1','revision':os.environ['REVISION'],'sourceDateEpoch':int(os.environ['SOURCE_DATE_EPOCH']),'buildId':os.environ['STARTER_BUILD_ID'],'sourceHash':os.environ['STARTER_SOURCE_HASH'],'toolchain':{k:__import__('subprocess').check_output(cmd,cwd=wd,text=True).strip() for k,cmd,wd in [('go',['go','version'],'server'),('node',['node','--version'],'web'),('pnpm',['corepack','pnpm','--version'],'web')]},'lockSHA256':hashlib.sha256(Path('web/pnpm-lock.yaml').read_bytes()).hexdigest(),'target':'linux/'+os.environ['GOARCH'],'files':{},'modes':{},'migrations':{}}
 for p in sorted(out.iterdir()):
     if p.is_file() and p.name not in ('manifest.json','SHA256SUMS'):
         mode=0o755 if p.name in ['starterd','starterctl','starteredge','tunnel-fixture','tunnel-issues'] else 0o644
