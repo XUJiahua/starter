@@ -312,3 +312,47 @@ func TestModuleCatalogDownloadUsesCurrentImmutableSnapshotAndRejectsDBChange(t *
 		t.Fatal("stale catalogue download succeeded")
 	}
 }
+
+// The renewal loop may have already detached the old connection when a
+// diagnostic arrives. Exercise both offline paths without a timing race.
+func TestModuleCatalogOfflineDiagnosticsRejectWithdrawal(t *testing.T) {
+	catalog, current, _ := wireCatalogFixture(t)
+	single, err := agentartifact.LoadCatalog(agentartifact.CatalogInput{Format: "starter-edge-catalog-input/v1", Current: current})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []string{"unregistered", "disconnected"} {
+		t.Run(state, func(t *testing.T) {
+			a := newAgentRuntimeCatalog(t, func(http.ResponseWriter, *http.Request) {
+				t.Error("offline check reached target")
+			}, current.Info, state == "disconnected", catalog)
+			ctx := a.f.alice
+			app, err := a.f.s.ApplicationAccess(ctx, "alpha", a.app.ID, "probe")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d, err := a.m.diagnoseApplication(ctx, "alpha", app.ID); err != nil || d.Online || d.Code != "agent_offline" {
+				t.Fatal("unexpected diagnostic before withdrawal", err)
+			}
+			if p, err := a.m.probe(ctx, app); err != nil || p.Online || p.Code != "agent_offline" {
+				t.Fatal("unexpected probe before withdrawal", err)
+			}
+			plan, err := PlanAgentCatalog(context.Background(), a.f.db, single)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = ApplyAgentCatalog(context.Background(), a.f.db, single, plan.SHA256, true); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = a.m.diagnoseApplication(a.f.bob, "alpha", app.ID); !errors.Is(err, ErrNotFound) {
+				t.Error("catalogue state leaked to foreign owner", err)
+			}
+			if _, err = a.m.diagnoseApplication(ctx, "alpha", app.ID); !errors.Is(err, ErrAdmissionChanged) {
+				t.Error("offline diagnostic missed withdrawn catalogue", err)
+			}
+			if _, err = a.m.probe(ctx, app); !errors.Is(err, ErrAdmissionChanged) {
+				t.Error("offline probe missed withdrawn catalogue", err)
+			}
+		})
+	}
+}

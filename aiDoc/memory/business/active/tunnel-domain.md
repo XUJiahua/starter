@@ -27,6 +27,7 @@
 9. 原生容量用例必须保持两个站点的四条原始 WS/SSE，另有各六个真实 HTTP 200，随后 32 个超额请求全部 429，取消可释放并正常 Drain。用 `node scripts/test-e2e.mjs --suite tunnel --artifact … --case 5a8fe03a3184b72f755e-c6bb050d1e418ed859aa` 复核。慢读端已退出，检查前一请求释放与浏览器提交是否竞争。用状态码、允许的错误类别和相对时序区分并发限额、代理关闭和页面问题，按证据修复。
 10. 同一预览两轮恢复与来回切换须使用真实可信浏览器、相同业务数据和各次独立显式登录。用 `node scripts/preview.integration.mjs --tunnel --artifact … --candidate-artifact …` 复核。比较 CDP 重连的浏览器状态、文档和登录提供方请求结果，定位残留会话或服务未就绪。保留原超时、进程身份和安全断言，不重试写入，不记录 Cookie、令牌或响应内容。两项均不改变业务权限和数据库结构。
 11. 在同一隔离浏览器中，独立入口和共享入口各自使用新建、可清理的浏览器上下文。每个场景内的登录、Cookie、缓存、跨站跳转与连接复用必须发生在该场景原有上下文，保持信任根、OIDC 权限、进程和资源边界。浏览器故障须能区分请求未收到响应、渲染器退出和内存压力。不上传原始浏览器日志。
+12. Agent 发布目录撤回后，旧模块不能把目录不一致误报为普通离线。诊断与探测均先按原有权限授权，无设备凭据、离线、在线与目标检查完成后的结果都必须受目录版本约束。当前目录的离线状态仍可查询。无新增权限、数据表或网络探测。
 
 交付回归补充
 
@@ -45,5 +46,9 @@ macOS 上直接运行生命周期单测时发现，离线 Go 样本在非 Linux 
 用同一原生 ARM64 包和真实证书做一次默认标签与独立上下文登录页的只读对照，看到登录按钮即结束。对照页面请求结果、内存事件及浏览器错误类别，区分页面未就绪、网络中断或浏览器资源不足。验证使用 `node --test scripts/tunnel-{attribution,capacity,lifecycle}.test.mjs`、容量单例与 `node scripts/test-e2e.mjs --suite tunnel-oidc --artifact …`，任何登录、写入或资源失败均不重试。沿用既有身份、权限和表结构。
 
 对照期间发现页面会自动 POST 获取验证码。确认该路径后，在同一发布包的独立测试库完成另一组，均未提交登录或业务写入。两组页面和登录配置均返回 200，无 OOM 记录，未复现托管机错误。专用上下文覆盖完整场景，关闭浏览器首次运行、后台联网与组件更新，保留原配额和原生证书链。仅在失败时通过原有结果记录固定错误类别和已校验归属的浏览器日志信号。Linux ARM64 上相关 Node 回归 424 项通过。
+
+[51924090976](https://github.com/XUJiahua/starter/actions/runs/51924090976) 的 `04981681` 已在两种架构完成发布、Agent 和交付验证。AMD64 后端 `TestModuleCatalogAuditRollbackAndPostCommitWithdrawalRejectLatePublication` 报告旧目录诊断错误为空。若租约先检测到目录变化并断连，原有离线分支可能先于目录检查返回。固定使用无凭据与已注册离线两种状态，比较撤回前后结果，要求未授权者仍先拒绝、已有审批不能恢复，均不增加目标请求。用 `cd server && go test -race -count=1 -run 'TestModuleCatalog|TestModuleReadOnlyDiagnostics' ./internal/starter/tunnel` 和完整门禁验证，保留原有在线撤回测试。
+
+在 Linux ARM64 独占环境，新增离线回归的四次撤回后检查均复现错误为空。诊断和探测共用连接状态读取，离线与在线均核对数据库当前目录，再决定是否进入固定目标检查。保留网络返回后的第二道目录检查。原失败用例、新增回归等 12 项顶层测试在 `-race` 下通过，`go vet ./internal/starter/tunnel` 通过。
 
 执行 `bash scripts/verify.sh`、PostgreSQL 专项、`node scripts/preview.mjs build` 和 `replay`、`node scripts/verify-artifact.mjs`，以及原生 CI 中的 tunnel、tunnel-oidc、共享入口、agent-native、交付恢复和下游验证。

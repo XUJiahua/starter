@@ -1096,13 +1096,9 @@ func (m *Module) probe(ctx context.Context, app Application) (ProbeResult, error
 		requestID = uuid.NewString()
 	}
 	result := ProbeResult{RequestID: requestID, Code: "agent_offline"}
-	agent, e := m.currentAgent(ctx, app)
-	binding, present := m.devices.snapshot(agent.AgentID)
-	if e != nil || !present || binding.Binding.Identity != agent || !m.acceptsBinding(binding.Binding) || !m.broker.HasSession(binding.Binding.brokerKey()) {
-		return result, nil
-	}
-	if err := m.service.checkCatalog(ctx, m.service.db); err != nil {
-		return result, err
+	binding, online, e := m.diagnosticBinding(ctx, app)
+	if e != nil || !online {
+		return result, e
 	}
 	result.Online = true
 	release, e := m.reserveVerification(app.SiteID)
@@ -1112,7 +1108,7 @@ func (m *Module) probe(ctx context.Context, app Application) (ProbeResult, error
 	defer release()
 	check, cancel := context.WithTimeout(ctx, admissionWindow)
 	defer cancel()
-	code, _, _ := m.checkFixedTarget(check, binding.Binding, app)
+	code, _, _ := m.checkFixedTarget(check, binding, app)
 	if err := m.service.checkCatalog(check, m.service.db); err != nil {
 		return result, err
 	}
