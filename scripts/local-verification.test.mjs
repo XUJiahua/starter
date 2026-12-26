@@ -327,7 +327,7 @@ test('actual --home/root overrides env in overlap checks and full setup child gu
  }
  for(const name of ['node','flock','python3','tar','openssl','curl'])await fs.writeFile(join(bin,name),'#!/bin/sh\necho v24.22.0\n',{mode:0o700})
  const docker=cpu=>fs.writeFile(join(bin,'docker'),`#!/bin/sh\ncase "$3" in *Arch*) echo linux/${cpu};; *) echo 29.1.3;; esac\n`,{mode:0o700})
- await fs.writeFile(join(bin,'go'),`#!/bin/sh\n[ "$GOTOOLCHAIN" = local ] || exit 91\necho "go version go1.27.2 linux/${arch}"\n`,{mode:0o700})
+ await fs.writeFile(join(bin,'go'),`#!/bin/sh\n[ "$GOTOOLCHAIN" = local ] || exit 91\nif [ "$GOAUTH" = off ]; then mkdir -p "$HOME/.config/go/telemetry"; fi\necho "go version go1.27.2 linux/${arch}"\n`,{mode:0o700})
  await fs.writeFile(join(bin,'pnpm'),'#!/bin/sh\necho 11.0.0\n',{mode:0o700})
  await fs.writeFile(join(bin,'corepack'),'#!/bin/sh\n[ "$COREPACK_ENABLE_NETWORK" = 0 ] || exit 92\necho 10.34.8\n',{mode:0o700})
  process.env.PATH=bin+':'+saved.PATH;process.env.STARTER_PREVIEW_HOME=scratch
@@ -341,6 +341,7 @@ test('actual --home/root overrides env in overlap checks and full setup child gu
  const plugins=async compose=>fs.writeFile(join(bin,'docker'),'#!/bin/sh\ncase "$1-$3" in version-*Arch*) echo linux/'+arch+';; buildx-*) echo v0.28.0;; compose-*) echo '+compose+';; *) echo 29.1.3;; esac\n',{mode:0o700})
  await plugins('v1.0.0')
  await assert.rejects(setup({root:state,httpDemo:true,warm:true}),/Compose v2/)
+ assert.deepEqual(await fs.readdir(scratch),['nested'],'probe configuration must stay in its temporary home')
  await plugins('v2.38.2')
  assert.ok((await setup({root:state,httpDemo:true})).checks.includes('compose v2.38.2'))
  const cli=spawnSync(process.execPath,['scripts/preview-setup.mjs','--home',state],{encoding:'utf8',env:process.env})

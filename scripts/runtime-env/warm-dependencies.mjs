@@ -48,6 +48,31 @@ export function dependencyEnvironment(home,path=process.env.PATH){
  }
 }
 
+// Even version probes can write tool configuration and telemetry. Keep
+// those writes in an owned disposable home, separate from the package stores.
+export async function withDependencyHome(scratch,work){
+ const dir=await fs.mkdtemp(join(scratch,'warm-'))
+ const owner=await fs.lstat(dir)
+ let primary
+ try{
+  await privateRoot(dir)
+  return await work(dir)
+ }catch(cause){primary=cause;throw cause}
+ finally{
+  try{
+   const stat=await fs.lstat(dir).catch(error=>{if(error.code!=='ENOENT')throw error})
+   if(stat){
+    if(stat.dev!==owner.dev||stat.ino!==owner.ino||!stat.isDirectory()||await fs.realpath(dir)!==dir)
+     throw Error('preparation directory identity changed')
+    await fs.rm(dir,{recursive:true})
+   }
+  }catch(cause){
+   if(!primary)throw Object.assign(Error('dependency directory cleanup failed',{cause}),{cleanup:'failed'})
+   throw Object.assign(new AggregateError([primary,cause],'dependency work and directory cleanup failed',{cause:primary}),{cleanup:'failed'})
+  }
+ }
+}
+
 export async function warmDependencies({root,scratch,tools,execute,signal,check}){
  requireNativeLinux()
  signal?.throwIfAborted()
@@ -60,61 +85,54 @@ export async function warmDependencies({root,scratch,tools,execute,signal,check}
    throw Error('review public dependency sources and pinned tools before warming')
   const evidence=join(root,'dependency-prepare-'+uuid()+'.log')
   const log=await fs.open(evidence,'wx',0o600)
-  let dir,owner,problem,phase='prepare'
+  let problem,phase='prepare'
   const durationsMs={}
   try{
-   dir=await fs.mkdtemp(join(scratch,'warm-'))
-   owner=await fs.lstat(dir)
-   await privateRoot(dir)
-   for(const [name,data] of files){
-    const target=join(dir,name)
-    await fs.mkdir(dirname(target),{recursive:true,mode:0o700})
-    await fs.writeFile(target,data,{flag:'wx',mode:0o600})
-   }
-   const env=dependencyEnvironment(dir,tools.path)
-   const step=async(stage,command,args,version)=>{
-    phase=stage
-    const deadline=AbortSignal.timeout(version?15000:600000)
-    const bounded=signal?AbortSignal.any([signal,deadline]):deadline
-    const cwd=join(dir,command==='go'?'server':'web')
-    const output=await timed(stage,'preparation',()=>execute(command,args,{
-     cwd,env,signal:bounded,privateFiles:true,...(version?{}:{log:log.fd})
-    }),row=>{if(row.event==='end')durationsMs[stage]=row.durationMs})
-    if(version&&output.toString().trim()!==version)throw Error('pinned tool changed')
-   }
-   await step('go-version','go',['version'],tools.go)
-   await step('pnpm-version','corepack',['pnpm','--version'],tools.pnpm)
-   await step('go-download','go',['mod','download'])
-   await step('go-verify','go',['mod','verify'])
-   await step('pnpm-install','corepack',['pnpm','install','--frozen-lockfile','--prefer-offline','--ignore-scripts','--ignore-pnpmfile'])
-   phase='verify-inputs'
-   for(const location of [dir,source])
-    if(fingerprint(await manifests(location),tools)!==identity)throw Error('dependency inputs changed')
-   signal?.throwIfAborted()
-  }catch(cause){
+   await withDependencyHome(scratch,async dir=>{
+    for(const [name,data] of files){
+     const target=join(dir,name)
+     await fs.mkdir(dirname(target),{recursive:true,mode:0o700})
+     await fs.writeFile(target,data,{flag:'wx',mode:0o600})
+    }
+    const env=dependencyEnvironment(dir,tools.path)
+    const step=async(stage,command,args,version)=>{
+     phase=stage
+     const deadline=AbortSignal.timeout(version?15000:600000)
+     const bounded=signal?AbortSignal.any([signal,deadline]):deadline
+     const cwd=join(dir,command==='go'?'server':'web')
+     const output=await timed(stage,'preparation',()=>execute(command,args,{
+      cwd,env,signal:bounded,privateFiles:true,...(version?{}:{log:log.fd})
+     }),row=>{if(row.event==='end')durationsMs[stage]=row.durationMs})
+     if(version&&output.toString().trim()!==version)throw Error('pinned tool changed')
+    }
+    await step('go-version','go',['version'],tools.go)
+    await step('pnpm-version','corepack',['pnpm','--version'],tools.pnpm)
+    await step('go-download','go',['mod','download'])
+    await step('go-verify','go',['mod','verify'])
+    await step('pnpm-install','corepack',['pnpm','install','--frozen-lockfile','--prefer-offline','--ignore-scripts','--ignore-pnpmfile'])
+    phase='verify-inputs'
+    for(const location of [dir,source])
+     if(fingerprint(await manifests(location),tools)!==identity)throw Error('dependency inputs changed')
+    signal?.throwIfAborted()
+   })
+  }catch(error){
+   const cause=error instanceof AggregateError&&error.cleanup==='failed'?error.cause:error
    const code=cause?.exitCode
    const exitCode=Number.isInteger(code)&&code>0&&code<=255?code:null
    const outcome=signal?.aborted?'cancelled':cause?.name==='TimeoutError'?'timeout':exitCode?'nonzero-exit':'unknown'
    problem=Object.assign(Error('dependency preparation failed during '+phase,{cause}),{
-    evidence,preparation:{phase,durationsMs,exitCode,outcome}})
+    evidence,cleanup:error?.cleanup==='failed'?'failed':undefined,preparation:{phase,durationsMs,exitCode,outcome}})
   }finally{
    await withCleanup(async()=>{
-    let cleanupError
-    try{await log.close()}catch(error){cleanupError=error}
-    try{
-     const stat=dir&&await fs.lstat(dir).catch(error=>{if(error.code!=='ENOENT')throw error})
-     if(stat){
-      if(!owner||stat.dev!==owner.dev||stat.ino!==owner.ino||!stat.isDirectory()||await fs.realpath(dir)!==dir)
-       throw Error('preparation directory identity changed')
-      await fs.rm(dir,{recursive:true})
-     }
-    }catch(error){cleanupError??=error}
-    if(cleanupError)problem??=Object.assign(Error('dependency preparation cleanup failed',{cause:cleanupError}),{evidence})
+    try{await log.close()}catch(cause){
+     problem??=Object.assign(Error('dependency log cleanup failed',{cause}),{evidence})
+     problem.cleanup='failed'
+    }
     try{await check()}catch(cause){
      problem??=Object.assign(Error('dependency preparation budget check failed',{cause}),{evidence})
      problem.budget='failed'
     }
-    if(problem)problem.cleanup=cleanupError?'failed':'passed'
+    if(problem)problem.cleanup??='passed'
    })
   }
   if(problem)throw problem

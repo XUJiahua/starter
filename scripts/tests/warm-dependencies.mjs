@@ -130,7 +130,7 @@ test('a removed temporary directory is already clean and the failed phase still 
 
 test('replacement of the scratch directory cannot erase a primary failure or remove a foreign directory',async t=>{
  const fixture=await preparation(t)
- const primary=Object.assign(Error('private failure'),{exitCode:43})
+ const primary=Object.freeze(Object.assign(Error('private failure'),{exitCode:43}))
  let replaced
  const execute=async(command,args,options)=>{
   if(args.includes('download')){

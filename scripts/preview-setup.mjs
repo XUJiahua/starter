@@ -2,7 +2,7 @@
 // Probes never download. Image and dependency preparation are separate, explicit opt-ins.
 import { parseArgs } from 'node:util'
 import {availableParallelism} from 'node:os'
-import {dependencyEnvironment,warmDependencies} from './runtime-env/warm-dependencies.mjs'
+import {dependencyEnvironment,warmDependencies,withDependencyHome} from './runtime-env/warm-dependencies.mjs'
 import * as fs from 'node:fs/promises'
 import {resolve,join,dirname,delimiter} from 'node:path'
 import {pathToFileURL} from 'node:url'
@@ -129,8 +129,9 @@ export async function setup({root=home(),suite,budgetOnly=false,prepareImages=fa
   for(const [name,args] of [['node',['--version']],['flock',['--version']],['docker',['version','--format','{{.Server.Version}}']],['python3',['--version']],['tar',['--version']],['openssl',['version']],['curl',['--version']]]){const raw=(await execute(name,args,bounded)).toString().split('\n')[0];checks.push(name+': '+raw)}
   // The offline version check needs no login profile either. Only the
   // explicit warm path selects the public-cache environment.
-  const environment=warm?dependencyEnvironment(scratch):process.env
-  const tools=await probeToolchains({execute,signal:bounded.signal,environment}),{go,pnpm}=tools
+  const probe=environment=>probeToolchains({execute,signal:bounded.signal,environment})
+  const tools=warm?await withDependencyHome(scratch,dir=>probe(dependencyEnvironment(dir))):await probe()
+  const {go,pnpm}=tools
   await requireNativeDocker(execute,bounded)
   if(!go.endsWith(' '+linuxTarget))throw Error('Go must match native '+linuxTarget)
   checks.push('native '+linuxTarget,go,'pnpm '+pnpm)

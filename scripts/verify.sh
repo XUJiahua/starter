@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Bind every relative cd, including subprocesses, to the invoked checkout.
+unset CDPATH
 cd "$(dirname "$0")/.."
 # Optional --part core|e2e|generated runs one independent slice so CI can run the
 # slices in parallel. No argument runs every stage in order (local acceptance).

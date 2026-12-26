@@ -164,6 +164,18 @@ test('quick and local frontend checks cannot install through shared dependency l
  }
 })
 
+test('an inherited CDPATH cannot select a different checkout or directory for frontend commands',t=>{
+ const other=checkout(t),subject=checkout(t)
+ other.put('README.md','other checkout\n');other.commit()
+ subject.put(format,'export const n=2\n')
+ const head=subject.commit(),env={CDPATH:other.file('.')}
+ assert.equal(JSON.parse(subject.run(['--plan'],env).stdout).head,head)
+ const local=subject.run(['--local'],env)
+ assert.equal(local.stdout,'')
+ assert.ok(local.stages.includes('frontend-install'))
+ assert.equal(other.git('status','--porcelain'),'')
+})
+
 test('foreign worktrees, indexes and repository config cannot supply verification evidence',t=>{
  const sentinel=checkout(t),subject=checkout(t)
  sentinel.put('README.md','clean guide\n')
