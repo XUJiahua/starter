@@ -11,7 +11,7 @@ import {demoFormat,demoSocket,validateDemoConfig,parseDemoConfig,compileDemo,pre
 
 const hash=b=>createHash('sha256').update(b).digest('hex')
 const configuration=()=>({format:demoFormat,project:'starter-demo-test',origins:{control:'https://control.demo.example',a:'https://a.demo.example',b:'https://b.demo.example',idp:'https://idp.demo.example'},ports:{control:38901,idp:38902},tunnelId:'11111111-2222-4333-8444-555555555555',credentialsFile:'/private/dedicated.json'})
-const artifact={source:{commit:'a'.repeat(40),sourceHash:'b'.repeat(64)},buildId:randomUUID(),artifactSHA256:'c'.repeat(64)}
+const artifact={manifest:{target:platform.target},source:{commit:'a'.repeat(40),sourceHash:'b'.repeat(64)},buildId:randomUUID(),artifactSHA256:'c'.repeat(64)}
 const options={uid:1000,gid:1000,output:'/tmp/new-owned-demo',releaseDirectory:'/tmp/verified-release',artifact}
 const getPlan=(c=configuration())=>compileDemo(c,options)
 
@@ -74,6 +74,8 @@ test('private operator curl recipe keeps credential canaries off environment pro
 
 test('runtime transports are local sockets, system-root WSS and exact HTTP target ACLs',()=>{
  const {compose,files,owner}=getPlan(),s=compose.services
+ for(const service of Object.values(s))assert.equal(service.platform,platform.target)
+ assert.throws(()=>compileDemo(configuration(),{...options,artifact:{...artifact,manifest:{target:'linux/386'}}}),/native demo release/)
  assert.equal(owner.transport,'cloudflare-edge-http-origin');assert.equal(owner.runtimeState,'not-started')
  for(const k of ['control','a','b']){
   const pg=s['pg-'+k],app=s['app-'+k],e=files['env/app-'+k+'.env']

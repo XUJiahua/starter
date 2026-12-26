@@ -50,12 +50,11 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 echo "Building native $target development environment"
 docker build --platform "$target" --build-arg "GO_DIGEST=$go_digest" --build-arg "NODE_DIGEST=$node_digest" \
-  --iidfile "$state/image" --file deploy/starter/Dockerfile.dev . </dev/null
+  --iidfile "$state/image" --target development --file .loopool/preview/Dockerfile . </dev/null
 image=$(cat "$state/image")
 [[ $(docker image inspect "$image" --format '{{.Os}}/{{.Architecture}}') == "$target" ]] || fail 'Unexpected development image architecture'
-if [[ ${1:-} == --check ]]; then
-  password=$(openssl rand -hex 24)
-else
+password=
+if [[ ${1:-} != --check ]]; then
   IFS= read -r -s -p 'Temporary firstuser password (12..72 UTF-8 bytes): ' password
   echo
 fi
@@ -65,22 +64,4 @@ docker run --rm --init --interactive --cidfile "$state/container" --platform "$t
   --network "$network" --label "starter.dev=$owner" --cap-drop=ALL --security-opt no-new-privileges \
   --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777,size=512m \
   --mount "type=bind,source=$PWD/web/src,target=/app/web/src,readonly" \
-  --env "VITE_CLI_PORT=$port" --publish "127.0.0.1:$port:$port" "$image" <<<"$password" &
-container=$!
-url="http://127.0.0.1:$port"
-if [[ ${1:-} == --check ]]; then
-  for ((attempt=0;attempt<60;attempt++)); do
-    kill -0 "$container" 2>/dev/null || fail 'Development container exited before readiness'
-    if curl -fs --noproxy '*' --max-time 2 "$url/" | grep -q '/@vite/client'; then break; fi
-    sleep 1
-  done
-  ((attempt<60)) || fail 'Vite did not become ready'
-  printf '{"username":"firstuser","password":"%s"}' "$password" | \
-    curl --noproxy '*' --max-time 10 -fsS -H 'Content-Type: application/json' --data-binary @- "$url/api/base/login" | \
-    grep -q '"nextAction":"changePassword"' || fail 'First login failed'
-  echo "$target development environment passed"
-else
-  unset password
-  echo "Starter development at $url/ (firstuser). Press Ctrl+C to stop and discard the SQLite database."
-  wait "$container"
-fi
+  --env "VITE_CLI_PORT=$port" --publish "127.0.0.1:$port:$port" "$image" "$@" <<<"$password"

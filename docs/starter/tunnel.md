@@ -464,17 +464,31 @@ CIDR，必须本机确认；单目标样例不能覆盖已有其他批准ACL。
 先完成下载校验、ACL与服务准备，再生成当前两分钟材料。首期有限CLI语法：
 
 ```bash
-sha256sum ./starteredge
+# 在私有目录中按向导核对本批次的架构、完整 SHA256 和配置 ACL。
+# APPROVED_ARCH 和 APPROVED_SHA256 分别来自已审核的清单和 Agent 描述。
+set -eu
+case "$(uname -sm)" in
+  'Linux x86_64') test "${APPROVED_ARCH:?}" = amd64 ;;
+  'Linux aarch64') test "${APPROVED_ARCH:?}" = arm64 ;;
+  *) exit 1 ;;
+esac
+test "$(dpkg --print-architecture)" = "$APPROVED_ARCH"
+printf '%s  %s\n' "${APPROVED_SHA256:?}" ./starteredge | sha256sum --check -
 chmod 0755 ./starteredge
-# AGENT_UUID/SHA来自受信本次交付；路径替换为实际绝对路径。
-sudo ./starteredge service-install -instance AGENT_UUID -version 0 -config /absolute/prepared.json -binary-sha256 APPROVED_SHA256 -approve-local-acl
+# AGENT_UUID 来自向导，路径替换为已检查的实际绝对路径。
+sudo ./starteredge service-install -instance AGENT_UUID -version 0 -config /absolute/prepared.json -binary-sha256 "$APPROVED_SHA256" -approve-local-acl
 sudo ./starteredge service-status -instance AGENT_UUID
 # 只有准备成功后才生成材料，私有文件600；N是status返回的安装version。
 sudo ./starteredge service-register -instance AGENT_UUID -version N -enrollment-file /private/enrollment.json
-sudo ./starteredge service-start -instance AGENT_UUID -version N
+# 确认注册结果，读取最新版本并替换 M 后再单独执行启动命令。
+sudo ./starteredge service-status -instance AGENT_UUID
+# sudo ./starteredge service-start -instance AGENT_UUID -version M
 ```
 
-仅Ubuntu24.04 Linux/amd64/root/systemd；固定UUID安装slot、专用低权UID、700状态目录与
+服务助手支持原生 Ubuntu 24.04 AMD64 和 ARM64。安装前需要 root、systemd 与当前
+[发布包](production-delivery.md#原生发布包)架构一致。助手检查运行中 PID 1 的 ELF，
+无法确认主机身份时拒绝操作。控制面和设备使用匹配的发布包，升级回退不跨架构。
+固定UUID安装slot、专用低权UID、700状态目录与
 600凭据。install只原子发布unit，不注册/启动；明确start启用此unit开机启动。普通同批
 升级先stop并用status精确version安装，保留有效凭据、不轮换。uninstall停用并移除unit，
 保留UID/slot/私有state；完整跨批升级回退矩阵由P3交付，保留slot不等于验证过回退。
@@ -577,7 +591,7 @@ PR #80 已补齐标准HTTPS合作示例的共享原生OIDC与同入口SSO；必�
 | 部署 operator | 核对发布 manifest/Source/Build；停机窗口执行离线迁移、统一 runtime grants、按需执行受审入口 catalog、provider/已批角色权限计划；配置公网域名/TLS/入口路由与密钥引用；执行恢复前 `tunnel-restore-reset` | 不能通过 HTTP/tenant API 登记入口或扩大 ACL；不代用户验收业务权限 |
 | 租户所有者/治理人员 | 在线创建/停用成员、角色和逐键 own/tenant 分配；授予需要的 credential/probe/verify/connect/diagnostics/health 键；配置健康监测委托 | 不绕过 Authorization/版本/审计；不把平台管理员身份带入租户 |
 | 应用接入维护者 | 从“接入内网应用”保存 setup/资源、查看非秘密进度、维护站点/设备/应用、指定验证和查看允许的诊断/历史 | 缺 credential 时只能交接并等待有权人；不猜 DNS 或越权读取目标详情 |
-| 主机运维 | 在目标内网 Linux/amd64 主机核验并安装 `starteredge`，保护私有文件，准备本机 ACL，执行 register/run/diagnose、人工升级/回退；维护中控 trust | 控制面不能远程改本机 ACL/文件；不得无确认绕过失败候选或使用旧凭据文件 |
+| 主机运维 | 在目标内网 Linux AMD64 或 ARM64 主机核验并安装 `starteredge`，保护私有文件，准备本机 ACL，执行 register/run/diagnose、人工升级/回退；维护中控 trust | 控制面不能远程改本机 ACL/文件；不得无确认绕过失败候选或使用旧凭据文件 |
 | 业务用户 | 从获授权空间/站点打开应用，并自行完成目标应用登录与业务操作 | connect 不授目标业务角色；不分享一次性入口 URL |
 | 数据库 operator | 备份、恢复到独立停机目标、核对 schema/ledger/最小 grants/整库摘要、执行信任重置后再启用 | 不自动回填授权、不盲换 provider vault key、不把恢复后的旧设备/会话当新信任 |
 | 诊断只读/审计人员 | 使用明确 diagnostics/history/audit 读取权限查看有限事实与关联 ID | 普通 connect/状态不暴露详细内网 IP/DNS/config；平台只读不能读租户业务审计 |
@@ -587,7 +601,7 @@ PR #80 已补齐标准HTTPS合作示例的共享原生OIDC与同入口SSO；必�
 
 | 项 / 组合 | 已支持与验证边界 | 未支持/禁止替代 |
 | --- | --- | --- |
-| 控制面 + `starteredge` 构建 | 同一发布批次 Source/Build；Linux/amd64 产物、protocol/capability/大小/SHA 目录校验后下载；可信目录可显式登记 current + 已审 previous | 不同批/未知平台/旧 Release 同名文件不能冒充；协议号相同不等于兼容；macOS/Windows/arm64 仅交叉构建未实机支持 |
+| 控制面 + `starteredge` 构建 | 同一发布批次 Source/Build；本机 Linux AMD64 或 ARM64 产物、protocol/capability/大小/SHA 目录校验后下载；可信目录可显式登记 current + 已审 previous | 不同批/未知平台/旧 Release 同名文件不能冒充；协议号相同不等于兼容；macOS/Windows/arm64 仅交叉构建未实机支持 |
 | Schema / 升级 | 新库离线 install，已有当前库追加迁移到 `0028_tunnel_catalog_reapproval.sql`，校验 ledger/checksum，重授同批 `runtime-grants.sql` | 历史 SQL 字节不改，无自动 down、删表或 HTTP 建表及 seed |
 | 本地核心身份 | 主线本地账号/opaque 会话、实时授权与租约；核心不启动 Keycloak、无需 issuer/IdP secret | 远端 IdP 撤权时效不能等同本地 10 秒；OIDC 提供方必须按其 introspection/refresh 能力核对 |
 | 标准 HTTPS OIDC | 独立client、精确issuer/sub、逐请求introspection（有端点时）、refresh/CAS、换密/签名键轮换与恢复；PR #72显式RP-Initiated退出，PR #80标准共享原生SSO及独立本地权限已合入。原生必要动作仅作回调接入冒烟 | P6受限前通道独立后续；不承诺front/backchannel推送、全局≤10s退出、需id_token_hint的provider或任意主题/策略；固定KC26.8.3接入基线 |

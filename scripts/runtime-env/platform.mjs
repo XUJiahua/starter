@@ -1,3 +1,4 @@
+import {openSync,readSync,closeSync} from 'node:fs'
 import {machine} from 'node:os'
 
 // The execution platform is observed. An environment variable can constrain
@@ -10,8 +11,25 @@ export const native = targets[process.arch]
 if (!native) throw Error('unsupported CPU, expected amd64 or arm64')
 export const linuxTarget = 'linux/' + native.arch
 
+function matchesELF(bytes,allowPIE=false) {
+ // ET_EXEC or a PIE host executable, ELF64, little endian, current version.
+ return bytes.length>=64&&bytes.readUInt32BE(0)===0x7f454c46&&
+  bytes[4]===2&&bytes[5]===1&&bytes[6]===1&&
+  (bytes.readUInt16LE(16)===2||allowPIE&&bytes.readUInt16LE(16)===3)&&
+  bytes.readUInt16LE(18)===native.elf
+}
+
+// Check what the kernel is actually running. With a binfmt interpreter,
+// the process executable can belong to a different CPU from user space.
+function runningNative() {
+ const bytes=Buffer.alloc(64)
+ const file=openSync('/proc/self/exe','r')
+ try{return readSync(file,bytes,0,bytes.length,0)===bytes.length&&matchesELF(bytes,true)}
+ finally{closeSync(file)}
+}
+
 export function requireNativeLinux() {
- if (process.platform !== 'linux' || machine() !== native.machine ||
+ if (process.platform !== 'linux' || machine() !== native.machine || !runningNative() ||
      (process.env.GOOS && process.env.GOOS !== 'linux') ||
      (process.env.GOARCH && process.env.GOARCH !== native.arch) ||
      (process.env.DOCKER_DEFAULT_PLATFORM && process.env.DOCKER_DEFAULT_PLATFORM !== linuxTarget) ||
@@ -30,10 +48,7 @@ export async function requireNativeDocker(execute, {signal}={}) {
 }
 
 export function requireNativeExecutable(bytes, name) {
- // ET_EXEC, ELF64, little endian, current ELF version and exact e_machine.
- if (bytes.length < 64 || bytes.readUInt32BE(0) !== 0x7f454c46 ||
-     bytes[4] !== 2 || bytes[5] !== 1 || bytes[6] !== 1 ||
-     bytes.readUInt16LE(16) !== 2 || bytes.readUInt16LE(18) !== native.elf) {
+ if (!matchesELF(bytes)) {
   throw Error('release executable requires native '+linuxTarget+': '+name)
  }
 }

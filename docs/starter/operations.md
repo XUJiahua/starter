@@ -3,6 +3,14 @@
 工具链 Go1.27.2+、Node24、corepack/pnpm10.34.8、Python3、Playwright Chromium。
 从根 README 的全新临时 SQLite 流程开始；生产是嵌入UI的starterd，见 [生产交付](production-delivery.md)。
 
+## 平台选择
+
+Apple Silicon 开发用 `bash scripts/dev-linux.sh` 启动原生 Linux ARM64，AMD64 主机使用同一命令。
+[本机开发](preview.md#本机-linux-开发环境)使用临时 SQLite，仅开放本地管理体验。
+[真实隧道验证](testing.md#双架构原生验证)在各自原生 Linux 主机上进行，涉及 systemd 的验收
+只在独占的 Ubuntu 24.04 CI 运行。部署时核对[目标架构和全部程序身份](production-delivery.md#原生发布包)。
+保留旧构建的目录、数据和失败证据。切换 CPU 时重新构建并分配新环境，禁止复用另一架构的镜像、Dataset 或服务槽位。
+
 ## 当前 schema 与明确授权
 
 仅对本任务/本应用专用空库安装，operator凭据与HTTP app凭据分离：

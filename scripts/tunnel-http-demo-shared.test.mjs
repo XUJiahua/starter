@@ -12,7 +12,7 @@ import {execFileSync} from 'node:child_process'
 const sha=x=>createHash('sha256').update(x).digest('hex')
 const deployment='/tmp/owned-http-demo',output=deployment+'/shared'
 const source={commit:'a'.repeat(40),sourceHash:'b'.repeat(64)}
-const artifact={source,buildId:randomUUID(),artifactSHA256:'c'.repeat(64),manifest:{files:{'tunnel-issues':'d'.repeat(64)}}}
+const artifact={source,buildId:randomUUID(),artifactSHA256:'c'.repeat(64),manifest:{target:platform.target,files:{'tunnel-issues':'d'.repeat(64)}}}
 const config={format:'starter-http-demo/v1',project:'starter-demo-shared',origins:{control:'https://control.demo.example',a:'https://a.demo.example',b:'https://b.demo.example',idp:'https://idp.demo.example'},ports:{control:38001,idp:38002},tunnelId:randomUUID(),credentialsFile:'/tmp/private-tunnel.json',oidcEgressProxy:'http://192.168.1.18:7890',agentTunnelProxy:'http://192.168.1.18:7890'}
 const binding=()=>({format:'starter-http-demo-shared/v1',mode:'native',sites:{a:{siteId:randomUUID(),tenant:'alpha',subjects:{'real-sub-a':true}},b:{siteId:randomUUID(),tenant:'beta',subjects:{'real-sub-a':false}}},allowedIdpIPs:['104.18.1.1']})
 const compile=(input=binding())=>{const p=compileDemo(config,{artifact,uid:1000,gid:1000,output:deployment,releaseDirectory:deployment+'/release'});return {base:p,...compileSharedDemo({input,baseOwner:p.owner,baseFiles:p.files,artifact,scriptSHA256:'e'.repeat(64),output})}}
@@ -152,4 +152,15 @@ test('actual preparer and CLI preserve base bytes, private output and fail befor
  await fs.appendFile(join(base,'config/entry-catalog.json'),' ')
  await assert.rejects(prepareSharedDemo({deployment:base,inputFile:bindingFile,output:join(base,'shared-drift')}))
  await assert.rejects(fs.stat(join(base,'shared-drift')),{code:'ENOENT'})
+})
+
+test('shared demo refuses an edited or foreign image before inheriting the base services',()=>{
+ const {base,compose}=compile()
+ for(const service of Object.values(compose.services))assert.equal(service.platform,platform.target)
+ for(const edit of [s=>{delete s.platform},s=>{s.platform='linux/386'},s=>{s.image='postgres:latest'}]){
+  const altered=structuredClone(base.compose)
+  edit(altered.services['agent-a'])
+  const baseFiles={...base.files,'compose.json':JSON.stringify(altered)}
+  assert.throws(()=>compileSharedDemo({input:binding(),baseOwner:base.owner,baseFiles,artifact,scriptSHA256:'e'.repeat(64),output}),/native pinned service image/)
+ }
 })

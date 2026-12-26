@@ -11,6 +11,15 @@
 
 ## 本地启动
 
+**使用本机 Docker**。在仓库根目录运行 `bash scripts/dev-linux.sh`，按提示输入临时密码。
+用 `firstuser` 打开 http://127.0.0.1:28187/，首次登录后修改密码并重新登录。
+端口已占用时可用 `STARTER_WEB_PORT=28189 bash scripts/dev-linux.sh`。
+Apple Silicon 使用原生 Linux ARM64，Intel Mac 和 Linux x86-64 使用原生 Linux AMD64。
+保留当前终端，修改 `web/src` 可热更新。按 Ctrl+C 会删除本次的临时数据库。
+[开发环境说明](docs/starter/preview.md#本机-linux-开发环境)包含其他架构、启动检查和排障。
+
+**直接使用本机工具链**。
+
 要求 Go 1.27.2+（以 `server/go.mod` 为准）、Node 24、pnpm 10.34.8（以 `web/package.json` 为准）、Python 3。仅操作全新临时 SQLite 数据库，从仓库根用 bash 执行：
 
 ```bash
@@ -63,6 +72,8 @@ OIDC/mixed 开发另设 STARTER_AUTH_MODE、两个独立 base64 32 字节 STARTE
 ### 独立预览与验证环境
 
 预览管理器使用真实嵌入 Vue 的 starterd、独立 PostgreSQL Dataset 与既有本地角色。
+在同架构的 Linux ARM64 或 AMD64 独占环境中验证。每种架构有独立的
+[发布包](docs/starter/production-delivery.md#原生发布包)和原生 CI。
 先创建持久私有 state 目录（registry、最终制品、Dataset），再由有 `CAP_SYS_ADMIN`
 的 operator（或 CI 的 sudo setup 步骤）在源码外预置专属构建 tmpfs。构建目录不超过
 8GiB；普通 manager 不提权、不 mount、不改宿主信任或 DNS。示例构建路径必须是

@@ -1,4 +1,5 @@
 **
+!.loopool/preview/start.sh
 !deploy/starter/dev-start.sh
 !scripts/runtime-env/vite-diagnostics.mjs
 !server/**/*.go
@@ -17,5 +18,6 @@
 !web/vite.config.js
 !web/vitePlugin/**
 !web/scripts/validate-application-branding.mjs
+!web/scripts/validate-starter-modules.mjs
 !web/public/**
 !web/src/**

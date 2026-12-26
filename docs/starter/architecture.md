@@ -1,5 +1,10 @@
 # 架构与边界
 
+发布单元按 Linux AMD64 和 ARM64 分开。相同 Source 在各自原生主机上构建，
+服务端、控制工具、独立 Agent、测试程序和镜像共享同一目标架构。
+构建、制品校验、预览启动与服务安装分别核对平台。Agent 的目标架构是既有
+准入身份的一部分，切换架构需要新的发布和独立环境。见[原生发布包](production-delivery.md#原生发布包)。
+
 生产入口 server/cmd/starterd，本地 server/cmd/starterdev；internal/starter/runtime 组合服务、认证和 HTTP。没有 initialize/global/系统服务聚合器，离线 starterctl/startergen/starterverify 不作为 HTTP 工具暴露。技术栈与仓库 Go module 名称不变。
 
 五个身份概念：UUID 账号、可读 ID 租户、成员、角色（权限→范围）、分配。平台内置平台管理员，租户内置所有者和自定义角色；账号与租户在线创建，只有空库第一位平台管理员离线 init。详见 [身份设计](identity-design.md)。

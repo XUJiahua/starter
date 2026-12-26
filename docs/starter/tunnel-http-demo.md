@@ -30,7 +30,7 @@
 
 ## 准备新的私有部署包
 
-仅适用于 Linux/amd64、非 root OS owner、同机部署及合成数据。先使用已验证、
+适用于原生 Linux AMD64 或 ARM64、非 root OS owner、同机部署及合成数据。Compose 以本机架构选择已固定的子镜像，发布包必须匹配。先使用已验证、
 同源 ordinary release；构建与验证见[生产交付](production-delivery.md)。需要 Docker
 Compose 和已批准的专用 Cloudflare Tunnel；生成器不创建 tunnel/DNS，也不读其凭据内容。
 

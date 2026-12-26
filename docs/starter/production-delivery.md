@@ -58,12 +58,38 @@ HTTP 目标的 Agent 到应用这一段仍是明文。目标自身登录方式�
 
 全新安装不需要以上复核。后续重复运行迁移不会覆盖已确认的审批。
 
+## 原生发布包
+
+每个发布目录只有一个目标。使用独占 Linux 主机和本机 Docker Engine，
+同一提交的两个目标分别构建和重放。选择与部署主机匹配的目录。
+
+| Linux 内核 | `manifest.json` 的 target | CI 交付包 | Agent 描述中的 goarch |
+| --- | --- | --- | --- |
+| x86_64 | `linux/amd64` | `starter-shared-embedded-amd64` | `amd64` |
+| aarch64 | `linux/arm64` | `starter-shared-embedded-arm64` | `arm64` |
+
+部署前从受信的 CI 或审核记录取得提交、构建 ID 和清单摘要。对照已验证的清单后，
+使用该提交的 `scripts/verify-artifact.mjs`。从 CI 下载文件丢失执行权限时可以加
+`--restore-modes`。脚本先核对源文件清单、工具链、文件摘要、ELF 架构和每个 Go
+程序内嵌的命令路径、编译版本、目标与构建设置，还会核对 Agent 的描述与版本信息。
+校验和只能证明与给定记录一致，不能证明记录来源。
+
+控制面、Agent 和升级前后的候选必须同架构。不要从两个目录拼装程序、重标记异构镜像、
+跨架构复用已安装的 slot 或把 AMD64 的验证回执用于 ARM64。需要迁移机器类型时保留
+原实例和备份，重新准备匹配的独立环境和准入审批。
+
 ## 构建与运行
 
 ```bash
-(cd web && pnpm install --frozen-lockfile)
+set -eu
+(cd web && corepack pnpm install --frozen-lockfile)
+# 在干净的独立工作树构建，输出目录须为空或不存在。
 bash scripts/build-starter-release.sh
-(cd starter-release && docker build -t starter:review .)
+node scripts/verify-artifact.mjs --source "$(git rev-parse HEAD)" starter-release/manifest.json
+target=$(node -p "require('./starter-release/manifest.json').target")
+test "$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')" = "$target"
+(cd starter-release && docker build --platform "$target" -t "starter:review-${target#*/}" .)
+(cd starter-release && docker build --platform "$target" -f Dockerfile.edge -t "starteredge:review-${target#*/}" .)
 # 用secret manager注入下列环境变量，不写入镜像、仓库、命令行或日志。
 # STARTER_DATABASE_DSN: PostgreSQL URL，运行账号，sslmode由部署选择；不接受sslrootcert/sslcert/sslkey。
 # STARTER_OBSERVE_TOKEN: 独立随机32..256字节。
@@ -71,7 +97,7 @@ bash scripts/build-starter-release.sh
 # STARTER_PUBLIC_URL: https://实际域名，无尾斜杠；STARTER_LISTEN: 0.0.0.0:8080。
 docker run --read-only --cap-drop=ALL --security-opt=no-new-privileges \
   --env STARTER_DATABASE_DSN --env STARTER_OBSERVE_TOKEN \
-  --env STARTER_PUBLIC_URL --env STARTER_LISTEN -p 127.0.0.1:8080:8080 starter:review
+  --env STARTER_PUBLIC_URL --env STARTER_LISTEN -p 127.0.0.1:8080:8080 "starter:review-${target#*/}"
 ```
 
 TLS反向代理须覆盖全站，保持Host/Origin。默认不信任转发IP；仅在需要时以

@@ -92,7 +92,7 @@ master 仅用于一次性环境管理。真实部署替换为组织管理的稳�
 
 固定 [Keycloak 26.8.3](https://github.com/keycloak/keycloak/releases/tag/26.8.3)、
 [内置 keycloak.v2 登录主题](https://github.com/keycloak/keycloak/tree/26.8.3/themes/src/main/resources/theme/keycloak.v2/login)
-和默认 browser flow。镜像原始 index、Linux amd64 manifest 与 config 在
+和默认 browser flow。镜像原始 index、Linux AMD64 与 ARM64 各自的 manifest 和 config 在
 `contracts/advanced/keycloak26`，执行 digest 见 `scripts/runtime-env/tunnel-images.mjs`。
 这是兼容性基线。生产准入还需核对[官方发布信息](https://www.keycloak.org/downloads)和安全公告；
 私有单机测试数据库、合成口令和测试域名不能用于生产。

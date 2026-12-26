@@ -5,7 +5,7 @@ import {join,dirname,basename,resolve,isAbsolute} from 'node:path'
 import {createHash,randomBytes,randomUUID} from 'node:crypto'
 import {isIP} from 'node:net'
 import {loadArtifact} from './artifact.mjs'
-import {parseDemoJSON} from './tunnel-http-demo.mjs'
+import {parseDemoJSON,requireDemoPlatform} from './tunnel-http-demo.mjs'
 
 const hash=v=>createHash('sha256').update(v).digest('hex')
 const json=v=>JSON.stringify(v,null,2)+'\n'
@@ -50,6 +50,7 @@ export function compileSharedDemo({input,baseOwner,baseFiles,artifact,scriptSHA2
  validateSharedBinding(input)
  if(!/^[a-f0-9]{64}$/.test(scriptSHA256)||!artifact.manifest.files['tunnel-issues']||!bindingOutput(baseOwner.root,output)||baseOwner.sourceHash!==artifact.source.sourceHash||baseOwner.sourceCommit!==artifact.source.commit||baseOwner.buildId!==artifact.buildId||baseOwner.artifactSHA256!==artifact.artifactSHA256)fail()
  const compose=structuredClone(JSON.parse(baseFiles['compose.json'])),files={},root=baseOwner.root
+ requireDemoPlatform(compose,artifact)
  for(const key of ['a','b'])for(const prefix of ['app','pg','install','ctl'])delete compose.services[prefix+'-'+key]
  // Compose files live in different directories. Materialize absolute sources
  // rather than depend on invocation order or a second Compose project.

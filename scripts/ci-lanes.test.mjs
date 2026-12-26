@@ -214,5 +214,6 @@ test('both native CPUs must run the release and its real consumers with isolated
  }
  assert.ok(chunk('module-quality').includes('name: starter-shared-embedded-amd64\n'))
  assert.ok(chunk('backend').includes('run: bash scripts/dev-linux.sh --check'))
+ assert.ok(chunk('backend').includes('docker build --platform linux/${{ matrix.arch }} --target demo --file .loopool/preview/Dockerfile .'))
  assert.ok(chunk('fresh-postgres').includes('image: '+pg('amd64')+'\n'))
 })

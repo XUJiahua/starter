@@ -75,6 +75,23 @@ func (f *fixture) member(a identitystore.Account) identitystore.Member {
 	return m
 }
 
+func TestMembershipProjectionKeepsRoleNamesPrivate(t *testing.T) {
+	f := setup(t)
+	// RoleNames comes from the self-only query, never the membership scan.
+	statement := &gorm.Statement{DB: f.db}
+	must(t, statement.Parse(&Membership{}))
+	view, err := f.s.Self(ctx(f.limited))
+	must(t, err)
+	if len(view.TenantRoles) != 1 || len(view.TenantRoles[0].RoleNames) != 1 || view.TenantRoles[0].RoleNames[0] != f.limitedRole.Name {
+		t.Fatal("account must receive its own role names")
+	}
+	rows, err := f.s.AccountTenants(ctx(f.platform), f.limited.ID)
+	must(t, err)
+	if len(rows) != 1 || rows[0].CustomRoles != 1 || rows[0].RoleNames != nil {
+		t.Fatal("platform readers must only receive the custom role count")
+	}
+}
+
 func TestInitSingleUseAndPlatformNoTenantBypass(t *testing.T) {
 	f := setup(t)
 	_, err := f.s.Init(context.Background(), AccountInput{Username: "another", TemporaryPassword: "fixture-password-123!", Reason: "cannot take over"})

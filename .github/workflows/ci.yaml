@@ -200,6 +200,8 @@ jobs:
       - run: bash scripts/verify-backend.sh
       - name: Start native Vite and starterdev and verify the first login
         run: bash scripts/dev-linux.sh --check
+      - name: Build the embedded demo for this host
+        run: docker build --platform linux/${{ matrix.arch }} --target demo --file .loopool/preview/Dockerfile .
       - name: Generic OIDC fixture without introspection and multiple providers
         working-directory: server
         run: go test -mod=readonly -race -count=1 -run '^TestRealOPMultiIssuerJITAndLiveRevocation$' ./internal/starter/oidcauth

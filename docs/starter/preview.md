@@ -1,5 +1,34 @@
 # Owned local preview
 
+## 本机 Linux 开发环境
+
+在仓库根目录执行 `bash scripts/dev-linux.sh`。需要本机 Docker Desktop 或支持
+BuildKit 的 Docker Engine，首次构建需要联网下载已固定的基础镜像和依赖。
+本地启动选择 `.loopool/preview/Dockerfile` 的 `development` 阶段。托管演示默认构建
+`demo` 阶段，继续使用嵌入式 UI 和 `starterd`。两者共享固定摘要的 Go、Node 和锁文件。
+输入 12 到 72 个 UTF-8 字节的临时密码，访问 http://127.0.0.1:28187/。
+账号为 `firstuser`，改密并重新登录后，在平台的租户页创建空间并为自己分配所有者。
+按下方的泛域名流程配置入口，再切到该空间。输入的密码通过标准输入交给初始化进程。
+
+| 本机 | Docker Server 与开发容器 | Agent 主机的内核与软件包架构 |
+| --- | --- | --- |
+| Apple Silicon 或 Linux aarch64 | `linux/arm64` | `aarch64`、`arm64` |
+| Intel Mac 或 Linux x86-64 | `linux/amd64` | `x86_64`、`amd64` |
+
+只向本机回环地址发布 Vite。每次启动创建独立的网络、非特权容器和临时 SQLite。
+`starterdev` 在容器内监听 `127.0.0.1:18891`，Vite 将 `/api` 转给它。
+只读挂载 `web/src` 支持热更新。修改 Go、依赖或构建设置后，请重启以重建镜像。
+Ctrl+C 会停止本次容器、移除网络并丢弃数据，保留 Docker 构建缓存。
+需要保留本地临时库跨进程使用时，请按[根 README](../../README.md#本地启动)的双终端步骤启动。
+
+- Web 端口冲突时指定空闲端口，例如 `STARTER_WEB_PORT=28189 bash scripts/dev-linux.sh`。
+- 运行 `bash scripts/dev-linux.sh --check` 可用随机临时口令验证首页、API 和首次登录，随后自动清理。
+- 架构不符时对照 `uname -sm` 与 `docker version --format '{{.Server.Os}}/{{.Server.Arch}}'`，
+  检查终端是否原生启动，清除冲突的 `DOCKER_DEFAULT_PLATFORM` 并选择本地 Docker。
+  不要强行指定另一种 CPU，或用 Rosetta、QEMU 的进程路径替代身份校验。
+- 这个容器不挂载 Docker 套接字，不启动嵌套拓扑或 systemd。正式验证使用
+  [独占原生 Linux 环境](testing.md#双架构原生验证)。
+
 ## 应用泛域名预览
 
 本地 Vite 和 `starterdev` 使用回环 HTTP，可在“平台 → 模块”保存后缀并选择“仅启用管理”。

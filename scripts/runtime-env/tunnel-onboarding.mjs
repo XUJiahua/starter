@@ -272,6 +272,12 @@ async function continueAgentSetup(h,expect,oldSetup){
  const binary=join(state,'wizard-approved-starteredge');await (await pending).saveAs(binary)
  assert.equal(hash(await fs.readFile(binary)),h.d.build.manifest.files.starteredge);await fs.unlink(binary)
  await section.getByText('浏览器已核对下载字节与本构建 SHA256；请在 Agent 主机继续校验并安装。',{exact:true}).waitFor()
+ // Inspect the actual command before any enrollment material is issued.
+ const install=section.locator('.tunnel-install')
+ await install.locator('summary').click()
+ await expect(install.getByRole('button',{name:'复制安装命令',exact:true})).toBeEnabled()
+ await install.screenshot({path:join(h.evidence,'agent-install.png')})
+ await install.locator('summary').click()
  const approved=h.d.tunnel.networks.find(r=>r.key==='edge-a').subnet
  await section.getByLabel('允许 Agent 访问的内网地址（必填）',{exact:true}).fill(approved)
  await section.getByLabel('我会在 Agent 主机核对并明确批准这份规则，不扩大其他规则',{exact:true}).check()

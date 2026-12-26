@@ -76,6 +76,13 @@ const bind=(source,target,readOnly=true)=>({type:'bind',source,target,read_only:
 const json=value=>JSON.stringify(value,null,2)+'\n'
 const env=value=>Object.entries(value).map(([k,v])=>k+'='+v+'\n').join('')
 
+export function requireDemoPlatform(compose,artifact){
+ if(artifact.manifest?.target!==linuxTarget)refuse('native demo release required')
+ for(const [key,service] of Object.entries(compose.services)){
+  if(service.platform!==linuxTarget||service.image!==fixtureImageReference(key==='idp'?'keycloak':'postgres16'))refuse('native pinned service image required')
+ }
+}
+
 export function compileDemo(input,{releaseDirectory,artifact,uid,gid,output}){
  const config=validateDemoConfig(input)
  if(!Number.isSafeInteger(uid)||uid<1||!Number.isSafeInteger(gid)||gid<1||!isAbsolute(output)||!isAbsolute(releaseDirectory)||/[\x00-\x1f$]/.test(output+releaseDirectory))refuse('unprivileged owner and absolute deployment paths required')
@@ -146,6 +153,7 @@ export function compileDemo(input,{releaseDirectory,artifact,uid,gid,output}){
  put('cloudflared.json',{tunnel:config.tunnelId,'credentials-file':config.credentialsFile,ingress})
  put('credentials.json',credentials)
  const compose={name:project,services,networks}
+ requireDemoPlatform(compose,artifact)
  put('compose.json',compose)
  const owner={format:'starter-http-demo-owner/v1',project,uid,gid,root:output,sourceCommit:artifact.source.commit,sourceHash:artifact.source.sourceHash,buildId:artifact.buildId,artifactSHA256:artifact.artifactSHA256,releaseDirectory,origins,realm,ports,socket:demoSocket,transport:'cloudflare-edge-http-origin',runtimeState:'not-started',cloudflaredManaged:false}
  put('owner.json',{...owner,files:Object.fromEntries(Object.entries(files).map(([name,raw])=>[name,digest(raw)]))})

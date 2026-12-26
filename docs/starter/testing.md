@@ -1,5 +1,36 @@
 # Explicit verification targets
 
+## 双架构原生验证
+
+在与目标一致的独占 Linux 主机上运行完整验证。Apple Silicon 本地使用 Linux ARM64。
+开始前确认 `uname -sm`、`node -p process.arch`、`go env GOHOSTOS GOHOSTARCH` 和
+`docker version --format '{{.Server.Os}}/{{.Server.Arch}}'` 对应同一目标。
+x86_64 对应 Node x64、Go 和 Docker amd64。aarch64 对应三者的 arm64。
+运行 `node scripts/preview-setup.mjs --json` 校验环境，准备步骤见[操作手册](operations.md)。
+保留 `bash scripts/verify.sh`、PostgreSQL、OIDC、生成下游和交付专项的完整要求。
+
+[CI 工作流](../../.github/workflows/ci.yaml)使用 Ubuntu 24.04 的原生 AMD64 和
+ARM64 托管运行器。每种架构都构建并重放自己的发布包，分别运行后端、PostgreSQL、前端、
+开发容器实际登录、Keycloak、预览管理、交付、隧道与 systemd 验证。
+`tunnel` 和 `tunnel-oidc` 各自覆盖普通及共享入口。每个消费者下载
+[对应架构的包](production-delivery.md#原生发布包)，报告名称也含架构。
+任一架构失败都不能通过 `starter-gate`。通用生成、演进及下游验证仍按原清单运行。
+只选部分任务的结果仅供诊断。不要把另一提交的成功记录作为当前提交的验收结果。
+
+- PostgreSQL 16/17、Keycloak 和 Playwright 固定公共索引以及两个架构各自的子清单和配置，
+  执行时按子清单摘要拉取，检查本机镜像、层和运行配置。记录见 `contracts/advanced` 和
+  `scripts/runtime-env/tunnel-images.mjs`。更新时两种架构都要核对。
+- 浏览器依赖使用 Ubuntu Noble 的签名元数据。AMD64 使用 archive 和 security，
+  ARM64 使用 ports 的 ubuntu-ports。两者分别校验平台、版本、大小、包摘要、签名和固定密钥环。
+  `node scripts/prepare-browser-apt.mjs` 与 `node scripts/verify-browser-apt-install.mjs`
+  在本机架构运行。保留拒绝异构包、篡改与额外文件的断言。
+- 重启仍要求精确的可执行路径、进程和容器身份。长连接单独验收，先核对两个边缘节点的
+  原 WebSocket 和 SSE 均连续可用至少 35 秒、各自收到超过 50 条消息且无提前关闭，
+  再执行撤权，10 秒内拒绝新请求并关闭原连接。检查每次尝试的 `tunnel-browser.json`
+  中逐流计数、存活时间与关闭时间。前置失败不能当成已执行撤权，禁止自动重放写操作。
+- 本地开发容器不能代替原生 systemd。独占 CI 的 `agent-native` 继续验证原生安装、注册、
+  低权限进程、升级、回退、退役、再次准备及取消。不要在共享主机安装服务。
+
 `corepack pnpm test:e2e` defaults to the **app** project only. It is not the full gate.
 Choose one explicit fixture project using `STARTER_E2E_SUITE=roles corepack pnpm test:e2e`
 and `--project=roles` when calling Playwright directly. Unknown names, multiple
@@ -392,7 +423,7 @@ cgroup步骤依据 [Moby DinD wrapper](https://github.com/moby/moby/blob/master/
 
 workflow 中的 `ci-step.sh` 包装也原样保留；失败只发布脱敏摘要，原始日志/trace保留任务私有目录。工具准备失败、预期变异被拒绝和产品用例失败分别记录。上述 lane 通过仍不等于 GitHub `starter-gate` 通过。
 
-本任务容器为原生 Linux/ARM64，CI runner为AMD64；Go race与Linux `/proc`/flock/tmpfs按原生命令执行，release仍由原脚本构建linux/amd64。运行前另用Go生成最小linux/amd64 ELF并成功执行，验证Docker Desktop已有兼容能力；没有注册新的binfmt或修改宿主。这个架构差异须随结果披露，不能声称与托管runner完全一致。
+该历史任务曾使用原生 Linux/ARM64 容器和 AMD64 CI runner。当前以本文开头的双架构原生要求为准。当时 Go race与Linux `/proc`/flock/tmpfs按原生命令执行，release仍由原脚本构建linux/amd64。运行前另用Go生成最小linux/amd64 ELF并成功执行，验证Docker Desktop已有兼容能力；没有注册新的binfmt或修改宿主。这个架构差异须随结果披露，不能声称与托管runner完全一致。
 
 退出前先在每个lane执行既有cleanup，保留私有失败证据。随后从 `owner.json` 读取完整ID，分别检查 `docker inspect`/`docker network inspect`/`docker image inspect` 的精确ID和 `starter.identity-ci-owner` 标签，才停止这个 `--rm` runner、删除其网络与唯一的 `$task_owner:runner` tag。不要prune，不删除无本任务标签的基础镜像。快照目录只在核对精确真实路径、owner记录且容器已不存在后删除；不能用通配符清理。凭据与原始诊断在复制出容器时保持目录0700、文件0600，不进入提交或PR。
 

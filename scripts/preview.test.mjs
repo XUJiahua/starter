@@ -392,7 +392,14 @@ test('artifact mode restoration refuses an extra parent path before touching out
  manifest.modes['../outside']=0o777;const path=join(release,'manifest.json');await write(path,manifest)
  await assert.rejects(loadArtifact(path,{ignoreModes:true}),/mode inventory/)
  await assert.rejects(run(process.execPath,['scripts/verify-artifact.mjs','--restore-modes',path]));assert.equal((await fs.stat(outside)).mode&0o777,0o600)
- delete manifest.modes['../outside'];await write(path,manifest);await run(process.execPath,['scripts/verify-artifact.mjs','--restore-modes',path]);assert.equal((await fs.stat(join(release,'starterd'))).mode&0o777,0o755)
+ delete manifest.modes['../outside'];await write(path,manifest)
+ const binary=join(release,'starterctl')
+ await fs.chmod(binary,0o600)
+ for(const override of [{GOARCH:foreign},{GOOS:'darwin'},{DOCKER_DEFAULT_PLATFORM:'linux/'+foreign},{GITHUB_ACTIONS:'true',RUNNER_ARCH:arch==='arm64'?'X64':'ARM64'}]){
+  await assert.rejects(run(process.execPath,['scripts/verify-artifact.mjs','--restore-modes',path],{env:{...process.env,...override}}),e=>e.exitCode===1&&String(e.cause).includes('requires native linux/'+arch))
+  assert.equal((await fs.stat(binary)).mode&0o777,0o600)
+ }
+ await run(process.execPath,['scripts/verify-artifact.mjs','--restore-modes',path]);assert.equal((await fs.stat(join(release,'starterd'))).mode&0o777,0o755)
  await fs.symlink(release,join(p,'alias'));await assert.rejects(loadArtifact(join(p,'alias/manifest.json')),/symlink/)
 })
 

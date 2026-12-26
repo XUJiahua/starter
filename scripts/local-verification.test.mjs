@@ -287,6 +287,13 @@ test('image preparation feedback uses the actual deadline signal and retains inv
  expire='none';let calls=0,caught
  await assert.rejects(checkImages('oidc',{prepare:true,execute:async(_command,args)=>{calls++;if(calls===1)throw missing();return args[0]==='pull'?Buffer.from(''):Buffer.from('[{}]')}}),e=>{caught=e;return e.message==='image inspection returned no identity: '+image})
  assert.equal(calls,3);assert.equal(caught.cause,undefined);assert.deepEqual(imagePreparationFailure(caught),{imageKey:'keycloak',operation:'post-pull-inspect',outcome:'unknown',exitCode:null})
+ calls=0
+ await assert.rejects(checkImages('oidc',{prepare:true,execute:async(_command,args)=>{
+  if(++calls===1)throw missing()
+  return args[0]==='pull'?'':JSON.stringify([{Id:'sha256:foreign',Os:'linux',Architecture:foreign}])
+ }}),e=>{caught=e;return e.message.includes('must match native')})
+ assert.equal(calls,3)
+ assert.deepEqual(imagePreparationFailure(caught),{imageKey:'keycloak',operation:'post-pull-inspect',outcome:'unknown',exitCode:null})
 })
 
 test('unsafe standalone preflight fails before registry allocation or expensive tests',async t=>{
