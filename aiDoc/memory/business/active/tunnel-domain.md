@@ -25,4 +25,8 @@
 7. 本地容器登录时不应出现租户成员字段解析错误。角色名称继续仅供本人查看，平台账号列表只见角色数量，沿用现有查询和授权逻辑。通过 identityadmin 回归及一次性 Keycloak 验证。
 8. 恢复构建、重放、切换、重置与迁移审批都要绑定完整发布清单和来源。同架构互换合法包或仅替换 starterctl 后，即使 starterd 未变也要拒绝旧审批。用 `node --test scripts/preview.test.mjs` 和 `node scripts/preview-migrations.mjs --artifact …` 验证。
 
+交付回归补充
+
+首次双架构运行 [51912746883](https://github.com/XUJiahua/starter/actions/runs/51912746883) 在 `c287f199` 完成了两种原生发布。evolution 的三个传输测试仍写入文本代替可执行程序，缺失平台信息。ARM64 上单独执行 `python3 -m unittest discover -s scripts/tests -p test_ci_fresh_package.py -v` 复现了相同三例。停止旧候选，保留原始失败。传输夹具改用同一套离线 Go 样本，增加异架构替换且重算摘要的拒绝测试，再跑完整 Python 回归和新提交的全量验收。
+
 执行 `bash scripts/verify.sh`、PostgreSQL 专项、`node scripts/preview.mjs build` 和 `replay`、`node scripts/verify-artifact.mjs`，以及原生 CI 中的 tunnel、tunnel-oidc、共享入口、agent-native、交付恢复和下游验证。

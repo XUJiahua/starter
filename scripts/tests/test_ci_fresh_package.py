@@ -15,6 +15,19 @@ SOURCE=Path(__file__).resolve().parents[2]
 spec=importlib.util.spec_from_file_location('ci_package',SOURCE/'scripts/ci-fresh-package.py')
 package=importlib.util.module_from_spec(spec);spec.loader.exec_module(package)
 class Preparation(unittest.TestCase):
+ @classmethod
+ def setUpClass(cls):
+  # Use the same offline, non-executed Go programs as the release verifier tests.
+  programs=tempfile.TemporaryDirectory(prefix='ci-transport-programs-');cls.addClassCleanup(programs.cleanup)
+  cls.programs=Path(programs.name)
+  cls.platform=json.loads(subprocess.check_output(['node','--input-type=module','-e',"""
+   import {writeFileSync} from 'node:fs'
+   import {join} from 'node:path'
+   import {fixtureBytes,platform,foreign} from './scripts/tests/release-fixture.mjs'
+   for(const name of ['starterd','starterctl'])writeFileSync(join(process.argv[1],name),fixtureBytes(name,'transport'))
+   writeFileSync(join(process.argv[1],'foreign'),fixtureBytes('starterctl','transport',foreign))
+   console.log(JSON.stringify(platform))
+  """,str(cls.programs)],cwd=SOURCE))
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory(prefix='ci-preparation-');self.addCleanup(self.tmp.cleanup);self.dir=Path(self.tmp.name)
   self.root=self.dir/'root';self.root.mkdir();self.git('init','-q');self.git('config','user.name','CI fixture');self.git('config','user.email','fixture@example.invalid')
@@ -31,8 +44,10 @@ class Preparation(unittest.TestCase):
   fingerprint=json.loads(subprocess.check_output(['node','--input-type=module','-e',f"import {{fingerprint}} from '{SOURCE}/scripts/runtime-env/source.mjs';console.log(JSON.stringify(await fingerprint(process.argv[1])))",str(self.repo)]))
   source={'format':'starter-source/v1','commit':self.head,'files':fingerprint['files'],'sourceHash':fingerprint['sourceHash'],'sourceDateEpoch':1,'dirty':False}
   names=['starterd','starterctl','assets.json','runtime-grants.sql','source.json','e2e-fixture.py','starter_fixture.py']
-  for name in names:(self.release/name).write_text(json.dumps(source) if name=='source.json' else 'public test fixture')
-  self.manifest={'format':'starter-release/v1','revision':self.head,'sourceDateEpoch':1,'sourceHash':source['sourceHash'],'buildId':'12345678-1234-1234-1234-123456789012','files':{n:package.digest(self.release/n) for n in names},'modes':{n:0o755 if n in ['starterd','starterctl'] else 0o644 for n in names}}
+  for name in names:
+   if name in ('starterd','starterctl'):shutil.copyfile(self.programs/name,self.release/name)
+   else:(self.release/name).write_text(json.dumps(source) if name=='source.json' else 'public test fixture')
+  self.manifest={'format':'starter-release/v1',**self.platform,'revision':self.head,'sourceDateEpoch':1,'sourceHash':source['sourceHash'],'buildId':'12345678-1234-1234-1234-123456789012','files':{n:package.digest(self.release/n) for n in names},'modes':{n:0o755 if n in ['starterd','starterctl'] else 0o644 for n in names}}
   (self.release/'manifest.json').write_text(json.dumps(self.manifest))
   report={'foundationCommit':self.base,'applicationCommit':self.head,'sourceHash':source['sourceHash'],'buildId':self.manifest['buildId'],'artifactSHA256':self.manifest['files']['starterd'],'installationPaths':[],'application':str(self.repo),'release':str(self.release)}
   (self.fixture/'report.json').write_text(json.dumps(report));(self.fixture/'private-key').write_text('MUST NOT CROSS')
@@ -47,6 +62,15 @@ class Preparation(unittest.TestCase):
   self.assertEqual(self.git('rev-parse','HEAD',cwd=target/'application'),self.head)
   self.assertEqual((target/'release/starterd').stat().st_mode&0o777,0o755)
   self.assertEqual(json.loads((target/'report.json').read_text())['foundationCommit'],self.base)
+ def test_foreign_program_rejected_even_with_updated_checksum(self):
+  shutil.rmtree(self.out)
+  control=self.release/'starterctl';shutil.copyfile(self.programs/'foreign',control)
+  self.manifest['files']['starterctl']=package.digest(control)
+  (self.release/'manifest.json').write_text(json.dumps(self.manifest))
+  with tempfile.TemporaryFile(mode='w+') as errors,patch.object(sys,'stderr',errors):
+   with self.assertRaises(subprocess.CalledProcessError) as rejected:self.invoke('pack',self.fixture)
+  self.assertIn(b'release executable requires native',rejected.exception.stderr)
+  self.assertFalse(self.out.exists())
  def test_shallow_preparation_rejected_before_publication(self):
   (self.repo/'.git/shallow').write_text(self.base+'\n');shutil.rmtree(self.out)
   unsafe=self.dir/'shallow.bundle';self.git('bundle','create',str(unsafe),'HEAD',cwd=self.repo)
