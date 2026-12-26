@@ -30,6 +30,13 @@ import {assertTunnelCertificateValidityHours} from './tunnel-materials.mjs'
 async function portFree(port) {
  await new Promise((yes,no)=> {const s=createServer();s.once('error',()=>no(new Error('occupied port; no service reused')));s.listen(port,'127.0.0.1',()=>s.close(yes))})
 }
+// A delivery replica shares its primary's database and local sessions. Its
+// console Host, listener and preview identity belong to the new allocation.
+export function loopbackRuntime(instance,base){
+ const listen='127.0.0.1:'+instance.slot
+ if(instance.origins.local!=='http://'+listen)fail('loopback origin does not match the allocated slot')
+ return {...base,STARTER_LISTEN:listen,STARTER_PUBLIC_URL:instance.origins.local,STARTER_PREVIEW_INSTANCE:instance.instanceId}
+}
 export class Environment {
  constructor(root=home()){if(!isAbsolute(root))fail('preview home must be absolute');this.root=resolve(root)}
  async cleanupOperation(id,fn){return withCleanup(async()=>{
@@ -116,7 +123,7 @@ export class Environment {
     if(request.reuseDataset){d.datasetOwner=request.datasetOwner;await this.save(d)}
     if(!d.dataset){d.state='preparing';await this.save(d);d.dataset=request.reuseDataset||await createDataset(d,d.build,d.fixture,{empty:Boolean(request.restoreBackup)});if(request.restoreBackup)await restoreDataset(d.dataset,d.build,request.restoreBackup);await this.save(d)}
     await checkDataset(d.dataset,d.build)
-    if(request.reuseDataset){d.datasetOwner=request.datasetOwner;await write(join(d.root,'private/runtime-env.json'),request.replicaEnvironment);await this.save(d)}
+    if(request.reuseDataset)await write(join(d.root,'private/runtime-env.json'),loopbackRuntime(d,request.replicaEnvironment))
     if(request.prepareOnly){d.state='stopped';await this.save(d);return d}
     await this.start(d,d.build)
     return d
@@ -133,7 +140,7 @@ export class Environment {
   let env
   if(await exists(file))env=await json(file)
   else {
-   env={STARTER_LISTEN:`127.0.0.1:${d.slot}`,STARTER_PUBLIC_URL:d.origins.local,STARTER_LOOPBACK_TEST:'1',STARTER_DATABASE_DSN:d.dataset.appDSN,STARTER_OBSERVE_TOKEN:randomBytes(32).toString('hex'),STARTER_PREVIEW_INSTANCE:d.instanceId}
+   env=loopbackRuntime(d,{STARTER_LOOPBACK_TEST:'1',STARTER_DATABASE_DSN:d.dataset.appDSN,STARTER_OBSERVE_TOKEN:randomBytes(32).toString('hex')})
    await write(file,env)
   }
   const image=await ensureImage(this,d,b)
@@ -173,7 +180,6 @@ export class Environment {
   if(owner.mode!=='test'||owner.datasetOwner||owner.state!=='ready'||!owner.runId)fail('replica requires a live primary in an explicit isolated test run')
   await checkDataset(owner.dataset,owner.build);const runtime=await json(owner.privateEnvironmentFile)
   const replica=await this.up({worktree,mode:'test',runId:owner.runId,fixture:owner.fixture,build:owner.build,reuseDataset:owner.dataset,datasetOwner:{instanceId:owner.instanceId,allocationId:owner.allocationId,datasetId:owner.dataset.datasetId},replicaProof:true,replicaEnvironment:runtime,prepareOnly:true})
-  const environment=await json(join(replica.root,'private/runtime-env.json'));environment.STARTER_LISTEN='127.0.0.1:'+replica.slot;environment.STARTER_PREVIEW_INSTANCE=replica.instanceId;await write(join(replica.root,'private/runtime-env.json'),environment)
   return this.recover(replica.instanceId)
  })}
  async noDatasetLeases(d){

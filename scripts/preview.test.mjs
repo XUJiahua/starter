@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { hash, run, lock, identity, stopProcess, alive, privateRoot } from './runtime-env/core.mjs'
 import { snapshot, fingerprint } from './runtime-env/source.mjs'
 import { selectSuites } from './runtime-env/suites.mjs'
-import { Environment } from './runtime-env/environment.mjs'
+import { Environment, loopbackRuntime } from './runtime-env/environment.mjs'
 
 async function temp(t){const p=await fs.mkdtemp(join(tmpdir(),'starter-preview-test-'));t.after(()=>fs.rm(p,{recursive:true,force:true}));return p}
 test('trusted HTTP helper accepts only explicitly expected empty 204 and rejects malformed or unexpected responses',async t=>{
@@ -151,6 +151,16 @@ for mask in [0o002,0o022,0o077]:
  assert not (home/'cleanup-result.json').exists()
 `
  await run('python3',['-c',script,p],{env:{...process.env,PYTHONDONTWRITEBYTECODE:'1'}})
+})
+
+test('a delivery replica shares the Dataset but serves its own exact console Host',()=>{
+ const allocation=(instanceId,slot)=>({instanceId,slot,origins:{local:'http://127.0.0.1:'+slot}})
+ const shared={STARTER_DATABASE_DSN:'shared-test-dataset',STARTER_LOOPBACK_TEST:'1'}
+ const primary=Object.freeze(loopbackRuntime(allocation('primary',31601),shared))
+ const replica=loopbackRuntime(allocation('replica',31602),primary)
+ assert.deepEqual(replica,{...shared,STARTER_LISTEN:'127.0.0.1:31602',STARTER_PUBLIC_URL:'http://127.0.0.1:31602',STARTER_PREVIEW_INSTANCE:'replica'})
+ assert.equal(primary.STARTER_PUBLIC_URL,'http://127.0.0.1:31601')
+ assert.throws(()=>loopbackRuntime({...allocation('replica',31602),origins:{local:primary.STARTER_PUBLIC_URL}},primary),/allocated slot/)
 })
 
 test('linked allocation rejects unknown/full/occupied slots before build and preserves listener',async t=>{
