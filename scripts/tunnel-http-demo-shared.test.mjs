@@ -15,7 +15,10 @@ const source={commit:'a'.repeat(40),sourceHash:'b'.repeat(64)}
 const artifact={source,buildId:randomUUID(),artifactSHA256:'c'.repeat(64),manifest:{target:platform.target,files:{'tunnel-issues':'d'.repeat(64)}}}
 const config={format:'starter-http-demo/v1',project:'starter-demo-shared',origins:{control:'https://control.demo.example',a:'https://a.demo.example',b:'https://b.demo.example',idp:'https://idp.demo.example'},ports:{control:38001,idp:38002},tunnelId:randomUUID(),credentialsFile:'/tmp/private-tunnel.json',oidcEgressProxy:'http://192.168.1.18:7890',agentTunnelProxy:'http://192.168.1.18:7890'}
 const binding=()=>({format:'starter-http-demo-shared/v1',mode:'native',sites:{a:{siteId:randomUUID(),tenant:'alpha',subjects:{'real-sub-a':true}},b:{siteId:randomUUID(),tenant:'beta',subjects:{'real-sub-a':false}}},allowedIdpIPs:['104.18.1.1']})
-const compile=(input=binding())=>{const p=compileDemo(config,{artifact,uid:1000,gid:1000,output:deployment,releaseDirectory:deployment+'/release'});return {base:p,...compileSharedDemo({input,baseOwner:p.owner,baseFiles:p.files,artifact,scriptSHA256:'e'.repeat(64),output})}}
+const compile=(input=binding(),root=deployment)=>{
+ const p=compileDemo(config,{artifact,uid:1000,gid:1000,output:root,releaseDirectory:join(root,'release')})
+ return {base:p,...compileSharedDemo({input,baseOwner:p.owner,baseFiles:p.files,artifact,scriptSHA256:'e'.repeat(64),output:join(root,'shared')})}
+}
 
 test('binding uses real site identifiers and a closed explicit subject/role contract',()=>{
  const input=binding();assert.equal(validateSharedBinding(input),input)
@@ -71,7 +74,21 @@ test('shared child retains the exact explicit operator admission envelope',()=>{
 
 test('real Compose consumer accepts binding without starting services or leaking secrets',async t=>{
  const root=await fs.mkdtemp(join(tmpdir(),'demo-shared-compose-'));t.after(()=>fs.rm(root,{recursive:true,force:true}))
- const {files}=compile(),path=join(root,'compose.json');await fs.writeFile(path,files['compose.json'],{mode:0o600})
+ const {files,base,compose}=compile(binding(),root),path=join(root,'shared','compose.json')
+ await fs.mkdir(join(root,'shared'),{mode:0o700})
+ await fs.mkdir(join(root,'env'),{mode:0o700})
+ // Compose 2.38 checks env_file existence even with --no-env-resolution.
+ const envFiles=new Set()
+ for(const [file,bytes] of Object.entries(base.files)){
+  if(!/^env\/[a-z0-9-]+\.env$/.test(file))continue
+  const dest=join(root,file)
+  await fs.writeFile(dest,bytes,{mode:0o600,flag:'wx'})
+  envFiles.add(dest)
+ }
+ for(const service of Object.values(compose.services)){
+  for(const file of service.env_file||[])assert.ok(envFiles.has(file),'Compose must use a generated private env file')
+ }
+ await fs.writeFile(path,files['compose.json'],{mode:0o600,flag:'wx'})
  // --no-env-resolution checks the actual Compose schema while leaving private
  // env files unexpanded. No Docker connection or runtime mutation is performed.
  execFileSync('docker',['compose','-f',path,'config','--no-env-resolution','--quiet'],{stdio:['ignore','pipe','pipe']})

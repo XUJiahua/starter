@@ -55,6 +55,7 @@ if command=='docker':
   sys.stdout.buffer.write((d/(name+'.json')).read_bytes())
  elif args[0]=='image':
   config=json.loads((d/config_name).read_bytes())
+  if fault=='image-config': config['config']['User']=private
   print(json.dumps([dict(Id=image_id,Os='linux',Architecture=arch,Config=config['config'],RepoDigests=[args[2]],RootFS=dict(Layers=config['rootfs']['diff_ids']))]))
  elif args[0]=='create':
   labels=dict(args[i+1].split('=',1) for i,v in enumerate(args) if v=='--label')
@@ -130,6 +131,13 @@ async function prepare(t,fault){
  const calls=async source=>(await fs.readFile(join(root,'noble-'+source+'.calls'),'utf8')).trim().split('\n')
  return {receipt,attempt,calls,packageSource:manifest.packages.find(x=>x.package.Package==='libnss3').suite.slice(6)}
 }
+test('NSS preparation identifies image configuration drift without publishing inspected values',async t=>{
+ const {receipt}=await prepare(t,'image-config')
+ assert.equal(receipt.status,'failed')
+ assert.equal(receipt.phase,'image-config')
+ assert.deepEqual(receipt.events,[])
+ assert.deepEqual(receipt.cleanup,[])
+})
 test('NSS parallel downloads retain both sources and failures independently of cleanup',async t=>{
  const {receipt,attempt}=await prepare(t,'download-cleanup')
  assert.equal(receipt.status,'failed')

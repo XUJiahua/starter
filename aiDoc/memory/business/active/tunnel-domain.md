@@ -29,4 +29,6 @@
 
 首次双架构运行 [51912746883](https://github.com/XUJiahua/starter/actions/runs/51912746883) 在 `c287f199` 完成了两种原生发布。evolution 的三个传输测试仍写入文本代替可执行程序，缺失平台信息。ARM64 上单独执行 `python3 -m unittest discover -s scripts/tests -p test_ci_fresh_package.py -v` 复现了相同三例。停止旧候选，保留原始失败。传输夹具改用同一套离线 Go 样本，增加异架构替换且重算摘要的拒绝测试，再跑完整 Python 回归和新提交的全量验收。
 
+[51913254043](https://github.com/XUJiahua/starter/actions/runs/51913254043) 的两种原生发布、Agent 服务与 Keycloak 已完成。浏览器准备和交付分配在业务操作前失败，Compose 的环境文件检查也失败，旧候选已停止。诊断固定源、镜像和平台，分别比较 Compose 与 Docker API 版本，依据失败字段确定修复。Compose 2.38.2 需要真实存在的环境文件。Docker 28.0.4 的 API 1.48 将公共配置未声明的 User 和 WorkingDir 显示为空串，新版省略。仅等价处理这一种表示，保持其他字段、非空值、层、架构及所有摘要检查。用 `node --test scripts/tunnel-images.test.mjs scripts/tunnel-http-demo-shared.test.mjs scripts/browser-apt.test.mjs`、两代客户端的实际镜像及 PostgreSQL 最小授权复核，重新运行双架构完整门禁。
+
 执行 `bash scripts/verify.sh`、PostgreSQL 专项、`node scripts/preview.mjs build` 和 `replay`、`node scripts/verify-artifact.mjs`，以及原生 CI 中的 tunnel、tunnel-oidc、共享入口、agent-native、交付恢复和下游验证。

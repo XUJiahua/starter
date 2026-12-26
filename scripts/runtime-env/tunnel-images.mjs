@@ -84,12 +84,18 @@ export function createFixtureImageVerifier(execute=run){
  }
  const rootfsMatched=isDeepStrictEqual(local.RootFS?.Layers,config.rootfs.diff_ids)
  const fields=['Env','Entrypoint','Cmd','WorkingDir','User','ExposedPorts','Labels','StopSignal']
- const configMatched=fields.every(key=>isDeepStrictEqual(local.Config[key]??null,config.config[key]??null))
+ // Docker API 1.48 supplies the zero value for these two omitted strings.
+ // Never default an explicit image setting, an array, or another field.
+ const configMatched=fields.every(key=>{
+  if((key==='User'||key==='WorkingDir')&&!Object.hasOwn(config.config,key)&&local.Config[key]==='')return true
+  return isDeepStrictEqual(local.Config[key]??null,config.config[key]??null)
+ })
+ if(!configMatched)throw Object.assign(new Error('exact public image local identity mismatch'),{code:'ERR_FIXTURE_IMAGE_CONFIG'})
  // Docker's familiar-name form for this single official library repository.
  const aliases=['postgres','postgres16'].includes(name)?[reference,reference.replace('docker.io/library/','')]:[reference]
  // Docker image stores can report an index or config identity. Keep the exact
  // identity first verified in this runner, in addition to the manifest chain.
- if(![d.index,child,configDigest].some(digest=>local.Id==='sha256:'+digest)||localIdentities.has(name)&&localIdentities.get(name)!==local.Id||!local.RepoDigests?.some(value=>aliases.includes(value))||!rootfsMatched||!configMatched||local.Os!=='linux'||local.Architecture!==native.arch)fail('exact public image local identity mismatch')
+ if(![d.index,child,configDigest].some(digest=>local.Id==='sha256:'+digest)||localIdentities.has(name)&&localIdentities.get(name)!==local.Id||!local.RepoDigests?.some(value=>aliases.includes(value))||!rootfsMatched||local.Os!=='linux'||local.Architecture!==native.arch)fail('exact public image local identity mismatch')
  localIdentities.set(name,local.Id)
  return {reference,target:linuxTarget,imageId:local.Id,indexSHA256:d.index,childSHA256:child,configSHA256:configDigest,rootfsMatched,configFieldsMatched:fields,remoteVerifiedAt,verifiedAt:new Date().toISOString(),source:'process-prepared remote immutable manifests plus fresh local image identity and raw content-addressed config'}
  }

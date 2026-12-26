@@ -46,6 +46,19 @@ test('runner preparation verifies remote once; every allocation rechecks its loc
  assert.equal(f.calls.filter(args=>args[0]==='buildx').length,2)
 })
 
+test('Docker API 1.48 materializes only absent User and WorkingDir as empty strings',async()=>{
+ for(const name of ['browser','postgres','postgres16','keycloak']){
+  const f=await fixture(name),verify=createFixtureImageVerifier(f.execute)
+  const good=f.getLocal(),config={User:'',WorkingDir:'',...good.Config}
+  f.setLocal({...good,Config:config})
+  assert.equal((await verify(fixtureImageSource,name)).imageId,good.Id)
+  for(const [key,value] of [['User',config.User?'':'root'],['WorkingDir',config.WorkingDir?'':'/tmp'],['Env',[]],['Entrypoint',['sh']],['StopSignal','']]){
+   f.setLocal({...good,Config:{...config,[key]:value}})
+   await assert.rejects(verify(fixtureImageSource,name),/local identity mismatch/)
+  }
+ }
+})
+
 test('prepared proof never skips frozen source metadata verification',async t=>{
  const f=await fixture(),verify=createFixtureImageVerifier(f.execute)
  await verify(fixtureImageSource,'postgres')

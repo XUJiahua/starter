@@ -29,6 +29,13 @@ TASK = os.environ.get('STARTER_PREVIEW_TASK', 'starter-tunnel-module-11my3o3u')
 PURPOSE = 'tunnel-schema-grants'
 
 
+def matches_config_field(observed, declared, key):
+    # API 1.48 emits an empty string for these absent image properties.
+    if key in ('User', 'WorkingDir') and key not in declared and observed.get(key) == '':
+        return True
+    return observed.get(key) == declared.get(key)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', required=True)
@@ -151,7 +158,7 @@ def main():
         if image['RootFS']['Layers'] != public_config['rootfs']['diff_ids']:
             raise RuntimeError('image-rootfs-diffids-mismatch')
         fields = ['Env','Entrypoint','Cmd','WorkingDir','User','ExposedPorts','Labels','StopSignal']
-        if any(image['Config'].get(k) != public_config['config'].get(k) for k in fields):
+        if not all(matches_config_field(image['Config'], public_config['config'], k) for k in fields):
             raise RuntimeError('image-public-config-mismatch')
         if not any(reference.endswith('@sha256:'+CHILD) and reference.split('@')[0] in ('postgres','library/postgres','docker.io/library/postgres') for reference in image.get('RepoDigests',[])):
             raise RuntimeError('image-registry-reference-mismatch')
