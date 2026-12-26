@@ -12,6 +12,7 @@
       <p v-if="row.running" class="hint">{{ t('identity.modules.next') }}</p>
       <p v-if="row.noAgentBuild" class="warning">{{ t('identity.error.domain_no_agent') }}</p>
       <p v-if="row.catalog">{{ t('identity.modules.catalog') }}</p>
+      <p v-else-if="reviewRequired" role="status" class="warning">{{ t('identity.modules.reviewRequired') }}</p>
       <template v-else>
         <section class="step">
           <h3>{{ t('identity.modules.domainStep') }}</h3>
@@ -49,10 +50,10 @@
           <p v-if="row.enabled" class="hint">{{ t('identity.modules.stopFirst') }}</p>
         </section>
       </template>
-      <section class="step">
+      <section v-if="!reviewRequired || row.enabled" class="step">
         <h3>{{ t(row.catalog ? 'identity.modules.switch' : 'identity.modules.enableStep') }}</h3>
         <template v-if="canManage">
-          <label v-if="row.enabled || row.catalog" class="starter-control-label">{{ t('identity.common.changeReason') }} *
+          <label v-if="row.enabled || (row.catalog && ready)" class="starter-control-label">{{ t('identity.common.changeReason') }} *
             <input v-model="reason" class="starter-native-field" required :disabled="busy" maxlength="500" aria-describedby="module-effect">
           </label>
           <p v-if="row.enabled || !row.catalog || ready" id="module-effect" class="hint">{{ t(effect) }}</p>
@@ -81,6 +82,7 @@ const moduleText = key => t(`identity.modules.${key}`)
 const row = ref(null), suffix = ref(''), reason = ref(''), checking = ref(false)
 const { error, busy, notice, run } = useIdentityTask()
 const canManage = computed(() => !!application.context?.capabilities.spaces.find(space => space.kind === 'platform')?.actions.platform?.['modules.manage'])
+const reviewRequired = computed(() => !row.value.catalog && !row.value.suffix && row.value.suffixLocked)
 const changed = computed(() => suffix.value.trim() !== row.value.suffix)
 const result = computed(() => changed.value ? '' : row.value.check)
 const stages = computed(() => domainSteps.map((_, i) => checkStage(result.value, i)))

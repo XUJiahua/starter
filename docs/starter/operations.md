@@ -29,7 +29,8 @@ Migration 0012 replaces old identity tables only when all existing application d
 ## 可选边缘隧道的启用与使用
 
 隧道默认关闭。全新部署沿用常规 `starterctl install` 与 `runtime-grants.sql`，
-已有当前库按校验和清单追加迁移至 0027 并重授同一文件。普通启用只需要控制台的
+已有当前库按校验和清单追加迁移至 0028 并重授同一文件。旧版已启用的隧道和入口
+会停用，须按[升级复核步骤](production-delivery.md#旧版隧道入口复核)核对实际范围。普通启用只需要控制台的
 `STARTER_PUBLIC_URL`，保留其余常规数据库、身份和观测配置。发布镜像已带同批 Agent。
 在受信源码目录执行 `node scripts/verify-artifact.mjs --source "$(git rev-parse HEAD)" /absolute/release/manifest.json`
 核对发布包。可再执行 `starterctl advanced-check -manifest /absolute/release/tunnel.json`

@@ -149,3 +149,29 @@ func TestManagedSetupIdempotenceAndAudit(t *testing.T) {
 		t.Fatal("failed transaction reserved slug")
 	}
 }
+
+func TestReapproveOnlyPreviouslyPublishedHosts(t *testing.T) {
+	f := setupService(t)
+	c := registerEntries(t, f)
+	if err := f.db.Model(&Entry{}).Where("enabled=TRUE").Updates(map[string]any{"enabled": false, "version": 2}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := identityadmin.OperatorSetModule(t.Context(), f.db, "tunnel", true, "blocked before review"); access.ReasonCode(err) != "domain_required" {
+		t.Fatal("unreviewed migration reactivated", err)
+	}
+	c.Entries = c.Entries[:1]
+	plan, err := PlanEntries(t.Context(), f.db, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = ApplyEntries(t.Context(), f.db, c, plan.SHA256, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = identityadmin.OperatorSetModule(t.Context(), f.db, "tunnel", true, "reviewed subset"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.s.ListEntries(f.alice, "alpha")
+	if err != nil || len(got) != 1 || got[0].ID != c.Entries[0].ID || got[0].Version != 3 {
+		t.Fatal("published outside reviewed intersection", got, err)
+	}
+}

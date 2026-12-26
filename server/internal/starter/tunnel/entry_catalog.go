@@ -317,8 +317,8 @@ func ApplyEntries(ctx context.Context, db *gorm.DB, input EntryCatalog, expected
 	return out, nil
 }
 
-// Legacy callers may still select a host from the operator's original runtime
-// allowlist. Once registered, that host cannot bypass catalogue enablement.
+// An exact host with a retained catalogue row always needs active approval.
+// Wildcard allocations have no catalogue row.
 func resolveEntry(tx *gorm.DB, host string, previous *string) (*string, error) {
 	var rows []Entry
 	if e := tx.Where("public_hostname = ?", hostname(host)).Limit(1).Find(&rows).Error; e != nil {

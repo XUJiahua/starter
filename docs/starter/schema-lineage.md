@@ -89,3 +89,7 @@ SELECT。没有新表或新增 grants。原 reset 清 ticket、gateway session �
 
 `0027_tunnel_activation_mode.sql` 追加 `management_only`。迁移时将已经启用但未通过
 泛域名验证的记录设为仅管理。重启读取这个独立决定，停用和备份恢复的信任重置会清除它。
+
+`0028_tunnel_catalog_reapproval.sql` 停用旧目录的启用行及无泛域名的旧模块，
+清除旧应用的临时票据和会话，保留绑定。旧部署实际放行范围无法从数据库推断，
+按[旧入口复核](production-delivery.md#旧版隧道入口复核)完成显式重审。

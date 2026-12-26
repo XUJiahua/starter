@@ -53,6 +53,11 @@ func priorAccountTable(t *testing.T, dialect string) string {
 
 func beforeIdentity(t *testing.T) *gorm.DB {
 	t.Helper()
+	return beforeMigration(t, "sql/0012_identity_tenancy.sql")
+}
+
+func beforeMigration(t *testing.T, stop string) *gorm.DB {
+	t.Helper()
 	db := testutil.Open(t)
 	if err := supported(db); err != nil {
 		t.Fatal(err)
@@ -66,8 +71,8 @@ func beforeIdentity(t *testing.T) *gorm.DB {
 	}
 	names = append([]string{"sql/v2/0001_accounts_" + db.Dialector.Name() + ".sql"}, names...)
 	for _, n := range names {
-		if n == "sql/0012_identity_tenancy.sql" {
-			break
+		if n == stop {
+			return db
 		}
 		if n == "sql/0004_platform_admin.sql" {
 			continue
@@ -87,7 +92,8 @@ func beforeIdentity(t *testing.T) *gorm.DB {
 			t.Fatal(err)
 		}
 	}
-	return db
+	t.Fatalf("missing migration %s", stop)
+	return nil
 }
 
 func TestIdentityReplacementFreshCatalogAndSlug(t *testing.T) {

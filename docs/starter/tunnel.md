@@ -399,7 +399,11 @@ node scripts/verify-tunnel-restore.mjs --artifact /absolute/release/manifest.jso
 新0017只加表/nullable引用，不自动改旧应用。旧行须在停机窗口明确映射；映射保留
 ID/tenant/owner/目标/启停，推进版本并清理相关旧入口/网关会话；失败事务回滚。
 
-私有catalog文件示例（UUID替换成实际值，非秘密但可能含内网部署信息）：
+### 旧入口审批
+
+旧版本升级先按[部署手册](production-delivery.md#旧版隧道入口复核)核对原范围。
+迁移 0028 停用旧入口，并在有启用的旧模块、启用的入口或存量应用时写入 `module.catalog_reset` 平台审计。
+只有重新审批的精确 Host 才会参与恢复。私有目录文件示例如下，UUID 替换成实际值。
 
 ```json
 {"consoleURL":"https://console.example.com","entries":[{"id":"00000000-0000-4000-8000-000000000001","publicHost":"issues.example.com"}],"mappings":[{"applicationId":"00000000-0000-4000-8000-000000000002","applicationVersion":1,"entryId":"00000000-0000-4000-8000-000000000001"}]}
@@ -409,7 +413,7 @@ ID/tenant/owner/目标/启停，推进版本并清理相关旧入口/网关会�
 256 个，超限会在生成计划时拒绝。这个上限不适用于在线分配的泛域名应用。
 只有空库或已全映射的库可省略mappings；所有live未映射旧应用必须显式列入，不能按标题猜测。
 catalog是完整批准集合，省略已有入口会停用它并失效对应网关信任；同ID authority不可改，
-禁用入口不能借旧应用编辑换到未登记Host逃逸。运行配置还须有该精确Host。
+禁用入口不能通过编辑旧应用换到未登记的 Host。运行时仅加载已审批且启用的行。
 
 ```sh
 # 先备份、离线追加 migrate 并重授 runtime-grants.sql；DSN只由私有环境提供。
@@ -584,7 +588,7 @@ PR #80 已补齐标准HTTPS合作示例的共享原生OIDC与同入口SSO；必�
 | 项 / 组合 | 已支持与验证边界 | 未支持/禁止替代 |
 | --- | --- | --- |
 | 控制面 + `starteredge` 构建 | 同一发布批次 Source/Build；Linux/amd64 产物、protocol/capability/大小/SHA 目录校验后下载；可信目录可显式登记 current + 已审 previous | 不同批/未知平台/旧 Release 同名文件不能冒充；协议号相同不等于兼容；macOS/Windows/arm64 仅交叉构建未实机支持 |
-| Schema / 升级 | 新库离线 install，已有当前库追加迁移到 `0027_tunnel_activation_mode.sql`，校验 ledger/checksum，重授同批 `runtime-grants.sql` | 历史 SQL 字节不改，无自动 down、删表或 HTTP 建表及 seed |
+| Schema / 升级 | 新库离线 install，已有当前库追加迁移到 `0028_tunnel_catalog_reapproval.sql`，校验 ledger/checksum，重授同批 `runtime-grants.sql` | 历史 SQL 字节不改，无自动 down、删表或 HTTP 建表及 seed |
 | 本地核心身份 | 主线本地账号/opaque 会话、实时授权与租约；核心不启动 Keycloak、无需 issuer/IdP secret | 远端 IdP 撤权时效不能等同本地 10 秒；OIDC 提供方必须按其 introspection/refresh 能力核对 |
 | 标准 HTTPS OIDC | 独立client、精确issuer/sub、逐请求introspection（有端点时）、refresh/CAS、换密/签名键轮换与恢复；PR #72显式RP-Initiated退出，PR #80标准共享原生SSO及独立本地权限已合入。原生必要动作仅作回调接入冒烟 | P6受限前通道独立后续；不承诺front/backchannel推送、全局≤10s退出、需id_token_hint的provider或任意主题/策略；固定KC26.8.3接入基线 |
 | 人工预览 / 一次性受管验收 | 后续人工预览使用[公网 TLS + HTTP 内网应用](tunnel-http-demo.md)，不自建证书；[旧环境退役与未完成清理](operations.md#人工预览架构与旧环境退役2026-12-21)分列 | 公网一层域名/DNS/证书仍须 operator 显式提供和验证，不自动更新 DNS/信任；localhost/Host 直连不能冒充公网；不得接管现有 human allocation；旧入口退役不等于旧 allocation 数据删除；官方 stop guard 拒绝不得手工绕过 |
