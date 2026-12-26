@@ -23,7 +23,7 @@ export class TunnelBrowser {
  coldObservations=[]
  attribution=[]
  privateFailures=[]
- static async connect(target,chromium,evidence){
+ static async connect(target,chromium,evidence,options){
   if(target.mode!=='test'||target.state!=='ready'||target.targetKind!=='tunnel-topology')fail('fresh owned tunnel test Dataset required')
   const profile=tunnelFixtureProfile(target.dataset?.fixtureVersion)
   if(target.fixture!==profile.fixture)fail('fresh owned tunnel test Dataset profile mismatch')
@@ -42,12 +42,23 @@ export class TunnelBrowser {
   const resources=new TunnelResources(manager,d)
   for(const ref of d.tunnel.containers){assert.equal((await resources.inspectContainer(ref)).State.Running,true);await resources.endpoints(ref)}
   const browser=await chromium.connectOverCDP(d.tunnel.browserEndpoint,{artifactsDir:d.tunnel.browserArtifacts,isLocal:true})
-  browser.contexts()[0].setDefaultTimeout(10000)
-  const h=new TunnelBrowser();Object.assign(h,{manager,d,c,resources,browser,evidence,context:browser.contexts()[0],sites:{},owned:[],streams:[],events:[],responseObservers:[],steps:[],coldObservations:[]})
-  // This suite declares Chinese presentation; this preference supplies no auth.
-  await configureTunnelPresentation(h.context,c.origins)
-  h.page=h.context.pages()[0]||await h.context.newPage()
+  const h=new TunnelBrowser();Object.assign(h,{manager,d,c,resources,browser,evidence,sites:{},owned:[],streams:[],events:[],responseObservers:[],steps:[],coldObservations:[]})
+  await h.openController(options)
   return h
+ }
+ async openController({isolated=false}={}){
+  // CDP disconnect leaves the default profile and its live app tabs running.
+  // A retained browser needs a separate login boundary across Build changes.
+  try{
+   this.context=isolated?await this.browser.newContext({locale:'zh-CN'}):this.browser.contexts()[0]
+   this.ownsContext=isolated
+   this.context.setDefaultTimeout(10000)
+   await configureTunnelPresentation(this.context,this.c.origins)
+   this.page=isolated?await this.context.newPage():this.context.pages()[0]||await this.context.newPage()
+  }catch(error){
+   try{await this.close()}catch{/* preserve the first failure, Environment owns the browser */}
+   throw error
+  }
  }
  async report(status){
   let deviceState={status:'not-collected'}
@@ -91,7 +102,7 @@ export class TunnelBrowser {
  async checkpoint(phase){this.phase=phase;await write(join(this.evidence,'tunnel-browser-progress.json'),{source:this.d.source,buildId:this.d.build.buildId,phase,at:Date.now()})}
  async close(){
   for(const page of this.owned){try{await page.evaluate(()=>{const s=window.tunnelStreams;if(s){clearInterval(s.timer);s.ws.close();s.sse.close()}});await page.close()}catch{/* exact Environment cleanup still owns all processes */}}
-  await this.browser.close()
+  try{if(this.ownsContext)await this.context.close()}finally{await this.browser.close()}
  }
  async login(name='alice'){
   assert.ok(Object.hasOwn(this.c.people,name))

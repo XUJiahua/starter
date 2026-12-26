@@ -479,3 +479,34 @@ test('recovery CDP producer retains original registry and publication errors',as
  f.resources.manager.registry=registry;f.resources.published=async()=>{throw original};await assert.rejects(browserCDPProbeCommand(f.resources,f.d),error=>error===original)
  assert.equal(f.requests.length,0)
 })
+
+test('lifecycle binds the first provider response and actual document to each explicit login',async()=>{
+ const {verifyLifecycleLogin}=await import('./runtime-env/tunnel-integration.mjs')
+ const {EventEmitter}=await import('node:events')
+ const origin='https://control.tunnel.test',provider='/api/starter/auth/providers',error=Error('private secret')
+ for(const fault of ['none','script','provider','stale','stored','login']){
+  const page=new EventEmitter(),records=[]
+  const request=(path,type='xhr')=>({url:()=>origin+path+'?private',resourceType:()=>type,method:()=> 'GET'})
+  const respond=(path,status,type)=>page.emit('response',{request:()=>request(path,type),status:()=>status})
+  page.url=()=> 'about:blank'
+  page.evaluate=async(fn,expected)=>{assert.equal(expected.buildId,'current');assert.equal(expected.origin,origin);return fault!=='stale'}
+  let calls=0
+  const h={page,context:{cookies:async()=>fault==='stored'?[{value:'private'}]:[]},c:{origins:{control:origin}},d:{build:{buildId:'current'}},login:async()=>{
+   calls++
+   respond('/#/',200,'document')
+   if(fault==='script')page.emit('requestfailed',request('/private.js','script'))
+   if(fault==='provider')respond(provider,503)
+   respond(provider,200)
+   if(fault==='login')throw error
+  }}
+  const operation=verifyLifecycleLogin(h,records)
+  if(fault==='none')await operation
+  else await assert.rejects(operation,e=>fault==='login'?e===error:true)
+  assert.equal(calls,fault==='stored'?0:1)
+  assert.equal(records.length,1)
+  assert.equal(records[0].passed,fault==='none')
+  if(fault==='provider')assert.equal(records[0].provider,503)
+  assert.doesNotMatch(JSON.stringify(records),/private|secret|https:/)
+  assert.deepEqual(page.eventNames(),[])
+ }
+})

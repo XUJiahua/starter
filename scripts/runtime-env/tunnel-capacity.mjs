@@ -87,6 +87,35 @@ async function workloadWitness(h,probeId){
  return {rows,observe,async stop(){stopped=true;await loop;await chain;if(error)throw error;return rows}}
 }
 
+// Browser-side. Each slot has a distinct, non-cacheable request. A response
+// that finishes before cancellation no longer proves an occupied stream.
+export function startHeldRequests(){
+ const state={rows:[],controllers:[],pending:[]}
+ window.capacityHeld=state
+ for(let slot=0;slot<6;slot++){
+  const controller=new AbortController(),start=performance.now()
+  state.controllers.push(controller)
+  const record=(status,edge,reason)=>{
+   const row={slot,status,edge,reason,milliseconds:Math.round(performance.now()-start),open:status===200}
+   state.rows.push(row)
+   return row
+  }
+  const request=fetch('/held?slot='+slot,{cache:'no-store',redirect:'error',signal:controller.signal})
+  state.pending.push(request.then(async response=>{
+   const edge=response.headers.get('x-tunnel-fixture-edge'),code=response.headers.get('x-starter-tunnel-error')
+   const reason=response.status===200?'response':['gateway_capacity','gateway_authentication','gateway_agent_unavailable'].includes(code)?code:'other_http'
+   const row=record(response.status,['a','b'].includes(edge)?edge:null,reason)
+   try{await response.text()}catch{/* closed or explicitly cancelled */}finally{row.open=false}
+  },()=>{record(0,null,'fetch_failed')}))
+ }
+}
+
+export function requireHeldRequests(key,rows){
+ assert.deepEqual(rows.map(r=>r.slot).sort(),[0,1,2,3,4,5])
+ assert.deepEqual(rows.map(r=>r.status),[200,200,200,200,200,200])
+ assert.ok(rows.every(r=>r.edge===key&&r.open===true),'wrong edge or response ended before cancellation')
+}
+
 export async function capacity(h){
  await h.startStreams()
  const a=h.streams.find(r=>r.key==='a').page,b=h.streams.find(r=>r.key==='b').page,agent=h.d.tunnel.containers.find(r=>r.key==='agent-a'),browser=h.d.tunnel.containers.find(r=>r.key==='browser'),front=h.d.tunnel.containers.find(r=>r.key==='front')
@@ -120,11 +149,27 @@ export async function capacity(h){
   h.steps.push({step:'both edges actual incremental WS/SSE progress during dual32MiB uploads, HTTP p95 and60s malicious slow reader; target lifecycle ends within10s of client cancel',passed:true,directP95,gatewayP95,addedP95,slow:slowResult,lifecycle,upstreamMilliseconds:lifecycle.endedAt-lifecycle.startedAt})
   const beforeSaturation=await counters(h);requireProgress(witnessRows.at(-1).edges,beforeSaturation)
   await h.checkpoint('capacity exact16 active plus bounded pending saturation')
-  for(const page of [a,b])await page.evaluate(()=>{const state={headers:[],controllers:[],pending:[]};window.capacityHeld=state;for(let i=0;i<6;i++){const c=new AbortController();state.controllers.push(c);state.pending.push(fetch('/held',{signal:c.signal}).then(async r=>{state.headers.push(r.status);try{await r.text()}catch{}},()=>{state.headers.push(0)}))}})
-  for(const page of [a,b]){await page.waitForFunction(()=>window.capacityHeld.headers.length===6);assert.deepEqual(await page.evaluate(()=>window.capacityHeld.headers),[200,200,200,200,200,200])}
+  const held={step:'six distinct held responses per edge until explicit cancellation',passed:false,edges:[]}
+  h.steps.push(held)
+  assert.deepEqual(h.streams.map(s=>s.key).sort(),['a','b'])
+  for(const page of [a,b])await page.evaluate(startHeldRequests)
+  for(const {key,page} of h.streams){
+   await page.waitForFunction(()=>window.capacityHeld.rows.length===6)
+   held.edges.push({key,rows:await page.evaluate(()=>window.capacityHeld.rows)})
+  }
+  for(const {key,rows} of held.edges)requireHeldRequests(key,rows)
   const overflow=await a.evaluate(async()=>{const results=await Promise.all(Array.from({length:32},(_,i)=>fetch('/held?overflow='+i).then(async r=>{await r.body.cancel();return {status:r.status,code:r.headers.get('x-starter-tunnel-error')}})));return results})
   assert.equal(overflow.length,32);assert.ok(overflow.every(r=>r.status===429&&r.code==='gateway_capacity'))
-  for(const page of [a,b])await page.evaluate(async()=>{for(const c of window.capacityHeld.controllers)c.abort();await Promise.all(window.capacityHeld.pending)})
+  for(const {key,page} of h.streams){
+   const rows=await page.evaluate(async()=>{
+    const {rows,controllers,pending}=window.capacityHeld,snapshot=structuredClone(rows)
+    for(const controller of controllers)controller.abort()
+    await Promise.all(pending)
+    return snapshot
+   })
+   requireHeldRequests(key,rows)
+  }
+  held.passed=true
   for(const page of [a,b])assert.equal(await page.evaluate(async()=>{const r=await fetch('/one-kib');await r.body.cancel();return r.status}),200)
   const afterSaturation=await counters(h);requireProgress(beforeSaturation,afterSaturation)
   h.steps.push({step:'16 active with12 confirmed held HTTP plus4 WS/SSE,32 overflow requests rejected429; cancellation releases slots and both edges still advance',passed:true,overflow,beforeSaturation,afterSaturation})

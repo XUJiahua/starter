@@ -7,7 +7,8 @@ import {join} from 'node:path'
 
 export const arch = process.arch === 'arm64' ? 'arm64' : 'amd64'
 export const foreign = arch === 'arm64' ? 'amd64' : 'arm64'
-const env = {...process.env,CGO_ENABLED:'0',GOTOOLCHAIN:'local',GOPROXY:'off',GOSUMDB:'off',GOWORK:'off',GOFLAGS:''}
+// These bytes model the declared Linux package even on a non-Linux test host.
+const env = {...process.env,GOOS:'linux',GOARCH:arch,CGO_ENABLED:'0',GOTOOLCHAIN:'local',GOPROXY:'off',GOSUMDB:'off',GOWORK:'off',GOFLAGS:''}
 let version
 export const platform = {target:'linux/'+arch,get toolchain(){
  version ??= execFileSync('go',['env','GOVERSION'],{env,encoding:'utf8'}).trim()

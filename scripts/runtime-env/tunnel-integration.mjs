@@ -58,6 +58,39 @@ export async function readTunnelBusiness(h,sites){
  return snapshot
 }
 
+// Capture only finite browser outcomes. The first provider request mounts the
+// form. The separate post-login API check must not replace that observation.
+export async function verifyLifecycleLogin(h,records){
+ const {page}=h,origin=h.c.origins.control,buildId=h.d.build.buildId
+ const row={buildId,fresh:false,document:null,provider:null,scriptFailed:false,buildMatches:false,passed:false}
+ records.push(row)
+ const observe=(request,status)=>{
+  const url=new URL(request.url())
+  if(url.origin!==origin||request.method()!=='GET')return
+  const type=request.resourceType()
+  if(type==='document'&&url.pathname==='/')row.document??=status
+  if(url.pathname==='/api/starter/auth/providers')row.provider??=status
+  if(type==='script'&&(status===0||status>=400))row.scriptFailed=true
+ }
+ const response=r=>observe(r.request(),r.status()),failed=request=>observe(request,0)
+ page.on('response',response)
+ page.on('requestfailed',failed)
+ try{
+  row.fresh=page.url()==='about:blank'&&(await h.context.cookies()).length===0
+  assert.ok(row.fresh,'new browser login context required')
+  await h.login()
+  row.buildMatches=await page.evaluate(({origin,buildId})=>location.origin===origin&&document.querySelector('meta[name="starter-build"]')?.content===buildId,{origin,buildId})
+  assert.equal(row.document,200)
+  assert.equal(row.provider,200)
+  assert.equal(row.scriptFailed,false)
+  assert.equal(row.buildMatches,true)
+  row.passed=true
+ }finally{
+  page.off('response',response)
+  page.off('requestfailed',failed)
+ }
+}
+
 export async function verifyTunnelLifecycle(artifact,candidateArtifact,originsFile){
  if(!artifact||!candidateArtifact)fail('tunnel integration requires two complete immutable artifacts')
  const build=await loadArtifact(artifact),candidate=await loadArtifact(candidateArtifact)
@@ -68,7 +101,7 @@ export async function verifyTunnelLifecycle(artifact,candidateArtifact,originsFi
  const runId=uuid(),root=join(manager.root,'integration',runId),worktree=join(root,'tunnel-source'),checks=[]
  await fs.mkdir(root,{recursive:true,mode:0o700})
  let d,source,h,primary,started=false
- const result={format:'starter-preview-integration/v1',profile:'tunnel',runId,source:build.source.commit,sourceHash:build.source.sourceHash,buildId:build.buildId,candidate:{buildId:candidate.buildId,sourceHash:candidate.source.sourceHash},publicOriginsConfigured:Boolean(originsFile),status:'failed',checks}
+ const result={format:'starter-preview-integration/v1',profile:'tunnel',runId,source:build.source.commit,sourceHash:build.source.sourceHash,buildId:build.buildId,candidate:{buildId:candidate.buildId,sourceHash:candidate.source.sourceHash},publicOriginsConfigured:Boolean(originsFile),status:'failed',checks,logins:[]}
  try{
   await checkoutSource(process.cwd(),worktree,build.source.commit,build.source);started=true
   d=await manager.prepareRun(build,fixture,{worktree,clean:true,build,suite:'tunnel',targetKind:'tunnel-topology',runId,...(originsFile?{originsFile}:{})})
@@ -76,8 +109,8 @@ export async function verifyTunnelLifecycle(artifact,candidateArtifact,originsFi
   assert.equal(first.tunnel.readiness.static,'ready');assert.equal(first.tunnel.readiness.smoke,'not-run');assert.equal((await manager.routes(d.instanceId)).public.status,originsFile?'configured':'not-configured');if(originsFile)assert.equal((await manager.routes(d.instanceId)).public.url,first.tunnel.origins.control)
   source=await prepareBrowserSource(manager,worktree,build.source,runId)
   const {chromium}=createRequire(join(source.directory,'source/web/package.json'))('@playwright/test')
-  const connect=async()=>{const dir=join(root,'browser-'+uuid());await fs.mkdir(dir,{mode:0o700});return TunnelBrowser.connect(await manager.select(d.instanceId),chromium,dir)}
-  h=await connect();await h.login();await h.seedEdges()
+  const connect=async()=>{const dir=join(root,'browser-'+uuid());await fs.mkdir(dir,{mode:0o700});return TunnelBrowser.connect(await manager.select(d.instanceId),chromium,dir,{isolated:true})}
+  h=await connect();await verifyLifecycleLogin(h,result.logins);await h.seedEdges()
   const sites=h.sites
   const business=await readTunnelBusiness(h,sites);await write(join(root,'business-snapshot.json'),business)
   await h.close();h=null
@@ -89,7 +122,7 @@ export async function verifyTunnelLifecycle(artifact,candidateArtifact,originsFi
    await manager.recover(d.instanceId)
    assert.deepEqual(await readTunnelContinuity(manager,await manager.select(d.instanceId)),original)
    const smoke=await manager.smoke(d.instanceId);assert.equal(smoke.status,'passed')
-   h=await connect();await h.login();assert.deepEqual(await readTunnelBusiness(h,sites),business);await h.close();h=null
+   h=await connect();await verifyLifecycleLogin(h,result.logins);assert.deepEqual(await readTunnelBusiness(h,sites),business);await h.close();h=null
    checks.push({id:'D02-03-cycle-'+(cycle+1),status:'passed',classification:'same DB identities/account IDs/credential bytes/CA/ports and exact authorized site/application values; no reseed or rotation'})
   }
   // The second refresh deliberately returns to the original valid Build. The
@@ -100,7 +133,7 @@ export async function verifyTunnelLifecycle(artifact,candidateArtifact,originsFi
    assert.equal(active.build.buildId,next.buildId);assert.equal(active.tunnel.fixtureBuild.buildId,build.buildId)
    for(const component of ['front','browser','pg-control','pg-a','pg-b'])assert.equal(active.tunnel.componentBuilds[component].buildId,build.buildId)
    assert.deepEqual(await readTunnelContinuity(manager,active),original)
-   h=await connect();h.sites=sites;await h.login()
+   h=await connect();h.sites=sites;await verifyLifecycleLogin(h,result.logins)
    assert.deepEqual(await readTunnelBusiness(h,sites),business)
    // Refresh does not admit devices. Only this explicit authenticated test
    // operation requests fresh production verification of the new connections.

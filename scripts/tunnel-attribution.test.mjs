@@ -749,3 +749,27 @@ test('actual unifiedLogoutThreeRP entry creates and closes observer and preserve
  assert.equal(attached,1)
  assert.equal(context.listenerCount('request'),0,'observer listener closed in finally')
 })
+
+test('lifecycle owns a new browser context per login and never reuses the retained tab',async()=>{
+ const calls=[],tab={url:()=> 'about:blank'}
+ const browser={
+  contexts(){throw Error('retained browser profile accessed')},
+  async newContext(settings){
+   assert.deepEqual(settings,{locale:'zh-CN'})
+   return {setDefaultTimeout:n=>assert.equal(n,10000),addInitScript:async()=>calls.push('locale'),newPage:async()=>tab,close:async()=>calls.push('context')}
+  },close:async()=>calls.push('cdp')
+ }
+ const attach=()=>Object.assign(new TunnelBrowser(),{browser,c:{origins:{}},owned:[]})
+ const first=attach(),second=attach()
+ for(const h of [first,second]){
+  await h.openController({isolated:true})
+  assert.equal(h.page,tab)
+  await h.close()
+ }
+ assert.notEqual(first.context,second.context)
+ assert.deepEqual(calls,['locale','context','cdp','locale','context','cdp'])
+ const failed=attach(),error=Error('before login')
+ browser.newContext=async()=>({setDefaultTimeout(){},addInitScript:async()=>{throw error},close:async()=>calls.push('partial')})
+ await assert.rejects(failed.openController({isolated:true}),e=>e===error)
+ assert.deepEqual(calls.slice(-2),['partial','cdp'])
+})
