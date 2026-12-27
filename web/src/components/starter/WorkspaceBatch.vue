@@ -27,10 +27,10 @@
       <label class="starter-filter">{{ t('workspace.newStatus') }}
         <select :value="selection.status" @change="selection.setStatus($event.target.value)" class="starter-native-field" :disabled="writing" required>
           <option value="" disabled>{{ t('workspace.chooseStatus') }}</option>
-          <option v-for="status in crud.workspace.options.filterOptions.status" :key="status" :value="status">{{ statusLabel({ status }) }}</option>
+          <option v-for="status in crud.workspace.options.filterOptions.status" :key="status" :value="status" :title="statusLabel({ status })">{{ statusLabel({ status }, true) }}</option>
         </select>
       </label>
-      <p v-if="selection.status" role="status">{{ t(writing ? 'workspace.writing' : 'workspace.planned', { count: changes, skipped: selection.prepared.rows.length - changes, done: selection.progress }) }}</p>
+      <p v-if="selection.status" role="status">{{ t(writing ? 'workspace.writing' : 'workspace.planned', { status: statusLabel({ status: selection.status }), count: changes, skipped: selection.prepared.rows.length - changes, done: selection.progress }) }}</p>
     </form>
     <template #footer>
       <div class="starter-batch-actions">
@@ -66,5 +66,9 @@ useModalPause(computed(() => !!props.selection.prepared))
 .starter-batch-dialog ul { max-block-size: 25dvh; margin: 1rem .25rem; padding: 0; overflow: auto; }
 .starter-batch-dialog li { display: flex; justify-content: space-between; gap: .5rem; padding-block: .625rem; overflow-wrap: anywhere; border-block-end: 1px solid var(--starter-border); }
 .starter-batch-dialog li span:last-child { color: var(--starter-muted); flex: none; max-inline-size: 45%; }
-.starter-batch-dialog .starter-filter { padding: .25rem; }
+.starter-batch-dialog .starter-filter { grid-template-columns: minmax(0, 1fr); padding: .25rem; }
+.starter-batch-dialog .starter-filter select { min-inline-size: 0; padding-inline: .5rem 1.625rem; background-position: right .375rem center; }
+@media (max-width: 30rem), (max-height: 38rem) {
+  :global(.starter-application.starter-batch-dialog) { margin-block: 4dvh; }
+}
 </style>

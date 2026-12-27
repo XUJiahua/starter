@@ -626,3 +626,35 @@ for (const write of [true, false]) test(`E+ fault-injected-live second tab accou
   expect(requests).toEqual([write ? 'PATCH' : 'GET'])
   expect(downloads).toEqual([])
 })
+
+test('E+ English work order filters and confirmation fit at enlarged text sizes', async ({ page }) => {
+  await login(page)
+  await createWorkspaceRows(page, 'workorders', [
+    { title: 'Text zoom check', status: 'closed', priority: 1, urgent: false }
+  ])
+  await page.goto('/#/starter/workorders?tenant=alpha&q=Text%20zoom')
+  await chooseLanguage(page, 'en-US')
+  // CSS enlargement exercise for the live workspace, separate from native
+  // Firefox text-only zoom. Check nested scroll containers as well as body.
+  await page.evaluate(() => { document.documentElement.style.fontSize = '28px' })
+  const fits = () => expect.poll(() => page.evaluate(() =>
+    [...document.querySelectorAll('body,.starter-layout,.application-main,.starter-crud-list,.starter-list-query,.starter-list-query-main,.starter-list-query-options,.starter-sort-select,.starter-urgency,.starter-batch,.starter-batch-dialog,.starter-batch-dialog form')]
+      .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className))).toEqual([])
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(page.getByRole('link', { name: 'Text zoom check', exact: true })).toBeVisible()
+    await fits()
+  }
+  await page.getByRole('button', { name: 'Not urgent' }).click()
+  await expect(page.getByRole('button', { name: 'Not urgent' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Table', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Select this page' }).check()
+  await fits()
+  await page.getByRole('button', { name: 'Change status' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Change status' })
+  await dialog.getByRole('combobox').selectOption('open')
+  await expect(dialog.getByRole('status')).toContainText('Set 1 to “Open and awaiting review”.')
+  await fits()
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(dialog).toBeHidden()
+})

@@ -27,7 +27,7 @@
           <template v-if="layout && !layout.customers">
             <select class="starter-native-field" :aria-label="sortLabel('status')" :value="crud.filterValues.value.status" :disabled="crud.busy.value" @change="crud.workspace.filter('status', $event.target.value)">
               <option value="">{{ t('workspace.allStatuses') }}</option>
-              <option v-for="status in crud.workspace.options.filterOptions.status" :key="status" :value="status">{{ statusLabel({ status }) }}</option>
+              <option v-for="status in crud.workspace.options.filterOptions.status" :key="status" :value="status" :title="statusLabel({ status })">{{ statusLabel({ status }, true) }}</option>
             </select>
             <div class="starter-urgency" role="group" :aria-label="sortLabel('urgent')">
               <button type="button" v-for="value in crud.workspace.options.filterOptions.urgent" :key="value"
@@ -136,7 +136,12 @@ const selection = layout && useWorkspaceSelection(props.crud, () => props.column
 const itemLabel = computed(() => layout && !layout.customers ? t('workspace.workOrder') : props.singular)
 const listId = useId()
 const setList = element => { if (layout) layout.list = element }
-const statusLabel = computed(() => props.columns.find(column => column.key === 'status')?.value)
+const statusValue = computed(() => props.columns.find(column => column.key === 'status')?.value)
+// Native selects do not wrap text. Keep the full generated label in the
+// record and confirmation summary, with a short option for the long state.
+function statusLabel(row, compact = false) {
+  return compact && row.status === 'open' ? t('workspace.openStatus') : statusValue.value(row)
+}
 const visibleColumns = computed(() => {
   if (!layout || layout.directory) return props.columns
   const columns = [...props.columns]

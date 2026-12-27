@@ -12,6 +12,7 @@
   .application-nav-group { margin-block-start: 1rem; }
   @media (max-width: 50rem) {
     .application-sidebar { display: none; }
+    .starter-layout-header { container-type: inline-size; }
     .application-header { padding: .5rem .75rem; }
     .application-header-main { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: .25rem; }
     .application-identity-group { grid-area: 1 / 2 / 2 / 4; flex-wrap: wrap; }
@@ -20,8 +21,8 @@
     .application-tools { grid-area: 2 / 3 / 3 / 5; justify-self: end; }
     .starter-account { grid-area: 1 / 4; justify-self: end; }
   }
-  /* Firefox text zoom also changes the number of rem that fit in the viewport. */
-  @media (max-width: 19rem) {
+  /* Use the space available at the current font size, including text-only zoom. */
+  @container (max-width: 19rem) {
     .application-header { padding: .375rem; }
     .application-header-main { grid-template-columns: auto minmax(0, 1fr) auto; }
     .application-identity-group { grid-area: 1 / 2; justify-content: center; }
@@ -97,7 +98,8 @@
   .starter-list-query-help { border: 0; background: var(--starter-raised); border-radius: var(--starter-control-radius); }
   .starter-list-query-options { gap: .625rem; align-items: center; }
   .starter-list-query-options:not(:has(*)) { display: none; }
-  .starter-list-query-options select { max-inline-size: 100%; }
+  .starter-list-query-options, .starter-list-query-options select,
+  .starter-urgency, .starter-sort-select { min-inline-size: 0; max-inline-size: 100%; }
   .starter-urgency {
     display: flex; flex-wrap: wrap; gap: .125rem;
     button { border: 1px solid transparent; padding-inline: .625rem; border-radius: var(--starter-control-radius); background: var(--starter-raised); color: var(--starter-muted); font-size: .94rem; }
@@ -105,6 +107,7 @@
     button[aria-pressed="true"] { color: var(--starter-accent); background: var(--starter-tint); border-color: currentColor; font-weight: 600; }
   }
   .starter-sort-select { gap: .25rem; }
+  .starter-sort-select .starter-filter { min-inline-size: 0; grid-template-columns: minmax(0, 1fr); }
   .starter-sort-select select { min-inline-size: 0; inline-size: 7.125rem; font-size: .94rem; padding-inline-start: .625rem; padding-inline-end: 1.6rem; }
   &:lang(en) .starter-sort-select select { inline-size: 10.25rem; }
   .starter-sort-direction { padding-inline: 0; font-size: 1.125rem; }
@@ -246,6 +249,7 @@
     dt:last-of-type, dd:last-of-type { border: 0; }
   }
   @media (max-width: 50rem) {
+    container-type: inline-size;
     .starter-page-header { padding: .625rem .875rem; }
     .starter-page-header h1 { font-size: 1.25rem; }
     .starter-page-actions { gap: .375rem; }
@@ -282,11 +286,13 @@
     .starter-detail-fields dt { align-items: end; min-block-size: 2.5rem; padding-block-end: 0; border: 0; }
     .starter-detail-fields dd { padding-block-start: .25rem; min-block-size: 2.875rem; }
   }
-  @media (max-width: 19rem) {
+  @container (max-width: 19rem) {
     .starter-page-header, .starter-crud-list, .is-directory .starter-crud-list { padding-inline: .5rem; }
     .starter-page-actions, .starter-mode { flex-wrap: wrap; }
     .starter-page-actions { gap: .125rem; }
     .starter-mode button { padding-inline: .375rem; }
+    .starter-urgency { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .starter-urgency button { min-inline-size: 0; padding-inline: .25rem; overflow-wrap: anywhere; white-space: normal; }
     .starter-data-cards li:has(.starter-check) {
       flex-wrap: wrap; justify-content: space-between;
       .starter-data-card-actions { flex-direction: row; }
