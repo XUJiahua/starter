@@ -9,7 +9,7 @@
     </label>
     <template v-else>
       <div v-for="(key, index) in ['from', 'to']" :key="key" class="starter-control-label identity-instant">
-        <label :for="'audit-' + key">{{ t('identity.audit.' + key) }}</label>
+        <label :for="'audit-' + key">{{ index === 0 ? t('identity.audit.from') : t('identity.audit.to') }}</label>
         <input
           :id="'audit-' + key" class="starter-native-field" type="datetime-local"
           :value="localInputs[index]" :min="index === 1 ? localInputs[0] : undefined"
