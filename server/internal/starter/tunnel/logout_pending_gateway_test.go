@@ -21,7 +21,7 @@ func TestGatewayLogoutCallbackRejectsBeforeBrokerDial(t *testing.T) {
 	app := createApp(t, f, f.alice, site, "edge.example")
 	principal, _ := identity.FromContext(f.alice)
 	module, e := NewModule(context.Background(), f.db, ModuleOptions{
-		Build: testConnectionHello().Info, ConsoleURL: "https://console.example", ApplicationHosts: []string{"edge.example"},
+		Build: testConnectionHello().Info, ConsoleURL: "https://console.example", CatalogHosts: []string{"edge.example"},
 		Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil },
 		Verify:  func(context.Context, SessionReference) (identity.Principal, error) { return principal, nil },
 	})

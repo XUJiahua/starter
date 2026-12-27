@@ -1,18 +1,17 @@
 # 可选隧道
 
-当前交付范围与顺序以[012当前执行计划](../../plans/012-tunnel-product-delivery.md)为准：
-标准公网Keycloak登录、内网HTTP目标；P6额外受限浏览器场景独立保留，不作当前交付前置。
-共享原生SSO代码已随PR80合入，持续人工Demo的正式部署接线与旅程收口分别记录。
-
+普通应用使用平台在线配置的泛域名。下文还保留了受审入口目录、共享示例和
+[012 交付计划](../../plans/012-tunnel-product-delivery.md)的验收记录。
+共享示例有独立的信任和登录协议，普通应用无需准备该示例。
 
 本页说明用户使用、应用接入与部署运维。实际使用前须核对当前 Source 的完整验收与审查证据；
 不能仅凭本页或历史 Source 的通过结果部署。独立验收状态见
 [合同](../../plans/009-starter-tunnel-module.md) 与 [账本](../../plans/009-LEDGER.md)。
 高级模块接入流程见 [advanced-modules](advanced-modules.md)。
 
-控制台、应用网关与内网上游是不同边界。公网 Origin/Host 来自 operator allowlist
-和已授权/versioned 应用绑定，不能由请求 Forwarded/X-Forwarded-* 选择。
-内网上游可使用 HTTP 或 HTTPS；HTTPS 使用其固定目标名验证 CA/SNI。转发的
+控制台、应用网关与内网上游是不同边界。公网 Origin/Host 由已验证后缀和
+服务端分配的地址确定。网关校验精确 Host、应用版本和实时授权，不能由请求 Forwarded/X-Forwarded-* 选择。
+内网上游可使用 HTTP 或 HTTPS；HTTPS 按其固定目标名以系统信任库验证证书。转发的
 HTTP Host 与 Origin 保持应用的公网地址，让目标的回调及 CSRF 校验按部署公网 base 工作。
 Cookie 按 hostname 隔离，换端口不构成隔离；中控与应用不能共用 hostname。
 
@@ -23,7 +22,7 @@ Cookie 按 hostname 隔离，换端口不构成隔离；中控与应用不能共
 内网无需为此开放公网入站端口。Agent 本机规则只允许已批准的 CIDR、host 和 ports，
 中控保存一个目标地址不会自动扩大 Agent 的本机访问范围。
 
-- **中控**：显式启用隧道的 `starterd`，管理站点、设备、应用及访问授权，并承载应用网关。
+- **中控**：由平台管理员启用隧道的 `starterd`，管理站点、设备、应用及访问授权，并承载应用网关。
 - **站点与 Agent**：站点表示一处获批准的内网接入。当前每站点只允许一个未删除 Agent，
   一个站点可有多个应用；内网只需独立 `starteredge`，无需另装数据库、Vue 或中控。
 - **目标应用**：已有的内部网站、管理后台或 HTTP API，可以继续运行原有程序，
@@ -39,34 +38,80 @@ Cookie 按 hostname 隔离，换端口不构成隔离；中控与应用不能共
 
 人工持续 Demo 的简化架构、版本化图和部署入口见
 [HTTP 内网应用 Demo](tunnel-http-demo.md)：Cloudflare 公网 HTTPS/WSS、同机
-HTTP/WS 后端、HTTP 目标和独立 PG Unix socket。它与下面用于 CA/SNI/过期等边界
-验收的严格 TLS fixture 分开；不原地修改已有 allocation 的证书、数据或生命周期。
+HTTP/WS 后端、HTTP 目标和独立 PG Unix socket；不原地修改已有 allocation 的证书、数据或生命周期。
 
 | 连接段 | 当前要求 |
 | --- | --- |
 | 浏览器 → 中控控制台/API 公网入口 | HTTPS；可由可信网关/负载均衡终结 TLS |
 | 浏览器 → 应用公网入口 | HTTPS；由中控应用网关提供访问入口，hostname 与控制台分离 |
 | Agent → 中控 | Agent 主动建立 WSS，正常校验证书与中控名称 |
-| Agent → 内网应用 | HTTP 或 HTTPS；HTTPS 按固定内网目标名验证 CA/SNI |
+| Agent → 内网应用 | HTTP，或使用公网受信证书的 HTTPS |
 
-例如，用户打开 `https://workorders.example.com`，内网目标可以仍是
+例如，用户打开 `https://workorders-0123456789abcdef.apps.example.net`，内网目标可以仍是
 `http://app.internal:8080`。公网 HTTPS 不要求内网应用安装证书；WSS 保护中控至
 Agent 的传输，Agent 至 HTTP 目标这一段仍是明文，应放在本机或适当受保护的内网。
-需要保护这一段时选用 HTTPS，并为中控的上游验证配置正确 CA。
+需要保护这一段时选用 HTTPS，目标须出示公网受信 CA 签发的证书；Starter 只使用系统信任库，不提供 CA 文件配置。
 
 普通 Starter 页面开发预览可以使用 HTTP；完整隧道预览仍需 HTTPS，包含入口 URL
 校验和 Secure 网关/目标 Cookie。仅把入口换成 HTTP 不能完成真实“打开应用”流程。
-本地可用浏览器认可的开发证书或自签名证书；自签名须由验收浏览器确认信任，Agent
-仍须通过显式 `caFile` 校验中控。不能把测试用的跳过校验做法写入生产配置。
+中控证书须被浏览器和 Agent 所在系统的信任库认可；Agent 不提供单独 CA 配置。
+不能把测试用的跳过校验做法写入生产配置。
 
 ## 从接入到日常使用
 
 ### 1. 部署人员准备入口
 
-先完成下文[独立 Agent 与发布配置](#独立-agent-与发布配置)：确认模块声明、显式离线
-迁移与 grants，配置中控公网 base、应用 hostname allowlist、DNS/TLS 和入口路由。
-模块默认关闭，页面用户不能通过新增应用来启用模块、增加公网 hostname 或修改网络策略。
-应用入口与控制台须使用不同 hostname，不能只换端口。
+使用[完整发布包](#独立-agent-与发布配置)，按常规流程执行一次离线迁移和
+`runtime-grants.sql`。中控公网地址取自 `STARTER_PUBLIC_URL`。例如控制台使用
+`https://console.example.com`，为 `*.apps.example.net` 准备 DNS、受信任的泛域名
+TLS 证书和指向同一 `starterd` 的入口路由。保留原始 Host，外部使用标准 HTTPS 443。
+代理需支持 WSS、流式响应和长连接，不能把应用域名重定向到控制台。
+新增应用沿用该泛域名，无需改 DNS、证书、配置文件或重启服务。
+
+#### 由平台管理员启用
+
+1. 内置平台管理员进入“平台 → 模块”，填写应用域名后缀，例如 `apps.example.net`。
+   不含协议、星号、端口、路径或末尾的点。填写变更原因，点击“保存并自检”。
+   后缀与控制台必须使用不同的可注册域名。保留应用期间锁定后缀，防止已有回调、
+   设备授权和用户会话换址。停用且没有存量应用时才可更换。受审入口目录与泛域名互斥。
+2. 服务端对新随机主机做绝对 DNS 查询，拒绝包含内网、回环或特殊用途地址的整组结果，
+   仅对固定 IP 的 443 端口建立校验证书和主机名的 TLS 连接。请求固定路径
+   `/.well-known/starter-tunnel-check`，不带用户凭据，不跟随跳转。仅当前进程在检查期间
+   可对完全匹配的 GET 返回一次独立随机值。自检最长 6 秒，不占用治理写锁。
+   这是服务端回访，不能证明所有用户所在网络或全部 DNS 后端都可达。
+
+   | 检查停在哪一步 | 排查方式 |
+   | --- | --- |
+   | DNS | 核对泛解析和所有 A/AAAA 记录，移除非公网地址，等待传播后重新自检。 |
+   | TLS | 检查证书有效期、信任链及泛域名覆盖范围。 |
+   | 入口路由 | 核对 443 端口、原始 Host 和路径，关闭重定向及拦截挑战的登录页。 |
+   | 当前实例 | 检查反向代理目标是否为当前进程，禁止缓存挑战响应。 |
+
+3. 四项通过后，确认启用。未通过也可保存设置并重试；本地 HTTP 只记录无法验证。
+   如须先整理记录，显式确认“仅启用管理”。该模式只开放站点、设备和应用管理，
+   没有网关、Agent 注册或连接、探测和健康任务。需先停用、重新自检并通过，再确认开放访问。
+   自检结果与启用模式独立保存。缺少正式 Agent 构建标识时，即使自检通过，也只能
+   管理记录。更换镜像或重启不会自动开放访问。切换到有权限的租户空间即可接入应用。
+
+首次安装默认停用，不创建 worker、broker 或设备连接。控制台只接受配置的 authority，
+未知 Host 返回 404。启停立即生效，停用会断开活动连接，保留业务记录。
+`starter_platform_modules` 使用同一版本保护后缀、自检和启停。重启恢复已保存的决定；
+控制台地址改变、制品损坏或受审目录不符时网关保持关闭。平台管理员可停用、排除故障
+后重试。备份恢复的离线信任重置会停用泛域名入口并清除验证结果。只支持单个中控进程。
+
+查看使用 `platform.modules.read`，保存、自检和切换还需 `platform.modules.manage`。
+每次提交重查权限和版本，平台审计分别记录 `module.domain`、`module.enable` 和
+`module.disable`。平台权限不授予任何租户数据范围。
+
+停机期间可使用 operator DSN 预填后缀。离线命令不能伪造网络检查结果，启用公网前
+必须通过在线自检。已验证且未改变的配置可以离线启停，进程下次启动生效。
+
+```sh
+starterctl tunnel-domain -suffix apps.example.net
+# 完成在线验证后，以下命令可在后续停机维护时使用
+starterctl module-disable -module tunnel -reason "maintenance"
+starterctl module-enable -module tunnel -reason "resume"
+```
 
 ### 2. 租户授权人员分配权限
 
@@ -90,10 +135,15 @@ Agent 的传输，Agent 至 HTTP 目标这一段仍是明文，应放在本机�
 
 1. 点击“新建站点”，填写可识别的名称，例如“上海办公室”。
 2. 进入站点详情，点击“新建设备”，为该站点的 Agent 命名。
-3. 点击“新建应用”，填写名称、公网应用 Host 和边缘内网目标。公网 Host 是已获批准的
-   `workorders.example.com` 这类 authority，不是内网 IP；目标填写完整
-   `http://app.internal:8080` 或 `https://app.internal:8443`。
-   它必须同时满足中控 allowlist 与 Agent 的本机 CIDR/host/ports 规则。
+3. 点击“新建应用”，填写名称和目标，例如 `http://app.internal:8080`。目标必须满足
+   Agent 本机批准的 CIDR、host 和端口。也可直接从“接入内网应用”一次创建所需资源。
+   地址前缀留空时按名称生成，中文转为拼音。可在创建时指定 1–46 位小写 ASCII 字母、
+   数字和连字符，首尾不能是连字符。拒绝 `xn--` 前缀和 `www`、`api`、`console`、
+   `admin` 等保留名称。服务端在可读前缀后附加 16 位随机十六进制标识，形成
+   `<前缀>-<标识>.<后缀>`。名称在整个部署内唯一。改名不换址，删除后可读前缀冷却
+   7 天，之后复用仍分配全新主机名，旧链接和旧浏览器存储不会转给新应用。
+   当前不提供逐应用自定义域名、存量应用批量换址、路径前缀代理或多副本同步。
+   Agent 一次性令牌注册、固定中控地址和集中下发范围留待后续，现阶段继续使用本机 ACL。
 
 站点、设备和应用的启停是各自的状态；保存成功不等于设备已连接或目标已可达。
 编辑、删除及凭据操作使用当前版本，遇到版本冲突先“刷新详情”，不要重复提交旧表单。
@@ -128,7 +178,7 @@ Agent 的传输，Agent 至 HTTP 目标这一段仍是明文，应放在本机�
 | --- | --- |
 | 看不到站点/按钮或返回403 | 当前空间、启用成员、所需 read/动作键与 own/tenant 范围；不要靠隐藏按钮判断服务端权限 |
 | Agent 离线 | Agent 进程、中控 WSS 路由/证书、当前凭据是否已撤销或换代 |
-| Agent 在线但目标不可达 | 内网服务监听、DNS、Agent 本机规则、目标端口与 HTTPS CA/SNI |
+| Agent 在线但目标不可达 | 内网服务监听、DNS、Agent 本机规则、目标端口与 HTTPS 证书是否公网受信、名称匹配 |
 | 新窗口被阻止 | 浏览器是否允许本站弹窗；从控制台重新发起获授权访问 |
 | 入口失效或要求重新登录 | 控制台会话/账号/权限和一次性票据状态；重新登录后从应用入口发起 |
 | 创建/注册结果不明 | 先刷新并核对实际状态；注册按明确轮换流程恢复，不自动重放写入 |
@@ -150,42 +200,19 @@ x-token 会穿过网关。边缘 Starter 的独立 OIDC/Cookie 登录有单独�
 批准的应用公网地址。若目标也是 Starter，它有自己的数据库、账号/租户/角色和提供方
 配置；中控与目标使用独立 client 与精确回调。具体部署设置见 [OIDC](oidc.md)。
 
-## 控制台身份 Cookie profile 的切换
+## 登录 Cookie
 
-受信任 runtime 的有限 control profile 使用 `__Host-starter_control_oidc` 和
-`__Host-starter_control_oidc_flow`（development 去掉 `__Host-`）。边缘 Starter
-保留标准 session/flow 名，网关使用独立保留名。profile 不从客户端选择。
-标准与控制面分别使用主线固定 Cookie 名，数据库 session/flow 记录同时保存固定
-auth_profile。改名 Cookie/flow 不能跨 profile 使用。已知但不属于当前 profile 的
-外部 session cookie 返回认证失败，不会回退到有效本地 opaque session。这是对新增保留名的明确拒绝边界。
-
-每次启用/停用 control profile **之前**，操作本部署专用数据库，不操作边缘或其他任务：
-
-1. 停止本部署的所有 HTTP 实例和 worker，确认没有在途授权码交换。
-2. 备份并确认使用 operator DSN；用新构建的离线工具执行：
-
-   ```sh
-   # STARTER_DATABASE_DSN 由本部署 secret 环境提供；不写在参数或报告。
-   starterctl identity-sessions-reset -driver pgsql -ack-stopped
-   ```
-
-3. 检查结构化 revokedSessions/revokedFlows/auditId 和 gateway 结果。该命令在同一事务内删除
-   所有本地 opaque/password_change/OIDC session、两个 profile 的 pending login/link flow、
-   未使用 provider check、隧道 entry 票据与网关 session 并写审计；任一步失败全部回滚。
-   不删除外部绑定、账号、本地角色或 membership，不结束 IdP 的全局 SSO。
-   设备、凭据与站点数据保留。运行命令前需已离线安装本版本迁移。
-4. 再切换 profile 并重启。显式新 SSO 登录/成功回调，以及拒绝跨 profile 的退出请求，
-   清理实际存在的 inactive profile session/flow Cookie；旧会话与在途 flow 必须重新登录，不能继续或通过改名恢复。
-5. 恢复备份使用下节独立的 `tunnel-restore-reset`，连同设备与注册材料一起失效；不要仅清用户会话后就启用恢复目标。
-
-`-ack-stopped` 是 operator 对停机事实的明确确认，不是进程探测。DB table lock 只能
-保护本事务，不能阻止仍运行的旧授权交换在提交后插入会话。工具不会在 HTTP 或
-应用启动时自动清表。切换前须按当前 Source 验证隧道管理/网关停启、数据保留与旧入口拒绝。
+控制台与边缘 Starter 使用同一套固定的登录 Cookie 名（`__Host-starter_oidc`、
+`__Host-starter_oidc_flow`）；网关使用独立保留名 `__Host-starter_gateway`，并在转发前
+剥离、拒绝上游覆盖。网关删除上游 Set-Cookie 的 Domain 并强制 Secure，使响应设置的
+Cookie 仅发送给当前应用主机。换端口不能隔离 Cookie。此处理无法阻止应用中的
+JavaScript 自行写入父域 Cookie。仅将互相信任的应用放在同一后缀下，敏感 Cookie
+建议使用 `__Host-` 前缀。启停模块不会改变控制台登录 Cookie。
 
 ## 独立 Agent 与发布配置
 
 发布目录含 `starteredge`、`starteredge-version.json`、`SHA256SUMS`、
-`tunnel.json`、`tunnel-{control,edge}.example.json`、独立 grants、第三方许可与补丁清单。
+`tunnel.json`、`tunnel-edge.example.json`、统一的 `runtime-grants.sql`、第三方许可与补丁清单。
 Agent 不要求安装中控、数据库或 Vue。先在受信 clean SHA 源码 checkout 以只读方式核对
 整包清单，再对已验证 release 运行以下离线命令：
 
@@ -204,18 +231,17 @@ revision、sourceHash、buildId、平台与 protocol/capability 须与
 checkout 中的离线预检工具（不加 `--restore-modes`/`--repo` 时只读），不是独立 release
 的运行前置；release 启动仍须已完成的离线迁移/grants、配置、证书与密钥引用。
 
-1. 按 `tunnel-control.example.json` 修改中控的受信任配置，设置
-   `STARTER_TUNNEL_CONFIG=/private/tunnel-control.json`。控制台公网 base 必须等于
-   `STARTER_PUBLIC_URL`，应用主机名必须不同且证书正常。设备独立凭据不使用用户 token。
+1. 控制台使用 `STARTER_PUBLIC_URL`，按[在线启用步骤](#由平台管理员启用)配置泛域名。
+   设备独立凭据不使用用户 token。
 2. 中控采用主线 local/mixed/oidc 身份治理：OIDC 提供方由在线检测及保存流程配置，
    使用与边缘独立的 client、公网 callback、数据库、provider-secret/session vault key。
    JIT 只创建裸账号，租户成员和逐 key 的 own/tenant 角色须显式治理；没有 Manager/profile
    或旧 membership 数据范围兼容。网关只保留可信内部 session hash，不保存原 token。
-   按显式离线迁移和 `tunnel-grants.sql` 授权，不扩默认 runtime grants。
+   隧道表已纳入主迁移和统一的最小运行授权，无独立安装步骤。
 3. 每个边缘将 `tunnel-edge.example.json` 复制到本机，修改真实 controlURL、有限
-   CIDR/host/ports。Agent 的 `caFile` 用于验证中控证书；HTTPS 目标使用其内网
-   证书名，由中控上游连接正常验证 CA/SNI，自有目标 CA 通过中控的 `upstreamCAFile`
-   提供。公网 Host/Origin 仍保持应用域名，不使用 skipTLS。
+   CIDR/host/ports。Agent 以系统信任库验证中控证书；HTTPS 目标须出示公网受信 CA
+   签发、与目标名匹配的证书，否则在受保护内网改用 HTTP 目标。公网 Host/Origin
+   仍保持应用域名，不使用 skipTLS。
 4. 创建归属当前部署用户的700目录保存 credentialFile，配置文件不放令牌。
    在中控创建站点、设备、应用，使用“注册 / 轮换”下载一次性材料到私有600文件。
    控制台不可再次读取材料；丢失或响应不明时刷新版本后显式轮换，不重试原注册。
@@ -232,7 +258,7 @@ checkout 中的离线预检工具（不加 `--restore-modes`/`--repo` 时只读�
    使用自己的数据库、OIDC client、准确公网回调/Origin 与精确 issuer/sub 身份治理。
    默认 JIT 只创建裸账号；中控 connect 不授边缘业务权限，不按 email/username 或外部 role 自动绑定。
 
-`Dockerfile.edge` 可在同一发布目录构建独立 scratch 镜像；私有 CA/配置与凭据由
+`Dockerfile.edge` 可在同一发布目录构建独立 scratch 镜像；配置与凭据由
 只读/可写的精确挂载提供。Agent 需要到中控的 WSS 出站路由及到批准内网目标的路由；
 仅选择 OIDC 的中控或目标应用另需各自到提供方的路由，Agent 本身不登录 IdP。
 不能用任意 IdP 反代补足网络前提。所有应用流量由中控解密并转发，部署者须信任中控并按冻结预算验收容量。
@@ -245,8 +271,8 @@ checkout 中的离线预检工具（不加 `--restore-modes`/`--repo` 时只读�
 
 ```sh
 starteredge diagnose -config /etc/starteredge/edge.json -target http://app.internal:8080
-# 私有目标 CA 与 caFile（中控 CA）用途不同，不能互相代替。
-starteredge diagnose -config /etc/starteredge/edge.json -target https://app.internal:8443 -target-ca-file /etc/starteredge/target-ca.crt
+# HTTPS 目标以系统信任库验证。
+starteredge diagnose -config /etc/starteredge/edge.json -target https://app.internal:8443
 # 不给 target 时，只预检中控 TLS 及受保护 WSS 路由的匿名响应。
 starteredge diagnose -config /etc/starteredge/edge.json
 ```
@@ -254,8 +280,9 @@ starteredge diagnose -config /etc/starteredge/edge.json
 输出固定 `starter-edge-diagnostic/v1` JSON，含本次本机生成的关联 ID、阶段、有限 code、
 nextAction 和静态建议。默认不含内网地址、路径、原异常、响应正文或秘密；本地操作者
 显式 `-details` 才包含最多8个 DNS 答案，含详情的输出应仅保存在其私有文件中。
-配置中的 controlURL 和目标都不接受请求方任意路径/redirect；目标仅允许 HTTP/HTTPS
-origin。默认输出 `online:null`、`healthy:null`，不把预检成功当作注册、准入或业务健康。
+配置中的 controlURL 和目标都不接受请求方任意路径/redirect；两者都只允许 HTTP/HTTPS
+origin。`starterd` 本身只提供 HTTP，HTTPS 由外部网关终结；controlURL 使用 `http://`
+时 Agent 照常运行，`run`/`register` 在 stderr 打印一条警告，生产应经 HTTPS 网关接入。默认输出 `online:null`、`healthy:null`，不把预检成功当作注册、准入或业务健康。
 
 目标预检使用与 Agent 转发同一 DNS/ACL 判定，任何混合允许/禁止答案都在拨号前拒绝；
 用批准的同一解析集 pin socket，不再解析第二次。总截止5秒、响应头最多8193字节、不带
@@ -274,7 +301,7 @@ Cookie/Authorization、不跟随重定向、不使用环境代理。HTTPS 正常
 
 声明中的 `pendingRequests:16` 是预准入等待请求名额，`admissionMilliseconds:2000`
 是从网关 handler 到达开始的默认单次绝对截止。可信部署配置可显式设置
-`gatewayAdmissionMilliseconds` 整数2000..5000；零值保留默认，越界启动拒绝。
+`STARTER_GATEWAY_ADMISSION_MS` 整数2000..5000；留空保留默认，越界启动拒绝。
 机器合同1.1.0另声明 `maxAdmissionMilliseconds:5000`。客户端、header、provider和租户
 不能选择或增加预算。这不是监听层总 TCP 连接保证。保留 global16 已准入请求、edge8
 活跃转发流与 pending16 等待名额；全局等待、chooser/cancel、边缘等待、初次认证与
@@ -306,8 +333,8 @@ Unix/Linux Agent 的显式 `run` 命令接收 operator 对本 Agent 进程发送
 starterctl tunnel-restore-reset -driver pgsql -ack-stopped
 ```
 
-这与 profile 切换的 `identity-sessions-reset` 是不同命令。恢复命令在同一事务
-失效全部本地/password_change/OIDC session、两个 profile 的 login/link flow、
+这与会话重置的 `identity-sessions-reset` 是不同命令。恢复命令在同一事务
+失效全部本地/password_change/OIDC session、pending login/link flow、
 provider check、全部 launch/gateway session、未删除
 设备的运行凭据和注册材料，递增设备 generation/version，写三类审计。
 只输出行数与审计 ID；任何子步骤、计数溢出或审计失败均回滚。站点、应用、
@@ -322,7 +349,7 @@ IdP 的全局 SSO，也不代替该核对。
 
 核对成功后再配置、启用新中控；旧设备文件不能重连。每个设备须经有独立
 credential 权限的用户读取新版本、显式轮换并用新私有路径注册，清理旧材料。
-停用模块保留业务表/拓扑；重新启用仍需显式配置、离线 grants 和正常 CA/SNI。
+停用模块保留业务表/拓扑；重新启用仍需显式配置、离线 grants 和正常证书验证。
 `-ack-stopped` 是停机事实声明，不是进程发现或网络与数据库原子性的保证。
 
 ### 独立恢复演练门禁
@@ -361,29 +388,35 @@ node scripts/verify-tunnel-restore.mjs --artifact /absolute/release/manifest.jso
 
 ## 应用优先接入保存（012 P1）
 
-“边缘隧道 → 接入内网应用”可以选择已批准的独立网站入口、填写内网origin并选择
+“边缘隧道 → 接入内网应用”可指定应用地址前缀、填写内网 origin 并选择
 新/已有接入位置。保存会在一个事务创建应用和必要的站点/设备，不生成注册材料，
 不证明设备在线/目标可达。以后从同一URL的非秘密请求标识或“最近保存的接入”继续。
 保存响应未知时先核对原请求，不自动重发或另建ID；已保存配置可显式读取当前版本后
 修改标题/目标。材料、探测、connect仍分别授权；共享事项应用有单独的离线批准步骤，受限认证不在此流程内。
 
-入口由部署operator离线登记，不在HTTP/startup seed，也不扩原runtime的ApplicationHosts。
+以下目录计划仅适用于保留的受审入口和共享示例。普通泛域名部署跳过该流程。
 默认 website-independent，原独立网站 hostname 唯一和每站点单 Agent 保留。
 新0017只加表/nullable引用，不自动改旧应用。旧行须在停机窗口明确映射；映射保留
 ID/tenant/owner/目标/启停，推进版本并清理相关旧入口/网关会话；失败事务回滚。
 
-私有catalog文件示例（UUID替换成实际值，非秘密但可能含内网部署信息）：
+### 旧入口审批
+
+旧版本升级先按[部署手册](production-delivery.md#旧版隧道入口复核)核对原范围。
+迁移 0028 停用旧入口，并在有启用的旧模块、启用的入口或存量应用时写入 `module.catalog_reset` 平台审计。
+只有重新审批的精确 Host 才会参与恢复。私有目录文件示例如下，UUID 替换成实际值。
 
 ```json
 {"consoleURL":"https://console.example.com","entries":[{"id":"00000000-0000-4000-8000-000000000001","publicHost":"issues.example.com"}],"mappings":[{"applicationId":"00000000-0000-4000-8000-000000000002","applicationVersion":1,"entryId":"00000000-0000-4000-8000-000000000001"}]}
 ```
 
+每份目录最多批准 64 个入口和 256 项映射。停用行仍保留，历史与当前入口合计不超过
+256 个，超限会在生成计划时拒绝。这个上限不适用于在线分配的泛域名应用。
 只有空库或已全映射的库可省略mappings；所有live未映射旧应用必须显式列入，不能按标题猜测。
 catalog是完整批准集合，省略已有入口会停用它并失效对应网关信任；同ID authority不可改，
-禁用入口不能借旧应用编辑换到未登记Host逃逸。运行配置还须有该精确Host。
+禁用入口不能通过编辑旧应用换到未登记的 Host。运行时仅加载已审批且启用的行。
 
 ```sh
-# 先备份、离线追加migrate和重授独立tunnel-grants；DSN只由私有环境提供。
+# 先备份、离线追加 migrate 并重授 runtime-grants.sql；DSN只由私有环境提供。
 starterctl tunnel-entry-plan -driver pgsql -plan /private/entry-catalog.json
 # 审阅返回的sha256/数量；停止本部署全部HTTP/worker后：
 starterctl tunnel-entry-apply -driver pgsql -plan /private/entry-catalog.json \
@@ -394,15 +427,16 @@ plan绑定规范catalog及实际入口/应用完整快照，数据库或文件�
 不输出凭据/目标正文。apply有事务锁/审计；ack-stopped是操作员确认，不是自动进程发现。
 HTTP最小角色只SELECT入口目录，不能INSERT/UPDATE/DELETE；setup可SELECT/INSERT/UPDATE，
 不授DELETE。确认记录随业务引用保留（包括软删除），不按TTL忘记后重新执行原创建请求。
-旧独立网站CRUD仍保留原operator Host allowlist；已登记Host必须服从入口启停/绑定。
+目录模式只允许数据库中已批准并启用的精确 Host，服从入口启停与版本绑定。
 
 新增有限HTTP接口位于`/api/starter/tenants/:tenantID/tunnel`：
 
 | 方法/路径 | 输入/结果 |
 | --- | --- |
-| GET entries | 当前runtime allowlist内已批准入口data数组；需sites/agents/applications.read交集 |
+| GET domain | 当前后缀和 managementOnly 状态，需 sites.read |
+| GET entries | 目录模式已批准入口 data 数组，需 sites/agents/applications.read 交集 |
 | GET setups | limit 1–100、offset 0–100000；当前Decision scoped记录数组 |
-| POST setups | requestId/entryId/title/targetURL；已有siteId+parentVersion、agentId+agentVersion可选；不接owner/tenant/publicHost |
+| POST setups | requestId/title/targetURL，泛域名可填 slug，目录模式必填 entryId，两者互斥；已有siteId+parentVersion、agentId+agentVersion可选；不接owner/tenant/publicHost |
 | GET setups/:id / setup-requests/:requestId | 查记录或确认本人的原创建请求，返回setup/site/agent/application/nextStep，无材料/凭据 |
 | PATCH setups/:id | title/targetURL/version/applicationVersion；当前应用update与read交集，两个版本同时检查 |
 
@@ -421,29 +455,45 @@ HTTP最小角色只SELECT入口目录，不能INSERT/UPDATE/DELETE；setup可SEL
 `tunnel-owner-permission-plan/apply -tenant ...`，apply需ack-stopped及精确plan-sha256；
 自定义角色不自动授予，已有较小range不扩大。
 
-operator静态agentBundleDirectory选择同批发布bundle，默认可不配；HTTP不能选择路径/
+发布镜像自动读取 `/usr/share/starter/agent` 中的同批制品，解包运行时从 starterd 所在目录读取。HTTP 不能选择路径/
 URL/版本。构造核实际平台/GoInfo/Source/Build/protocol/capability/SHA与唯一完整stamp，
 冻结≤16MiB单份快照，最多2并发/15秒。ReleaseStamp只是兼容声明，信任来自受信manifest
 和精确binary SHA。浏览器缺WebCrypto时要求本机核SHA，不伪称已校验。DNS目标不猜宽
 CIDR，必须本机确认；单目标样例不能覆盖已有其他批准ACL。
 
-先完成下载校验、受信CA、ACL与服务准备，再生成当前两分钟材料。首期有限CLI语法：
+先完成下载校验、ACL与服务准备，再生成当前两分钟材料。首期有限CLI语法：
 
 ```bash
-sha256sum ./starteredge
+# 在私有目录中按向导核对本批次的架构、完整 SHA256 和配置 ACL。
+# APPROVED_ARCH 和 APPROVED_SHA256 分别来自已审核的清单和 Agent 描述。
+set -eu
+case "$(uname -sm)" in
+  'Linux x86_64') test "${APPROVED_ARCH:?}" = amd64 ;;
+  'Linux aarch64') test "${APPROVED_ARCH:?}" = arm64 ;;
+  *) exit 1 ;;
+esac
+test "$(dpkg --print-architecture)" = "$APPROVED_ARCH"
+printf '%s  %s\n' "${APPROVED_SHA256:?}" ./starteredge | sha256sum --check -
 chmod 0755 ./starteredge
-# AGENT_UUID/SHA来自受信本次交付；路径替换为实际绝对路径。
-sudo ./starteredge service-install -instance AGENT_UUID -version 0 -config /absolute/prepared.json -ca-file /absolute/control-ca.pem -binary-sha256 APPROVED_SHA256 -approve-local-acl
+# AGENT_UUID 来自向导，路径替换为已检查的实际绝对路径。
+sudo ./starteredge service-install -instance AGENT_UUID -version 0 -config /absolute/prepared.json -binary-sha256 "$APPROVED_SHA256" -approve-local-acl
 sudo ./starteredge service-status -instance AGENT_UUID
 # 只有准备成功后才生成材料，私有文件600；N是status返回的安装version。
 sudo ./starteredge service-register -instance AGENT_UUID -version N -enrollment-file /private/enrollment.json
-sudo ./starteredge service-start -instance AGENT_UUID -version N
+# 确认注册结果，读取最新版本并替换 M 后再单独执行启动命令。
+sudo ./starteredge service-status -instance AGENT_UUID
+# sudo ./starteredge service-start -instance AGENT_UUID -version M
 ```
 
-仅Ubuntu24.04 Linux/amd64/root/systemd；固定UUID安装slot、专用低权UID、700状态目录与
+服务助手支持原生 Ubuntu 24.04 AMD64 和 ARM64。安装前需要 root、systemd 与当前
+[发布包](production-delivery.md#原生发布包)架构一致。助手检查运行中 PID 1 的 ELF，
+无法确认主机身份时拒绝操作。控制面和设备使用匹配的发布包，升级回退不跨架构。
+固定UUID安装slot、专用低权UID、700状态目录与
 600凭据。install只原子发布unit，不注册/启动；明确start启用此unit开机启动。普通同批
 升级先stop并用status精确version安装，保留有效凭据、不轮换。uninstall停用并移除unit，
 保留UID/slot/私有state；完整跨批升级回退矩阵由P3交付，保留slot不等于验证过回退。
+Agent 以系统信任库验证中控，安装目录不含 CA 文件，配置摘要为 `starter-edge-config/2`
+（control URL、规范化规则与隧道代理）。含旧 `caFile`/`control-ca.pem` 的安装没有升级路径，须重新安装。
 
 未知结果先status和网页“核对注册记录”。服务器已注册/消费不证明本机落盘成功；丢失/
 过期/本地写失败需显式versioned轮换、新私有credential文件名再准备，不重放register。
@@ -513,8 +563,7 @@ Range/查询拒绝和取消join不变。受限链路仍无法在预算内交付�
 只输出有限plan SHA/revision/目录digest/份数；apply另需 `-ack-stopped -plan-sha256 REVIEWED_SHA`。
 先停全部deployment进程再操作，不能对live preview执行。apply与全部旧批准失效/audit一个
 事务；过期计划或审计失败不改目录/旧批准，相同集合再apply也新revision。
-C1只交存储/CLI，非零catalog明确failclosed；C2追加可选静态 `agentCatalogFile`，与
-`agentBundleDirectory`互斥。它读取同一严格operator JSON，并与DB revision/digest/完整清单
+需要显式管理已批准的多个版本时，设置 `STARTER_EDGE_CATALOG` 指向受信目录清单，取代默认单份制品。它读取同一严格operator JSON，并与DB revision/digest/完整清单
 精确相符，current还必须等于本control真实发布Info。未配置仍只exact-current，已有非零目录
 但未配置、两份清单错配或旧Module跨revision均拒绝。没有livewatch；先停/drain旧进程，
 离线apply，再受控重启；撤回再加不能复活旧批准。没有放松全局Hello.Compatible，也没有新增
@@ -539,10 +588,10 @@ PR #80 已补齐标准HTTPS合作示例的共享原生OIDC与同入口SSO；必�
 
 | 责任方 | 负责动作 | 不承担/不能替代 |
 | --- | --- | --- |
-| 部署 operator | 核对发布 manifest/Source/Build；停机窗口执行离线迁移、runtime/tunnel grants、入口 catalog、provider/已批角色权限计划；配置公网域名/TLS/入口路由与密钥引用；执行恢复前 `tunnel-restore-reset` | 不能通过 HTTP/tenant API 登记入口或扩大 ACL；不代用户验收业务权限 |
+| 部署 operator | 核对发布 manifest/Source/Build；停机窗口执行离线迁移、统一 runtime grants、按需执行受审入口 catalog、provider/已批角色权限计划；配置公网域名/TLS/入口路由与密钥引用；执行恢复前 `tunnel-restore-reset` | 不能通过 HTTP/tenant API 登记入口或扩大 ACL；不代用户验收业务权限 |
 | 租户所有者/治理人员 | 在线创建/停用成员、角色和逐键 own/tenant 分配；授予需要的 credential/probe/verify/connect/diagnostics/health 键；配置健康监测委托 | 不绕过 Authorization/版本/审计；不把平台管理员身份带入租户 |
 | 应用接入维护者 | 从“接入内网应用”保存 setup/资源、查看非秘密进度、维护站点/设备/应用、指定验证和查看允许的诊断/历史 | 缺 credential 时只能交接并等待有权人；不猜 DNS 或越权读取目标详情 |
-| 主机运维 | 在目标内网 Linux/amd64 主机核验并安装 `starteredge`，保护私有文件，准备本机 ACL/CA，执行 register/run/diagnose、人工升级/回退；维护中控 trust | 控制面不能远程改本机 ACL/文件；不得无确认绕过失败候选或使用旧凭据文件 |
+| 主机运维 | 在目标内网 Linux AMD64 或 ARM64 主机核验并安装 `starteredge`，保护私有文件，准备本机 ACL，执行 register/run/diagnose、人工升级/回退；维护中控 trust | 控制面不能远程改本机 ACL/文件；不得无确认绕过失败候选或使用旧凭据文件 |
 | 业务用户 | 从获授权空间/站点打开应用，并自行完成目标应用登录与业务操作 | connect 不授目标业务角色；不分享一次性入口 URL |
 | 数据库 operator | 备份、恢复到独立停机目标、核对 schema/ledger/最小 grants/整库摘要、执行信任重置后再启用 | 不自动回填授权、不盲换 provider vault key、不把恢复后的旧设备/会话当新信任 |
 | 诊断只读/审计人员 | 使用明确 diagnostics/history/audit 读取权限查看有限事实与关联 ID | 普通 connect/状态不暴露详细内网 IP/DNS/config；平台只读不能读租户业务审计 |
@@ -552,11 +601,11 @@ PR #80 已补齐标准HTTPS合作示例的共享原生OIDC与同入口SSO；必�
 
 | 项 / 组合 | 已支持与验证边界 | 未支持/禁止替代 |
 | --- | --- | --- |
-| 控制面 + `starteredge` 构建 | 同一发布批次 Source/Build；Linux/amd64 产物、protocol/capability/大小/SHA 目录校验后下载；可信目录可显式登记 current + 已审 previous | 不同批/未知平台/旧 Release 同名文件不能冒充；协议号相同不等于兼容；macOS/Windows/arm64 仅交叉构建未实机支持 |
-| Schema / 升级 | 新库离线 install；已有当前库只按当前 catalog/官方离线计划追加 0017–0024 迁移、校验 ledger/checksum（含 AC60 的 `0022_oidc_logout_states.sql`、`0023_tunnel_logout_pending.sql` 与共享入口 `0024_tunnel_shared.sql`；历史迁移与旧 checksum 不改）；须按同源清单分别重授 `runtime-grants.sql`（含 `starter_oidc_logout_states` 等新表最小权限）与 `tunnel-grants.sql`（含 `starter_tunnel_logout_pending` 等新表最小权限），不漏迁移/漏 grant、不授多余权限 | 不接管旧身份 schema（0012 之外的旧库）、无自动 down/删表、无启动 AutoMigrate/seed |
+| 控制面 + `starteredge` 构建 | 同一发布批次 Source/Build；本机 Linux AMD64 或 ARM64 产物、protocol/capability/大小/SHA 目录校验后下载；可信目录可显式登记 current + 已审 previous | 不同批/未知平台/旧 Release 同名文件不能冒充；协议号相同不等于兼容；macOS/Windows/arm64 仅交叉构建未实机支持 |
+| Schema / 升级 | 新库离线 install，已有当前库追加迁移到 `0028_tunnel_catalog_reapproval.sql`，校验 ledger/checksum，重授同批 `runtime-grants.sql` | 历史 SQL 字节不改，无自动 down、删表或 HTTP 建表及 seed |
 | 本地核心身份 | 主线本地账号/opaque 会话、实时授权与租约；核心不启动 Keycloak、无需 issuer/IdP secret | 远端 IdP 撤权时效不能等同本地 10 秒；OIDC 提供方必须按其 introspection/refresh 能力核对 |
 | 标准 HTTPS OIDC | 独立client、精确issuer/sub、逐请求introspection（有端点时）、refresh/CAS、换密/签名键轮换与恢复；PR #72显式RP-Initiated退出，PR #80标准共享原生SSO及独立本地权限已合入。原生必要动作仅作回调接入冒烟 | P6受限前通道独立后续；不承诺front/backchannel推送、全局≤10s退出、需id_token_hint的provider或任意主题/策略；固定KC26.8.3接入基线 |
-| 人工预览 / 一次性受管验收 | 后续人工预览使用[公网 TLS + HTTP 内网应用](tunnel-http-demo.md)，无持续私有 CA 依赖；[旧环境退役与未完成清理](operations.md#人工预览架构与旧环境退役2026-12-21)分列。一次性严格 TLS fixture 仍按 manager/Source/Build/instance/allocation、URL/process/static/smoke 和固定证书窗口验收 | 公网一层域名/DNS/证书仍须 operator 显式提供和验证，不自动更新 DNS/信任；localhost/Host 直连不能冒充公网；不得接管现有 human allocation；旧入口退役不等于旧 allocation 数据删除；官方 stop guard 拒绝不得手工绕过 |
+| 人工预览 / 一次性受管验收 | 后续人工预览使用[公网 TLS + HTTP 内网应用](tunnel-http-demo.md)，不自建证书；[旧环境退役与未完成清理](operations.md#人工预览架构与旧环境退役2026-12-21)分列 | 公网一层域名/DNS/证书仍须 operator 显式提供和验证，不自动更新 DNS/信任；localhost/Host 直连不能冒充公网；不得接管现有 human allocation；旧入口退役不等于旧 allocation 数据删除；官方 stop guard 拒绝不得手工绕过 |
 | 共享业务入口 / 内网 HTTP | PR #78 local核心与PR #80标准HTTPS native模式已交付：受审合作Go示例、每页证明/私有jar、真实WSS与独立client/权限；operator批准后启用 | 不隔离同源恶意脚本，不支持任意网站零适配；持续普通Demo尚需shared/native部署接线；浏览器不能直达IdP的P6场景另列后续 |
 
 ### PR #70 合并与旧预览验收台账（历史快照）
@@ -649,7 +698,7 @@ PR #75/#76 仅更新文档与旧资源处置记录，没有重建或重标运行
 | AC60（统一退出/远端撤销语义） | **已合入的标准 HTTPS 切片通过；完整扩展范围仍部分** | 服务端单次 state/固定回跳、无 ID token hint、IdP 原生确认、当前 RP 事务删除与审计；实际 B direct RP401与gateway401分列；远端撤销是后续请求 introspection/到期边界，不是 backchannel 或统一≤10s保证 |
 | AC61（同入口SSO一次认证） | 标准HTTPS合作示例及持续公网部署已完成；受限变体后续 | PR81实际一次密码后A/B独立client正常SSO，维护后的新使用也无需新密码；不跨入口/用户/页面共享本地权限 |
 | AC62（IdP/SDK集成复现与恢复） | 当前标准接入范围通过 | 固定KC26.8.3与成熟SDK；本项目换密、签名键更新、隔离及恢复留门禁；不认证任意主题、OTP设备/渠道或其他版本的IdP内部功能 |
-| AC63–AC65、AC67、AC68（预览/身份/清理） | 当前标准共享native持续预览及交接清理完成 | 普通制品+Compose+exact owner、七服务、无持续私有CA；真实重启/原凭据恢复/下一次使用与私有交接均记录，不宣称完整restricted管理器或所有历史资源cleanup0 |
+| AC63–AC65、AC67、AC68（预览/身份/清理） | 当前标准共享native持续预览及交接清理完成 | 普通制品+Compose+exact owner、七服务、不自建证书；真实重启/原凭据恢复/下一次使用与私有交接均记录，不宣称完整restricted管理器或所有历史资源cleanup0 |
 | AC66（公网固定 route/Source 身份） | 当前新架构 owned 公网预览已验证 | 保留明确域名/ingress/source/build身份；不代表其他公网路由或通用生产部署自动通过 |
 | AC69–AC70（最终门禁/构建身份/专项） | PR81精确候选本地与PR/main完整CI通过 | f65/649同tree；两个CI均30success/docs跳过/gate成功，本地17阶段/60例，发布27例与native2例；不混用不同source/build证据 |
 | AC71–AC72（完整交付/体验与review） | 当前标准公网主线A–E已交付 | 技术、实际公网体验、独立审阅、运维下一次使用和清理分列完成；保留读超时/UI恢复及原失败，不扩大P6或以手工重启冒逻辑恢复 |
@@ -697,8 +746,7 @@ fixture IdP operator TLS 校验失败并留下 failed normal stop seal。没有�
    （核对版本输出与 manifest/descriptor 一致）；确认当前库/grants/ledger 兼容性和
    回滚构建可接受当前 ledger；备份数据库并核对备份目的地/权限/保留策略。
 2. **离线迁移与授权**（停机窗口，operator DSN；HTTP/worker 全停）：按追加
-   `starterctl migrate -driver pgsql`（或版本实际命令）→ `runtime-grants.sql` +
-   `tunnel-grants.sql` → 需要的入口 catalog plan/apply、owner 新增权限 plan/apply、
+   `starterctl migrate -driver pgsql`（或版本实际命令）→ `runtime-grants.sql` → 需要的入口 catalog plan/apply、owner 新增权限 plan/apply、
    （如适用）健康权限计划、停机 `tunnel-agent-catalog-plan/apply`。每次 plan 核对
    SHA/范围/版本后再 apply；任何审计/事务失败回滚，不自动重试。
 3. **重启与上线核验**：先核对 `/api/health`、`/readyz`、`/metrics` 与最小权限；从控制台
@@ -766,8 +814,7 @@ fixture IdP operator TLS 校验失败并留下 failed normal stop seal。没有�
    `sharedExample.scriptSHA256`。每个 `routes` 项仅含 `tenant`、`siteId` 和
    `targetURL`，目标为该站点的实际 HTTP origin。一个租户仅批准一个固定路由。
    保留原有其他登记，检查完整 plan 后停机 apply。将返回的 `sharedEntryDigests`
-   原样纳入受信 `STARTER_TUNNEL_CONFIG` JSON，同时把精确业务 authority 加入
-   `applicationHosts`。运行时会比对只读目录、静态资源清单以及编入控制端的
+   以 JSON 对象原样放入 `STARTER_SHARED_ENTRY_DIGESTS`。精确主机名只取自受审目录。运行时会比对只读目录、静态资源清单以及编入控制端的
    示例二进制摘要。目标兼容声明不能替代 operator 对站点和进程的信任。
 3. 在“接入内网应用”选择共享入口、已批准的现有站点和固定目标，配置 Agent 精确
    ACL 并完成指定验证。分别从控制台打开两个应用，各自使用演示口令，核对空间标题。
@@ -833,10 +880,9 @@ master Realm、非 HTTPS 或与业务/控制台同 hostname 的 issuer 拒绝。
 
 各事项进程通过 `ISSUES_OIDC_CONFIG` 显式读取本端0600私有JSON：`issuer`、`clientId`、
 独立 `clientSecret`、精确 `callbackURL`、`allowedIPs`（固定 IdP DNS 全部结果和 socket pin）、
-`subjects`（精确 issuer 下的 sub→writer布尔，本端明确读写/只读授权）；可选 `caFile` 仅用于
-指定 IdP 信任，缺省系统根。该文件不进 Git、发布制品或公开回执；native模式不同时接受
+`subjects`（精确 issuer 下的 sub→writer布尔，本端明确读写/只读授权）；IdP 证书只按系统信任库验证。该文件不进 Git、发布制品或公开回执；native模式不同时接受
 `ISSUES_WRITER/ISSUES_READER`。配置/发现失败停止启动，探测及网关响应还核准 authentication
-mode，不回退本地演示口令。仍验证 CA/SNI，不自动使用环境代理或跟随后通道重定向。
+mode，不回退本地演示口令。仍验证证书与主机名，不自动使用环境代理或跟随后通道重定向。
 
 登录按钮原生 POST 后，浏览器直达已批准 IdP 的原生页面，凭据不交给网关；已有 Realm SSO
 可按策略供 A/B 各自完成新 code/S256/nonce/state 流程，不强制重复密码，也不跳过 IdP

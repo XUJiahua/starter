@@ -1,33 +1,33 @@
-<template><PageContainer title="我的账号" description="你在 Starter 中的身份、登录方式与所属空间。">
+<template><PageContainer :title="t('identity.account.title')" :description="t('identity.account.description')">
   <p v-if="error" role="alert" class="identity-alert">{{ error }}</p>
   <Feedback v-if="notice" kind="success" :message="notice" />
   <template v-if="me">
-    <header class="identity-hero"><h2>{{ me.account.displayName || '未提供显示名' }}</h2><div class="identity-badges"><StatusBadge :label="me.authentication === 'oidc' ? '本次通过外部登录' : '本次通过本地密码登录'" tone="info" /><StatusBadge v-if="!(me.tenantRoles || []).length && !(me.platformRoles || []).length" label="尚未加入任何空间" tone="warning" /></div></header>
+    <header class="identity-hero"><h2>{{ me.account.displayName || t('identity.common.noDisplayName') }}</h2><div class="identity-badges"><StatusBadge :label="t(me.authentication === 'oidc' ? 'identity.account.viaExternal' : 'identity.account.viaLocal')" tone="info" /><StatusBadge v-if="!(me.tenantRoles || []).length && !(me.platformRoles || []).length" :label="t('identity.account.noSpace')" tone="warning" /></div></header>
     <div class="identity-layout">
-      <IdentitySection title="基本信息" description="显示名与邮箱只用于展示和查找，不作为身份或授权依据。">
-        <dl class="identity-fields"><dt>显示名</dt><dd>{{ me.account.displayName || '未提供' }}</dd><dt>邮箱</dt><dd>{{ me.account.email || '未提供' }} <StatusBadge v-if="me.account.email && me.account.emailUnverified" label="未验证" tone="warning" /></dd><dt>本地用户名</dt><dd>{{ me.username || '无本地密码登录' }}</dd><dt>资料来源</dt><dd>{{ me.identities.length ? '最近一次外部登录的来源快照' : '本地资料（由平台管理员维护）' }}</dd><dt>账号 ID</dt><dd><EntityId :value="me.account.id" /></dd></dl>
+      <IdentitySection :title="t('identity.accounts.basic')" :description="t('identity.account.basicSummary')">
+        <dl class="identity-fields"><dt>{{ t('identity.common.displayName') }}</dt><dd>{{ me.account.displayName || t('identity.common.notProvided') }}</dd><dt>{{ t('identity.common.email') }}</dt><dd>{{ me.account.email || t('identity.common.notProvided') }} <StatusBadge v-if="me.account.email && me.account.emailUnverified" :label="t('identity.common.unverified')" tone="warning" /></dd><dt>{{ t('identity.common.username') }}</dt><dd>{{ me.username || t('identity.common.noLocalLogin') }}</dd><dt>{{ t('identity.account.profileSource') }}</dt><dd>{{ t(me.identities.length ? 'identity.account.sourceExternal' : 'identity.account.sourceLocal') }}</dd><dt>{{ t('identity.common.accountId') }}</dt><dd><EntityId :value="me.account.id" /></dd></dl>
       </IdentitySection>
 
-      <IdentitySection title="登录方式与已关联外部身份" description="外部身份按 issuer 与 sub 精确识别；不会按邮箱或用户名自动合并账号。">
+      <IdentitySection :title="t('identity.account.logins')" :description="t('identity.account.loginsSummary')">
+        <template #detail><p>{{ t('identity.account.loginsDetail') }}</p><p v-if="me.externalSession">{{ t(me.externalSession.checkMode === 'introspection' ? 'identity.account.sessionIntrospection' : 'identity.account.sessionRefresh') }} <RecordTime class="identity-inline-time" :value="me.externalSession.expiresAt" /></p><p v-if="me.externalSession">{{ t(me.externalSession.unifiedLogoutAvailable ? 'identity.account.unifiedYes' : 'identity.account.unifiedNo') }}</p></template>
         <ul class="identity-list">
-          <li v-if="me.authenticationMode !== 'oidc'"><div class="identity-row"><strong>本地密码</strong><StatusBadge :label="me.username ? '已设置' : '未设置'" :tone="me.username ? 'success' : 'neutral'" /></div></li>
-          <li v-for="item in me.identities" :key="item.id"><div class="identity-row"><strong>{{ providerName(item.providerId) }}</strong><StatusBadge label="已关联" tone="success" /></div><dl class="identity-fields"><dt>Issuer</dt><dd class="identity-mono">{{ item.issuer }}</dd><dt>来源显示名</dt><dd>{{ item.displayName || '未提供' }}</dd><dt>来源邮箱</dt><dd>{{ item.email || '未提供' }} <StatusBadge v-if="item.email && item.emailVerified !== true" label="未验证" tone="warning" /></dd><dt>快照时间</dt><dd><RecordTime :value="item.profileSeenAt" /></dd></dl></li>
+          <li v-if="me.authenticationMode !== 'oidc'"><div class="identity-row"><strong>{{ t('identity.common.localPassword') }}</strong><StatusBadge :label="t(me.username ? 'identity.common.set' : 'identity.common.notSet')" :tone="me.username ? 'success' : 'neutral'" /></div></li>
+          <li v-for="item in me.identities" :key="item.id"><div class="identity-row"><strong>{{ providerName(item.providerId) }}</strong><StatusBadge :label="t('identity.common.linked')" tone="success" /></div><dl class="identity-fields"><dt>Issuer</dt><dd class="identity-mono">{{ item.issuer }}</dd><dt>{{ t('identity.common.sourceName') }}</dt><dd>{{ item.displayName || t('identity.common.notProvided') }}</dd><dt>{{ t('identity.common.sourceEmail') }}</dt><dd>{{ item.email || t('identity.common.notProvided') }} <StatusBadge v-if="item.email && item.emailVerified !== true" :label="t('identity.common.unverified')" tone="warning" /></dd><dt>{{ t('identity.common.snapshotAt') }}</dt><dd><RecordTime :value="item.profileSeenAt" /></dd></dl></li>
         </ul>
-        <p v-if="!me.identities.length" class="identity-hint">尚未关联外部登录方式。</p>
-        <p v-if="me.externalSession" class="identity-hint">本次外部会话{{ me.externalSession.checkMode === 'introspection' ? '每次请求向提供方核验' : '依赖短会话续期' }}，到期时间 <RecordTime class="identity-inline-time" :value="me.externalSession.expiresAt" />。<template v-if="me.externalSession.unifiedLogoutAvailable">右上角账号菜单提供“统一退出（退出身份提供方）”：它会在身份提供方原生页面结束该 Realm 的单点登录，其他应用按各自核验/到期失效，不提供反向退出。</template><template v-else>当前身份提供方未提供可用的统一退出端点，只能本地退出；本地退出不会结束身份提供方的全局登录。</template></p>
+        <p v-if="!me.identities.length" class="identity-hint">{{ t('identity.account.noIdentities') }}</p>
       </IdentitySection>
 
-      <IdentitySection title="所属租户与角色" description="授权只来自租户成员资格与角色分配；平台角色不授予任何租户的业务访问。">
-        <ul v-if="(me.tenantRoles || []).length" class="identity-list"><li v-for="item in me.tenantRoles" :key="item.tenantId"><div class="identity-row"><strong>{{ item.displayName }}</strong><div class="identity-badges"><StatusBadge v-if="!item.memberEnabled" label="成员已停用" tone="danger" /><StatusBadge v-if="!item.tenantEnabled" label="租户已停用" tone="danger" /><StatusBadge v-if="item.platformAppointed" label="由平台指派" /></div></div><p class="identity-hint">{{ item.roleNames?.length ? `角色：${item.roleNames.join('、')}` : '没有角色，暂无业务权限' }}</p></li></ul>
-        <p v-else class="identity-hint">你还不是任何租户的成员。请把账号 ID 发给租户管理员，由其将你加入租户。</p>
-        <p v-if="(me.platformRoles || []).length" class="identity-hint">平台角色：{{ me.platformRoles.join('、') }}</p>
+      <IdentitySection :title="t('identity.accounts.tenants')" :description="t('identity.account.tenantsSummary')">
+        <ul v-if="(me.tenantRoles || []).length" class="identity-list"><li v-for="item in me.tenantRoles" :key="item.tenantId"><div class="identity-row"><strong>{{ item.displayName }}</strong><div class="identity-badges"><StatusBadge v-if="!item.memberEnabled" :label="t('identity.accounts.memberDisabled')" tone="danger" /><StatusBadge v-if="!item.tenantEnabled" :label="t('identity.accounts.tenantDisabled')" tone="danger" /><StatusBadge v-if="item.platformAppointed" :label="t('identity.accounts.appointed')" /></div></div><p class="identity-hint">{{ item.roleNames?.length ? t('identity.account.roles', { names: item.roleNames.join(t('identity.common.listSeparator')) }) : t('identity.account.noRoles') }}</p></li></ul>
+        <p v-else class="identity-hint">{{ t('identity.account.notMember') }}</p>
+        <p v-if="(me.platformRoles || []).length" class="identity-hint">{{ t('identity.account.platformRoles', { names: me.platformRoles.map(platformRoleLabel).join(t('identity.common.listSeparator')) }) }}</p>
       </IdentitySection>
 
-      <IdentitySection title="安全操作">
+      <IdentitySection :title="t('identity.accounts.security')">
         <div class="identity-actions-grid">
-          <form v-if="canChangePassword" class="identity-form" @submit.prevent="changePassword"><h3>修改密码</h3><p class="identity-hint">新密码为 {{ passwordHint }}，不能与当前密码相同。修改后需要重新登录。</p><label class="starter-control-label">当前密码<PasswordField v-model="currentPassword" label="当前密码" required autocomplete="current-password" /></label><label class="starter-control-label">新密码<PasswordField v-model="newPassword" label="新密码" required /></label><div class="identity-buttons"><el-button native-type="submit" type="primary" :loading="busy">修改密码并重新登录</el-button></div></form>
-          <form v-if="canLink" class="identity-form" @submit.prevent="link"><h3>添加外部登录</h3><p class="identity-hint">先重新验证本地密码，再前往所选提供方登录。关联后，你的显示名和邮箱将改为该外部登录提供的资料，租户成员列表中显示的名字也会随之变化。</p><label class="starter-control-label" :for="providerSelectId">身份提供方</label><select :id="providerSelectId" v-model="providerId" class="starter-native-field" required><option value="" disabled>请选择</option><option v-for="provider in providers" :key="provider.id" :value="provider.id">{{ provider.name }}</option></select><label class="starter-control-label">当前本地密码<PasswordField v-model="linkPassword" label="当前本地密码" required autocomplete="current-password" /></label><div class="identity-buttons"><el-button native-type="submit" :loading="busy" :disabled="!providers.length">添加外部登录</el-button></div><p v-if="!providers.length" class="identity-hint">当前没有启用的身份提供方。</p></form>
-          <div class="identity-form"><h3>退出登录</h3><p class="identity-hint">本地退出只结束 Starter 当前会话，不会退出身份提供方的全局登录。统一退出会前往身份提供方原生页面结束该 Realm 的单点登录，且不会同步撤销其他应用的既有会话；请从右上角账号菜单选择。</p></div>
+          <form v-if="canChangePassword" class="identity-form" @submit.prevent="changePassword"><h3>{{ t('identity.account.changePassword') }}</h3><p class="identity-hint">{{ t('identity.account.changeHint') }}</p><label class="starter-control-label">{{ t('identity.account.currentPassword') }}<PasswordField v-model="currentPassword" :label="t('identity.account.currentPassword')" required autocomplete="current-password" /></label><label class="starter-control-label">{{ t('identity.account.newPassword') }}<PasswordField v-model="newPassword" :label="t('identity.account.newPassword')" required rules /></label><div class="identity-buttons"><el-button native-type="submit" type="primary" :loading="busy">{{ t('identity.account.changeSubmit') }}</el-button></div></form>
+          <form v-if="canLink" class="identity-form" @submit.prevent="link"><h3>{{ t('identity.account.addExternal') }}</h3><p class="identity-hint">{{ t('identity.account.addExternalSummary') }}</p><label class="starter-control-label" :for="providerSelectId">{{ t('identity.account.provider') }}</label><select :id="providerSelectId" v-model="providerId" class="starter-native-field" required><option value="" disabled>{{ t('identity.common.choose') }}</option><option v-for="provider in providers" :key="provider.id" :value="provider.id">{{ provider.name }}</option></select><label class="starter-control-label">{{ t('identity.account.localPassword') }}<PasswordField v-model="linkPassword" :label="t('identity.account.localPassword')" required autocomplete="current-password" /></label><div class="identity-buttons"><el-button native-type="submit" :loading="busy" :disabled="!providers.length">{{ t('identity.account.addExternal') }}</el-button></div><p v-if="!providers.length" class="identity-hint">{{ t('identity.account.noProviders') }}</p><details class="identity-more"><summary>{{ t('identity.common.learnMore') }}</summary><p class="identity-hint">{{ t('identity.account.addExternalDetail') }}</p></details></form>
+          <div class="identity-form"><h3>{{ t('identity.account.signOut') }}</h3><p class="identity-hint">{{ t('identity.account.signOutSummary') }}</p><details class="identity-more"><summary>{{ t('identity.common.learnMore') }}</summary><p class="identity-hint">{{ t('identity.account.signOutDetail') }}</p></details></div>
         </div>
       </IdentitySection>
     </div>
@@ -43,7 +43,8 @@ import EntityId from '@/components/starter/EntityId.vue'
 import RecordTime from '@/components/starter/RecordTime.vue'
 import PasswordField from '@/components/starter/identity/PasswordField.vue'
 import IdentitySection from '@/components/starter/identity/IdentitySection.vue'
-import { identityAPI, useIdentityTask, refreshIdentity, passwordBytes, passwordHint } from '@/starter/identity'
+import { t } from '@/starter/locale'
+import { identityAPI, useIdentityTask, refreshIdentity, passwordValid, platformRoleLabel } from '@/starter/identity'
 import { getStarterProviders, endStarterSession } from '@/api/starter/auth'
 import { session } from '@/starter/session'
 import { application, clearContext } from '@/starter/context'
@@ -51,14 +52,14 @@ const me = computed(() => application.context), providers = ref([]), providerId 
 const { error, busy, notice, run } = useIdentityTask()
 const canChangePassword = computed(() => me.value?.username && me.value.authentication === 'local' && me.value.authenticationMode !== 'oidc')
 const canLink = computed(() => me.value?.authentication === 'local' && me.value.authenticationMode === 'mixed')
-const providerName = id => providers.value.find(provider => provider.id === id)?.name || '外部身份提供方'
+const providerName = id => providers.value.find(provider => provider.id === id)?.name || t('identity.common.externalProvider')
 const link = () => run(async () => { const result = await identityAPI('/account/external-login', 'post', { providerId: providerId.value, password: linkPassword.value }); linkPassword.value = ''; window.location.assign(result.data.authorizationUrl) })
 const changePassword = () => run(async () => {
-  if (passwordBytes(newPassword.value) < 12 || passwordBytes(newPassword.value) > 72) { error.value = `新密码须为 ${passwordHint}`; return }
+  if (!passwordValid(newPassword.value)) { error.value = t('identity.error.password_policy'); return }
   await identityAPI('/auth/change-password', 'post', { currentPassword: currentPassword.value, newPassword: newPassword.value }); clear(); await session.authenticate(endStarterSession); clearContext(); await router.replace('/login?password=changed')
 })
 function clear() { linkPassword.value = ''; currentPassword.value = ''; newPassword.value = '' }
-onMounted(() => run(async () => { if (window.history.state?.linkedAccountId === me.value.account.id && me.value.identities.length) notice.value = '外部登录已关联，账号与授权保持不变'; const result = await getStarterProviders(); providers.value = result.data.providers; if (route.query.link === 'ready') { await identityAPI('/account/external-login/complete', 'post', {}); await refreshIdentity(); await router.replace({ path: '/starter/account', query: { tenant: application.tenant || undefined }, state: { linkedAccountId: me.value.account.id } }) } }))
+onMounted(() => run(async () => { if (window.history.state?.linkedAccountId === me.value.account.id && me.value.identities.length) notice.value = t('identity.account.noticeLinked'); const result = await getStarterProviders(); providers.value = result.data.providers; if (route.query.link === 'ready') { await identityAPI('/account/external-login/complete', 'post', {}); await refreshIdentity(); await router.replace({ path: '/starter/account', query: { tenant: application.tenant || undefined }, state: { linkedAccountId: me.value.account.id } }) } }))
 onUnmounted(clear)
 </script>
 <style scoped>
@@ -73,5 +74,6 @@ onUnmounted(clear)
 .identity-mono { font-family: monospace; font-size: .875rem; }
 .identity-inline-time { display: inline; }
 .identity-actions-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1.5rem; align-items: start; }
+.identity-more summary { cursor: pointer; color: var(--starter-accent); font-size: .875rem; min-block-size: 24px; }
 .identity-actions-grid h3 { margin: 0; font-size: .9375rem; font-weight: 650; }
 </style>

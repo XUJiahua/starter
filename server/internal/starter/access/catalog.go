@@ -91,6 +91,7 @@ func CoreCatalog() Catalog {
 		{"assignments", []string{"read", "manage"}},
 		{"providers", []string{"read", "manage"}},
 		{"audit", []string{"read"}},
+		{"modules", []string{"read", "manage"}},
 	} {
 		for _, v := range group.verbs {
 			key := "platform." + group.name + "." + v

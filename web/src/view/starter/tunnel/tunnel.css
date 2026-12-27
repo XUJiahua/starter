@@ -115,6 +115,7 @@
 .tunnel-step-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .75rem; border-block-start: 1px solid var(--starter-border); padding-block-start: 1rem; margin-block-start: .5rem; }
 .tunnel-onboarding-steps .tunnel-step-footer .el-button { white-space: normal; height: auto; }
 .tunnel-notice { border: 1px solid var(--starter-border); background: var(--starter-raised); border-radius: .5rem; padding: .85rem 1rem; margin: 0; font-size: .875rem; }
+.tunnel-page > .tunnel-notice, .tunnel-notice + :is(.tunnel-card, .tunnel-create, .tunnel-notice) { margin-block-start: 1rem; }
 .tunnel-notice p { margin-block: .3rem .65rem; }
 .tunnel-notice.is-error { color: var(--starter-danger); border-color: var(--starter-danger); }
 .tunnel-deployment { padding: 0 1.25rem 1rem; }

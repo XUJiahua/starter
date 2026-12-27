@@ -34,9 +34,17 @@ These defaults apply to every task; the user does not need to repeat them.
 Explicit task instructions take precedence. Use the existing task/PR for scope,
 acceptance criteria and a concise status record; do not create extra process documents.
 
-- During development, run checks affected by the change and known failure reproductions.
-  Show a usable preview early when the task benefits from one, then continue authorized
-  work without requiring user confirmation at each stage.
+- Start with `bash scripts/verify.sh --plan`. Run `--quick` during development alongside
+  the smallest relevant reproduction. Use the suggested PR-only `ci-lanes:` jobs when
+  remote feedback will change a decision. Group fixes before freezing the next candidate.
+  Show a usable preview early and continue authorized work without repeated confirmation.
+- Prefer native Linux on the host CPU (ARM64 on Apple Silicon). Use the existing
+  `preview-setup.mjs` probe before expensive work. Explicit `--warm` and suite-specific
+  `--prepare-images` may reuse verified public dependencies in an owned environment.
+  Keep databases, browser profiles, credentials, test results and allocations separate.
+  Match concurrency to available CPU, memory, disk and service slots. Prefer completion
+  notifications. Record preparation, execution, cleanup and waiting times separately.
+  Investigate over-budget stages before repeating work. Timing never changes a gate.
 - For user-facing work, record the primary user task, applicable states and next actions
   before implementation; follow the existing visual system. Establish an early interactive
   preview and one complete user journey before expanding the UI, alongside necessary
@@ -112,19 +120,29 @@ Practical diagnosis and verification guidance: [testing.md](docs/starter/testing
 Operational path checks: [testing.md](docs/starter/testing.md#运行流程与资源寿命).
 User-facing delivery checks: [testing.md](docs/starter/testing.md#用户体验交付检查).
 
-Final local acceptance is selected conservatively by impact, not by file extension:
+### Final local acceptance
 
-| Change | Required final local acceptance |
+On a clean candidate without a diagnostic directive, `bash scripts/verify.sh --local`
+selects a conservative minimum from the entire branch against the merge base with
+`origin/main`. Refresh the tracking ref first. Verify the actual semantics and affected
+consumers. Escalate to the stricter row whenever a path understates risk. No file
+extension, plan, previous run or quick check authorizes skipping a required check.
+
+| Impact | Required local evidence on the final HEAD |
 | --- | --- |
-| Documentation only | Diff, link and consistency checks; report runtime tests as not run. |
-| Limited CI event/command wiring and explanatory policy changes | Affected Node regressions plus available existing syntax/wiring checks and diff/link/consistency checks. This exception requires unchanged verification execution and safety behavior. |
-| Business, auth, schema, runtime, build identity, resource isolation/cleanup, case or receipt safety assertions, runner execution behavior | Full `bash scripts/verify.sh` plus applicable PostgreSQL, OIDC, generated, delivery/evolution and other specialist checks. Tool scripts have no blanket exemption. |
-| Mixed or uncertain impact | Apply the stricter requirement; uncertainty defaults to full local acceptance. |
+| Documentation only | Diff, links and consistency. Report runtime checks as unexecuted. |
+| Limited CI event/command wiring or explanatory policy | Affected Node regressions, available syntax and wiring checks, diff, links and consistency. Only if verification execution and safety behavior are unchanged. |
+| Isolated tests in the display/listquery allowlist | Format, vet and uncached race tests for both packages. |
+| Static Projects or Customers template edits | Frozen install, state, lint, build, browser launch and the selected complete dev suites. |
+| Allowlisted shared presentation only | Same frontend checks, component tests and all eleven dev suites. |
+| Business logic, auth, schema, runtime, dependencies, build identity, isolation, cleanup, case or receipt safety, runner behavior, mixed or unclear impact | Full `bash scripts/verify.sh` and applicable PostgreSQL, OIDC, generated, delivery/evolution and other specialist checks. Tool scripts have no blanket exemption. |
 
-Record the selection reason, actual commands/results and uncovered checks in the existing task/PR.
-This matrix changes only local acceptance: every PR still requires all applicable complete CI jobs
-and `starter-gate` on the exact final HEAD, plus independent source review before merge.
-The complete verify entry point and CI execution remain unchanged; local selection does not select a CI lane.
+See [operations](docs/starter/operations.md#验证时机) for exact limits, manual exceptions
+and outputs. Avoid rerunning a completed local stage for the same pinned verification.
+Record selection, commands, results, elapsed times, omissions and risks in the existing
+task/PR. Local selection never selects CI. Every PR needs complete applicable CI and
+`starter-gate` on the exact final HEAD, independent source review, and separate experience
+acceptance for user-facing changes. Partial CI never qualifies.
 
 macOS 本地限制与已批准的适配见 [testing.md](docs/starter/testing.md#macos-本地说明)。
 

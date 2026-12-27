@@ -18,7 +18,7 @@ const lifecyclePath=d=>join(d.root,'private/tunnel/lifecycle.json')
 async function saveLifecycle(manager,d,seal){await write(lifecyclePath(d),seal);d.tunnel.lifecycleSHA256=hash(await readTunnelPrivate(lifecyclePath(d)));await manager.save(d)}
 async function originalConfig(d){const raw=await readTunnelPrivate(join(d.root,'private/tunnel/config.json'));if(hash(raw)!==d.tunnel.operatorConfigSHA256)fail('original operator configuration changed');return JSON.parse(raw)}
 async function publishConfig(d,build){const config=await originalConfig(d);config.buildId=build.buildId;config.source=build.source;await write(join(d.root,'private/tunnel/config.json'),config);d.tunnel.operatorConfigSHA256=hash(await readTunnelPrivate(join(d.root,'private/tunnel/config.json')))}
-const grantFiles=key=>key==='control'?['runtime-grants.sql','tunnel-grants.sql']:['runtime-grants.sql']
+const grantFiles=['runtime-grants.sql']
 export function tunnelRoutes(d){
  if(d.targetKind!=='tunnel-topology')fail('finite tunnel allocation required')
  const explicitPublic=Boolean(d.tunnel.originsSource&&d.origins?.public&&d.origins.public===d.tunnel.origins.control)
@@ -39,7 +39,7 @@ export async function credentialSeal(d,key){
 export function assertTunnelCandidate(d,candidate){
  const anchor=d.tunnel.fixtureBuild||d.build
  if(candidate.source.dirty||!candidate.manifest.files.starteredge||!candidate.manifest.files['tunnel-fixture'])fail('complete clean tunnel candidate required')
- if(!exact(candidate.manifest.migrations,anchor.manifest.migrations)||!grantFiles('control').every(name=>candidate.manifest.files[name]===anchor.manifest.files[name]))fail('needs-offline-plan: tunnel ledger or grants differ; current preserved')
+ if(!exact(candidate.manifest.migrations,anchor.manifest.migrations)||!grantFiles.every(name=>candidate.manifest.files[name]===anchor.manifest.files[name]))fail('needs-offline-plan: tunnel ledger or grants differ; current preserved')
  if(tunnelFixtureProfile(d.fixture).shared&&!exact(candidate.manifest.sharedExample,anchor.manifest.sharedExample))fail('new-allocation-required: reviewed shared example changed')
  const recipes=[...tunnelFixtureFiles,'contracts/advanced/tunnel.json','scripts/runtime-env/tunnel-profile.mjs','scripts/runtime-env/tunnel-identity.mjs','scripts/runtime-env/tunnel-environment.mjs','scripts/runtime-env/tunnel-resources.mjs','scripts/runtime-env/tunnel-materials.mjs','scripts/runtime-env/tunnel-mounts.mjs','scripts/runtime-env/tunnel-lifecycle.mjs']
  for(const path of recipes){const from=anchor.source.files.find(f=>f.path===path),to=candidate.source.files.find(f=>f.path===path);if(!from||!to||from.sha256!==to.sha256||from.mode!==to.mode)fail('new-allocation-required: finite fixture/recipe source changed')}
@@ -76,7 +76,7 @@ export async function liveTunnelDatabases(resources,d,config,build){
   }
   if(seen.size!==expected.size)fail('needs-offline-plan: actual retained ledger differs')
   let statements=["has_schema_privilege('app','public','USAGE')","has_database_privilege('app','business','CONNECT')"]
-  for(const name of grantFiles(key)){
+  for(const name of grantFiles){
    const text=await fs.readFile(releasePath(build,name),'utf8')
    for(const match of text.matchAll(/GRANT\s+(SELECT(?:\s*,\s*(?:INSERT|UPDATE|DELETE))*|UPDATE\([a-z_]+\))\s+ON\s+([a-z0-9_,\s]+?)\s+TO\s+:"app_role";/g)){
     for(const table of match[2].replace(/\s/g,'').split(','))for(const privilege of match[1].split(',')){
@@ -86,7 +86,7 @@ export async function liveTunnelDatabases(resources,d,config,build){
     }
    }
   }
-  if(key==='control')statements.push("has_function_privilege('app','pg_catalog.pg_advisory_xact_lock(integer,integer)','EXECUTE')","NOT has_table_privilege('app','starter_tunnel_agent_catalog','INSERT,UPDATE,DELETE')","NOT has_table_privilege('app','starter_tunnel_entries','INSERT,UPDATE,DELETE')");statements.push("NOT has_schema_privilege('app','public','CREATE')","NOT has_database_privilege('app','business','TEMP')","NOT pg_has_role('app','owner','MEMBER')")
+  statements.push("has_function_privilege('app','pg_catalog.pg_advisory_xact_lock(integer,integer)','EXECUTE')","NOT has_table_privilege('app','starter_tunnel_agent_catalog','INSERT,UPDATE,DELETE')","NOT has_table_privilege('app','starter_tunnel_entries','INSERT,UPDATE,DELETE')");statements.push("NOT has_schema_privilege('app','public','CREATE')","NOT has_database_privilege('app','business','TEMP')","NOT pg_has_role('app','owner','MEMBER')")
   if(statements.length<=5)fail('missing finite runtime grants')
   const flags=(await sql("SELECT (NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolbypassrls AND NOT rolinherit AND rolcanlogin)::text FROM pg_roles WHERE rolname='app';")).trim()
   if(flags!=='true'||(await sql('SELECT ('+statements.join(' AND ')+')::text;','business')).trim()!=='true')fail('retained minimum runtime grants changed')

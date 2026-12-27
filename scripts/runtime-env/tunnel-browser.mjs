@@ -13,7 +13,7 @@ import {acceptJITPersona,prepareEdgePersonas} from './tunnel-personas.mjs'
 import {tunnelFixtureProfile} from './tunnel-profile.mjs'
 import {enterLocalTunnelLogin,humanRequest} from './tunnel-local.mjs'
 import {openPageTabs} from '../../web/tests/helpers/shell.js'
-import {finiteBrowserError,viewObservation,observeLaunch,observedResult} from './tunnel-attribution.mjs'
+import {finiteBrowserError,viewObservation,observeLaunch,observedResult,observeTunnelPage} from './tunnel-attribution.mjs'
 
 // Test/operator waits are finite; this does not alter any product deadline.
 function bounded(promise,phase){let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('bounded browser phase unavailable: '+phase)),10000)})]).finally(()=>clearTimeout(timer))}
@@ -42,14 +42,29 @@ export class TunnelBrowser {
   const resources=new TunnelResources(manager,d)
   for(const ref of d.tunnel.containers){assert.equal((await resources.inspectContainer(ref)).State.Running,true);await resources.endpoints(ref)}
   const browser=await chromium.connectOverCDP(d.tunnel.browserEndpoint,{artifactsDir:d.tunnel.browserArtifacts,isLocal:true})
-  browser.contexts()[0].setDefaultTimeout(10000)
-  const h=new TunnelBrowser();Object.assign(h,{manager,d,c,resources,browser,evidence,context:browser.contexts()[0],sites:{},owned:[],streams:[],events:[],responseObservers:[],steps:[],coldObservations:[]})
-  // This suite declares Chinese presentation; this preference supplies no auth.
-  await configureTunnelPresentation(h.context,c.origins)
-  h.page=h.context.pages()[0]||await h.context.newPage()
+  const h=new TunnelBrowser();Object.assign(h,{manager,d,c,resources,browser,evidence,sites:{},owned:[],streams:[],events:[],responseObservers:[],steps:[],coldObservations:[]})
+  await h.openController()
   return h
  }
+ async openController(){
+  // The default CDP tab and profile outlive the client. Own one fresh context
+  // for the whole journey, including its real IdP, gateway cookies and tabs.
+  try{
+   this.context=await this.browser.newContext({locale:'zh-CN',acceptDownloads:true})
+   this.context.setDefaultTimeout(10000)
+   await configureTunnelPresentation(this.context,this.c.origins)
+   this.page=await this.context.newPage()
+   this.controllerObserver=observeTunnelPage(this.page,this.c.origins.control)
+  }catch(error){
+   try{await this.close()}catch{/* preserve the first failure, Environment owns the browser */}
+   throw error
+  }
+ }
  async report(status){
+  if(status==='failed'&&this.controllerObserver){
+   this.coldObservations.push({phase:'controller page',...this.controllerObserver.row})
+   await this.coldContainerObservation()
+  }
   let deviceState={status:'not-collected'}
   try{
    const ref=this.d.tunnel.containers.find(r=>r.key==='pg-control'),actual=await this.resources.inspectContainer(ref)
@@ -91,7 +106,8 @@ export class TunnelBrowser {
  async checkpoint(phase){this.phase=phase;await write(join(this.evidence,'tunnel-browser-progress.json'),{source:this.d.source,buildId:this.d.build.buildId,phase,at:Date.now()})}
  async close(){
   for(const page of this.owned){try{await page.evaluate(()=>{const s=window.tunnelStreams;if(s){clearInterval(s.timer);s.ws.close();s.sse.close()}});await page.close()}catch{/* exact Environment cleanup still owns all processes */}}
-  await this.browser.close()
+  this.controllerObserver?.close()
+  try{await this.context?.close()}finally{await this.browser.close()}
  }
  async login(name='alice'){
   assert.ok(Object.hasOwn(this.c.people,name))
@@ -248,13 +264,13 @@ export class TunnelBrowser {
    this.steps.push({step:'concurrent cold edge independent OIDC/client/public callback '+key,passed:true,redirects})
   }))
   const loginFailure=loginResults.find(r=>r.status==='rejected');if(loginFailure)throw loginFailure.reason
-  const uploaded=await upload;assert.equal(uploaded.failed,undefined);assert.equal(uploaded.value.status,200);assert.equal(uploaded.value.protocol,'h2');assert.equal(uploaded.value.generatedBytes,32*1024*1024);await this.coldContainerObservation('after bounded streaming upload browser resource observation');assert.equal(uploaded.value.body.bytes,32*1024*1024);assert.equal(uploaded.value.body.method,'POST');assert.equal(uploaded.value.body.query,'file=bounded');assert.equal(uploaded.value.body.identityHeaderAbsent,true);assert.ok(!uploaded.value.body.cookieNames.some(name=>['__Host-starter_gateway','__Host-starter_control_oidc','__Host-starter_control_oidc_flow'].includes(name)))
+  const uploaded=await upload;assert.equal(uploaded.failed,undefined);assert.equal(uploaded.value.status,200);assert.equal(uploaded.value.protocol,'h2');assert.equal(uploaded.value.generatedBytes,32*1024*1024);await this.coldContainerObservation('after bounded streaming upload browser resource observation');assert.equal(uploaded.value.body.bytes,32*1024*1024);assert.equal(uploaded.value.body.method,'POST');assert.equal(uploaded.value.body.query,'file=bounded');assert.equal(uploaded.value.body.identityHeaderAbsent,true);assert.ok(!uploaded.value.body.cookieNames.some(name=>['__Host-starter_gateway'].includes(name)))
   const digest=createHash('sha256'),chunk=Buffer.alloc(65536);for(let i=0;i<512;i++)digest.update(chunk);assert.equal(uploaded.value.body.sha256,digest.digest('hex'))
   this.steps.push({step:'legal32MiB upload while both cold bootstraps and existing WS/SSE progress',passed:true,bytes:uploaded.value.body.bytes,protocol:uploaded.value.protocol,chunkBytes:uploaded.value.chunkBytes,generatedBytes:uploaded.value.generatedBytes})
   for(const {key,page}of pages){
    await page.getByRole('button',{name:'新建项目',exact:true}).click();await page.getByRole('textbox',{name:'项目名称',exact:true}).fill('真实隧道业务 '+key)
    const saved=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/starter/tenants/alpha/projects'&&r.request().method()==='POST');await page.getByRole('dialog').getByRole('button',{name:'保存',exact:true}).click();const r=await saved,b=await r.json();assert.equal(r.status(),200);assert.equal(b.code,0);assert.equal(b.data.ownerId,this.c.subjects[key].alice)
-   const cookies=(await this.context.cookies(this.c.origins[key])).map(({name,domain,secure,httpOnly,sameSite})=>({name,domain,secure,httpOnly,sameSite}));assert.ok(cookies.some(c=>c.name==='__Host-starter_oidc'&&c.domain===new URL(this.c.origins[key]).hostname&&c.secure&&c.httpOnly));assert.ok(!cookies.some(c=>c.name==='__Host-starter_control_oidc'))
+   const cookies=(await this.context.cookies(this.c.origins[key])).map(({name,domain,secure,httpOnly,sameSite})=>({name,domain,secure,httpOnly,sameSite}));assert.ok(cookies.some(c=>c.name==='__Host-starter_oidc'&&c.domain===new URL(this.c.origins[key]).hostname&&c.secure&&c.httpOnly));
    this.steps.push({step:'independent edge business UI mutation/standard cookie isolated '+key,passed:true,cookies})
   }
   const elapsed=Math.min(...await Promise.all(this.streams.map(({page})=>page.evaluate(()=>performance.now()-window.tunnelStreams.start))));if(elapsed<35500)await this.page.waitForTimeout(35500-elapsed)
@@ -516,7 +532,7 @@ export class TunnelBrowser {
   await appCard.getByRole('button',{name:'编辑应用',exact:true}).click();await page.getByRole('textbox',{name:'应用名称',exact:true}).fill(app.title+' 过期会话草稿')
   const uuid=this.c.subjects.control.alice.slice(4);assert.match(uuid,/^[a-f0-9-]{36}$/)
   const local=this.c.authentication==='local'
-  const token=local?await page.evaluate(()=>localStorage.getItem('token')):(await this.context.cookies(base)).find(cookie=>cookie.name==='__Host-starter_control_oidc')?.value
+  const token=local?await page.evaluate(()=>localStorage.getItem('token')):(await this.context.cookies(base)).find(cookie=>cookie.name==='__Host-starter_oidc')?.value
   assert.match(token,/^[A-Za-z0-9_-]{43}$/)
   const sessionHash=createHash('sha256').update(token).digest('hex'),kind=local?'local':'oidc'
   const pg=this.d.tunnel.containers.find(ref=>ref.key==='pg-control'),expired=Number((await this.resources.exec(pg,['psql','-X','-U','operator','-d','business','-At','-v','ON_ERROR_STOP=1'],{input:`WITH changed AS (UPDATE starter_sessions SET absolute_expires_at=statement_timestamp()-interval '1 second', expires_at=statement_timestamp()-interval '1 second' WHERE account_id='${uuid}' AND token_hash='${sessionHash}' AND kind='${kind}'${local?'':" AND auth_profile='control'"} RETURNING 1) SELECT count(*) FROM changed;`})).toString().trim())

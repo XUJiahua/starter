@@ -1,3 +1,4 @@
+import './tests/local-plan.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {mkdtempSync,writeFileSync,mkdirSync,symlinkSync,readFileSync,rmSync,chmodSync} from 'node:fs'
@@ -82,13 +83,16 @@ test('real YAML graph and exact gate inventory agree; original acceptance comman
  for(const command of ['scripts/verify-default-experience.py','scripts/verify-delivery.py','scripts/verify-fresh-application.py','scripts/verify-fresh-runtime.py','scripts/verify-fresh-browser-retention.py','bash scripts/verify.sh','--suite module-quality','--suite module:stocktasks','STARTER_E2E_SUITE=oidc'])assert.ok(wf.includes(command),command)
  assert.equal((wf.match(/python3 scripts\/verify-fresh-application.py/g)||[]).length,1)
  const needsOf=id=>jobs.split(`  ${id}:\n`)[1].split(/^  [\w-]+:/m)[0].match(/needs: ([^\n]+)/)[1]
- for(const id of ['preview-manager','strict-tls','delivery','module-quality'])assert.equal(needsOf(id),'[changes, release]')
+ for(const id of ['preview-manager','delivery','module-quality'])assert.equal(needsOf(id),'[changes, release]')
  for(const id of ['fresh-runtime','fresh-verify','fresh-postgres','fresh-dependencies','fresh-oidc','fresh-retention'])assert.equal(needsOf(id),'[changes, fresh-prepare]')
  for(const id of ['release','default-shape','fresh-prepare'])assert.equal(needsOf(id),'changes')
  assert.match(jobs.split('  fresh-prepare:\n')[1].split(/^  [\w-]+:/m)[0],/fetch-depth: 0/,'transport requires complete ancestry')
  for(const id of ['fresh-runtime','fresh-verify','fresh-oidc'])assert.match(jobs.split(`  ${id}:\n`)[1].split(/^  [\w-]+:/m)[0],/name: Independently require complete declared suite receipts\n        run: node scripts\/ci-suite-evidence.mjs/,'receipt guard must be a separate step outside stage stdin')
  const frozen=JSON.parse(readFileSync('plans/010-BASELINE.json','utf8'))
- for(const id of frozen.jobs.filter(id=>id!=='starter-gate'))assert.ok(inventory.full.includes(id),'original job retained: '+id)
+ // The frozen baseline predates retiring the self-managed TLS job (Starter no longer manages CA/certificate files).
+ const retired=new Set(['strict-tls'])
+ for(const id of frozen.jobs.filter(id=>id!=='starter-gate'&&!retired.has(id)))assert.ok(inventory.full.includes(id),'original job retained: '+id)
+ for(const id of retired)assert.ok(!inventory.full.includes(id)&&!names.includes(id),'retired job removed: '+id)
  // Pin the entire trigger block: Draft opened already runs CI; Ready at the same SHA must not rerun it.
  assert.equal(wf.match(/^on:\n([\s\S]*?)(?=^\S)/m)[1].trimEnd(),[
   '  pull_request:',
@@ -127,7 +131,7 @@ test('full verification guard and parallel shape jobs preserve current 008 accep
 test('CI image preparation is explicit and limited to suites that require cached runtime images',()=>{
  const wf=readFileSync('.github/workflows/ci.yaml','utf8'),jobs=wf.split('\njobs:\n')[1]
  const chunk=id=>jobs.split(`  ${id}:\n`)[1].split(/^  [\w-]+:/m)[0]
- const selections={tunnel:'tunnel','tunnel-oidc':'tunnel-oidc',keycloak:'oidc','strict-tls':'oidc-embedded','module-quality':'module-quality','default-shape':'module:qualitytasks,module:inventory,module:fieldmatrix','fresh-oidc':'oidc'}
+ const selections={tunnel:'tunnel','tunnel-oidc':'tunnel-oidc',keycloak:'oidc','module-quality':'module-quality','default-shape':'module:qualitytasks,module:inventory,module:fieldmatrix','fresh-oidc':'oidc'}
  for(const [job,suites] of Object.entries(selections))assert.ok(chunk(job).includes('image-suites: '+suites),'explicit image preparation for '+job)
  const action=readFileSync('.github/actions/preview-setup/action.yml','utf8')
  assert.match(action,/STARTER_PREVIEW_IMAGE_SUITES: \$\{\{ inputs.image-suites \}\}/)
@@ -141,7 +145,8 @@ test('ci-lanes directive parsing accepts one list and rejects malformed or unkno
  assert.deepEqual(parseLaneDirective('CI-Lanes:frontend\r\n'),['frontend'])
  assert.equal(parseLaneDirective('mentions ci-lanes: inline only'),null,'directive must start a line')
  assert.throws(()=>parseLaneDirective('ci-lanes:   \n'),/empty ci-lanes directive; selectable jobs: release,/)
- assert.throws(()=>parseLaneDirective('ci-lanes: ,\n'),/empty/)
+ for(const names of [',',',frontend','backend,','tunnel, ,backend'])
+  assert.throws(()=>parseLaneDirective('ci-lanes: '+names+'\n'),/empty/)
  assert.throws(()=>parseLaneDirective('ci-lanes: frontend\nci-lanes: backend'),/multiple/)
  for(const bad of [['nope'],['frontend','docs'],['changes'],['starter-gate'],['Frontend']])assert.throws(()=>resolveJobs(bad),new RegExp('unknown ci-lanes job\\(s\\): .*; selectable jobs: '+inventory.full.join(', ')))
 })
@@ -189,4 +194,28 @@ test('a partial run never passes starter-gate, even when every selected job succ
  assert.equal(run.status,1);assert.ok(run.stdout.includes('::error title=starter-gate partial run::'+PARTIAL_NOTICE))
  assert.match(readFileSync(summary,'utf8'),/starter-gate: PARTIAL \(not passing\)[\s\S]*must never be used as merge evidence/)
  rmSync(join(summary,'..'),{recursive:true,force:true})
+})
+
+test('both native CPUs must run the release and its real consumers with isolated artifacts',()=>{
+ const jobs=readFileSync('.github/workflows/ci.yaml','utf8').split('\njobs:\n')[1]
+ const chunk=id=>jobs.split('\n  '+id+':\n')[1].split(/^  [\w-]+:/m)[0]
+ const consumers=['preview-manager','delivery','tunnel','tunnel-oidc','agent-native']
+ const suffix='-${{ matrix.arch }}'
+ const postgres=JSON.parse(readFileSync('contracts/advanced/postgres16/index.json'))
+ const pg=arch=>'postgres@'+postgres.manifests.find(m=>m.platform.os==='linux'&&m.platform.architecture===arch).digest
+ for(const id of ['release','backend','postgres','frontend','keycloak',...consumers]){
+  const job=chunk(id)
+  assert.ok(job.includes('fail-fast: false\n      matrix:\n        arch: [amd64, arm64]'),id)
+  assert.ok(job.includes("runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}"),id)
+  assert.ok(job.includes('test "$(uname -sm)" = "Linux '),id)
+  assert.doesNotMatch(job,/continue-on-error: true/)
+  for(const [,name] of job.matchAll(/^          name: (.+)$/gm))assert.ok(name.endsWith(suffix),id+' '+name)
+  if(id==='release'||consumers.includes(id))assert.ok(job.includes('name: starter-shared-embedded'+suffix+'\n'),id)
+  if(consumers.includes(id))assert.match(job,/needs: \[changes, release\]/)
+  if(['postgres','delivery'].includes(id))assert.ok(job.includes("image: ${{ matrix.arch == 'arm64' && '"+pg('arm64')+"' || '"+pg('amd64')+"' }}"),id)
+ }
+ assert.ok(chunk('module-quality').includes('name: starter-shared-embedded-amd64\n'))
+ assert.ok(chunk('backend').includes('run: bash scripts/dev-linux.sh --check'))
+ assert.ok(chunk('backend').includes('docker build --platform linux/${{ matrix.arch }} --target demo --file .loopool/preview/Dockerfile .'))
+ assert.ok(chunk('fresh-postgres').includes('image: '+pg('amd64')+'\n'))
 })

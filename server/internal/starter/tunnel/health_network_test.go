@@ -262,7 +262,8 @@ func TestModuleHealthActualWSSUsesVerifiedTargetTLSAndNeverFollowsRedirect(t *te
 	a.cfg.Rules[0].Ports = append(a.cfg.Rules[0].Ports, n)
 	roots := x509.NewCertPool()
 	roots.AddCert(upstream.Certificate())
-	a.m.options.UpstreamRoots = roots
+	testUpstreamRoots = roots
+	t.Cleanup(func() { testUpstreamRoots = nil })
 	var err error
 	a.app, err = a.f.s.UpdateApplication(a.f.alice, "alpha", a.app.ID, ApplicationInput{Title: a.app.Title, Enabled: true, PublicHost: a.app.PublicHost, TargetURL: upstream.URL}, a.app.Version)
 	if err != nil {
@@ -304,7 +305,8 @@ func TestModuleHealthActualWSSRejectsChangedUntrustedTargetCertificate(t *testin
 	_, port, _ := net.SplitHostPort(upstream.Listener.Addr().String())
 	n, _ := strconv.Atoi(port)
 	a.cfg.Rules[0].Ports = append(a.cfg.Rules[0].Ports, n)
-	a.m.options.UpstreamRoots = roots
+	testUpstreamRoots = roots
+	t.Cleanup(func() { testUpstreamRoots = nil })
 	var err error
 	a.app, err = a.f.s.UpdateApplication(a.f.alice, "alpha", a.app.ID, ApplicationInput{Title: a.app.Title, Enabled: true, PublicHost: a.app.PublicHost, TargetURL: upstream.URL}, a.app.Version)
 	if err != nil {

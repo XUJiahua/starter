@@ -1,4 +1,4 @@
-//go:build linux && amd64
+//go:build linux && (amd64 || arm64)
 
 package tunnel
 
@@ -37,7 +37,7 @@ func ownedDownloadBundleInfo(t *testing.T, info agentmeta.Info) *agentartifact.B
 	flags := "-s -w -buildid= -X " + pkg + ".Revision=" + info.Revision + " -X " + pkg + ".SourceHash=" + info.SourceHash + " -X " + pkg + ".BuildID=" + info.BuildID + " -X " + pkg + ".ReleaseStamp=" + agentmeta.IdentityStamp(info)
 	binary := filepath.Join(dir, "starteredge")
 	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags="+flags, "-o", binary, "github.com/XUJiahua/starter/server/cmd/starteredge")
-	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0")
+	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+runtime.GOARCH, "CGO_ENABLED=0")
 	if cmd.Run() != nil {
 		t.Fatal("owned actual agent artifact build failed")
 	}
@@ -83,7 +83,7 @@ func TestAgentDownloadScopesActualBytesAndBoundsConcurrentCancellation(t *testin
 	f := setupService(t)
 	site := createSite(t, f, f.alice, "alpha")
 	agent := createAgent(t, f, f.alice, site)
-	m, err := NewModule(context.Background(), f.db, ModuleOptions{Build: bundle.Descriptor().Info, AgentBundle: bundle, ConsoleURL: f.s.options.ConsoleURL, ApplicationHosts: f.s.options.AllowedHosts, Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil }, Verify: func(context.Context, SessionReference) (identity.Principal, error) {
+	m, err := NewModule(context.Background(), f.db, ModuleOptions{Build: bundle.Descriptor().Info, AgentBundle: bundle, ConsoleURL: f.s.options.ConsoleURL, CatalogHosts: f.s.options.AllowedHosts, Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil }, Verify: func(context.Context, SessionReference) (identity.Principal, error) {
 		return identity.FromContext(f.alice)
 	}})
 	if err != nil {

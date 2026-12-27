@@ -3,10 +3,10 @@
 用户于 2026-12-20 确认并要求记录和实施：公网证书集中由 Cloudflare 管理；
 Agent 主动 WSS、公网浏览器 HTTPS；同机 cloudflared → 中控/Keycloak 使用受控
 HTTP/WS；Keycloak 使用固定公网 HTTPS issuer；内网业务目标 HTTP；各端 PG
-通过私有 Unix socket + SCRAM，不为人工 Demo 管理七组短期私有 CA。
+通过私有 Unix socket + SCRAM，不为人工 Demo 自建证书。
 
-持续人工部署与严格 TLS 安全测试分开。既有 fixture/lifecycle/retire-stop 不降级，
-旧预览/数据/证书不原地改写；现有 TCP DSN 的 verify-full 仍保持。没有实际切换与
+持续人工部署与测试 fixture 分开。既有 fixture/lifecycle/retire-stop 不降级，
+旧预览/数据/证书不原地改写；Starter 不管理 CA/证书文件，TCP DSN 的 sslmode 由部署选择。没有实际切换与
 公网三 RP 回执时，不把新部署包生成或本地 consumer 通过写成公网已上线。
 
 任务/AC/权限/Schema0/验证：[013 任务](../../../../plans/013-HTTP-DEMO-ARCHITECTURE.md)。
@@ -16,7 +16,7 @@ HTTP/WS；Keycloak 使用固定公网 HTTPS issuer；内网业务目标 HTTP；�
 
 主线是已有内网HTTP应用的接入、安装上线、统一登录、权限、诊断维护与持续可用预览。
 浏览器直接访问公开Keycloak；“只有Agent能访问IdP、浏览器也不可达”的P6单列后续，
-不再阻断当前主线。IdP算法/复杂MFA策略和旧预览私有CA续期不作项目待办。
+不再阻断当前主线。IdP算法/复杂MFA策略和旧预览证书续期不作项目待办。
 
 PR80的标准共享原生OIDC代码已由PR81补齐普通Demo正式接线、实际体验与维护收口；
 沿原生成器、普通发布制品和批准配置交付七服务，不依赖另一套管理器、测试producer

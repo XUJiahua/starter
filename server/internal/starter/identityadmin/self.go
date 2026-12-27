@@ -33,7 +33,7 @@ type Membership struct {
 	Owner             bool     `json:"owner"`
 	PlatformAppointed bool     `json:"platformAppointed"`
 	CustomRoles       int      `json:"customRoles"`
-	RoleNames         []string `json:"roleNames,omitempty"`
+	RoleNames         []string `gorm:"-" json:"roleNames,omitempty"`
 }
 
 func (s *Service) tenantRoles(ctx context.Context, account string, names bool) ([]Membership, error) {

@@ -3,7 +3,6 @@ package edge
 import (
 	"context"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -39,11 +38,8 @@ func TestRegistrationObservationIsFiniteSingleAttemptWithNormalTLS(t *testing.T)
 				}
 			}))
 			defer server.Close()
-			ca := filepath.Join(directory, "ca.crt")
-			if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
-				t.Fatal(err)
-			}
-			cfg := Config{ControlURL: server.URL, CAFile: ca, CredentialFile: filepath.Join(directory, "credential.json"), Rules: []Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{8080}}}}
+			trustCertificates(t, server.Certificate())
+			cfg := Config{ControlURL: server.URL, CredentialFile: filepath.Join(directory, "credential.json"), Rules: []Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{8080}}}}
 			material := Registration{TenantID: "fixture-tenant", SiteID: "fixture-site", AgentID: "fixture-agent", Generation: 1, Token: strings.Repeat("t", 43), ExpiresAt: time.Now().Add(time.Minute)}
 			if mode == "invalid_material" {
 				material.Token = "invalid"
@@ -57,7 +53,7 @@ func TestRegistrationObservationIsFiniteSingleAttemptWithNormalTLS(t *testing.T)
 				t.Fatal(err)
 			}
 			if mode == "wrong_ca" {
-				cfg.CAFile = ""
+				trustCertificates(t)
 			}
 			if mode == "existing_output" {
 				if err = os.WriteFile(cfg.CredentialFile, []byte("existing-private-marker"), 0600); err != nil {

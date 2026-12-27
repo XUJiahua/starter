@@ -6,10 +6,19 @@
 
 可选的[边缘隧道](docs/starter/tunnel.md)让用户从统一入口访问已有内网 HTTP/HTTPS 应用。
 内网站点运行独立 `starteredge` Agent，主动出站连接中控；目标应用无需安装 Starter，
-核心功能无需 Keycloak。模块默认关闭，部署人员显式配置域名/TLS、迁移、权限与 Agent 后使用。
+核心功能无需 Keycloak。模块默认关闭。部署人员配置泛域名和 TLS 后，平台管理员可在线自检并启用。租户创建应用时自动分配地址。
 公网控制台和应用入口使用 HTTPS，Agent 到内网目标可使用 HTTP 或 HTTPS。
 
 ## 本地启动
+
+**使用本机 Docker**。在仓库根目录运行 `bash scripts/dev-linux.sh`，按提示输入临时密码。
+用 `firstuser` 打开 http://127.0.0.1:28187/，首次登录后修改密码并重新登录。
+端口已占用时可用 `STARTER_WEB_PORT=28189 bash scripts/dev-linux.sh`。
+Apple Silicon 使用原生 Linux ARM64，Intel Mac 和 Linux x86-64 使用原生 Linux AMD64。
+保留当前终端，修改 `web/src` 可热更新。按 Ctrl+C 会删除本次的临时数据库。
+[开发环境说明](docs/starter/preview.md#本机-linux-开发环境)包含其他架构、启动检查和排障。
+
+**直接使用本机工具链**。
 
 要求 Go 1.27.2+（以 `server/go.mod` 为准）、Node 24、pnpm 10.34.8（以 `web/package.json` 为准）、Python 3。仅操作全新临时 SQLite 数据库，从仓库根用 bash 执行：
 
@@ -63,6 +72,8 @@ OIDC/mixed 开发另设 STARTER_AUTH_MODE、两个独立 base64 32 字节 STARTE
 ### 独立预览与验证环境
 
 预览管理器使用真实嵌入 Vue 的 starterd、独立 PostgreSQL Dataset 与既有本地角色。
+在同架构的 Linux ARM64 或 AMD64 独占环境中验证。每种架构有独立的
+[发布包](docs/starter/production-delivery.md#原生发布包)和原生 CI。
 先创建持久私有 state 目录（registry、最终制品、Dataset），再由有 `CAP_SYS_ADMIN`
 的 operator（或 CI 的 sudo setup 步骤）在源码外预置专属构建 tmpfs。构建目录不超过
 8GiB；普通 manager 不提权、不 mount、不改宿主信任或 DNS。示例构建路径必须是
@@ -94,7 +105,5 @@ setup 检查不安装软件、修改 registry 或提权；缺挂载、剩余空�
 完整权限、资源清理和显式测试命令见 [预览手册](docs/starter/preview.md) 与
 [验证分层](docs/starter/testing.md)。dirty 预览结果不等于 exact-head CI，公网未配置不宣称公网通过。
 
-CI 还须由证据 operator 在仓库 Actions Variables 配置
-`STARTER_PREVIEW_EVIDENCE_PUBLIC_KEY`（RSA3072+ 的 SPKI 公钥）。私钥仅在 operator 的
-0700/0600 私有目录保管，不进入 GitHub、应用或构建。cleanup 后的 raw log/result/trace
-以加密 artifact 保留七天；密钥生成、下载与本地解密步骤见[预览手册](docs/starter/preview.md)。
+CI 不导出原始日志、trace 或截图，它们只留在 runner 上并随 runner 销毁；公开的只有脱敏的
+失败摘要和结构化结果，见[预览手册](docs/starter/preview.md)。需要深入排查时在新的任务自有环境中复现。

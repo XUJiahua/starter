@@ -222,7 +222,7 @@ func TestGatewayAdmissionBudgetRenewalOverlapsFenceFailClosed(t *testing.T) {
 }
 
 func TestGatewayAdmissionBudgetOptionsClosed(t *testing.T) {
-	base := ModuleOptions{ConsoleURL: "https://control.example", ApplicationHosts: []string{"app.example"}, Capture: func(context.Context, *http.Request) (SessionReference, error) { return SessionReference{}, nil }, Verify: func(context.Context, SessionReference) (identity.Principal, error) { return identity.Principal{}, nil }}
+	base := ModuleOptions{ConsoleURL: "https://control.example", CatalogHosts: []string{"app.example"}, Capture: func(context.Context, *http.Request) (SessionReference, error) { return SessionReference{}, nil }, Verify: func(context.Context, SessionReference) (identity.Principal, error) { return identity.Principal{}, nil }}
 	for _, ms := range []int{-1, 1, 1999, 5001, 1000000} {
 		o := base
 		o.GatewayAdmissionMilliseconds = ms

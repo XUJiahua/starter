@@ -2,7 +2,7 @@
 
 本页是持续人工演示的简化部署入口。它使用普通发布包中的 `starterd`、
 `starterctl`、`starteredge` 和标准 Docker Compose；不把测试用 `tunnel-fixture`
-及它的七组短期 CA 当作人工环境。既有严格 TLS fixture 继续独立验收。
+当作人工环境。
 本文及生成包不表示当前公网预览已切换；旧 allocation、数据和证书不原地改写。
 
 ![HTTP 内网应用简化目标架构](images/tunnel-http-demo.svg)
@@ -24,13 +24,13 @@
 - 每端 PG 关闭 TCP listener，分别挂载自己的 `/run/starter/postgresql` Unix socket；
   socket 目录归本任务 OS owner，socket 权限 0770，仍执行 SCRAM 密码验证。
   app、owner、operator 是独立 DB 角色。app 不持 owner/operator 密码，也不挂载他端 socket。
-  普通生产 TCP DSN 的 `verify-full` 要求不变。
-- 不创建私有 CA/leaf，不使用 `noTLSVerify`，不改 OIDC introspection、Secure Cookie、
+  普通生产 TCP DSN 的 `sslmode` 由部署选择。
+- 不自建证书，不使用 `noTLSVerify`，不改 OIDC introspection、Secure Cookie、
   租户/owner/逐键授权、Agent 准入或业务审计。公网证书由 Cloudflare 管理。
 
 ## 准备新的私有部署包
 
-仅适用于 Linux/amd64、非 root OS owner、同机部署及合成数据。先使用已验证、
+适用于原生 Linux AMD64 或 ARM64、非 root OS owner、同机部署及合成数据。Compose 以本机架构选择已固定的子镜像，发布包必须匹配。先使用已验证、
 同源 ordinary release；构建与验证见[生产交付](production-delivery.md)。需要 Docker
 Compose 和已批准的专用 Cloudflare Tunnel；生成器不创建 tunnel/DNS，也不读其凭据内容。
 
@@ -102,11 +102,11 @@ docker compose -f compose.json run --rm ctl-b init -username demo-admin -display
 ```
 
 install 使用 owner 执行 checksummed 离线迁移，再由 operator 明确执行 runtime grants，
-control 另执行 tunnel grants；不在 app 的启动命令中自动迁移或 seed。
+中控与 A/B 均执行同一个 runtime-grants.sql。应用启动时不迁移、不 seed。
 init 只接受空库首管理员，临时密码分别位于私有 `credentials.json`；首次登录轮换。
 已有数据时再次 init/安装的拒绝必须保留，不能 reset 或重写 ledger 换绿。
 
-控制台入口目录另走原有明确 offline plan/apply：
+本示例使用已批准的固定入口。普通泛域名部署请按[在线向导](tunnel.md#由平台管理员启用)操作。本示例使用以下离线计划。
 
 ```bash
 docker compose -f compose.json run --rm ctl-control tunnel-entry-plan -plan /config/entry-catalog.json
@@ -115,6 +115,7 @@ docker compose -f compose.json run --rm ctl-control tunnel-entry-apply -plan /co
 docker compose -f compose.json up -d app-control app-a app-b idp
 ```
 
+中控启动后由平台管理员到“平台 → 模块”填写原因并启用受审入口。
 应用与 PG、IdP 数据持久目录均在新 root 的 `state/`。Compose 不默认启动 Agent，
 没有获批注册材料时不能通过 dummy credential 令其伪在线。
 
@@ -125,7 +126,7 @@ docker compose -f compose.json up -d app-control app-a app-b idp
 四个 DNS hostname 指向已批准的同一个专用 tunnel，配置引用其私有凭据文件；
 不要借用共享 tunnel/connector。切换既有公网入口前须另核 owner、原 config、回退与数据保留。
 新的 connector 用受管持久终端以前台进程运行，保留 exact PID/start/argv/config SHA。
-四个公网入口均为正常公网 DNS/TLS；不能用 skipTLS/hosts/私有 CA 冒充公网验收。
+四个公网入口均为正常公网 DNS/TLS；不能用 skipTLS/hosts/非公网受信证书冒充公网验收。
 
 Keycloak 初始化导入一个新业务 realm、三个独立 confidential clients 和合成人员。
 客户端初始 `redirectUris=[]`，post-logout URI 为空，故尚不能完成 RP 登录。
@@ -265,7 +266,7 @@ Sync 快照带最高成功接收的 CONNECT 水位，仅核对水位内的连接
 
 ## 共享业务入口：正式 local/native 两阶段接线
 
-此流程使用同一个普通发布包中的 `tunnel-issues`，不依赖测试 producer、私有 CA 或另一套
+此流程使用同一个普通发布包中的 `tunnel-issues`，不依赖测试 producer、自建证书或另一套
 Starter/PG。目标只监听私网 HTTP:8082。`local` 为独立合成口令；`native` 为目标自己的
 标准 HTTPS OIDC code flow，两者互斥。现有独立三 RP 模式及其命令保持不变。
 
@@ -273,7 +274,17 @@ Starter/PG。目标只监听私网 HTTP:8082。`local` 为独立合成口令；`
 
 新 root 仍先运行上面的 `prepare-tunnel-http-demo.mjs --config --artifact --out`。
 共享模式的第一阶段**只启动** `pg-control`、执行 `install-control` / 空库首管理员 `init`，
-再启动 `app-control idp`。不要先 apply 独立 entry catalog，不启动 A/B Starter/PG 或 Agent。
+先仅审阅并应用 `/config/site-bootstrap.json` 的 B 入口，保留 A 给后续共享配置。
+不要应用包含 A 的独立目录，也不启动 A/B Starter、PG 或 Agent。
+
+```bash
+docker compose -f compose.json run --rm ctl-control tunnel-entry-plan -plan /config/site-bootstrap.json
+docker compose -f compose.json run --rm ctl-control tunnel-entry-apply -plan /config/site-bootstrap.json -plan-sha256 <reviewed-sha256> -ack-stopped
+docker compose -f compose.json up -d app-control idp
+```
+
+由平台管理员到“平台 → 模块”启用受审入口。此时只创建站点，不要在 B 创建应用。
+后续应用共享目录时会停用 B。
 
 用正常控制台治理创建租户/成员/角色，再以有权限的主体创建两个真实站点，记录服务器
 返回的 UUID。平台身份不自动获得租户权限。可以沿用现有受认证 API；不得直接写站点表、
@@ -325,7 +336,7 @@ S256、audience、禁止 direct/implicit grants。不要向 client URL 追加任
 
 所有第二阶段命令显式使用 `/private/new-demo/shared/compose.json`，它保持原 project 名和
 绝对受管 mounts。先看 `ctl-control tunnel-entry-plan -plan /config/entry-catalog.json`，
-确认返回 `sharedEntryDigests` 与新 `shared/tunnel.json` 完全一致，并逐项审阅 site/tenant、
+确认返回的 `sharedEntryDigests` 与共享 Compose 中 app-control 的 `STARTER_SHARED_ENTRY_DIGESTS` 完全一致，并逐项审阅 site/tenant、
 HTTP target、build/script 和两个 client。未匹配则停止，不能修改 pin 绕过。
 
 只停止本 project 的 `app-control`（若已运行 Agent 也必须按精确归属停止），然后用同一

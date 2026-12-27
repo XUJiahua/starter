@@ -82,7 +82,11 @@ func send(c *gin.Context, data any, e error) {
 	case errors.Is(e, ErrCapacity):
 		status, message = 429, "tunnel capacity reached"
 	}
-	c.JSON(status, gin.H{"code": status, "data": nil, "msg": message})
+	body := gin.H{"code": status, "data": nil, "msg": message}
+	if reason := access.ReasonCode(e); reason != "" {
+		body["tunnelCode"] = reason
+	}
+	c.JSON(status, body)
 }
 func pagination(c *gin.Context) (int, int, error) {
 	limit, e := strconv.Atoi(c.DefaultQuery("limit", "20"))
@@ -100,7 +104,13 @@ func pagination(c *gin.Context) (int, int, error) {
 // host entries are composed by the lifecycle-aware runtime, never this contract.
 func Routes(s *Service, options HTTPOptions) []routecontract.Route {
 	group := routecontract.New().Group("/tenants/:tenantID/tunnel")
-	registerHealthRoutes(group, s, options)
+	group.GET("/domain", func(c *gin.Context) {
+		if _, err := permission(c.Request.Context(), s.db, c.Param("tenantID"), "sites", "read"); err != nil {
+			send(c, nil, err)
+			return
+		}
+		send(c, gin.H{"suffix": s.options.Suffix, "managementOnly": s.options.ManagementOnly}, nil)
+	})
 	group.GET("/entries", func(c *gin.Context) {
 		rows, e := s.ListEntries(c.Request.Context(), c.Param("tenantID"))
 		send(c, rows, e)
@@ -235,6 +245,79 @@ func Routes(s *Service, options HTTPOptions) []routecontract.Route {
 		rows, e := s.ListSiteApplications(c.Request.Context(), c.Param("tenantID"), c.Param("id"), limit, offset)
 		send(c, rows, e)
 	})
+	group.POST("/sites", func(c *gin.Context) {
+		var body SiteInput
+		if decodeBody(c, &body) != nil {
+			send(c, nil, ErrInvalid)
+			return
+		}
+		row, e := s.CreateSite(c.Request.Context(), c.Param("tenantID"), body)
+		send(c, row, e)
+	})
+	group.POST("/sites/:siteID/agents", func(c *gin.Context) {
+		var body AgentInput
+		if !validID(c.Param("siteID")) || decodeBody(c, &body) != nil {
+			send(c, nil, ErrInvalid)
+			return
+		}
+		row, e := s.CreateAgent(c.Request.Context(), c.Param("tenantID"), c.Param("siteID"), body)
+		send(c, row, e)
+	})
+	group.POST("/sites/:siteID/applications", func(c *gin.Context) {
+		var body ApplicationInput
+		if !validID(c.Param("siteID")) || decodeBody(c, &body) != nil {
+			send(c, nil, ErrInvalid)
+			return
+		}
+		row, e := s.CreateApplication(c.Request.Context(), c.Param("tenantID"), c.Param("siteID"), body)
+		send(c, row, e)
+	})
+	group.PATCH("/sites/:id", func(c *gin.Context) {
+		var body struct {
+			SiteInput
+			Version int64 `json:"version"`
+		}
+		if !validID(c.Param("id")) || decodeBody(c, &body) != nil {
+			send(c, nil, ErrInvalid)
+			return
+		}
+		row, e := s.UpdateSite(c.Request.Context(), c.Param("tenantID"), c.Param("id"), body.SiteInput, body.Version)
+		send(c, row, e)
+	})
+	group.PATCH("/agents/:id", func(c *gin.Context) {
+		var body struct {
+			Title   string `json:"title"`
+			Enabled bool   `json:"enabled"`
+			Version int64  `json:"version"`
+		}
+		if !validID(c.Param("id")) || decodeBody(c, &body) != nil {
+			send(c, nil, ErrInvalid)
+			return
+		}
+		row, e := s.UpdateAgent(c.Request.Context(), c.Param("tenantID"), c.Param("id"), AgentInput{Title: body.Title, Enabled: body.Enabled}, body.Version)
+		send(c, row, e)
+	})
+	group.PATCH("/applications/:id", func(c *gin.Context) {
+		var body struct {
+			Title      string `json:"title"`
+			Enabled    bool   `json:"enabled"`
+			PublicHost string `json:"publicHost"`
+			TargetURL  string `json:"targetURL"`
+			Version    int64  `json:"version"`
+		}
+		if !validID(c.Param("id")) || decodeBody(c, &body) != nil {
+			send(c, nil, ErrInvalid)
+			return
+		}
+		row, e := s.UpdateApplication(c.Request.Context(), c.Param("tenantID"), c.Param("id"), ApplicationInput{Title: body.Title, Enabled: body.Enabled, PublicHost: body.PublicHost, TargetURL: body.TargetURL}, body.Version)
+		send(c, row, e)
+	})
+	// A management-only deployment exposes just the CRUD and setup routes
+	// above. It cannot issue credentials, start checks or forward traffic.
+	if s.options.ManagementOnly {
+		return group.Routes()
+	}
+	registerHealthRoutes(group, s, options)
 	group.GET("/agents/:id/status", func(c *gin.Context) {
 		if !validID(c.Param("id")) {
 			send(c, nil, ErrInvalid)
@@ -328,73 +411,6 @@ func Routes(s *Service, options HTTPOptions) []routecontract.Route {
 		}
 		err := options.UnapproveAgent(c.Request.Context(), c.Param("tenantID"), c.Param("id"), input.Version)
 		send(c, nil, err)
-	})
-	group.POST("/sites", func(c *gin.Context) {
-		var body SiteInput
-		if decodeBody(c, &body) != nil {
-			send(c, nil, ErrInvalid)
-			return
-		}
-		row, e := s.CreateSite(c.Request.Context(), c.Param("tenantID"), body)
-		send(c, row, e)
-	})
-	group.POST("/sites/:siteID/agents", func(c *gin.Context) {
-		var body AgentInput
-		if !validID(c.Param("siteID")) || decodeBody(c, &body) != nil {
-			send(c, nil, ErrInvalid)
-			return
-		}
-		row, e := s.CreateAgent(c.Request.Context(), c.Param("tenantID"), c.Param("siteID"), body)
-		send(c, row, e)
-	})
-	group.POST("/sites/:siteID/applications", func(c *gin.Context) {
-		var body ApplicationInput
-		if !validID(c.Param("siteID")) || decodeBody(c, &body) != nil {
-			send(c, nil, ErrInvalid)
-			return
-		}
-		row, e := s.CreateApplication(c.Request.Context(), c.Param("tenantID"), c.Param("siteID"), body)
-		send(c, row, e)
-	})
-	group.PATCH("/sites/:id", func(c *gin.Context) {
-		var body struct {
-			SiteInput
-			Version int64 `json:"version"`
-		}
-		if !validID(c.Param("id")) || decodeBody(c, &body) != nil {
-			send(c, nil, ErrInvalid)
-			return
-		}
-		row, e := s.UpdateSite(c.Request.Context(), c.Param("tenantID"), c.Param("id"), body.SiteInput, body.Version)
-		send(c, row, e)
-	})
-	group.PATCH("/agents/:id", func(c *gin.Context) {
-		var body struct {
-			Title   string `json:"title"`
-			Enabled bool   `json:"enabled"`
-			Version int64  `json:"version"`
-		}
-		if !validID(c.Param("id")) || decodeBody(c, &body) != nil {
-			send(c, nil, ErrInvalid)
-			return
-		}
-		row, e := s.UpdateAgent(c.Request.Context(), c.Param("tenantID"), c.Param("id"), AgentInput{Title: body.Title, Enabled: body.Enabled}, body.Version)
-		send(c, row, e)
-	})
-	group.PATCH("/applications/:id", func(c *gin.Context) {
-		var body struct {
-			Title      string `json:"title"`
-			Enabled    bool   `json:"enabled"`
-			PublicHost string `json:"publicHost"`
-			TargetURL  string `json:"targetURL"`
-			Version    int64  `json:"version"`
-		}
-		if !validID(c.Param("id")) || decodeBody(c, &body) != nil {
-			send(c, nil, ErrInvalid)
-			return
-		}
-		row, e := s.UpdateApplication(c.Request.Context(), c.Param("tenantID"), c.Param("id"), ApplicationInput{Title: body.Title, Enabled: body.Enabled, PublicHost: body.PublicHost, TargetURL: body.TargetURL}, body.Version)
-		send(c, row, e)
 	})
 	for _, action := range []string{"rotate", "revoke"} {
 		group.POST("/agents/:id/"+action, func(c *gin.Context) {

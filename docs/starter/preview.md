@@ -1,5 +1,51 @@
 # Owned local preview
 
+## 本机 Linux 开发环境
+
+在仓库根目录执行 `bash scripts/dev-linux.sh`。需要本机 Docker Desktop 或支持
+BuildKit 的 Docker Engine，首次构建需要联网下载已固定的基础镜像和依赖。
+本地启动选择 `.loopool/preview/Dockerfile` 的 `development` 阶段。托管演示默认构建
+`demo` 阶段，继续使用嵌入式 UI 和 `starterd`。两者共享固定摘要的 Go、Node 和锁文件。
+输入 12 到 72 个 UTF-8 字节的临时密码，访问 http://127.0.0.1:28187/。
+账号为 `firstuser`，改密并重新登录后，在平台的租户页创建空间并为自己分配所有者。
+按下方的泛域名流程配置入口，再切到该空间。输入的密码通过标准输入交给初始化进程。
+
+| 本机 | Docker Server 与开发容器 | Agent 主机的内核与软件包架构 |
+| --- | --- | --- |
+| Apple Silicon 或 Linux aarch64 | `linux/arm64` | `aarch64`、`arm64` |
+| Intel Mac 或 Linux x86-64 | `linux/amd64` | `x86_64`、`amd64` |
+
+只向本机回环地址发布 Vite。每次启动创建独立的网络、非特权容器和临时 SQLite。
+`starterdev` 在容器内监听 `127.0.0.1:18891`，Vite 将 `/api` 转给它。
+只读挂载 `web/src` 支持热更新。修改 Go、依赖或构建设置后，请重启以重建镜像。
+Ctrl+C 会停止本次容器、移除网络并丢弃数据，保留 Docker 构建缓存。
+需要保留本地临时库跨进程使用时，请按[根 README](../../README.md#本地启动)的双终端步骤启动。
+
+- Web 端口冲突时指定空闲端口，例如 `STARTER_WEB_PORT=28189 bash scripts/dev-linux.sh`。
+- 运行 `bash scripts/dev-linux.sh --check` 可用随机临时口令验证首页、API 和首次登录，随后自动清理。
+- 架构不符时对照 `uname -sm` 与 `docker version --format '{{.Server.Os}}/{{.Server.Arch}}'`，
+  检查终端是否原生启动，清除冲突的 `DOCKER_DEFAULT_PLATFORM` 并选择本地 Docker。
+  不要强行指定另一种 CPU，或用 Rosetta、QEMU 的进程路径替代身份校验。
+- 这个容器不挂载 Docker 套接字，不启动嵌套拓扑或 systemd。正式验证使用
+  [独占原生 Linux 环境](testing.md#双架构原生验证)。
+
+开发容器使用本机 Docker 构建缓存。验收环境按[原生预检与依赖预热](operations.md#原生预检与依赖预热)
+复用已验证的公开依赖。已有预览的状态、数据库和浏览器会话保持独立。
+
+## 应用泛域名预览
+
+本地 Vite 和 `starterdev` 使用回环 HTTP，可在“平台 → 模块”保存后缀并选择“仅启用管理”。
+随后切到租户空间创建站点、设备和应用。页面明确显示入口未验证，不能打开应用、注册设备或探测目标。
+`.loopool/preview` 的 SQLite 数据库在重建时重置。单域名演示不自动提供泛解析、证书或注册制品。
+
+只有部署平台能把额外的泛域名指向同一个服务时，才可验证公网入口。以控制台
+`console.example.com` 为例，在平台入口配置 `*.apps.example.net` 的 DNS、受信证书和 HTTPS
+443 路由，保留 Host 和 `/.well-known/starter-tunnel-check`，支持 WebSocket 和 SSE。
+使用内置同批 Agent 的[正式发布镜像](production-delivery.md)，在向导中填写
+`apps.example.net` 并检查四项结果。未确认平台提供上述能力时只演示管理流程。
+固定入口目录须通过正式镜像和 HTTPS 控制台启用。本地 HTTP 不提供该开关。
+原有的受管测试拓扑使用受审入口目录，有独立的证书、资源和清理流程。
+
 Preview runs the real embedded Vue/starterd release with an exclusive PostgreSQL
 Dataset and the existing application roles. It never deploys or changes public DNS.
 The manager requires Linux, Node24, Go1.27.2+, pnpm10.34.8, Docker, flock,
@@ -146,8 +192,7 @@ by this summary; artifact publication and retention remain unchanged.
 Raw command output, browser results, traces, screenshots and dumps remain private
 on the runner; they are not exported. Runner destruction makes those bytes
 unavailable. Reproduce a failure in a new task-owned environment when deeper
-forensics are needed. Existing encrypted artifacts and external operator keys are
-untouched; decrypt older artifacts using the tooling from their historical commit.
+forensics are needed.
 
 Suite IDs stay logical identifiers such as `module:stocktasks`. Disk directories
 use `suite-` plus lowercase UTF-8 hex; `runs/RUN/suites.json` records the reversible
@@ -161,59 +206,8 @@ implicit parents. Existing wrong-mode/owner/symlink paths fail without repair.
 Operators must review exact task ownership before any manual correction of an
 older directory; the ordinary manager never repairs a rejected root.
 
-An explicit `up --tls --fixture roles-basic` provisions per-instance local TLS,
-a private CA and a dedicated HTTPS IdP; it uses production Secure Cookies and
-PostgreSQL verify-full. The CA is never installed on the host. Strict automation
-uses a dedicated container browser with ordinary CA/NSS trust. Result metadata
-records the exact browser image ID/reference and actual browser version; a local
-image override does not prove the default CI image was downloaded or verified.
-Before creating strict-TLS test identities, explicitly prepare its browser dependencies
-once for the task:
-
-```bash
-export STARTER_PREVIEW_TASK=starter-my-task
-node scripts/preview-setup.mjs --suite oidc-embedded --prepare-images --json
-```
-
-The existing setup boundary builds `runtime-env/browser-dependencies.Dockerfile`
-from the fixed Playwright base, installing only libnss3-tools/util-linux. It sends
-the Dockerfile through stdin with an empty filesystem context: no source, CA,
-account or credential enters the image. Public package/build output is readable
-on stderr; normal `--json` stdout remains structured. There is no implicit build,
-pull or package installation in probes or case startup. Missing dependencies fail
-with the explicit preparation command, including for an existing image override.
-
-The private task `browser-image.json` records the independent manager/allocation/task
-labels, base reference and actual base image ID, recipe SHA256 and derived image ID.
-Each case selects that immutable derived ID, creates a fresh container and imports
-only its own CA into a fresh NSS database. Runtime evidence reports the derived ID
-and recipe/base metadata separately from its actual RepoDigests; it never presents
-the derived image as the official base. `STARTER_PREVIEW_BROWSER_IMAGE` remains an
-explicit pre-existing-image override; unrecorded overrides do not claim a recipe
-or base provenance. This is traceability for a task image, not a claim that evolving
-public apt repositories produce identical image bytes across tasks.
-
-Existing `preview-cleanup.mjs` removes only the recorded task tag after owned test
-cleanup, checking the exact image ID and independent labels. It never uses force,
-prunes shared caches or removes the official base. A foreign identity fails
-cleanup; Docker retains shared/referenced content rather than forcing removal.
-Interrupted preparation retains its intent for exact cleanup.
-
-Trusted-browser startup emits only a fixed `starter-browser-startup/v1` diagnostic:
-last observed CA/NSS/Chrome/CDP phase (historical apt markers remain readable), container running/exit
-state and a finite CDP failure category. On failure it rechecks container ownership
-and reads at most80 log lines into memory; only the final16KiB is inspected for the
-fixed phase marker. Raw bytes and error details are never printed or uploaded by
-this diagnostic. Missing/truncated markers report `unknown`; log capture failure
-reports `unavailable` without replacing the original startup failure. Successful
-CDP readiness reports `none` with `logStatus: not-read`. Phase observations narrow
-where startup stopped; they do not establish why a command stalled. The existing
-readiness budget, CA/NSS verification and per-case resource cleanup still apply.
-
-The default CA certificate for the generic local preview TLS fixture is a seven-day
-local fixture, not a public certificate. Public route configuration remains an
-external operator action. Separate tunnel-preview certificate lifetime is documented
-in [operations.md](operations.md#有限-tunnel-preview-维护): default 12 hours, optional
+Public route configuration remains an operator action. The tunnel-preview
+fixture certificate lifetime is documented in [operations.md](operations.md#有限-tunnel-preview-维护): default 12 hours, optional
 creation-only `--certificate-validity-hours` strict integer 1..168 (7 days max for a
 human-retained preview), fixed lifetime without automatic renewal.
 
@@ -232,14 +226,17 @@ source and raw log outside scratch. Resume never rebuilds an already accepted
 immutable Build. Reproduction of a registered Build uses `preview replay` with
 the original source snapshot and build metadata; exported artifacts can be
 loaded from an arbitrary release directory after hash and executable-mode checks.
+Recovery and replay compare the full source and release manifest with the
+registered build, including each program's digest. A pending candidate records
+both identities. Fixture, reset and migration plans bind their SHA-256 digest
+as well as the server digest. If a retained identity is incomplete or differs,
+select a verified build explicitly and review a new plan before applying it.
 
-TLS `none` creates no local users and no IdP; it is a real TLS/PG environment
-without implicit account fixtures. Explicit reset changes the Dataset and, when
-configured, its dedicated realm/client while preserving the instance CA/origin.
-The old realm/container stays stopped and owned with a verified stop proof until
-exact purge. Offline migration/reset refuses outstanding test replica leases.
-The replica helper is the finite local opaque-session delivery revocation control, not
-a shared TLS/OIDC service.
+Fixture `none` creates no local users and no IdP; it is a real PG environment
+without implicit account fixtures. Explicit reset changes the Dataset while
+preserving the instance origin. Offline migration/reset refuses outstanding test
+replica leases. The replica helper is the finite local opaque-session delivery
+revocation control, not a shared OIDC service.
 
 README development replay also uses Environment/Process ownership: the documented
 offline install/init and local login/password-rotation flow run in a private snapshot, SQLite data/credentials

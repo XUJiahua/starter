@@ -55,6 +55,7 @@ await lock(join(family,'prepare.lock'),async()=>{
    await prepare()
   }
  }catch(error){
+  if(phase==='image'&&error.code==='ERR_FIXTURE_IMAGE_CONFIG')phase='image-config'
   record.status='failed';record.errorType=error.name
   if(attempt){
    const raw=String(error.cause||error.stack)

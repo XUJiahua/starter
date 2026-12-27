@@ -8,7 +8,7 @@ async function rowAction(page, name, action) {
   await page.getByRole('button', { name: `“${name}”的更多操作`, exact: true }).filter({ visible: true }).click()
   await page.getByRole('menuitem', { name: action, exact: true }).filter({ visible: true }).click()
 }
-const cookieName = sessionCookieName(process.env.STARTER_E2E_STRICT_TLS === '1')
+const cookieName = sessionCookieName(false)
 const realm = new URL(process.env.STARTER_E2E_KEYCLOAK_ISSUER).pathname.split('/').at(-1)
 const idpUsername = process.env.STARTER_E2E_KEYCLOAK_ADMIN_USERNAME || 'starter-ci-admin'
 const idpPassword = process.env.STARTER_E2E_KEYCLOAK_ADMIN_PASSWORD || 'starter-ci-admin-password'
@@ -83,7 +83,6 @@ test('external-only Keycloak browser login, scoped CRUD, CSRF rejection and logo
   await expect(page.getByText('Bob private')).toHaveCount(0)
   const session = (await page.context().cookies()).find(cookie => cookie.name === cookieName)
   expect(session?.httpOnly).toBe(true); expect(session?.sameSite).toBe('Lax')
-  if (process.env.STARTER_E2E_STRICT_TLS === '1') { expect(session?.secure).toBe(true); expect(session?.path).toBe('/') }
   expect(await page.evaluate(() => localStorage.getItem('token') || '')).toBe('')
   await json(page.request, tenantBase + '/projects', { Origin: 'https://foreign.example' }, 'post', { title: 'forged' }, 403)
   await page.getByRole('button', { name: '新建项目' }).click()

@@ -189,11 +189,6 @@ func TestUnifiedLogoutHTTPRoutesClosedInputAndAtomicCallback(t *testing.T) {
 	if err := f.db.Model(&identitystore.LogoutState{}).Count(&count).Error; err != nil || count != 0 {
 		t.Fatalf("rejected start created logout state: %d %v", count, err)
 	}
-	// Foreign profile cookie must not fall back to a local header/cookie.
-	foreign := identitystore.SecureCookiePrefix + identitystore.ControlOIDCCookieName + "=invalid"
-	if got := f.request("POST", "/api/starter/auth/logout/unified", foreign, origin, ""); got.Code != 401 || !strings.Contains(got.Body.String(), "登录已失效") {
-		t.Fatalf("foreign profile cookie accepted: %d %s", got.Code, got.Body.String())
-	}
 
 	// Valid start: returns fixed IdP URL + credentials, creates server state, does not delete session.
 	started := f.request("POST", "/api/starter/auth/logout/unified", sessionCookie, origin, "")

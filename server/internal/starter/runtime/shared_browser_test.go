@@ -11,19 +11,24 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/XUJiahua/starter/server/internal/starter/audit"
-	"gorm.io/gorm"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/XUJiahua/starter/server/internal/starter/audit"
+	"github.com/XUJiahua/starter/server/internal/starter/identityadmin"
+	"gorm.io/gorm"
+
+	"sync"
 
 	"github.com/XUJiahua/starter/server/config"
 	"github.com/XUJiahua/starter/server/internal/starter/buildmeta"
@@ -40,10 +45,9 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 	"golang.org/x/crypto/bcrypt"
-	"sync"
 )
 
-func sharedEdge(t *testing.T, service *tunnel.Service, actor context.Context, console string, view tunnel.SetupView, pem []byte) int64 {
+func sharedEdge(t *testing.T, service *tunnel.Service, actor context.Context, console string, view tunnel.SetupView) int64 {
 	t.Helper()
 	require := func(err error) {
 		t.Helper()
@@ -53,8 +57,6 @@ func sharedEdge(t *testing.T, service *tunnel.Service, actor context.Context, co
 	}
 	dir := t.TempDir()
 	require(os.Chmod(dir, 0700))
-	ca := filepath.Join(dir, "ca.pem")
-	require(os.WriteFile(ca, pem, 0600))
 	tenant := view.Application.TenantID
 	mat, err := service.RotateAgent(actor, tenant, view.Agent.ID, view.Agent.Version)
 	require(err)
@@ -66,7 +68,7 @@ func sharedEdge(t *testing.T, service *tunnel.Service, actor context.Context, co
 	require(err)
 	n, err := strconv.Atoi(port)
 	require(err)
-	cfg := edge.Config{ControlURL: console, CAFile: ca, CredentialFile: filepath.Join(dir, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{n}}}}
+	cfg := edge.Config{ControlURL: console, CredentialFile: filepath.Join(dir, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{n}}}}
 	require(edge.Register(t.Context(), cfg, file))
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
@@ -133,10 +135,10 @@ func TestSharedBrowser(t *testing.T) {
 	t.Cleanup(func() {
 		agentmeta.Revision, agentmeta.SourceHash, agentmeta.BuildID, agentmeta.ReleaseStamp = oldRev, oldSource, oldID, oldStamp
 	})
-	info := agentmeta.Info{Revision: strings.Repeat("a", 40), SourceHash: strings.Repeat("b", 64), BuildID: uuid.NewString(), GOOS: "linux", GOARCH: "amd64", Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
+	info := agentmeta.Info{Revision: strings.Repeat("a", 40), SourceHash: strings.Repeat("b", 64), BuildID: uuid.NewString(), GOOS: "linux", GOARCH: runtime.GOARCH, Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
 	agentmeta.Revision, agentmeta.SourceHash, agentmeta.BuildID, agentmeta.ReleaseStamp = info.Revision, info.SourceHash, info.BuildID, agentmeta.IdentityStamp(info)
 	service := tunnel.NewService(f.db, tunnel.ServiceOptions{})
-	cert, pem, _ := testutil.TunnelCertificate(t)
+	cert, pem, _ := testutil.ProcessTrustedCertificate(t)
 	control := httptest.NewUnstartedServer(nil)
 	business := httptest.NewUnstartedServer(nil)
 	require(business.Listener.Close())
@@ -189,17 +191,26 @@ func TestSharedBrowser(t *testing.T) {
 	cfg.System.RouterPrefix = "/api"
 	cfg.Starter.Projects = true
 	cfg.Starter.Auth.Mode = "local"
-	cfg.Starter.Tunnel = config.StarterTunnel{Enabled: true, ConsoleURL: console, ApplicationHosts: []string{host}, SharedEntryDigests: plan.SharedEntryDigests}
+	cfg.Starter.Tunnel = config.StarterTunnel{ConsoleURL: console, SharedEntryDigests: plan.SharedEntryDigests}
 	oldExample := buildmeta.SharedExampleHash
 	t.Cleanup(func() { buildmeta.SharedExampleHash = oldExample })
 	buildmeta.SharedExampleHash = strings.Repeat("0", 64)
-	if unexpected, err := NewApplication(f.db, cfg, zap.NewNop()); err == nil {
-		_ = unexpected.Close(ctx)
+	_, err = identityadmin.OperatorSetModule(ctx, f.db, "tunnel", true, "shared browser fixture")
+	require(err)
+	// A recorded enable with a mismatched example fails closed: the console
+	// starts, the tunnel stays disabled.
+	unexpected, err := NewApplication(f.db, cfg, zap.NewNop())
+	require(err)
+	if unexpected.toggle.Module() != nil {
 		t.Fatal("controller accepted a different example")
 	}
+	_ = unexpected.Close(ctx)
 	buildmeta.SharedExampleHash = profile.Build
 	app, err := NewApplication(f.db, cfg, zap.NewNop())
 	require(err)
+	if app.toggle.Module() == nil {
+		t.Fatal("recorded tunnel decision not restored")
+	}
 	assets, err := webui.Load(os.DirFS(filepath.Join(root, "web/dist")))
 	require(err)
 	webui.Register(app.Engine, assets)
@@ -214,9 +225,9 @@ func TestSharedBrowser(t *testing.T) {
 	handler := app.Handler
 	for _, srv := range []*httptest.Server{control, business} {
 		srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			before := app.module.SharedDialCount()
+			before := app.toggle.Module().SharedDialCount()
 			handler.ServeHTTP(w, r)
-			if r.Header.Get("X-Test-Rejected") == "1" && app.module.SharedDialCount() != before {
+			if r.Header.Get("X-Test-Rejected") == "1" && app.toggle.Module().SharedDialCount() != before {
 				t.Error("rejected request reached broker dial")
 			}
 		})
@@ -229,7 +240,7 @@ func TestSharedBrowser(t *testing.T) {
 	for i, route := range profile.Routes {
 		view, err := service.CreateSetup(actor, route.Tenant, tunnel.SetupInput{RequestID: uuid.NewString(), EntryID: entry.ID, Title: names[i], SiteID: route.SiteID, ParentVersion: 1, TargetURL: route.TargetURL})
 		require(err)
-		version := sharedEdge(t, service, actor, console, view, pem)
+		version := sharedEdge(t, service, actor, console, view)
 		deployments = append(deployments, map[string]any{"tenant": route.Tenant, "site": route.SiteID, "agent": view.Agent.ID, "version": version, "application": view.Application.ID, "applicationVersion": view.Application.Version})
 	}
 	leaf, err := x509.ParseCertificate(cert.Certificate[0])
@@ -242,7 +253,7 @@ func TestSharedBrowser(t *testing.T) {
 	browser.Stdin = bytes.NewReader(data)
 	browser.Stderr = os.Stderr
 	require(browser.Run())
-	if app.module.SharedDialCount() < 10 {
+	if app.toggle.Module().SharedDialCount() < 10 {
 		t.Fatal("positive control did not dial")
 	}
 }

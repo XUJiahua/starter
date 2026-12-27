@@ -145,7 +145,7 @@ func (m *Module) checkHealthTarget(ctx context.Context, binding connectionBindin
 	if err != nil {
 		return "target_configuration_invalid", "configuration", 0
 	}
-	target, err := ValidateTarget("https://"+app.PublicHost, app.TargetURL, m.options.ConsoleURL, m.options.ApplicationHosts)
+	target, err := m.service.applicationTarget(ApplicationInput{PublicHost: app.PublicHost, TargetURL: app.TargetURL})
 	if err != nil {
 		return "target_configuration_invalid", "configuration", 0
 	}
@@ -156,7 +156,7 @@ func (m *Module) checkHealthTarget(ctx context.Context, binding connectionBindin
 		return "target_configuration_invalid", "configuration", 0
 	}
 	request.Host = app.PublicHost
-	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true, DisableCompression: true, ForceAttemptHTTP2: false, MaxResponseHeaderBytes: 8192, TLSHandshakeTimeout: admissionWindow, ResponseHeaderTimeout: admissionWindow, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: m.options.UpstreamRoots, ServerName: target.TLSServerName()}, DialContext: m.broker.Dialer(binding.brokerKey())}
+	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true, DisableCompression: true, ForceAttemptHTTP2: false, MaxResponseHeaderBytes: 8192, TLSHandshakeTimeout: admissionWindow, ResponseHeaderTimeout: admissionWindow, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: testUpstreamRoots, ServerName: target.TLSServerName()}, DialContext: m.broker.Dialer(binding.brokerKey())}
 	defer transport.CloseIdleConnections()
 	response, err := transport.RoundTrip(request)
 	if err != nil {

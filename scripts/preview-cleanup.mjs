@@ -2,7 +2,6 @@
 // Explicit cleanup of registered test allocations only; human previews remain untouched.
 import * as fs from 'node:fs/promises'
 import { join } from 'node:path'
-import {cleanupBrowserImage} from './runtime-env/browser-image.mjs'
 import { Environment } from './runtime-env/environment.mjs'
 import { home,exists,json,write,withCleanup,privateRoot,fail } from './runtime-env/core.mjs'
 if(!process.env.STARTER_PREVIEW_HOME||!process.env.STARTER_PREVIEW_TASK)fail('cleanup requires explicit task and private state; no default home is scanned')
@@ -22,7 +21,6 @@ if(await exists(join(root,'registry.json'))){
   if((await manager.status()).some(d=>d.mode!=='test'))errors.push({error:'human preview retained; build scratch must remain mounted'})
  })
 }
-if(!errors.length)try{results.push({browserImage:await cleanupBrowserImage(root)})}catch(error){errors.push({error:error.message})}
 const result={format:'starter-preview-cleanup/v1',status:errors.length?'failed':'success',results,errors}
 await write(join(root,'ci-cleanup-result.json'),result)
 console.log(JSON.stringify(result));process.exitCode=errors.length?1:0

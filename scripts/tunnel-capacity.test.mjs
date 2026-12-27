@@ -37,3 +37,34 @@ test('successful execution preserves the reader and workload measurements', asyn
   })
   assert.deepEqual(await run, [{readBytes: 1024}, {gatewayP95: 20}])
 })
+
+test('each reservation needs its own uncached, open response from the expected edge',async()=>{
+ const {startHeldRequests,requireHeldRequests}=await import('./runtime-env/tunnel-capacity.mjs')
+ const {runInNewContext}=await import('node:vm')
+ for(const fault of ['none','wrong-edge','full','fetch','early-close']){
+  const paths=[],window={}
+  const fetch=async(path,{cache,signal})=>{
+   const first=!paths.length
+   paths.push({path,cache})
+   if(first&&fault==='fetch')throw new TypeError('private')
+   const full=first&&fault==='full'
+   const headers=new Headers({'x-tunnel-fixture-edge':first&&fault==='wrong-edge'?'b':'a','x-starter-tunnel-error':full?'gateway_capacity':'private'})
+   return {status:full?429:200,headers,text:()=>first&&fault==='early-close'?Promise.resolve():new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))}
+  }
+  runInNewContext('('+startHeldRequests.toString()+')()',{window,fetch,AbortController,performance})
+  await setImmediate()
+  const {controllers,pending,rows}=window.capacityHeld
+  try{
+   assert.equal(paths.length,6)
+   assert.equal(new Set(paths.map(r=>r.path)).size,6)
+   assert.ok(paths.every(r=>r.cache==='no-store'&&r.path.startsWith('/held?')))
+   const snapshot=structuredClone(rows)
+   assert.doesNotMatch(JSON.stringify(snapshot),/private/)
+   if(fault==='none'){
+    requireHeldRequests('a',snapshot)
+    assert.throws(()=>requireHeldRequests('a',snapshot.slice(1)))
+    assert.throws(()=>requireHeldRequests('a',[...snapshot.slice(1),snapshot[1]]))
+   }else assert.throws(()=>requireHeldRequests('a',snapshot))
+  }finally{for(const c of controllers)c.abort();await Promise.all(pending)}
+ }
+})

@@ -1,4 +1,4 @@
-//go:build linux && amd64
+//go:build linux && (amd64 || arm64)
 
 package main
 
@@ -34,7 +34,7 @@ func TestOfflineAgentCatalogCLIUsesCompleteBundleAndOneBoundedJSON(t *testing.T)
 	flags := "-s -w -buildid= -X " + pkg + ".Revision=" + info.Revision + " -X " + pkg + ".SourceHash=" + info.SourceHash + " -X " + pkg + ".BuildID=" + info.BuildID + " -X " + pkg + ".ReleaseStamp=" + string(stampBuf.Bytes()[:stampBuf.Len()-1])
 	binary := filepath.Join(dir, "starteredge")
 	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags="+flags, "-o", binary, "github.com/XUJiahua/starter/server/cmd/starteredge")
-	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0")
+	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+runtime.GOARCH, "CGO_ENABLED=0")
 	if err := cmd.Run(); err != nil {
 		t.Fatal("owned marked test binary preparation failed")
 	}

@@ -22,7 +22,7 @@ and checks whitespace. Its gate reports business verification as not executed.
 Full DAG: backend, PostgreSQL, frontend, Keycloak, generator, access boundaries,
 members, attachments, provisioning, customers, evolution and dependencies retain
 their original checks. Release builds the root embedded artifact once (plus its
-existing reproducibility replay); manager, strict TLS, root quality and production
+existing reproducibility replay); manager, root quality and production
 restore consume that exact validated source/build/binary. Default generated shape
 and fresh preparation run independently. Fresh preparation generates/independently
 verifies/installs/tests/builds stocktasks once. Runtime+module, complete verify.sh,
@@ -47,23 +47,25 @@ job requires updating inventory, workflow needs and graph regression tests.
 Its `requires` mirrors workflow needs for diagnostic `ci-lanes:` partial runs, which
 always fail starter-gate; see [testing](testing.md#诊断用部分-cici-lanes).
 
-Final local acceptance follows the conservative impact matrix in [operations](operations.md)
-and root `AGENTS.md`; limited event/wiring and policy changes use affected checks only
-when verification execution and safety behavior are unchanged. Mixed or uncertain
-impact uses the stricter requirement. Exact final-HEAD applicable complete CI and
-independent review remain required. Local complete verification remains `bash scripts/verify.sh`, plus the PostgreSQL,
-OIDC, production restore, downstream/evolution and dependencies commands documented
-in operations/testing. No test denominator is replaced by job count. Original69,
-fixed28+role14, live/mock/fault, root/generated/strict and retention's expected inner
+Use `bash scripts/verify.sh --plan` for the local impact estimate and diagnostic
+PR jobs including dependencies. Run `--quick` plus the smallest failing case.
+Consolidate fixes, then run `--local` on a clean final SHA, applying the
+[impact matrix](operations.md#验证时机) and any stricter semantic requirement.
+The full path remains `bash scripts/verify.sh` plus applicable specialist checks.
+Keep final-HEAD CI, independent source review and applicable UX acceptance.
+Compare first feedback, preparation, execution, cleanup and waits separately.
+Use elapsed wall time for overlapping runs. See [timing](testing.md#诊断与反馈效率).
+
+No test denominator is replaced by job count. Original69,
+fixed28+role14, live/mock/fault, root/generated and retention's expected inner
 failure remain separate. Native text/Orca are separate manual evidence, as before.
 
 CI stage output for split delivery stays in an owned private oracles family.
-Existing cleanup runs with always(), followed by public-key-only encrypted export
-named per job. Do not publish raw logs/traces, account files or dump data. See
-preview.md for operator decryption and per-file hashes. A failed attempt remains
+Existing cleanup runs with always(). Raw logs/traces, account files and dump data
+stay on the runner and are never exported; only sanitized failure summaries and
+structured results are published (see preview.md). A failed attempt remains
 failed; a later repair uses a new source/run. For incident recovery retain the
-run/head/event/artifact ID and ZIP SHA, ask the operator to verify encrypted file
-hashes, and inspect exact cleanup receipts before rerunning. Never restore a live
+run/head/event/artifact ID and inspect exact cleanup receipts before rerunning. Never restore a live
 Dataset or CA into a different consumer.
 
 010-BASELINE/DECISIONS/LEDGER preserve baseline identity, command/case mapping,

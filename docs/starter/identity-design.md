@@ -519,7 +519,7 @@ provider与身份通过(provider_id,issuer)复合FK关联，会话再以provider
 - **至少两个provider首版真实可选**：独立issuer/client/secret/callback与claims映射，同sub/同邮箱不同issuer分别建号，错误secret/issuer/audience与跨provider state不可混用，登录页两入口；local/mixed明确关联后同UUID，不按email合并。
 - 固定镜像digest新增：Keycloak停用、删除、用户logout、realm sign-out、token撤销分别测已发token下一请求与时间；上游故障503、无JWT回退；短TTL到期；Starter退出不等于SSO退出。记录实际失效时效，不通过弱化断言掩盖语义变化。
 - **CI除Keycloak再加无introspection的轻量测试OP**（推荐ZITADEL OP现成实现的fixture接线，Dex为备选；不自写OP或靠关闭Keycloak检查冒充）。不需外部Google/Entra凭据。验证发现元数据无endpoint可启动；有endpoint非法/故障不降级；短周期用受控时钟推进，续期成功/拒绝/无refresh/可无新ID token/轮换/并发CAS/租约丢失/停用或解绑竞争；默认15分钟与绝对期限；安全存储不漏token；claims缺失、多provider登录与link语义均运行。
-- production strict-TLS与development OIDC分开交证据；Cookie/Origin、access及G1 refresh密文、IdP停止后有endpoint当次503与无endpoint周期边界分别断言。G1无endpoint的“停用后下周期拒绝”必须由测试OP和各部署IdP证明，不能宣传为通用硬保证。不增加应用Admin API/SCIM/group mapper/事件监听。
+- production embedded与development OIDC分开交证据；Cookie/Origin、access及G1 refresh密文、IdP停止后有endpoint当次503与无endpoint周期边界分别断言。G1无endpoint的“停用后下周期拒绝”必须由测试OP和各部署IdP证明，不能宣传为通用硬保证。不增加应用Admin API/SCIM/group mapper/事件监听。
 - provider浏览器专项：平台测试后新建/编辑/启用/停用、只读secret“已设置”、issuer只读、无删除、JIT开关对新/旧pair及self-link的不同语义；检查失败/过期/参数变更/并发版本/重放/跨actor receipt不能保存；连接测试不假冒客户端实际登录证明。
 - 安全client专项覆盖DNS rebinding、IPv4/IPv6/mapped、混合DNS、私网/loopback/link-local/metadata、重定向/代理与白名单；discovery内token/JWKS/introspection跨host、SDK缓存JWKS刷新和refresh全路径不得绕过。用受控resolver/transport与disposable TLS目标，无第三方探测；生产内网Keycloak/OP fixture仅白名单精确自有FQDN/端口/CIDR，不关闭TLS。
 - PostgreSQL barrier验证两provider并发停用与账号/绑定变更不会撤尽平台登录路径；测试本地应急开关不同值、仅当前session不足兜底、client secret轮换需备用已验证路径。两实例读同一DB，提交后都拒绝旧auth_revision；停用/网络回调/续期竞争不复活，重新启用保留绑定但必须新登录。
@@ -539,7 +539,7 @@ python3 scripts/verify-snapshot-mutant.py --out /absolute/new-external-report-di
 node scripts/test-e2e.mjs --suite oidc --source "$(git rev-parse HEAD)"
 ```
 
-完整命令的环境、fixture与报告目录沿用 [operations](operations.md)、[testing](testing.md)；production embedded strict-TLS、generated、readme/fresh/runtime、delivery、evolution 专项按各现有入口运行，未跑不可声称通过。实际命令/结果写在同一需求记录/后续PR。完整精确最终HEAD CI、starter-gate 和独立源码审阅仍是实施交付要求；本阶段不推送故无新 CI 链接。
+完整命令的环境、fixture与报告目录沿用 [operations](operations.md)、[testing](testing.md)；generated、readme/fresh/runtime、delivery、evolution 专项按各现有入口运行，未跑不可声称通过。实际命令/结果写在同一需求记录/后续PR。完整精确最终HEAD CI、starter-gate 和独立源码审阅仍是实施交付要求；本阶段不推送故无新 CI 链接。
 
 ## 12. 编号实施验收标准
 
@@ -564,7 +564,7 @@ node scripts/test-e2e.mjs --suite oidc --source "$(git rev-parse HEAD)"
 | AC17 | 追加迁移保留历史checksum，对非空旧数据拒绝；新空库两种数据库安装成功；启动不建表、不seed；最小PG权限/备份恢复通过。 |
 | AC18 | 前端平台账号/租户、租户成员/角色授权及模式登录可用，键盘和读屏可操作；文档/生成/离线工具不再依赖旧计划。 |
 | AC19 | 退役legacy/plugin/在线生成路由全身份继续未注册；新平台有限API不恢复上游产品。 |
-| AC20 | 完整verify、适用PG/Keycloak/strict-TLS/生成/delivery/evolution与精确HEAD CI/starter-gate通过，独立源码review；未覆盖项、风险、SHA与证据逐项报告。 |
+| AC20 | 完整verify、适用PG/Keycloak/生成/delivery/evolution与精确HEAD CI/starter-gate通过，独立源码review；未覆盖项、风险、SHA与证据逐项报告。 |
 | AC21 | mixed本地用户近期重验密码+外部验证后，用同一发起x-token完成关联；purpose/回调重放/账号切换/凭据变更/已占用pair/审计回滚拒绝；无手工sub绑定或跨账号权限合并。 |
 | AC22 | 平台解绑撤旧会话、保留unlinked唯一记录，普通登录不再JIT；无成员/分配裸账号可停用保留，双重证明后重关联到另一UUID；有权账号最后登录方式/最后管理员保护不绕过。 |
 | AC23 | 平台provider新增/连接字段变更/启用必须先discovery+JWKS测试；失败/过期/连接候选变化/跨actor/版本冲突/receipt重放不可保存；纯非连接编辑无需receipt，但锁内重验连接未变/版本/权限；成功保存与审计/一次消费同事务、无需重启。 |

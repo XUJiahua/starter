@@ -37,15 +37,8 @@ func (m *Module) diagnoseApplication(parent context.Context, tenant, id string) 
 		return result, err
 	}
 	defer finish()
-	agent, err := m.currentAgent(ctx, app)
-	if err != nil {
-		return result, nil
-	}
-	binding, present := m.devices.snapshot(agent.AgentID)
-	if !present || binding.Binding.Identity != agent || !m.acceptsBinding(binding.Binding) || !m.broker.HasSession(binding.Binding.brokerKey()) {
-		return result, nil
-	}
-	if err := m.service.checkCatalog(ctx, m.service.db); err != nil {
+	binding, online, err := m.diagnosticBinding(ctx, app)
+	if err != nil || !online {
 		return result, err
 	}
 	result.Online = true
@@ -56,7 +49,7 @@ func (m *Module) diagnoseApplication(parent context.Context, tenant, id string) 
 	defer release()
 	check, cancel := context.WithTimeout(ctx, admissionWindow)
 	defer cancel()
-	result.Code, result.Stage, result.HTTPStatus = m.checkFixedTarget(check, binding.Binding, app)
+	result.Code, result.Stage, result.HTTPStatus = m.checkFixedTarget(check, binding, app)
 	if err := m.service.checkCatalog(check, m.service.db); err != nil {
 		return result, err
 	}
@@ -66,4 +59,21 @@ func (m *Module) diagnoseApplication(parent context.Context, tenant, id string) 
 		result.NextAction = "inspect_business_health_separately"
 	}
 	return result, nil
+}
+
+// Callers authorize the application first. A lease may already have detached
+// a withdrawn build. Fence even an offline observation against the catalog,
+// after releasing the connection lock and before reserving a probe slot.
+func (m *Module) diagnosticBinding(ctx context.Context, app Application) (connectionBinding, bool, error) {
+	agent, err := m.currentAgent(ctx, app)
+	snapshot, present := m.devices.snapshot(agent.AgentID)
+	binding := snapshot.Binding
+	online := err == nil && present && binding.Identity == agent && m.acceptsBinding(binding) && m.broker.HasSession(binding.brokerKey())
+	if err := m.service.checkCatalog(ctx, m.service.db); err != nil {
+		return connectionBinding{}, false, err
+	}
+	if !online {
+		return connectionBinding{}, false, nil
+	}
+	return binding, true, nil
 }

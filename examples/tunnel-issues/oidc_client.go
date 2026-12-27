@@ -26,7 +26,6 @@ type nativeOIDCConfig struct {
 	ClientID     string          `json:"clientId"`
 	ClientSecret string          `json:"clientSecret"`
 	CallbackURL  string          `json:"callbackURL"`
-	CAFile       string          `json:"caFile,omitempty"`
 	EgressProxy  string          `json:"egressProxy,omitempty"`
 	AllowedIPs   []string        `json:"allowedIPs"`
 	Subjects     map[string]bool `json:"subjects"`

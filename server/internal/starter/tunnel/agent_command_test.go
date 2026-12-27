@@ -4,9 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/x509"
+	"crypto/tls"
 	"encoding/json"
-	"encoding/pem"
 	"io"
 	"net"
 	"net/http"
@@ -154,7 +153,7 @@ func standaloneApprovedAgent(t *testing.T, publication *standalonePublicationBar
 		}
 		return machine.AgentID, true, nil
 	}, func(w http.ResponseWriter, r *http.Request, status int, e error) { w.WriteHeader(status) })
-	control := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	control := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/starter/tunnel/agent/enroll":
 			enrollmentCalls.Add(1)
@@ -188,17 +187,12 @@ func standaloneApprovedAgent(t *testing.T, publication *standalonePublicationBar
 			w.WriteHeader(404)
 		}
 	}))
+	controlIdentity, _, _ := controlCertificate(t)
+	control.TLS = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{controlIdentity}}
+	control.StartTLS()
 	defer control.Close()
 	private := t.TempDir()
 	if e = os.Chmod(private, 0700); e != nil {
-		t.Fatal(e)
-	}
-	cert, e := x509.ParseCertificate(control.TLS.Certificates[0].Certificate[0])
-	if e != nil {
-		t.Fatal(e)
-	}
-	caPath := filepath.Join(private, "ca.pem")
-	if e = os.WriteFile(caPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}), 0600); e != nil {
 		t.Fatal(e)
 	}
 	materialPath := filepath.Join(private, "enrollment.json")
@@ -209,7 +203,7 @@ func standaloneApprovedAgent(t *testing.T, publication *standalonePublicationBar
 	if e = os.WriteFile(materialPath, raw, 0600); e != nil {
 		t.Fatal(e)
 	}
-	cfg := edge.Config{ControlURL: control.URL, CAFile: caPath, CredentialFile: filepath.Join(private, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{port}}}}
+	cfg := edge.Config{ControlURL: control.URL, CredentialFile: filepath.Join(private, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{port}}}}
 	if e = edge.Register(context.Background(), cfg, materialPath); e != nil {
 		t.Fatal("real HTTPS registration failed")
 	}

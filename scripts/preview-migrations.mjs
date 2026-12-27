@@ -71,7 +71,7 @@ try{
  for(let n=0;n<200;n++){const observed=await manager.select(d.instanceId);if(observed.artifactContainer?.id&&observed.artifactContainer.buildId===delayed.buildId&&(await inspectOwned(observed.artifactContainer)).State.Running){starting=observed;break}if(settled)break;await new Promise(resolve=>setTimeout(resolve,50))}
  assert.ok(starting&&!settled,'actual candidate must be running before explicit offline advance')
  await new Promise((yes,no)=>{const listener=createServer();listener.once('error',no);listener.listen(d.slot,'127.0.0.1',()=>listener.close(yes))})
- const directPlan=await migrationPlan({...starting,pendingBuild:{buildId:advance.buildId,directory:advance.directory,releaseDirectory:advance.releaseDirectory,artifactSHA256:advance.artifactSHA256}},advance.buildId)
+ const directPlan=await migrationPlan({...starting,pendingBuild:advance},advance.buildId)
  await migrateDataset(starting,advance,directPlan.planSHA256)
  const outcome=await switching;assert.ok(outcome.error&&!outcome.unexpected)
  d=await manager.select(d.instanceId);assert.equal(d.state,'recovery-required');assert.equal(d.activeBuildId,null);assert.equal(d.artifactContainer,null)

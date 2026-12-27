@@ -1,4 +1,4 @@
-//go:build linux && amd64
+//go:build linux && (amd64 || arm64)
 
 package edgeservice
 
@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -244,7 +245,9 @@ func TestResumeDescriptorPinsAllMetadataAndDoesNotStoreSource(t *testing.T) {
 	if e := preparedDescriptorMatches(j, want); e != nil {
 		t.Fatal(e)
 	}
-	for _, mutate := range []func(*upgradeStagePreparation){func(p *upgradeStagePreparation) { p.Descriptor.Info.BuildID = testInstance }, func(p *upgradeStagePreparation) { p.Descriptor.Info.SourceHash = strings.Repeat("f", 64) }, func(p *upgradeStagePreparation) { p.Descriptor.GoVersion = "go0.0" }, func(p *upgradeStagePreparation) { p.Descriptor.Info.GOARCH = "arm64" }, func(p *upgradeStagePreparation) { p.Descriptor.Size++ }, func(p *upgradeStagePreparation) { p.Descriptor.SHA256 = strings.Repeat("f", 64) }} {
+	for _, mutate := range []func(*upgradeStagePreparation){func(p *upgradeStagePreparation) { p.Descriptor.Info.BuildID = testInstance }, func(p *upgradeStagePreparation) { p.Descriptor.Info.SourceHash = strings.Repeat("f", 64) }, func(p *upgradeStagePreparation) { p.Descriptor.GoVersion = "go0.0" }, func(p *upgradeStagePreparation) {
+		p.Descriptor.Info.GOARCH = map[string]string{"arm64": "amd64", "amd64": "arm64"}[runtime.GOARCH]
+	}, func(p *upgradeStagePreparation) { p.Descriptor.Size++ }, func(p *upgradeStagePreparation) { p.Descriptor.SHA256 = strings.Repeat("f", 64) }} {
 		copy := *j.StagePreparation
 		mutate(&copy)
 		if preparedDescriptorMatches(j, copy.Descriptor) == nil {

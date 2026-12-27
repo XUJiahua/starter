@@ -1,3 +1,4 @@
+import {platform,fixtureBytes,arch} from './tests/release-fixture.mjs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
@@ -44,13 +45,13 @@ test('private source rejects symlink, hardlink, public mode and changed receipt 
 })
 test('candidate refuses ledger/grants/recipe changes before any stop or manager save',async()=>{
  const paths=[...tunnelFixtureFiles,'contracts/advanced/tunnel.json','scripts/runtime-env/tunnel-profile.mjs','scripts/runtime-env/tunnel-identity.mjs',...['environment','resources','materials','mounts','lifecycle'].map(n=>'scripts/runtime-env/tunnel-'+n+'.mjs')]
- const b={buildId:uuid(),source:{dirty:false,files:paths.map(path=>({path,mode:0o644,sha256:hash(path)}))},manifest:{migrations:{'0001.sql':hash('sql')},files:{starteredge:hash('edge'),'tunnel-fixture':hash('fixture'),'runtime-grants.sql':hash('runtime'),'tunnel-grants.sql':hash('tunnel')}}},d={fixture:'tunnel/v1',state:'ready',build:b,tunnel:{fixtureBuild:b}}
+ const b={buildId:uuid(),source:{dirty:false,files:paths.map(path=>({path,mode:0o644,sha256:hash(path)}))},manifest:{migrations:{'0001.sql':hash('sql')},files:{starteredge:hash('edge'),'tunnel-fixture':hash('fixture'),'runtime-grants.sql':hash('runtime')}}},d={fixture:'tunnel/v1',state:'ready',build:b,tunnel:{fixtureBuild:b}}
  assertTunnelCandidate(d,structuredClone(b))
  assert.throws(()=>assertTunnelCandidate({...d,fixture:'unknown/v1'},b),/unknown finite tunnel fixture/)
  for(const mutation of ['ledger','grants','recipe','dirty']){
   const c=structuredClone(b)
   if(mutation==='ledger')c.manifest.migrations['0002.sql']=hash('new')
-  if(mutation==='grants')c.manifest.files['tunnel-grants.sql']=hash('new')
+  if(mutation==='grants')c.manifest.files['runtime-grants.sql']=hash('new')
   if(mutation==='recipe')c.source.files[0].mode=0o755
   if(mutation==='dirty')c.source.dirty=true
   let saves=0;await assert.rejects(refreshTunnel({save:async()=>saves++},d,c));assert.equal(saves,0);assert.equal(d.state,'ready')
@@ -58,7 +59,7 @@ test('candidate refuses ledger/grants/recipe changes before any stop or manager 
 })
 test('actual lifecycle integration preflight declares its finite local fixture before allocation',async()=>{
  const paths=[...tunnelFixtureFiles,'contracts/advanced/tunnel.json','scripts/runtime-env/tunnel-profile.mjs','scripts/runtime-env/tunnel-identity.mjs',...['environment','resources','materials','mounts','lifecycle'].map(n=>'scripts/runtime-env/tunnel-'+n+'.mjs')]
- const original={buildId:uuid(),source:{dirty:false,files:paths.map(path=>({path,mode:0o644,sha256:hash(path)}))},manifest:{migrations:{'0001.sql':hash('sql')},files:{starteredge:hash('edge'),'tunnel-fixture':hash('fixture'),'runtime-grants.sql':hash('runtime'),'tunnel-grants.sql':hash('tunnel')}}}
+ const original={buildId:uuid(),source:{dirty:false,files:paths.map(path=>({path,mode:0o644,sha256:hash(path)}))},manifest:{migrations:{'0001.sql':hash('sql')},files:{starteredge:hash('edge'),'tunnel-fixture':hash('fixture'),'runtime-grants.sql':hash('runtime')}}}
  const candidate={...structuredClone(original),buildId:uuid()},sentinel=Error('allocation boundary reached'),seen=[]
  const key='starter.lifecycle-entry.'+uuid(),url=new URL('./runtime-env/tunnel-integration.mjs',import.meta.url),prefix='starter-lifecycle-entry:'+key+'/'
  globalThis[Symbol.for(key)]={
@@ -83,7 +84,7 @@ test('actual lifecycle integration preflight declares its finite local fixture b
  }finally{hooks.deregister();delete globalThis[Symbol.for(key)]}
 })
 test('three actual PG identities, ledgers and minimum privileges are checked independently',async t=>{
- const root=await directory(t),files=['runtime-grants.sql','tunnel-grants.sql'];for(const name of files)await fs.copyFile(new URL('../deploy/starter/'+name,import.meta.url),join(root,name))
+ const root=await directory(t),files=['runtime-grants.sql'];for(const name of files)await fs.copyFile(new URL('../deploy/starter/'+name,import.meta.url),join(root,name))
  const build={releaseDirectory:root,manifest:{migrations:{'0001_projects.sql':hash('migration'),'v2/0001_accounts_postgres.sql':hash('pg-baseline')}}},config={databases:{}},d={tunnel:{containers:[]}},calls=[]
  for(const key of ['control','a','b']){const id=hash(key);config.databases[key]={containerId:id,systemIdentifier:'system-'+key,objectIdentity:'business:'+key+'\n'};d.tunnel.containers.push({key:'pg-'+key,id})}
  let bad=null
@@ -96,7 +97,7 @@ test('three actual PG identities, ledgers and minimum privileges are checked ind
  }}
  const proof=await liveTunnelDatabases(resources,d,config,build);assert.deepEqual(Object.keys(proof),['control','a','b'])
  for(const key of ['control','a','b'])assert.ok(calls.some(c=>c.key===key&&c.input.includes('has_schema_privilege')))
- assert.ok(calls.some(c=>c.key==='control'&&c.input.includes('pg_advisory_xact_lock')))
+ for(const key of ['control','a','b'])assert.ok(calls.some(c=>c.key===key&&c.input.includes('pg_advisory_xact_lock')))
  bad='b';await assert.rejects(liveTunnelDatabases(resources,d,config,build),/cluster\/OID/)
  assert.ok(calls.every(c=>!/^\s*(CREATE|GRANT|ALTER|DROP|UPDATE|INSERT|DELETE)/i.test(c.input)))
 })
@@ -136,14 +137,15 @@ async function lifecycleFixture(t){
  const paths=[...tunnelFixtureFiles,'contracts/advanced/tunnel.json','server/internal/starter/tunnel/agentartifact/bundle.go','scripts/runtime-env/tunnel-profile.mjs','scripts/runtime-env/tunnel-identity.mjs',...['environment','resources','materials','mounts','lifecycle'].map(n=>'scripts/runtime-env/tunnel-'+n+'.mjs')]
  const files=paths.map(path=>({path,mode:0o644,sha256:hash(path)})),source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files,sourceHash:hash(JSON.stringify(files))}
  async function artifact(){
-  const buildId=uuid(),dir=join(root,'build-'+buildId),bytes={starterd:'unit-server-'+buildId,starterctl:'unit-ctl',starteredge:'unit-edge-'+buildId,'tunnel-fixture':'unit-fixture','assets.json':'{}','e2e-fixture.py':'# unit','starter_fixture.py':'# unit','tunnel.json':'{}','tunnel-control.example.json':'{}','tunnel-edge.example.json':'{}','source.json':JSON.stringify(source)}
-  const info={revision:source.commit,sourceHash:source.sourceHash,buildId,goos:'linux',goarch:'amd64',protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'}
+  const buildId=uuid(),dir=join(root,'build-'+buildId),bytes={starterd:'unit-server-'+buildId,starterctl:'unit-ctl',starteredge:'unit-edge-'+buildId,'tunnel-fixture':'unit-fixture','assets.json':'{}','e2e-fixture.py':'# unit','starter_fixture.py':'# unit','tunnel.json':'{}','tunnel-edge.example.json':'{}','source.json':JSON.stringify(source)}
+  for(const name of Object.keys(bytes))bytes[name]=fixtureBytes(name,bytes[name])
+  const info={revision:source.commit,sourceHash:source.sourceHash,buildId,goos:'linux',goarch:arch,protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'}
   bytes['starteredge-version.json']=JSON.stringify({...info,command:'starteredge'})
-  bytes['starteredge-artifact.json']=JSON.stringify({format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:'go1.27.2',size:Buffer.byteLength(bytes.starteredge),sha256:hash(bytes.starteredge)})
-  for(const name of ['runtime-grants.sql','tunnel-grants.sql'])bytes[name]=await fs.readFile(new URL('../deploy/starter/'+name,import.meta.url),'utf8')
+  bytes['starteredge-artifact.json']=JSON.stringify({format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:platform.toolchain.go.split(' ')[2],size:Buffer.byteLength(bytes.starteredge),sha256:hash(bytes.starteredge)})
+  for(const name of ['runtime-grants.sql'])bytes[name]=await fs.readFile(new URL('../deploy/starter/'+name,import.meta.url),'utf8')
   await fs.mkdir(dir,{mode:0o700});const modes={},digests={}
   for(const [name,raw]of Object.entries(bytes)){modes[name]=['starterd','starterctl','starteredge','tunnel-fixture'].includes(name)?0o755:0o644;await fs.writeFile(join(dir,name),raw,{mode:modes[name]});await fs.chmod(join(dir,name),modes[name]);digests[name]=hash(raw)}
-  await write(join(dir,'manifest.json'),{format:'starter-release/v1',buildId,sourceHash:source.sourceHash,revision:source.commit,sourceDateEpoch:1,files:digests,modes,migrations:{'0001_projects.sql':hash('migration'),'v2/0001_accounts_postgres.sql':hash('pg-baseline')},toolchain:{go:'go version go1.27.2 linux/amd64'}})
+  await write(join(dir,'manifest.json'),{format:'starter-release/v1',...platform,buildId,sourceHash:source.sourceHash,revision:source.commit,sourceDateEpoch:1,files:digests,modes,migrations:{'0001_projects.sql':hash('migration'),'v2/0001_accounts_postgres.sql':hash('pg-baseline')}})
   return loadArtifact(join(dir,'manifest.json'))
  }
  const A=await artifact(),B=await artifact(),C=await artifact(),profile=tunnelProfile('tunnel'),d={root,worktree:root,instanceId:uuid(),allocationId:uuid(),managerId:uuid(),task:'unit',targetKind:'tunnel-topology',mode:'test',fixture:profile.fixture,state:'ready',slot:40001,build:A,source:A.source,readiness:{local:'ready'},dataset:{datasetId:uuid()},tunnel:{authentication:'local',identityProof:{authentication:'local'},runtimeOwner:fixtureOwner(),origins:{control:'https://control.tunnel.test:8443',a:'https://edge-a.tunnel.test:8443',b:'https://edge-b.tunnel.test:8443'},images:{postgres:{reference:'fixed-unit-image'}},networks:['control','public','edge-a','edge-b','egress-a','egress-b'].map(key=>({key,id:hash(key)})),containers:[],preflights:[]}},states=new Map(),events=[],snapshots=[],fault={candidate:false,rollback:false,static:false}
@@ -268,7 +270,7 @@ test('rollback reload rejects self-consistent changed old artifact or inventory 
   await assert.rejects(refreshTunnel(f.manager,f.d,f.B),error=>error===f.first)
   f.fault.rollback=false
   const operationId=f.d.tunnel.refreshJournal.operationId,path=join(f.A.releaseDirectory,'manifest.json'),manifest=JSON.parse(await fs.readFile(path)),inventory=f.d.tunnel.containers.map(r=>r.id)
-  const name=kind==='server-bytes'?'starterd':kind==='other-file'?'assets.json':'extra.txt',bytes=kind==='other-file'?'{}\n':'different owned fixture bytes'
+  const name=kind==='server-bytes'?'starterd':kind==='other-file'?'assets.json':'extra.txt',bytes=fixtureBytes(name,kind==='other-file'?'{}\n':'different owned fixture bytes')
   await fs.writeFile(join(f.A.releaseDirectory,name),bytes,{mode:0o644})
   if(kind==='inventory'){
    // The fixture deliberately declares this new file as public artifact bytes;
@@ -476,4 +478,38 @@ test('recovery CDP producer retains original registry and publication errors',as
  f.resources.manager.registry=async()=>{throw original};await assert.rejects(browserCDPProbeCommand(f.resources,f.d),error=>error===original)
  f.resources.manager.registry=registry;f.resources.published=async()=>{throw original};await assert.rejects(browserCDPProbeCommand(f.resources,f.d),error=>error===original)
  assert.equal(f.requests.length,0)
+})
+
+test('lifecycle binds the first provider response and actual document to each explicit login',async()=>{
+ const {observeTunnelPage}=await import('./runtime-env/tunnel-attribution.mjs')
+ const {verifyLifecycleLogin}=await import('./runtime-env/tunnel-integration.mjs')
+ const {EventEmitter}=await import('node:events')
+ const origin='https://control.tunnel.test',provider='/api/starter/auth/providers',error=Error('private secret')
+ for(const fault of ['none','script','provider','stale','stored','login']){
+  const page=new EventEmitter(),records=[]
+  const request=(path,type='xhr')=>({failure:()=>null,url:()=>origin+path+'?private',resourceType:()=>type,method:()=> 'GET'})
+  const respond=(path,status,type)=>page.emit('response',{request:()=>request(path,type),status:()=>status})
+  page.url=()=> 'about:blank'
+  page.evaluate=async(fn,expected)=>{assert.equal(expected.buildId,'current');assert.equal(expected.origin,origin);return fault!=='stale'}
+  let calls=0
+  const h={page,context:{cookies:async()=>fault==='stored'?[{value:'private'}]:[]},c:{origins:{control:origin}},d:{build:{buildId:'current'}},login:async()=>{
+   calls++
+   respond('/#/',200,'document')
+   if(fault==='script')page.emit('requestfailed',request('/private.js','script'))
+   if(fault==='provider')respond(provider,503)
+   respond(provider,200)
+   if(fault==='login')throw error
+  }}
+  h.controllerObserver=observeTunnelPage(page,origin)
+  const operation=verifyLifecycleLogin(h,records)
+  if(fault==='none')await operation
+  else await assert.rejects(operation,e=>fault==='login'?e===error:true)
+  assert.equal(calls,fault==='stored'?0:1)
+  assert.equal(records.length,1)
+  assert.equal(records[0].passed,fault==='none')
+  if(fault==='provider')assert.equal(records[0].provider,503)
+  assert.doesNotMatch(JSON.stringify(records),/private|secret|https:/)
+  h.controllerObserver.close()
+  assert.deepEqual(page.eventNames(),[])
+ }
 })

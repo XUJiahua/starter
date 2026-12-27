@@ -1,5 +1,6 @@
 // Additional case inside the existing dedicated agent-native entry, not a runner.
 import * as fs from 'node:fs/promises'
+import {linuxTarget} from './runtime-env/platform.mjs'
 import {join,resolve} from 'node:path'
 import {build} from './runtime-env/build.mjs'
 import {loadArtifact} from './runtime-env/artifact.mjs'
@@ -44,7 +45,7 @@ export function bindNativeUpgrade(a,b,expected){
   const reason=sourceCommit?'source_commit':dirtySource?'dirty_source':sourceHash?'source_hash':sameBuild?'same_build':sameBinary?'same_binary':'toolchain'
   throw bindFailure('native upgrade requires two complete same reviewed source toolchain distinct real builds',reason)
  }
- for(const x of [a,b])if(!id(x.buildId)||!digest(x.source.sourceHash)||!digest(x.manifest.files.starteredge))throw bindFailure('native upgrade artifact binding rejected','invalid_artifact')
+ for(const x of [a,b])if(x.manifest.target!==linuxTarget||!id(x.buildId)||!digest(x.source.sourceHash)||!digest(x.manifest.files.starteredge))throw bindFailure('native upgrade artifact binding rejected','invalid_artifact')
  return {sourceHash:b.source.sourceHash,buildId:b.buildId,previousBuildId:a.buildId,previousBinarySHA256:a.manifest.files.starteredge,currentBinarySHA256:b.manifest.files.starteredge}
 }
 export function nativeUpgradeInvocation(env,a,b,report,binding){
@@ -113,7 +114,7 @@ export function requireNativeUpgradeEvidence(r,raw,binding){
  if(JSON.stringify(r.slotCounts)!==JSON.stringify([1,1,2,2])||r.securityPreserved!==true||r.credentialPreserved!==true||JSON.stringify(r.stages)!==JSON.stringify(upgradeStages))fail()
  requireNativeMaintenance(r.maintenance,r,fail)
  requireNativeFailureRecovery(r.failureRecovery,r,fail)
- const ns=['parent','instance','deployment','config','ca','journalDirectory','journal']
+ const ns=['parent','instance','deployment','config','journalDirectory','journal']
  for(const k of ['namespaceBefore','namespacePrepared','namespaceAfter'])if(!exact(r[k],ns)||!ns.every(n=>r[k][n]===(k==='namespacePrepared'?'verified-owned':'absent')))fail()
  const pkg='github.com/XUJiahua/starter/server/internal/starter/tunnel'
  const events=raw.toString().split('\n').filter(Boolean).map(s=>JSON.parse(s)),results=events.filter(e=>e.Test===upgradeTestName&&['pass','fail','skip'].includes(e.Action)),packages=events.filter(e=>!e.Test&&['pass','fail','skip'].includes(e.Action))

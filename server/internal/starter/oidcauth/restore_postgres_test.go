@@ -5,20 +5,13 @@ package oidcauth
 import (
 	"bytes"
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -43,6 +36,7 @@ import (
 	"github.com/XUJiahua/starter/server/internal/starter/providers"
 	"github.com/XUJiahua/starter/server/internal/starter/routecontract"
 	"github.com/XUJiahua/starter/server/internal/starter/testfixture"
+	"github.com/XUJiahua/starter/server/internal/starter/testutil"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel/edge"
 	"github.com/gin-gonic/gin"
@@ -137,7 +131,7 @@ func restoreRows(t *testing.T, db *gorm.DB) map[string]string {
 	t.Helper()
 	var names []string
 	restoreRequire(t, db.Raw("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename").Scan(&names).Error, "whole table inventory")
-	required := []string{"starter_v2_schema_migrations", "starter_projects", "starter_workorders", "starter_customers", "starter_customer_imports", "starter_attachments", "starter_attachment_blobs", "starter_attachment_imports", "starter_audit_events", "starter_accounts", "starter_password_credentials", "starter_tenants", "starter_tenant_members", "starter_roles", "starter_role_permissions", "starter_platform_assignments", "starter_tenant_assignments", "starter_oidc_providers", "starter_oidc_provider_checks", "starter_external_identities", "starter_sessions", "starter_oidc_flows", "starter_oidc_logout_states", "starter_identity_audit_events", "starter_identity_settings", "starter_tunnel_sites", "starter_tunnel_agents", "starter_tunnel_applications", "starter_tunnel_enrollments", "starter_tunnel_tickets", "starter_tunnel_sessions", "starter_tunnel_logout_pending", "starter_tunnel_entries", "starter_tunnel_setups", "starter_tunnel_agent_approvals", "starter_tunnel_health_profiles", "starter_tunnel_health_delegations", "starter_tunnel_health_samples", "starter_tunnel_health_capacity", "starter_tunnel_agent_catalog"}
+	required := []string{"starter_v2_schema_migrations", "starter_platform_modules", "starter_projects", "starter_workorders", "starter_customers", "starter_customer_imports", "starter_attachments", "starter_attachment_blobs", "starter_attachment_imports", "starter_audit_events", "starter_accounts", "starter_password_credentials", "starter_tenants", "starter_tenant_members", "starter_roles", "starter_role_permissions", "starter_platform_assignments", "starter_tenant_assignments", "starter_oidc_providers", "starter_oidc_provider_checks", "starter_external_identities", "starter_sessions", "starter_oidc_flows", "starter_oidc_logout_states", "starter_identity_audit_events", "starter_identity_settings", "starter_tunnel_sites", "starter_tunnel_agents", "starter_tunnel_applications", "starter_tunnel_enrollments", "starter_tunnel_tickets", "starter_tunnel_sessions", "starter_tunnel_logout_pending", "starter_tunnel_entries", "starter_tunnel_setups", "starter_tunnel_agent_approvals", "starter_tunnel_health_profiles", "starter_tunnel_health_delegations", "starter_tunnel_health_samples", "starter_tunnel_health_capacity", "starter_tunnel_agent_catalog"}
 	for _, expected := range required {
 		found := false
 		for _, name := range names {
@@ -161,19 +155,6 @@ func restoreRows(t *testing.T, db *gorm.DB) map[string]string {
 		out[name] = hex.EncodeToString(sum[:])
 	}
 	return out
-}
-func restoreCertificate(t *testing.T) (tls.Certificate, []byte, *x509.CertPool) {
-	t.Helper()
-	key, e := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	restoreRequire(t, e, "test TLS key")
-	template := &x509.Certificate{SerialNumber: big.NewInt(23), Subject: pkix.Name{CommonName: "recovery-protocol-fixture"}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("127.0.0.2")}, NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour), BasicConstraintsValid: true, IsCA: true, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
-	der, e := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
-	restoreRequire(t, e, "test TLS certificate")
-	parsed, e := x509.ParseCertificate(der)
-	restoreRequire(t, e, "test TLS parse")
-	roots := x509.NewCertPool()
-	roots.AddCert(parsed)
-	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), roots
 }
 
 // Use the actual release binary for opaque-local/default-off checks, avoiding a
@@ -280,9 +261,6 @@ func TestDedicatedPostgresWholeRestoreQuarantinesTrust(t *testing.T) {
 	ctx := context.Background()
 	restoreRequire(t, migrate.Check(ctx, source), "source schema")
 	restoreRequire(t, migrate.Check(ctx, target), "empty target schema")
-	grants, e := os.ReadFile(filepath.Join(filepath.Dir(c.Starterctl), "tunnel-grants.sql"))
-	restoreRequire(t, e, "release finite tunnel grants")
-	restoreCommand(t, c, c.Source, "psql", grants, "-X", "-v", "ON_ERROR_STOP=1", "-v", "app_role=app")
 	f := setupDatabase(t, source, []string{"openid", "profile", "email", "offline_access"}, false, false)
 	first := f.login(0)
 	principalRow := f.row(first.Token)
@@ -346,13 +324,13 @@ func TestDedicatedPostgresWholeRestoreQuarantinesTrust(t *testing.T) {
 			}
 		}
 	}
-	auth := func(db *gorm.DB, control bool) *Service {
+	auth := func(db *gorm.DB, _ bool) *Service { // one fixed profile; the flag only names the caller
 		admin := identityadmin.New(db, catalog, "mixed", true)
 		vault, e := identitystore.NewVault([]byte(strings.Repeat("o", identitystore.EncryptionKeyBytes)))
 		restoreRequire(t, e, "preserved provider vault")
 		ps, e := providers.New(admin, vault, oidchttp.Policy{Development: true})
 		restoreRequire(t, e, "provider assembly")
-		result, e := New(Options{Admin: admin, Providers: ps, Vault: vault, Mode: "mixed", PublicBaseURL: appBase, ControlPlane: control})
+		result, e := New(Options{Admin: admin, Providers: ps, Vault: vault, Mode: "mixed", PublicBaseURL: appBase})
 		restoreRequire(t, e, "canonical OIDC assembly")
 		return result
 	}
@@ -558,8 +536,8 @@ func TestDedicatedPostgresWholeRestoreQuarantinesTrust(t *testing.T) {
 	_, freshHandle, e := restoredControl.Authenticate(ctx, freshCookie.Token)
 	restoreRequire(t, e, "fresh control login")
 	freshReference := tunnel.SessionReference{Kind: "oidc", Reference: freshHandle.TokenHash, ExpiresAt: freshHandle.AbsoluteExpiresAt}
-	cert, ca, roots := restoreCertificate(t)
-	module, e := tunnel.NewModule(ctx, appDB, tunnel.ModuleOptions{Build: testfixture.AgentBuild(), ConsoleURL: console, ApplicationHosts: []string{host}, Capture: func(context.Context, *http.Request) (tunnel.SessionReference, error) { return freshReference, nil }, Verify: func(ctx context.Context, ref tunnel.SessionReference) (identity.Principal, error) {
+	cert, _, roots := testutil.ProcessTrustedCertificate(t)
+	module, e := tunnel.NewModule(ctx, appDB, tunnel.ModuleOptions{Build: testfixture.AgentBuild(), ConsoleURL: console, CatalogHosts: []string{host}, Capture: func(context.Context, *http.Request) (tunnel.SessionReference, error) { return freshReference, nil }, Verify: func(ctx context.Context, ref tunnel.SessionReference) (identity.Principal, error) {
 		verified, _, e := restoredControl.AuthenticateReference(ctx, ref.Reference)
 		if e != nil {
 			return identity.Principal{}, e
@@ -585,8 +563,6 @@ func TestDedicatedPostgresWholeRestoreQuarantinesTrust(t *testing.T) {
 	fresh, e := restored.RotateAgent(human, "alpha", agent.ID, current.Version)
 	restoreRequire(t, e, "explicit fresh credential approval")
 	directory := restorePrivateDirectory(t)
-	caPath := filepath.Join(directory, "ca.crt")
-	restoreRequire(t, os.WriteFile(caPath, ca, 0600), "edge CA")
 	materialPath := filepath.Join(directory, "enrollment.json")
 	b, e := json.Marshal(fresh)
 	restoreRequire(t, e, "fresh private material")
@@ -596,7 +572,7 @@ func TestDedicatedPostgresWholeRestoreQuarantinesTrust(t *testing.T) {
 	var targetNumeric int
 	_, e = fmt.Sscan(targetPort, &targetNumeric)
 	restoreRequire(t, e, "target port")
-	cfg := edge.Config{ControlURL: console, CAFile: caPath, CredentialFile: filepath.Join(directory, "credential.json"), Rules: []edge.Rule{{CIDR: targetHost + "/32", Host: targetHost, Ports: []int{targetNumeric}}}}
+	cfg := edge.Config{ControlURL: console, CredentialFile: filepath.Join(directory, "credential.json"), Rules: []edge.Rule{{CIDR: targetHost + "/32", Host: targetHost, Ports: []int{targetNumeric}}}}
 	registration, registerErr := edge.RegisterObserved(ctx, cfg, materialPath)
 	if registerErr != nil {
 		observation, marshalErr := json.Marshal(registration)

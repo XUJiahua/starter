@@ -2,42 +2,28 @@ package main
 
 import (
 	"encoding/base64"
-	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
 )
 
-func TestGatewayAdmissionBudgetDeploymentFile(t *testing.T) {
+func TestPublicOriginSuppliesConsoleAndBoundedGatewayDefaults(t *testing.T) {
 	base := map[string]string{"STARTER_PUBLIC_URL": "https://starter.example", "STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=verify-full", "STARTER_OBSERVE_TOKEN": strings.Repeat("o", 40)}
-	path := filepath.Join(t.TempDir(), "tunnel.json")
-	base["STARTER_TUNNEL_CONFIG"] = path
 	for _, tc := range []struct {
 		raw   string
 		want  int
 		valid bool
 	}{
-		{`{}`, 0, true}, {`{"gatewayAdmissionMilliseconds":0}`, 0, true},
-		{`{"gatewayAdmissionMilliseconds":2000}`, 2000, true}, {`{"gatewayAdmissionMilliseconds":5000}`, 5000, true},
-		{`{"gatewayAdmissionMilliseconds":1999}`, 0, false}, {`{"gatewayAdmissionMilliseconds":5001}`, 0, false},
-		{`{"gatewayAdmissionMilliseconds":-1}`, 0, false}, {`{"gatewayAdmissionMilliseconds":2000.5}`, 0, false},
-		{`{"gatewayAdmissionMilliseconds":"5000"}`, 0, false}, {`{"gatewayAdmissionMilliseconds":true}`, 0, false},
-		{`{"gatewayAdmissionMilliseconds":null}`, 0, false},
+		{"", 0, true}, {"2000", 2000, true}, {"5000", 5000, true}, {"1999", 0, false}, {"5001", 0, false}, {"-1", 0, false}, {"2000.5", 0, false}, {"null", 0, false}, {" 2000", 0, false}, {"+2000", 0, false},
 	} {
-		if err := os.WriteFile(path, []byte(tc.raw), 0600); err != nil {
-			t.Fatal(err)
-		}
-		r, err := readConfig(func(k string) string { return base[k] })
-		if (err == nil) != tc.valid {
-			t.Fatalf("deployment file validity mismatch: %s", tc.raw)
-		}
-		if err == nil && r.Server.Starter.Tunnel.GatewayAdmissionMilliseconds != tc.want {
-			t.Fatal("trusted budget not preserved")
+		base["STARTER_GATEWAY_ADMISSION_MS"] = tc.raw
+		r, e := readConfig(func(k string) string { return base[k] })
+		if (e == nil) != tc.valid || e == nil && (r.Server.Starter.Tunnel.ConsoleURL != base["STARTER_PUBLIC_URL"] || r.Server.Starter.Tunnel.GatewayAdmissionMilliseconds != tc.want) {
+			t.Fatalf("gateway budget: %q, %v", tc.raw, e)
 		}
 	}
 }
-
 func TestProductionConfigFailsClosed(t *testing.T) {
 	base := map[string]string{"STARTER_PUBLIC_URL": "https://starter.example", "STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=verify-full", "STARTER_OBSERVE_TOKEN": strings.Repeat("o", 40)}
 	read := func(over map[string]string) error {
@@ -58,8 +44,14 @@ func TestProductionConfigFailsClosed(t *testing.T) {
 	if e := read(nil); e != nil {
 		t.Fatal(e)
 	}
+	// Starter does not manage database certificates; the deployment chooses sslmode.
+	for _, mode := range []string{"disable", "require"} {
+		if e := read(map[string]string{"STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=" + mode}); e != nil {
+			t.Fatalf("rejected sslmode=%s: %v", mode, e)
+		}
+	}
 	for _, override := range []map[string]string{
-		{"STARTER_PUBLIC_URL": "http://starter.example"}, {"STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=require"}, {"STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=verify-full&host=127.0.0.1"}, {"STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=verify-full&sslmode=disable"}, {"STARTER_OBSERVE_TOKEN": "short"}, {"STARTER_AUTH_MODE": "unsupported"}, {"STARTER_ALLOW_LOCAL_PASSWORD_LOGIN": "no"}, {"STARTER_LOOPBACK_TEST": "1"}, {"STARTER_TRUSTED_PROXIES": "*"}, {"STARTER_PUBLIC_URL": "https://user:secret@starter.example"}, {"STARTER_PUBLIC_URL": "https://starter.example/"},
+		{"STARTER_PUBLIC_URL": "http://starter.example"}, {"STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=require&sslrootcert=/tmp/root.crt"}, {"STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=require&sslcert=/tmp/client.crt"}, {"STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=verify-full&host=127.0.0.1"}, {"STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=verify-full&sslmode=disable"}, {"STARTER_OBSERVE_TOKEN": "short"}, {"STARTER_AUTH_MODE": "unsupported"}, {"STARTER_ALLOW_LOCAL_PASSWORD_LOGIN": "no"}, {"STARTER_LOOPBACK_TEST": "1"}, {"STARTER_TRUSTED_PROXIES": "*"}, {"STARTER_PUBLIC_URL": "https://user:secret@starter.example"}, {"STARTER_PUBLIC_URL": "https://starter.example/"},
 	} {
 		if e := read(override); e == nil {
 			t.Fatalf("accepted unsafe configuration: %v", override)
@@ -89,5 +81,22 @@ func TestProductionOIDCRequiresExplicitDistinctKeysBeforeDatabase(t *testing.T) 
 	base["STARTER_SESSION_KEY"] = base64.StdEncoding.EncodeToString([]byte(strings.Repeat("s", identitystore.EncryptionKeyBytes)))
 	if e := read(); e != nil {
 		t.Fatal(e)
+	}
+}
+
+func TestPublicOriginMatchesBrowserHost(t *testing.T) {
+	env := map[string]string{"STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=verify-full", "STARTER_OBSERVE_TOKEN": strings.Repeat("o", 40)}
+	for raw, want := range map[string]string{
+		"https://Console.example:443":   "https://console.example",
+		"https://Console.example:8443":  "https://console.example:8443",
+		"https://[0:0:0:0:0:0:0:1]:443": "https://[::1]",
+		"https://console.example.":      "", "https://console.example?": "", "https://console.example#": "",
+		"https://console.example:65536": "", "https://console.example:": "", "https://user@console.example": "",
+	} {
+		env["STARTER_PUBLIC_URL"] = raw
+		got, err := readConfig(func(k string) string { return env[k] })
+		if (err == nil) != (want != "") || err == nil && (got.PublicURL != want || got.Server.Starter.Tunnel.ConsoleURL != want) {
+			t.Errorf("invalid canonical origin for %q: %q, %v", raw, got.PublicURL, err)
+		}
 	}
 }

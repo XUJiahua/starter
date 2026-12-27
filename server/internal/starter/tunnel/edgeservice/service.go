@@ -12,12 +12,11 @@ import (
 )
 
 var ErrService = errors.New("local service operation incomplete; inspect service status before continuing")
-var ErrUnsupported = errors.New("native service profile requires root on Ubuntu 24.04 Linux/amd64 with systemd")
+var ErrUnsupported = errors.New("native service profile requires root on Ubuntu 24.04 Linux (amd64 or arm64) with systemd")
 
 type InstallInput struct {
 	InstanceID      string
 	ConfigFile      string
-	CAFile          string
 	BinarySHA256    string
 	ExpectedVersion int64
 	ApproveLocalACL bool

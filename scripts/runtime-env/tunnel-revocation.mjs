@@ -43,6 +43,25 @@ export async function disableAccount(h,admin){
  assert.deepEqual(result,{stage:'apply',status:200})
 }
 
+// Record both streams before asserting, including on a pre-intervention
+// failure. Only finite counters and timestamps may reach the public report.
+export async function requireContinuousStreams(h,mode){
+ assert.deepEqual(h.streams.map(s=>s.key),['a','b'])
+ const observations=await Promise.all(h.streams.map(async({key,page})=>{
+  const raw=await page.evaluate(()=>{
+   const s=window.tunnelStreams
+   return {milliseconds:performance.now()-s.start,wsCount:s.wsCount,sseCount:s.sseCount,wsClosed:s.wsClosed,sseErrors:s.sseErrors,wsClosedAt:s.wsClosedAt,sseClosedAt:s.sseClosedAt}
+  })
+  const count=value=>Number.isSafeInteger(value)&&value>=0?value:null
+  const metrics={milliseconds:Number.isFinite(raw.milliseconds)?raw.milliseconds:null,wsCount:count(raw.wsCount),sseCount:count(raw.sseCount),
+   wsClosed:typeof raw.wsClosed==='boolean'?raw.wsClosed:null,sseErrors:count(raw.sseErrors),wsClosedAt:count(raw.wsClosedAt),sseClosedAt:count(raw.sseClosedAt)}
+  const passed=metrics.milliseconds>=35000&&metrics.wsClosed===false&&metrics.sseErrors===0&&metrics.wsCount>50&&metrics.sseCount>50&&metrics.wsClosedAt===null&&metrics.sseClosedAt===null
+  return {step:'both original streams live35s before '+mode+' '+key,passed,metrics}
+ }))
+ h.steps.push(...observations)
+ assert.ok(observations.every(row=>row.passed),'both original WS/SSE streams must remain live for 35s before revocation')
+}
+
 export async function liveRevocation(h,mode){
  assert.ok(Object.hasOwn(modes,mode))
  let admin,restore
@@ -55,7 +74,7 @@ export async function liveRevocation(h,mode){
   }
   const elapsed=Math.min(...await Promise.all(h.streams.map(({page})=>page.evaluate(()=>performance.now()-window.tunnelStreams.start))))
   if(elapsed<35500)await h.page.waitForTimeout(35500-elapsed)
-  for(const {key,page}of h.streams){const proof=await page.evaluate(()=>{const s=window.tunnelStreams;return {milliseconds:performance.now()-s.start,wsCount:s.wsCount,sseCount:s.sseCount,wsClosed:s.wsClosed,sseErrors:s.sseErrors}});assert.ok(proof.milliseconds>=35000&&!proof.wsClosed&&!proof.sseErrors&&proof.wsCount>50&&proof.sseCount>50);h.steps.push({step:'both original streams live35s before '+mode+' '+key,passed:true,metrics:proof})}
+  await requireContinuousStreams(h,mode)
   await h.checkpoint('before live revocation '+mode)
   const started=Date.now()
   switch(mode){

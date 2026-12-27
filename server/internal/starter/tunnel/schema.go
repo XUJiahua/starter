@@ -21,7 +21,7 @@ var schemaColumns = map[string][]string{
 	"starter_tunnel_agent_approvals":    {"agent_id", "tenant_id", "owner_id", "site_id", "generation", "site_revision", "config_hash", "targets_hash", "build_id", "source_hash", "source_revision", "capability", "approved", "approved_by", "authority_version", "version", "approved_at", "updated_at", "catalog_revision"},
 	"starter_tunnel_sites":              {"id", "tenant_id", "owner_id", "title", "enabled", "deleted", "version", "safety_revision", "created_at", "updated_at"},
 	"starter_tunnel_agents":             {"id", "tenant_id", "owner_id", "site_id", "title", "enabled", "deleted", "generation", "credential_hash", "version", "created_at", "updated_at"},
-	"starter_tunnel_applications":       {"id", "tenant_id", "owner_id", "site_id", "title", "public_host", "public_hostname", "target_url", "shared", "entry_id", "enabled", "deleted", "version", "routing_revision", "created_at", "updated_at"},
+	"starter_tunnel_applications":       {"id", "tenant_id", "owner_id", "site_id", "title", "slug", "public_host", "public_hostname", "target_url", "shared", "entry_id", "enabled", "deleted", "version", "routing_revision", "created_at", "updated_at"},
 	"starter_tunnel_enrollments":        {"token_hash", "tenant_id", "owner_id", "site_id", "agent_id", "generation", "consumed", "expires_at", "created_at"},
 	"starter_tunnel_tickets":            {"page_revision", "token_hash", "tenant_id", "owner_id", "application_id", "application_version", "public_host", "session_kind", "session_reference", "session_cipher", "session_expires_at", "consumed", "expires_at", "created_at"},
 	"starter_tunnel_sessions":           {"token_hash", "tenant_id", "owner_id", "application_id", "application_version", "public_host", "session_kind", "session_reference", "session_cipher", "session_expires_at", "expires_at", "created_at"},
@@ -34,6 +34,9 @@ type indexExpectation struct {
 }
 
 var schemaIndexes = map[string]indexExpectation{
+	"starter_tunnel_active_slug":              {"starter_tunnel_applications", "slug", "slug<>''anddeleted=false", true},
+	"starter_tunnel_managed_origin":           {"starter_tunnel_applications", "public_hostname", "slug<>''", true},
+	"starter_tunnel_slug_history":             {"starter_tunnel_applications", "slug,updated_at", "", false},
 	"starter_tunnel_health_active_delegation": {"starter_tunnel_health_delegations", "application_id", "state='active'", true},
 	"starter_tunnel_health_delegation_scan":   {"starter_tunnel_health_delegations", "state,id", "", false},
 	"starter_tunnel_health_sample_expiry":     {"starter_tunnel_health_samples", "observed_at,id", "", false},
@@ -53,8 +56,7 @@ var schemaIndexes = map[string]indexExpectation{
 	"starter_tunnel_logout_pending_gateway":   {"starter_tunnel_logout_pending", "gateway_session_hash,application_id,public_host", "consumed_atisnull", true},
 }
 
-// CheckSchema is read-only and called only by explicit enabled-module wiring.
-// Disabled base startup needs neither these table grants nor device secrets.
+// CheckSchema inspects the offline migration and grants without starting any workers.
 func CheckSchema(ctx context.Context, db *gorm.DB) error {
 	if db == nil {
 		return ErrSchema

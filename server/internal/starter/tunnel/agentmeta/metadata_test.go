@@ -61,11 +61,14 @@ func TestSnapshotIdentityRejectsAllAmbiguousCompleteMarkers(t *testing.T) {
 }
 
 func fixtureInfo() Info {
-	return Info{strings.Repeat("a", 40), strings.Repeat("b", 64), "11111111-1111-4111-8111-111111111111", "linux", "amd64", Protocol, Capability}
+	return Info{strings.Repeat("a", 40), strings.Repeat("b", 64), "11111111-1111-4111-8111-111111111111", "linux", runtime.GOARCH, Protocol, Capability}
 }
 
 func TestIdentityStampV1HasFixedFieldOrderAndEncoding(t *testing.T) {
-	const want = "STARTER-EDGE-ARTIFACT-IDENTITY/v1:db84e28a10f73fba191f255595ed44e2168bfedc18382c85cbaaae27b812f86a:END-STARTER-EDGE-ARTIFACT"
+	want := map[string]string{
+		"amd64": "STARTER-EDGE-ARTIFACT-IDENTITY/v1:db84e28a10f73fba191f255595ed44e2168bfedc18382c85cbaaae27b812f86a:END-STARTER-EDGE-ARTIFACT",
+		"arm64": "STARTER-EDGE-ARTIFACT-IDENTITY/v1:9e08b08820e6996734e744f2f1def3ba46826e0b9690c85aa84afb4ccd119022:END-STARTER-EDGE-ARTIFACT",
+	}[runtime.GOARCH]
 	legacy := fixtureInfo()
 	legacy.Protocol = "starter-tunnel/1" // Stamp format is independent of the wire profile.
 	if IdentityStamp(legacy) != want {
@@ -122,11 +125,13 @@ func TestHandshakeRejectsAmbiguityAndUnsupportedClaims(t *testing.T) {
 		})
 	}
 	for name, edit := range map[string]func(*Info){
-		"development":    func(i *Info) { i.Revision = "development" },
-		"uppercase":      func(i *Info) { i.SourceHash = strings.Repeat("A", 64) },
-		"nil_build":      func(i *Info) { i.BuildID = "00000000-0000-0000-0000-000000000000" },
-		"compiled_only":  func(i *Info) { i.GOOS = "darwin" },
-		"old_capability": func(i *Info) { i.Capability = "" },
+		"development":       func(i *Info) { i.Revision = "development" },
+		"uppercase":         func(i *Info) { i.SourceHash = strings.Repeat("A", 64) },
+		"nil_build":         func(i *Info) { i.BuildID = "00000000-0000-0000-0000-000000000000" },
+		"other_native_arch": func(i *Info) { i.GOARCH = map[string]string{"amd64": "arm64", "arm64": "amd64"}[runtime.GOARCH] },
+		"unsupported_arch":  func(i *Info) { i.GOARCH = "s390x" },
+		"compiled_only":     func(i *Info) { i.GOOS = "darwin" },
+		"old_capability":    func(i *Info) { i.Capability = "" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			i := fixtureInfo()
@@ -139,7 +144,10 @@ func TestHandshakeRejectsAmbiguityAndUnsupportedClaims(t *testing.T) {
 }
 
 func TestIdentityStampWire2AndNoLegacyAdmission(t *testing.T) {
-	const want = "STARTER-EDGE-ARTIFACT-IDENTITY/v1:21c2c66a7df21f94457b78dddd7af9f73d7277efd705891e2f22aa3539ef26dc:END-STARTER-EDGE-ARTIFACT"
+	want := map[string]string{
+		"amd64": "STARTER-EDGE-ARTIFACT-IDENTITY/v1:21c2c66a7df21f94457b78dddd7af9f73d7277efd705891e2f22aa3539ef26dc:END-STARTER-EDGE-ARTIFACT",
+		"arm64": "STARTER-EDGE-ARTIFACT-IDENTITY/v1:ff8b07f2f77769447d5b7f05c90f9f4c8cc2f169655bc400df2351f10cd67972:END-STARTER-EDGE-ARTIFACT",
+	}[runtime.GOARCH]
 	current := fixtureInfo()
 	if !current.Valid() || IdentityStamp(current) != want {
 		t.Fatal("wire2 identity not bound to release marker")

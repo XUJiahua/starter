@@ -3,8 +3,16 @@ package runtime
 
 import (
 	"context"
-	"crypto/x509"
 	"fmt"
+	"github.com/XUJiahua/starter/server/internal/starter/access"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
 	"github.com/XUJiahua/starter/server/config"
 	"github.com/XUJiahua/starter/server/internal/starter/buildmeta"
 	"github.com/XUJiahua/starter/server/internal/starter/identityadmin"
@@ -17,22 +25,18 @@ import (
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentartifact"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/tunneldomain"
 	"github.com/XUJiahua/starter/server/internal/starter/webui"
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
-	"io"
-	"net"
-	"net/http"
-	"os"
-	"time"
 )
 
 type Runtime struct {
 	DB       *gorm.DB
 	Config   config.Server
 	Log      *zap.Logger
-	Tunnel   *tunnel.Module
+	toggle   *tunnelSwitch
 	identity *applicationIdentity
 }
 type applicationIdentity struct {
@@ -41,11 +45,11 @@ type applicationIdentity struct {
 	providers *providers.Service
 }
 
-// New preserves the original engine-only API for the base product. Enabled
-// tunnel deployments must own its outer handler and shutdown lifecycle.
+// New preserves the original engine-only API for the base product. A prepared
+// tunnel deployment must own its outer handler and shutdown lifecycle.
 func New(db *gorm.DB, cfg config.Server, log *zap.Logger) (*gin.Engine, error) {
-	if cfg.Starter.Tunnel.Enabled {
-		return nil, fmt.Errorf("enabled tunnel requires lifecycle-aware NewApplication")
+	if cfg.Starter.Tunnel.ConsoleURL != "" {
+		return nil, fmt.Errorf("prepared tunnel requires lifecycle-aware NewApplication")
 	}
 	app, e := NewApplication(db, cfg, log)
 	if e != nil {
@@ -57,11 +61,11 @@ func New(db *gorm.DB, cfg config.Server, log *zap.Logger) (*gin.Engine, error) {
 type Application struct {
 	Engine  *gin.Engine
 	Handler http.Handler
-	module  *tunnel.Module
+	toggle  *tunnelSwitch
 }
 
 func (a *Application) ConfigureServer(server *http.Server) {
-	if a.module == nil {
+	if a.toggle == nil {
 		return
 	}
 	previous := server.ConnContext
@@ -73,27 +77,25 @@ func (a *Application) ConfigureServer(server *http.Server) {
 	}
 }
 func (a *Application) Drain() {
-	if a.module != nil {
-		a.module.Drain()
+	if a.toggle != nil {
+		a.toggle.Drain()
 	}
 }
 func (a *Application) Close(ctx context.Context) error {
-	if a.module != nil {
-		return a.module.Close(ctx)
+	if a.toggle != nil {
+		return a.toggle.Close(ctx)
 	}
 	return nil
 }
 
 func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Application, error) {
-	if cfg.Starter.Tunnel.Enabled {
+	if cfg.Starter.Tunnel.ConsoleURL != "" {
 		if cfg.Starter.Tunnel.AgentCatalogFile != "" && cfg.Starter.Tunnel.AgentBundleDirectory != "" {
 			return nil, fmt.Errorf("tunnel agent catalogue and single bundle are mutually exclusive")
 		}
-		if !cfg.Starter.Projects || cfg.System.RouterPrefix != "/api" || (cfg.Starter.Auth.EffectiveMode() != "local" && cfg.Starter.OIDC.PublicBaseURL != cfg.Starter.Tunnel.ConsoleURL+"/api") {
+		dev := cfg.Starter.Environment == "development" && cfg.System.RouterPrefix == "" && strings.HasPrefix(cfg.Starter.Tunnel.ConsoleURL, "http://127.0.0.1:")
+		if !cfg.Starter.Projects || !dev && (cfg.System.RouterPrefix != "/api" || (cfg.Starter.Auth.EffectiveMode() != "local" && cfg.Starter.OIDC.PublicBaseURL != cfg.Starter.Tunnel.ConsoleURL+"/api")) {
 			return nil, fmt.Errorf("tunnel requires projects, /api and matching control OIDC public base")
-		}
-		if e := tunnel.ValidateTopology(cfg.Starter.Tunnel.ConsoleURL, cfg.Starter.Tunnel.ApplicationHosts); e != nil {
-			return nil, e
 		}
 		if e := tunnel.CheckSchema(context.Background(), db); e != nil {
 			return nil, e
@@ -104,60 +106,80 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 		return nil, err
 	}
 	r := &Runtime{DB: db, Config: cfg, Log: log}
-	var roots *x509.CertPool
-	if cfg.Starter.Tunnel.Enabled {
-		if cfg.Starter.Tunnel.UpstreamCAFile != "" {
-			f, e := os.Open(cfg.Starter.Tunnel.UpstreamCAFile)
-			if e != nil {
-				return nil, fmt.Errorf("tunnel upstream CA unavailable")
-			}
-			data, e := io.ReadAll(io.LimitReader(f, 1048577))
-			f.Close()
-			roots = x509.NewCertPool()
-			if e != nil || len(data) > 1048576 || !roots.AppendCertsFromPEM(data) {
-				return nil, fmt.Errorf("invalid tunnel upstream CA")
-			}
-		}
-	}
 	auth, admin, providerService, e := r.identityServices()
 	if e != nil {
 		return nil, fmt.Errorf("starter OIDC initialization failed")
 	}
 	r.identity = &applicationIdentity{auth: auth, admin: admin, providers: providerService}
-	if cfg.Starter.Tunnel.Enabled {
-		var bundle *agentartifact.Bundle
-		var catalog *agentartifact.Catalog
-		if cfg.Starter.Tunnel.AgentCatalogFile != "" {
-			catalog, e = agentartifact.LoadCatalogFile(cfg.Starter.Tunnel.AgentCatalogFile)
-			if e != nil {
-				return nil, fmt.Errorf("approved tunnel agent catalogue unavailable")
-			}
-		}
-		if cfg.Starter.Tunnel.AgentBundleDirectory != "" {
-			bundle, e = agentartifact.Load(cfg.Starter.Tunnel.AgentBundleDirectory, agentmeta.Current())
-			if e != nil {
-				return nil, fmt.Errorf("approved tunnel agent artifact unavailable")
-			}
-		}
+	if cfg.Starter.Tunnel.ConsoleURL != "" {
 		boundary := newGatewayAuthentication(auth)
-		r.Tunnel, e = tunnel.NewModule(context.Background(), db, tunnel.ModuleOptions{GatewayAdmissionMilliseconds: cfg.Starter.Tunnel.GatewayAdmissionMilliseconds, Build: agentmeta.Current(), AgentBundle: bundle, AgentCatalog: catalog, Observe: func(event tunnel.ModuleEvent) {
+		options := tunnel.ModuleOptions{GatewayAdmissionMilliseconds: cfg.Starter.Tunnel.GatewayAdmissionMilliseconds, Build: agentmeta.Current(), Observe: func(event tunnel.ModuleEvent) {
 			if log != nil {
 				log.Info("tunnel_event", zap.Time("at", event.At), zap.String("kind", event.Kind), zap.String("reason", event.Reason), zap.String("agent_id", event.AgentID), zap.Int64("generation", event.Generation), zap.Uint64("connection", event.Connection), zap.String("request_id", event.RequestID), zap.String("proxy_error_class", event.ProxyErrorClass), zap.String("request_context", event.RequestContextState), zap.String("root_context", event.RootContextState), zap.String("lease_state", event.LeaseState), zap.String("lease_reason", event.LeaseReason), zap.String("transport_operation", event.TransportOperation), zap.String("session_context", event.SessionContextState), zap.String("stream_context", event.StreamContextState), zap.String("connection_error_class", event.ConnectionErrorClass), zap.String("upstream_dial_state", event.UpstreamDialState), zap.String("upstream_first_read_error_class", event.UpstreamFirstReadErrorClass), zap.String("upstream_first_write_error_class", event.UpstreamFirstWriteErrorClass), zap.String("upstream_first_io_operation", event.UpstreamFirstIOOperation), zap.String("upstream_local_close_state", event.UpstreamLocalCloseState), zap.String("authorization_context", event.ContextState), zap.Float64("reference_ms", event.Authorization.ReferenceMS), zap.Float64("verification_ms", event.Authorization.VerificationMS), zap.Float64("decision_ms", event.Authorization.DecisionMS), zap.Int("provider_status", event.ProviderStatus), zap.Uint32("provider_protocol_code", event.ProviderProtocolCode), zap.String("provider_protocol", event.ProviderProtocol), zap.Bool("provider_reused", event.ProviderReused), zap.Bool("provider_idle", event.ProviderIdle), zap.Int32("provider_connections", event.ProviderConnections))
 			}
-		}, ConsoleURL: cfg.Starter.Tunnel.ConsoleURL, ApplicationHosts: cfg.Starter.Tunnel.ApplicationHosts, SharedExampleHash: buildmeta.SharedExampleHash, SharedEntryDigests: cfg.Starter.Tunnel.SharedEntryDigests, UpstreamRoots: roots, Capture: boundary.Capture, Verify: boundary.Verify})
-		if e != nil {
-			return nil, e
+		}, ConsoleURL: cfg.Starter.Tunnel.ConsoleURL, SharedExampleHash: buildmeta.SharedExampleHash, SharedEntryDigests: cfg.Starter.Tunnel.SharedEntryDigests, Capture: boundary.Capture, Verify: boundary.Verify}
+		build := func(version int64, managementOnly bool) (*tunnel.Module, error) {
+			ctx := context.Background()
+			state, err := identityadmin.TunnelState(ctx, db)
+			if err != nil {
+				return nil, err
+			}
+			if version != state.Version {
+				return nil, access.ErrConflict
+			}
+			current := options
+			if state.DomainSuffix != "" {
+				if state.Catalog || (!managementOnly && (state.DomainCheck != tunneldomain.Passed || state.CheckedAt == nil || state.CheckedOrigin != options.ConsoleURL)) {
+					return nil, access.Because("domain_not_ready", access.ErrConflict)
+				}
+				current.Suffix = state.DomainSuffix
+				current.ManagementOnly = managementOnly
+			} else {
+				// Operator reviewed catalogues, including shared OIDC routes, remain
+				// exact, read-only and disjoint from the online wildcard namespace.
+				if !state.Catalog || managementOnly {
+					return nil, access.Because("domain_required", access.ErrConflict)
+				}
+				if !strings.HasPrefix(options.ConsoleURL, "https://") {
+					return nil, access.Because("domain_https_required", access.ErrConflict)
+				}
+				if err := db.Model(&tunnel.Entry{}).Where("enabled=TRUE").Order("public_host").Limit(tunneldomain.MaxCatalogHosts+1).Pluck("public_host", &current.CatalogHosts).Error; err != nil {
+					return nil, err
+				}
+			}
+			if !managementOnly && cfg.Starter.Tunnel.NoAgentBuild {
+				return nil, access.Because("domain_no_agent", access.ErrConflict)
+			}
+			if path := cfg.Starter.Tunnel.AgentCatalogFile; path != "" {
+				current.AgentCatalog, err = agentartifact.LoadCatalogFile(path)
+				if err != nil {
+					return nil, access.Because("domain_catalog_unavailable", access.ErrConflict)
+				}
+			}
+			if dir := cfg.Starter.Tunnel.AgentBundleDirectory; !managementOnly && dir != "" {
+				current.AgentBundle, err = agentartifact.Load(dir, agentmeta.Current())
+				if err != nil {
+					return nil, access.Because("domain_no_agent", access.ErrConflict)
+				}
+			}
+			return tunnel.PrepareModule(ctx, db, current)
 		}
+		console, e := url.Parse(cfg.Starter.Tunnel.ConsoleURL)
+		if e != nil || console.Host == "" {
+			return nil, fmt.Errorf("invalid console origin")
+		}
+		r.toggle = newTunnelSwitch(build, console)
+		r.toggle.noAgentBuild = cfg.Starter.Tunnel.NoAgentBuild
 		if len(cfg.Starter.Tunnel.SharedEntryDigests) != 0 {
-			auth.OnLogout = r.Tunnel.RevokeSource
+			auth.OnLogout = r.toggle.RevokeSource
 		}
 	}
 	success := false
 	defer func() {
-		if !success && r.Tunnel != nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			r.Tunnel.Close(ctx)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if !success && r.toggle != nil {
+			r.toggle.Close(ctx)
 		}
 	}()
 	engine := gin.New()
@@ -180,8 +202,8 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 	if err != nil {
 		return nil, err
 	}
-	if r.Tunnel != nil {
-		routes = append(routes, r.Tunnel.ManagementRoutes()...)
+	if r.toggle != nil {
+		routes = append(routes, r.toggle.Routes()...)
 		if e := routecontract.Validate(routes); e != nil {
 			return nil, e
 		}
@@ -204,13 +226,21 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 		}
 		webui.Register(engine, static)
 	}
-	app := &Application{Engine: engine, Handler: engine, module: r.Tunnel}
-	if r.Tunnel != nil {
-		handler, e := r.Tunnel.Handler(engine)
+	app := &Application{Engine: engine, Handler: engine, toggle: r.toggle}
+	if r.toggle != nil {
+		r.toggle.console = engine
+		app.Handler = r.toggle.Handler()
+		// Restore the last recorded decision; a failed start stays disabled
+		// (fail closed) and is reported, it does not block the console.
+		state, e := identityadmin.TunnelState(context.Background(), db)
 		if e != nil {
 			return nil, e
 		}
-		app.Handler = handler
+		if state.Enabled {
+			if e = r.toggle.Restore(state); e != nil && log != nil {
+				log.Error("tunnel_restore_failed", zap.Error(e))
+			}
+		}
 	}
 	success = true
 	return app, nil

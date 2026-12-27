@@ -1,4 +1,4 @@
-//go:build linux && amd64
+//go:build linux && (amd64 || arm64)
 
 package tunnel
 
@@ -94,7 +94,7 @@ func TestNativeUpgradeOwnedIOPreservesUnknownSymlinkAndIdentityChange(t *testing
 func TestNativeUpgradeJournalTerminalProofDoesNotGuessPartialOrForeignState(t *testing.T) {
 	id := "11111111-1111-4111-8111-111111111111"
 	op := "22222222-2222-4222-8222-222222222222"
-	keys := strings.Fields("format instanceId operationId version expectedDeploymentVersion targetDeploymentVersion operation candidateOrigin currentSlot candidateSlot currentSHA256 candidateSHA256 currentUnitSHA256 candidateUnitSHA256 securityVersion configSHA256 legacyConfigSHA256 caSHA256 securityDigest catalogRevision catalogDigest oldPID oldProcessSHA256 serviceUID serviceGID cleanupDirectory cleanupFiles phase")
+	keys := strings.Fields("format instanceId operationId version expectedDeploymentVersion targetDeploymentVersion operation candidateOrigin currentSlot candidateSlot currentSHA256 candidateSHA256 currentUnitSHA256 candidateUnitSHA256 securityVersion configSHA256 legacyConfigSHA256 securityDigest catalogRevision catalogDigest oldPID oldProcessSHA256 serviceUID serviceGID cleanupDirectory cleanupFiles phase")
 	values := map[string]any{}
 	for _, k := range keys {
 		values[k] = nil
@@ -136,11 +136,11 @@ func nativeUpgradeTreeSample(id string) nativeUpgradeTree {
 	object := func(mode, gid uint32) nativeCleanupObject {
 		return nativeCleanupObject{Presence: "present", Mode: mode, UID: 0, GID: gid, Device: 10, Inode: 42, Links: 1, Size: 1}
 	}
-	tree := nativeUpgradeTree{Dirs: []nativeUpgradeDir{{base + "/" + slot, object(0040750, 77), "preparation.json\nslot.json\nstarteredge\n"}, {security + "/journal", object(0040700, 0), "upgrade.json\n"}, {security, object(0040750, 77), "control-ca.pem\ndeployment.json\nedge.json\njournal\n"}, {"/etc/starteredge", object(0040755, 0), id + "\n"}, {base, object(0040755, 0), slot + "\n"}}}
+	tree := nativeUpgradeTree{Dirs: []nativeUpgradeDir{{base + "/" + slot, object(0040750, 77), "preparation.json\nslot.json\nstarteredge\n"}, {security + "/journal", object(0040700, 0), "upgrade.json\n"}, {security, object(0040750, 77), "deployment.json\nedge.json\njournal\n"}, {"/etc/starteredge", object(0040755, 0), id + "\n"}, {base, object(0040755, 0), slot + "\n"}}}
 	for _, f := range []struct {
 		path      string
 		mode, gid uint32
-	}{{base + "/" + slot + "/starteredge", 0100755, 77}, {base + "/" + slot + "/slot.json", 0100600, 0}, {base + "/" + slot + "/preparation.json", 0100600, 0}, {security + "/edge.json", 0100640, 77}, {security + "/control-ca.pem", 0100640, 77}, {security + "/deployment.json", 0100600, 0}, {security + "/journal/upgrade.json", 0100600, 0}} {
+	}{{base + "/" + slot + "/starteredge", 0100755, 77}, {base + "/" + slot + "/slot.json", 0100600, 0}, {base + "/" + slot + "/preparation.json", 0100600, 0}, {security + "/edge.json", 0100640, 77}, {security + "/deployment.json", 0100600, 0}, {security + "/journal/upgrade.json", 0100600, 0}} {
 		tree.Files = append(tree.Files, nativeUpgradeFile{f.path, object(f.mode, f.gid), strings.Repeat("a", 64)})
 	}
 	return tree
@@ -163,7 +163,7 @@ func TestNativeUpgradeExactClosedTreeRejectsForeignPartialAndPathRedirection(t *
 func TestNativeUpgradeJournalOptionalPreparationIsStrictAndNeverCleanupIntent(t *testing.T) {
 	id := "11111111-1111-4111-8111-111111111111"
 	op := "22222222-2222-4222-8222-222222222222"
-	keys := strings.Fields("format instanceId operationId version expectedDeploymentVersion targetDeploymentVersion operation candidateOrigin currentSlot candidateSlot currentSHA256 candidateSHA256 currentUnitSHA256 candidateUnitSHA256 securityVersion configSHA256 legacyConfigSHA256 caSHA256 securityDigest catalogRevision catalogDigest oldPID oldProcessSHA256 serviceUID serviceGID cleanupDirectory cleanupFiles phase")
+	keys := strings.Fields("format instanceId operationId version expectedDeploymentVersion targetDeploymentVersion operation candidateOrigin currentSlot candidateSlot currentSHA256 candidateSHA256 currentUnitSHA256 candidateUnitSHA256 securityVersion configSHA256 legacyConfigSHA256 securityDigest catalogRevision catalogDigest oldPID oldProcessSHA256 serviceUID serviceGID cleanupDirectory cleanupFiles phase")
 	fields := map[string]any{}
 	for _, key := range keys {
 		fields[key] = nil
@@ -180,7 +180,7 @@ func TestNativeUpgradeJournalOptionalPreparationIsStrictAndNeverCleanupIntent(t 
 		t.Fatal("exact maintenance tombstone cannot be inventoried")
 	}
 
-	descriptor := agentartifact.Descriptor{Format: "starter-edge-artifact/v1", Filename: "starteredge", GoVersion: runtime.Version(), Size: 1, SHA256: strings.Repeat("c", 64), Info: agentmeta.Info{Revision: strings.Repeat("a", 40), SourceHash: strings.Repeat("b", 64), BuildID: id, GOOS: "linux", GOARCH: "amd64", Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}}
+	descriptor := agentartifact.Descriptor{Format: "starter-edge-artifact/v1", Filename: "starteredge", GoVersion: runtime.Version(), Size: 1, SHA256: strings.Repeat("c", 64), Info: agentmeta.Info{Revision: strings.Repeat("a", 40), SourceHash: strings.Repeat("b", 64), BuildID: id, GOOS: "linux", GOARCH: runtime.GOARCH, Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}}
 	fields["phase"] = "candidate-started"
 	fields["candidateSHA256"] = descriptor.SHA256
 	fields["stagePreparation"] = map[string]any{"descriptor": descriptor, "slotRecordSHA256": strings.Repeat("d", 64), "markerSHA256": strings.Repeat("e", 64)}

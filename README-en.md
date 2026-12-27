@@ -7,4 +7,8 @@ initialized offline; migrations and module generation remain explicit offline st
 The current toolchain requires Go 1.27.2+, Node 24 and pnpm 10.34.8; the version
 sources are `server/go.mod` and `web/package.json`.
 
+The optional [edge tunnel](docs/starter/tunnel.md) uses wildcard DNS and TLS on a
+separate registrable domain. Platform administrators verify and enable the
+ingress online. Tenant applications receive individual hostnames on creation.
+
 Licensed under [Apache License 2.0](LICENSE).

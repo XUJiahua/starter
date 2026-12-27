@@ -3,13 +3,19 @@ package runtime
 import (
 	"context"
 	"fmt"
+
 	"github.com/XUJiahua/starter/server/internal/starter/migrate"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel"
 )
 
 // The catalog check probes columns without loading people, tokens or secrets.
 func (r *Runtime) starterReady(ctx context.Context) error {
-	if r.Tunnel != nil {
-		if e := r.Tunnel.Ready(ctx); e != nil {
+	if r.toggle != nil {
+		if m := r.toggle.Module(); m != nil {
+			if e := m.Ready(ctx); e != nil {
+				return e
+			}
+		} else if e := tunnel.CheckSchema(ctx, r.DB); e != nil {
 			return e
 		}
 	}
@@ -27,7 +33,7 @@ func (r *Runtime) starterReady(ctx context.Context) error {
 	if db.Dialector.Name() != "postgres" {
 		return nil
 	}
-	tables := []string{"starter_accounts", "starter_password_credentials", "starter_tenants", "starter_tenant_members", "starter_roles", "starter_role_permissions", "starter_platform_assignments", "starter_tenant_assignments", "starter_oidc_providers", "starter_oidc_provider_checks", "starter_external_identities", "starter_sessions", "starter_oidc_flows", "starter_identity_audit_events", "starter_identity_settings", "starter_projects", "starter_audit_events"}
+	tables := []string{"starter_platform_modules", "starter_accounts", "starter_password_credentials", "starter_tenants", "starter_tenant_members", "starter_roles", "starter_role_permissions", "starter_platform_assignments", "starter_tenant_assignments", "starter_oidc_providers", "starter_oidc_provider_checks", "starter_external_identities", "starter_sessions", "starter_oidc_flows", "starter_identity_audit_events", "starter_identity_settings", "starter_projects", "starter_audit_events"}
 	if r.Config.Starter.Customers {
 		tables = append(tables, "starter_customers")
 	}
@@ -44,7 +50,7 @@ func (r *Runtime) starterReady(ctx context.Context) error {
 			operations = []string{"SELECT", "UPDATE"}
 		// These stores are updated/soft-deleted; deployment grants intentionally
 		// exclude physical DELETE. Readiness must not demand excess privileges.
-		case "starter_oidc_providers", "starter_accounts", "starter_tenants", "starter_customers", "starter_attachments":
+		case "starter_platform_modules", "starter_oidc_providers", "starter_accounts", "starter_tenants", "starter_customers", "starter_attachments":
 			operations = []string{"SELECT", "INSERT", "UPDATE"}
 		case "starter_identity_audit_events", "starter_audit_events":
 			operations = []string{"SELECT", "INSERT"}

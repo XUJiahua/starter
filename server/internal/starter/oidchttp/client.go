@@ -60,6 +60,10 @@ var blockedPrefixes = func() []netip.Prefix {
 	return out
 }()
 
+// PublicAddress applies the same special-use exclusions to a single pinned
+// destination without granting any deployment-specific private exceptions.
+func PublicAddress(ip netip.Addr) bool { return ip.Zone() == "" && !blocked(ip.Unmap()) }
+
 func blocked(ip netip.Addr) bool {
 	if !ip.IsValid() || !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
 		return true

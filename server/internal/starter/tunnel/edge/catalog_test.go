@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"io"
 	"log"
@@ -32,10 +31,8 @@ func catalogClientFixture(t *testing.T, handler http.HandlerFunc) (Config, Crede
 	if err := os.Chmod(dir, 0700); err != nil {
 		t.Fatal("private directory preparation failed")
 	}
-	cfg := Config{ControlURL: server.URL, CAFile: filepath.Join(dir, "control-ca.pem"), CredentialFile: filepath.Join(dir, "credential.json"), Rules: []Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{8080}}}}
-	if err := os.WriteFile(cfg.CAFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
-		t.Fatal("CA preparation failed")
-	}
+	trustCertificates(t, server.Certificate())
+	cfg := Config{ControlURL: server.URL, CredentialFile: filepath.Join(dir, "credential.json"), Rules: []Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{8080}}}}
 	credential := Credential{AgentID: "33333333-3333-4333-8333-333333333333", Generation: 4, Secret: strings.Repeat("a", 43)}
 	raw, _ := json.Marshal(credential)
 	if err := os.WriteFile(cfg.CredentialFile, raw, 0600); err != nil {
@@ -98,12 +95,12 @@ func TestReadCatalogFreshSingleTLSRequestAndReadOnlyBinding(t *testing.T) {
 	}
 }
 
-func TestReadCatalogRejectsUnpinnedCAWithoutRequest(t *testing.T) {
+func TestReadCatalogRejectsUntrustedControlWithoutRequest(t *testing.T) {
 	var calls atomic.Int32
 	cfg, _ := catalogClientFixture(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1) })
-	cfg.CAFile = ""
-	if _, err := ReadCatalog(context.Background(), cfg); !errors.Is(err, ErrAgentConfig) || calls.Load() != 0 {
-		t.Fatal("implicit trust roots accepted instead of current pinned CA")
+	trustCertificates(t)
+	if _, err := ReadCatalog(context.Background(), cfg); !errors.Is(err, ErrCatalogRead) || calls.Load() != 0 {
+		t.Fatal("untrusted control certificate accepted")
 	}
 }
 
@@ -183,11 +180,9 @@ func TestReadCatalogCancellationDeadlineAndTLSFailureRetainCauseWithoutDetails(t
 			}
 
 			if kind == "tls" {
-				if err := os.WriteFile(cfg.CAFile, []byte("not a certificate"), 0600); err != nil {
-					t.Fatal("owned CA mutation failed")
-				}
-				if _, err := ReadCatalog(ctx, cfg); !errors.Is(err, ErrAgentConfig) {
-					t.Fatal("invalid pinned CA accepted")
+				trustCertificates(t)
+				if _, err := ReadCatalog(ctx, cfg); !errors.Is(err, ErrCatalogRead) {
+					t.Fatal("untrusted control certificate accepted")
 				}
 				return
 			}
@@ -263,10 +258,7 @@ func TestCatalogHTTPCompletionRetainsCancellationBeforeValidation(t *testing.T) 
 			if valid {
 				body = clientCatalogResponse(t, credential)
 			}
-			roots, err := roots(cfg.CAFile)
-			if err != nil {
-				t.Fatal("owned fixture roots unavailable")
-			}
+			roots := testRootCAs
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			transport := &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}, DisableKeepAlives: true}

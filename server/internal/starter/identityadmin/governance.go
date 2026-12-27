@@ -171,6 +171,10 @@ func (s *Service) SetAccountEnabled(ctx context.Context, id string, in AccountSt
 		if err := tx.Where("id=? AND deleted_at IS NULL", id).Take(&out).Error; err != nil {
 			return access.ErrNotFound
 		}
+		// Disabling yourself would lock out the only session able to undo it; another administrator must do it.
+		if actor, _ := accountID(ctx); actor == id && !in.Enabled {
+			return access.Because("self_disable", access.ErrForbidden)
+		}
 		if out.Version != in.Version {
 			return access.ErrConflict
 		}

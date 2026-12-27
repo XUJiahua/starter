@@ -5,6 +5,7 @@
       <el-button ref="refreshButton" :disabled="!available || loading || busy" @click="load">刷新站点</el-button>
       <el-button v-if="allowed('create')" type="primary" :disabled="!available || !snapshotReady || loading || busy || !!editor" @click="edit(null, $event)">新建站点</el-button>
     </template>
+    <p v-if="domain.managementOnly" class="tunnel-notice" role="status">{{ t('tunnel.management') }}</p>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <RecordEditor v-if="editor" kind="sites" :row="editor.row" :available="available && snapshotReady && !loading && allowed(editor.row ? 'update' : 'create', editor.row)" :busy="busy" :error="editError" @save="save" @cancel="cancelEdit" />
     <p v-if="!hasTenant">你还没有租户访问权限，请联系管理员。</p>
@@ -25,7 +26,7 @@
     <div v-if="allowed('read')" class="tunnel-actions tunnel-pagination" aria-label="站点分页">
       <el-button :disabled="!available || !snapshotReady || loading || busy || !!editor || offset === 0" @click="page(-20)">上一页</el-button><span>第 {{ offset / 20 + 1 }} 页</span><el-button :disabled="!available || !snapshotReady || loading || busy || !!editor || rows.length < 20 || offset >= 100000" @click="page(20)">下一页</el-button>
     </div>
-    <p class="tunnel-help">在线状态与目标可达性分别显示在站点详情。只读权限不会授予注册、探测或应用访问权限。目前此模块提供中文界面。</p>
+    <p v-if="!domain.managementOnly" class="tunnel-help">在线状态与目标可达性分别显示在站点详情。只读权限不会授予注册、探测或应用访问权限。目前此模块提供中文界面。</p>
   </PageContainer>
 </template>
 <script setup>
@@ -36,13 +37,15 @@ import EntityId from '@/components/starter/EntityId.vue'
 import { canAct } from '@/starter/permissions'
 import { session } from '@/starter/session'
 import { confirmAction, errorText, usePageContext, usePageLoader } from '@/starter/page'
-import { createRecord, deleteRecord, listSites, updateRecord } from '@/api/starter/tunnel'
+import { t } from '@/starter/locale'
+import { getTunnelDomain, createRecord, deleteRecord, listSites, updateRecord } from '@/api/starter/tunnel'
 import RecordEditor from './RecordEditor.vue'
 import './tunnel.css'
 const { available, hasTenant, tenant } = usePageContext()
 const route = useRoute(), router = useRouter(), refreshButton = ref(null)
 let editorInvoker
 const snapshotReady = ref(false)
+const domain = ref({})
 const rows = ref([]), loading = ref(false), busy = ref(false), offset = ref(0), editor = ref(null), error = ref(''), editError = ref(''), notice = ref('')
 let sequence = 0, mounted = true
 const allowed = (action, row) => canAct('tunnel', `sites.${action}`, row)
@@ -51,7 +54,7 @@ async function load() {
   snapshotReady.value = false
   if (!available.value || !tenant.value || !allowed('read')) return
   loading.value = true; error.value = ''
-  try { const result = await listSites(tenant.value, offset.value); if (mounted && seq === sequence) { rows.value = result.data || []; snapshotReady.value = true } } catch (err) { if (mounted && seq === sequence) error.value = errorText(err) } finally { if (mounted && seq === sequence) loading.value = false }
+  try { const [result, info] = await Promise.all([listSites(tenant.value, offset.value), getTunnelDomain(tenant.value)]); if (mounted && seq === sequence) { domain.value = info.data; rows.value = result.data || []; snapshotReady.value = true } } catch (err) { if (mounted && seq === sequence) error.value = errorText(err) } finally { if (mounted && seq === sequence) loading.value = false }
 }
 function detailLocation(row) {
   return { name: 'StarterTunnelSite', params: { id: row.id }, query: { ...route.query, tenant: tenant.value }, state: { starterTunnelList: { tenant: tenant.value, offset: offset.value } } }

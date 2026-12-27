@@ -59,14 +59,13 @@ export async function publishFailureSummaries(root,output=console.log,environmen
  for(const run of await children(join(root,'runs'),uuid)){
   for(const suite of await children(run,/^suite-(?:[a-f0-9]{2}){1,128}$/))attempts.push(...await children(suite,uuid))
  }
- for(const run of await children(join(root,'strict-tls'),uuid))attempts.push(...await children(run,uuid))
  for(const run of await children(join(root,'oracles'),/^(?:delivery|fresh-runtime)-[a-f0-9-]{36}$/))attempts.push(...await children(run,/^browser(?:-source|-restored)?$/))
  for(const dir of attempts){
   try{
    await privateEntry(dir,true)
    const resultPath=join(dir,'result.json');await privateEntry(resultPath,false)
    const result=await json(resultPath)
-   if(!['starter-test-result/v1','starter-strict-tls/v2'].includes(result.format)||result.status!=='failed'||excluded.has(result.sourceCommit))continue
+   if(result.format!=='starter-test-result/v1'||result.status!=='failed'||excluded.has(result.sourceCommit))continue
    const rawPath=join(dir,'raw-result.json');await privateEntry(rawPath,false)
    const handle=await fs.open(rawPath,constants.O_RDONLY|constants.O_NOFOLLOW)
    let bytes

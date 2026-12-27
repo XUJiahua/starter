@@ -121,14 +121,17 @@ func TestRuntimeRoleCurrentSchemaAndExcessGrants(t *testing.T) {
 	if _, e := runtimeSQL.Exec("SET default_transaction_read_only=on"); e != nil {
 		t.Fatal(e)
 	}
-	engine, e := starterruntime.New(runtime, cfg.Server, zap.NewNop())
+	application, e := starterruntime.NewApplication(runtime, cfg.Server, zap.NewNop())
 	if e != nil {
 		t.Fatal(e)
 	}
+	defer application.Close(context.Background())
 	probe := func(path string, status int) {
 		t.Helper()
 		w := httptest.NewRecorder()
-		engine.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		req := httptest.NewRequest("GET", path, nil)
+		req.Host = "127.0.0.1:18904"
+		application.Handler.ServeHTTP(w, req)
 		if w.Code != status {
 			t.Fatalf("%s status=%d, want %d", path, w.Code, status)
 		}
@@ -136,7 +139,7 @@ func TestRuntimeRoleCurrentSchemaAndExcessGrants(t *testing.T) {
 	probe("/", 404)
 	probe("/api/health", 200)
 	probe("/readyz", 200)
-	for _, table := range []string{"starter_identity_audit_events", "starter_audit_events", "starter_customers", "starter_attachments"} {
+	for _, table := range []string{"starter_identity_audit_events", "starter_audit_events", "starter_customers", "starter_attachments", "starter_tunnel_applications", "starter_tunnel_health_samples"} {
 		exec(owner, "REVOKE INSERT ON "+table+` FROM "`+app+`"`)
 		probe("/readyz", 503)
 		probe("/api/health", 200)
@@ -148,6 +151,9 @@ func TestRuntimeRoleCurrentSchemaAndExcessGrants(t *testing.T) {
 		"DELETE ON starter_attachment_imports", "UPDATE ON starter_customer_imports",
 		"UPDATE (actor) ON starter_identity_audit_events", "DELETE ON starter_audit_events",
 		"DELETE ON starter_accounts", "DELETE ON starter_tenants", "DELETE ON starter_oidc_providers",
+		"DELETE ON starter_platform_modules", "DELETE ON starter_tunnel_applications", "DELETE ON starter_tunnel_setups",
+		"UPDATE (id) ON starter_tunnel_health_samples", "INSERT ON starter_tunnel_health_capacity", "UPDATE ON starter_tunnel_health_capacity",
+		"UPDATE (enabled) ON starter_tunnel_entries", "DELETE ON starter_tunnel_agent_catalog",
 		"TRUNCATE ON starter_projects", "REFERENCES (id) ON starter_workorders", "TRIGGER ON starter_sessions",
 	} {
 		t.Run(grant, func(t *testing.T) {

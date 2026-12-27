@@ -1,3 +1,4 @@
+import {platform,fixtureBytes} from './tests/release-fixture.mjs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
@@ -10,7 +11,7 @@ import {demoFormat,demoSocket,validateDemoConfig,parseDemoConfig,compileDemo,pre
 
 const hash=b=>createHash('sha256').update(b).digest('hex')
 const configuration=()=>({format:demoFormat,project:'starter-demo-test',origins:{control:'https://control.demo.example',a:'https://a.demo.example',b:'https://b.demo.example',idp:'https://idp.demo.example'},ports:{control:38901,idp:38902},tunnelId:'11111111-2222-4333-8444-555555555555',credentialsFile:'/private/dedicated.json'})
-const artifact={source:{commit:'a'.repeat(40),sourceHash:'b'.repeat(64)},buildId:randomUUID(),artifactSHA256:'c'.repeat(64)}
+const artifact={manifest:{target:platform.target},source:{commit:'a'.repeat(40),sourceHash:'b'.repeat(64)},buildId:randomUUID(),artifactSHA256:'c'.repeat(64)}
 const options={uid:1000,gid:1000,output:'/tmp/new-owned-demo',releaseDirectory:'/tmp/verified-release',artifact}
 const getPlan=(c=configuration())=>compileDemo(c,options)
 
@@ -73,6 +74,8 @@ test('private operator curl recipe keeps credential canaries off environment pro
 
 test('runtime transports are local sockets, system-root WSS and exact HTTP target ACLs',()=>{
  const {compose,files,owner}=getPlan(),s=compose.services
+ for(const service of Object.values(s))assert.equal(service.platform,platform.target)
+ assert.throws(()=>compileDemo(configuration(),{...options,artifact:{...artifact,manifest:{target:'linux/386'}}}),/native demo release/)
  assert.equal(owner.transport,'cloudflare-edge-http-origin');assert.equal(owner.runtimeState,'not-started')
  for(const k of ['control','a','b']){
   const pg=s['pg-'+k],app=s['app-'+k],e=files['env/app-'+k+'.env']
@@ -91,9 +94,10 @@ test('runtime transports are local sockets, system-root WSS and exact HTTP targe
  }
  for(const k of ['a','b']){
   const edge=JSON.parse(files['config/edge-'+k+'.json'])
-  assert.equal(edge.caFile,'/release/ca-certificates.crt');assert.equal(edge.controlURL,configuration().origins.control)
+  // No Starter CA option: the Agent trusts the release CA bundle only through the OS mechanism.
+  assert.deepEqual(Object.keys(edge).filter(key=>key!=='tunnelProxy').sort(),['controlURL','credentialFile','rules']);assert.equal(edge.controlURL,configuration().origins.control)
   for(const name of ['agent-'+k,'register-'+k]){
-   assert.equal(s[name].environment.SSL_CERT_FILE,edge.caFile)
+   assert.equal(s[name].environment.SSL_CERT_FILE,'/release/ca-certificates.crt')
    assert(s[name].volumes.some(v=>v.target==='/release'&&v.read_only===true))
   }
   assert.equal(edge.rules[0].cidr,compose.networks['site-'+k].ipam.config[0].subnet)
@@ -104,8 +108,9 @@ test('runtime transports are local sockets, system-root WSS and exact HTTP targe
  }
  assert(!Object.keys(files).some(v=>/\.(?:crt|key|pem)$/.test(v)))
  assert(!Object.keys(s).some(v=>v.includes('edge-tls')||v==='front'))
- assert.equal(JSON.parse(files['config/tunnel.json']).agentBundleDirectory,'/agent-bundle')
- assert.deepEqual(s['app-control'].volumes.filter(v=>v.target.startsWith('/agent-bundle')).map(v=>({target:v.target,readonly:v.read_only})),[{target:'/agent-bundle/starteredge',readonly:true},{target:'/agent-bundle/starteredge-artifact.json',readonly:true}])
+ assert.deepEqual(s['app-control'].entrypoint,['/starterd'])
+ assert(s['app-control'].volumes.some(v=>v.read_only&&v.target==='/starterd'))
+ assert.deepEqual(s['app-control'].volumes.filter(v=>v.target.startsWith('/usr/share/starter/agent')).map(v=>({target:v.target,readonly:v.read_only})),[{target:'/usr/share/starter/agent/starteredge',readonly:true},{target:'/usr/share/starter/agent/starteredge-artifact.json',readonly:true}])
  for(const value of Object.values(s))for(const port of value.ports||[])assert.equal(port.host_ip,'127.0.0.1')
 })
 
@@ -149,8 +154,9 @@ async function release(root){
  const dir=join(root,'release');await fs.mkdir(dir)
  const runtime='server/cmd/starterd/config.go',bytes=await fs.readFile(runtime)
  const source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files:[{path:runtime,sha256:hash(bytes),mode:0o644,size:bytes.length}]};source.sourceHash=hash(JSON.stringify(source.files))
- const raw={'source.json':JSON.stringify(source),'starterd':'binary','starterctl':'binary','starteredge':'binary','assets.json':'{}','runtime-grants.sql':'sql','tunnel-grants.sql':'sql','ca-certificates.crt':'public root bundle','starteredge-artifact.json':'{}','e2e-fixture.py':'fixture','starter_fixture.py':'fixture'}
- const manifest={format:'starter-release/v1',revision:source.commit,buildId:randomUUID(),sourceHash:source.sourceHash,sourceDateEpoch:1,files:{},modes:{}}
+ const raw={'source.json':JSON.stringify(source),'starterd':'binary','starterctl':'binary','starteredge':'binary','assets.json':'{}','runtime-grants.sql':'sql','ca-certificates.crt':'public root bundle','starteredge-artifact.json':'{}','e2e-fixture.py':'fixture','starter_fixture.py':'fixture'}
+ for(const name of Object.keys(raw))raw[name]=fixtureBytes(name,raw[name])
+ const manifest={format:'starter-release/v1',...platform,revision:source.commit,buildId:randomUUID(),sourceHash:source.sourceHash,sourceDateEpoch:1,files:{},modes:{}}
  for(const [name,bytes]of Object.entries(raw)){const mode=['starterd','starterctl','starteredge'].includes(name)?0o755:0o644;await fs.writeFile(join(dir,name),bytes);await fs.chmod(join(dir,name),mode);manifest.files[name]=hash(bytes);manifest.modes[name]=mode}
  await fs.writeFile(join(dir,'manifest.json'),JSON.stringify(manifest));return join(dir,'manifest.json')
 }
@@ -163,7 +169,7 @@ test('fresh prepare validates actual files, writes private modes and refuses ove
  assert.equal(result.status,'prepared-not-started');assert.equal(result.publicCutover,false)
  const owner=JSON.parse(await fs.readFile(join(output,'owner.json'),'utf8'))
  assert.equal(owner.releaseDirectory,join(output,'release'));assert.equal(owner.sourceReleaseDirectory,join(root,'release'))
- assert.equal(await fs.readFile(join(output,'release/starterd'),'utf8'),'binary')
+ assert.deepEqual(await fs.readFile(join(output,'release/starterd')),fixtureBytes('starterd','binary'))
  assert.equal((await fs.stat(output)).mode&0o777,0o700)
  for(const [name,expected]of Object.entries(owner.files)){
   assert.equal(hash(await fs.readFile(join(output,name))),expected)
@@ -175,7 +181,7 @@ test('fresh prepare validates actual files, writes private modes and refuses ove
  await fs.appendFile(join(root,'release/starterd'),'tamper')
  await assert.rejects(prepareDemo({configFile,artifactFile,output:join(root,'tampered')}))
  assert.equal(await fs.stat(join(root,'tampered')).then(()=>true,()=>false),false)
- assert.equal(await fs.readFile(join(output,'release/starterd'),'utf8'),'binary','source artifact mutation affected owned deployment copy')
+ assert.deepEqual(await fs.readFile(join(output,'release/starterd')),fixtureBytes('starterd','binary'),'source artifact mutation affected owned deployment copy')
 })
 
 test('real Compose consumer accepts generated schema and operator/Agent profiles',async t=>{
@@ -218,8 +224,8 @@ test('explicit proxy refuses an older otherwise-valid release before output crea
 })
 
 test('gateway budget is optional, operator-owned, finite, and release-bound before writes',async t=>{
- assert(!('gatewayAdmissionMilliseconds' in JSON.parse(getPlan(configuration()).files['config/tunnel.json'])))
- for(const ms of [2000,2500,5000])assert.equal(JSON.parse(getPlan({...configuration(),gatewayAdmissionMilliseconds:ms}).files['config/tunnel.json']).gatewayAdmissionMilliseconds,ms)
+ assert(!getPlan(configuration()).files['env/app-control.env'].includes('STARTER_GATEWAY_ADMISSION_MS='))
+ for(const ms of [2000,2500,5000])assert(getPlan({...configuration(),gatewayAdmissionMilliseconds:ms}).files['env/app-control.env'].includes('STARTER_GATEWAY_ADMISSION_MS='+ms+'\n'))
  for(const ms of [null,false,'5000',0,-1,1999,5001,2500.5,Infinity])assert.throws(()=>getPlan({...configuration(),gatewayAdmissionMilliseconds:ms}))
  const root=await fs.mkdtemp(join(tmpdir(),'demo-admission-consumer-'));t.after(()=>fs.rm(root,{recursive:true,force:true}))
  const artifactFile=await release(root),configFile=join(root,'input.json'),output=join(root,'new-demo')

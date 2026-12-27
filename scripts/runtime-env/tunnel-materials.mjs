@@ -70,7 +70,8 @@ export class TunnelMaterials {
    await this.boundary.origin('leaf:'+key,'public','public',join(directory,'server.crt'))
    await this.boundary.origin('leaf-key:'+key,owner,'leaf-key',join(directory,'server.key'))
   }
-  for(const [id,keys]of [['browser',oidc?['front','idp']:['front']],['upstream',['edge-a','edge-b']]]){
+  // Starter has no CA-file options; the control process trusts its TLS upstreams and IdP only through SSL_CERT_FILE=/fixture/trust.crt.
+  for(const [id,keys]of [['browser',oidc?['front','idp']:['front']],['control',[...(oidc?['idp']:[]),'edge-a','edge-b']]]){
    const path=join(this.operator,'trust-'+id+'.crt'),bytes=Buffer.concat(await Promise.all(keys.map(key=>fs.readFile(this.boundary.materials.get('ca:'+key).path))))
    await fs.writeFile(path,bytes,{mode:0o644});await this.boundary.origin('bundle:'+id,'public','public',path)
   }
@@ -79,10 +80,10 @@ export class TunnelMaterials {
   const aptVerifier=join(this.d.worktree,'scripts/runtime-env/browser-apt-verify.cjs');await this.boundary.origin('source:browser-apt-verify','public','source',aptVerifier);await this.stage('browser','browser-apt-verify.cjs','source:browser-apt-verify')
   for(const [path,id]of [['tls/front-ca.crt','ca:front'],...(oidc?[['tls/idp-ca.crt','ca:idp']]:[]),['tls/ca.crt','bundle:browser'],['fetch-trusted.mjs','source:fetch-trusted']])await this.stage('browser',path,id)
   for(const key of ['control','a','b']){
-   await this.stage('starter-'+key,'tls/ca.crt','ca:pg-'+key);if(oidc)await this.stage('starter-'+key,'idp-ca.crt','ca:idp')
+   await this.stage('starter-'+key,'tls/ca.crt','ca:pg-'+key);if(oidc&&key!=='control')await this.stage('starter-'+key,'idp-ca.crt','ca:idp')
    for(const [path,id]of [['tls/ca.crt','ca:pg-'+key],['tls/server.crt','leaf:pg-'+key],['tls/server.key','leaf-key:pg-'+key]])await this.stage('pg-'+key,path,id)
   }
-  await this.stage('starter-control','upstream-ca.crt','bundle:upstream')
+  await this.stage('starter-control','trust.crt','bundle:control')
   for(const component of [...(oidc?['idp']:[]),'front','edge-tls-a','edge-tls-b']){
    const key=component.startsWith('edge-tls-')?'edge-'+component.slice('edge-tls-'.length):component
    await this.stage(component,'tls/server.crt','leaf:'+key);await this.stage(component,'tls/server.key','leaf-key:'+key)
@@ -104,7 +105,7 @@ export class TunnelMaterials {
    if(!Number.isFinite(validFrom)||!Number.isFinite(validTo)||validTo-validFrom!==expectedMs)fail('generated certificate validity hours mismatch')
    if(validFrom>now||validTo<=now)fail('generated certificate not currently valid')
    for(const name of dns){const matched=isIP(name)?leaf.checkIP(name):leaf.checkHost(name);if(!matched)fail('generated certificate SAN mismatch')}
-   certificates[key]={caSHA256:hash(caRaw),validFrom:ca.validFrom,validTo:ca.validTo,names:dns}
+   certificates[key]={caCertificateSHA256:hash(caRaw),validFrom:ca.validFrom,validTo:ca.validTo,names:dns}
    earliestNotAfter=earliestNotAfter===null?validTo:Math.min(earliestNotAfter,validTo)
    latestNotBefore=latestNotBefore===null?validFrom:Math.max(latestNotBefore,validFrom)
   }

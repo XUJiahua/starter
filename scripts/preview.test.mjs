@@ -1,3 +1,4 @@
+import {platform,fixtureBytes,arch,foreign} from './tests/release-fixture.mjs'
 import './release-evidence.test.mjs'
 import {sessionCookieName,secureCookiePrefix} from './runtime-env/identity-contract.mjs'
 import {retiredContract} from './retired-identity-contract.mjs'
@@ -13,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { hash, run, lock, identity, stopProcess, alive, privateRoot } from './runtime-env/core.mjs'
 import { snapshot, fingerprint } from './runtime-env/source.mjs'
 import { selectSuites } from './runtime-env/suites.mjs'
-import { Environment } from './runtime-env/environment.mjs'
+import { Environment, loopbackRuntime } from './runtime-env/environment.mjs'
 
 async function temp(t){const p=await fs.mkdtemp(join(tmpdir(),'starter-preview-test-'));t.after(()=>fs.rm(p,{recursive:true,force:true}));return p}
 test('trusted HTTP helper accepts only explicitly expected empty 204 and rejects malformed or unexpected responses',async t=>{
@@ -93,7 +94,8 @@ test('recovery Dataset selects fixed PG17 while ordinary fixtures retain PG16',a
 test('recovery fixture refuses nonisolated allocations and application start before side effects',async t=>{
  const p=await temp(t),root=join(p,'never-created'),env=new Environment(root)
  const valid={mode:'test',fixture:'tunnel-restore',prepareOnly:true,build:{verified:true}}
- for(const extra of [{mode:'preview'},{prepareOnly:false},{build:null},{targetKind:'tunnel-topology'},{tls:true},{reuseDataset:{}},{restoreBackup:{}}])await assert.rejects(env.up({...valid,...extra}),/isolated prepare-only/)
+ for(const extra of [{mode:'preview'},{prepareOnly:false},{build:null},{targetKind:'tunnel-topology'},{reuseDataset:{}},{restoreBackup:{}}])await assert.rejects(env.up({...valid,...extra}),/isolated prepare-only/)
+ await assert.rejects(env.up({...valid,tls:true}),/preview TLS mode was removed/)
  await assert.rejects(env.start({fixture:'tunnel-restore'},{}),/Dataset-only/)
  assert.equal(await fs.stat(root).then(()=>true,()=>false),false)
 })
@@ -150,6 +152,16 @@ for mask in [0o002,0o022,0o077]:
  assert not (home/'cleanup-result.json').exists()
 `
  await run('python3',['-c',script,p],{env:{...process.env,PYTHONDONTWRITEBYTECODE:'1'}})
+})
+
+test('a delivery replica shares the Dataset but serves its own exact console Host',()=>{
+ const allocation=(instanceId,slot)=>({instanceId,slot,origins:{local:'http://127.0.0.1:'+slot}})
+ const shared={STARTER_DATABASE_DSN:'shared-test-dataset',STARTER_LOOPBACK_TEST:'1'}
+ const primary=Object.freeze(loopbackRuntime(allocation('primary',31601),shared))
+ const replica=loopbackRuntime(allocation('replica',31602),primary)
+ assert.deepEqual(replica,{...shared,STARTER_LISTEN:'127.0.0.1:31602',STARTER_PUBLIC_URL:'http://127.0.0.1:31602',STARTER_PREVIEW_INSTANCE:'replica'})
+ assert.equal(primary.STARTER_PUBLIC_URL,'http://127.0.0.1:31601')
+ assert.throws(()=>loopbackRuntime({...allocation('replica',31602),origins:{local:primary.STARTER_PUBLIC_URL}},primary),/allocated slot/)
 })
 
 test('linked allocation rejects unknown/full/occupied slots before build and preserves listener',async t=>{
@@ -238,7 +250,7 @@ test('exact Docker absence never swallows daemon, permission, network or differe
 
 test('cold fixed official PostgreSQL image accepts only its exact Docker familiar-name absence',async()=>{
  const {fixtureImageMissing}=await import('./runtime-env/tunnel-images.mjs')
- const pin='58b1ad1807d86ca43d0e37fded9f0a899a7ab8763fa9576a63059a52de223e1b',reference='docker.io/library/postgres@sha256:'+pin
+ const pin=arch==='arm64'?'a4230815d0ed0963b4273796bd1b271c1c73db36f846c5f29d97fef63eba811e':'9d4105e2fcb1308961d4ee01f0ebc14fdd0497b11243982a4a0935fdb1a8f8dc',reference='docker.io/library/postgres@sha256:'+pin
  const error=cause=>({exitCode:1,stdout:Buffer.from('[]\n'),cause})
  const absent='Error response from daemon: No such image: postgres@sha256:'+pin
  assert.equal(fixtureImageMissing(error(absent),reference),true)
@@ -321,7 +333,7 @@ test('actual fresh unknown-status title is fault-injected in serialized post-run
  assert.equal(report.cases.find(row=>row.title===injected).networkMode,'fault-injected-live')
  assert.equal(report.cases.filter(row=>row.networkMode==='live').length,3)
  assert.equal(requireCompleteResult(raw,4).find(row=>row.title===injected).networkMode,'fault-injected-live')
- for(const projectName of ['frontend-integration','presentation','app','oidc-embedded']){
+ for(const projectName of ['frontend-integration','presentation','app','oidc']){
   const actual={specs:[{title:injected,tests:[{projectName,results:[]}]}]}
   const [row]=caseResults(actual,'wrong-fallback');assert.equal(row.project,projectName)
   assert.equal(row.networkMode,['frontend-integration','presentation'].includes(projectName)?'mocked':'fault-injected-live')
@@ -375,18 +387,25 @@ test('a real concurrent source edit after copy begins rejects the entire snapsho
 
 test('artifact mode restoration refuses an extra parent path before touching outside files',async t=>{
  const {loadArtifact}=await import('./runtime-env/artifact.mjs'),{write}=await import('./runtime-env/core.mjs'),p=await temp(t),release=join(p,'release'),outside=join(p,'outside');await fs.mkdir(release);await fs.writeFile(outside,'outside marker',{mode:0o600});await fs.chmod(outside,0o600)
- const source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files:[],sourceHash:hash('[]')},manifest={format:'starter-release/v1',revision:source.commit,sourceDateEpoch:1,buildId:'11111111-1111-1111-1111-111111111111',sourceHash:source.sourceHash,files:{},modes:{}}
- for(const name of ['starterd','starterctl','starteredge','starteredge-version.json','tunnel.json','tunnel-grants.sql','tunnel-control.example.json','tunnel-edge.example.json','assets.json','runtime-grants.sql','source.json','e2e-fixture.py','starter_fixture.py']){const bytes=name==='source.json'?JSON.stringify(source):'fixture bytes';await fs.writeFile(join(release,name),bytes);manifest.files[name]=hash(bytes);manifest.modes[name]=['starterd','starterctl','starteredge'].includes(name)?0o755:0o644}
+ const source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files:[],sourceHash:hash('[]')},manifest={format:'starter-release/v1',...platform,revision:source.commit,sourceDateEpoch:1,buildId:'11111111-1111-1111-1111-111111111111',sourceHash:source.sourceHash,files:{},modes:{}}
+ for(const name of ['starterd','starterctl','starteredge','starteredge-version.json','tunnel.json','tunnel-edge.example.json','assets.json','runtime-grants.sql','source.json','e2e-fixture.py','starter_fixture.py']){const bytes=name==='source.json'?JSON.stringify(source):fixtureBytes(name,'fixture bytes');await fs.writeFile(join(release,name),bytes);manifest.files[name]=hash(bytes);manifest.modes[name]=['starterd','starterctl','starteredge'].includes(name)?0o755:0o644}
  manifest.modes['../outside']=0o777;const path=join(release,'manifest.json');await write(path,manifest)
  await assert.rejects(loadArtifact(path,{ignoreModes:true}),/mode inventory/)
  await assert.rejects(run(process.execPath,['scripts/verify-artifact.mjs','--restore-modes',path]));assert.equal((await fs.stat(outside)).mode&0o777,0o600)
- delete manifest.modes['../outside'];await write(path,manifest);await run(process.execPath,['scripts/verify-artifact.mjs','--restore-modes',path]);assert.equal((await fs.stat(join(release,'starterd'))).mode&0o777,0o755)
+ delete manifest.modes['../outside'];await write(path,manifest)
+ const binary=join(release,'starterctl')
+ await fs.chmod(binary,0o600)
+ for(const override of [{GOARCH:foreign},{GOOS:'darwin'},{DOCKER_DEFAULT_PLATFORM:'linux/'+foreign},{GITHUB_ACTIONS:'true',RUNNER_ARCH:arch==='arm64'?'X64':'ARM64'}]){
+  await assert.rejects(run(process.execPath,['scripts/verify-artifact.mjs','--restore-modes',path],{env:{...process.env,...override}}),e=>e.exitCode===1&&String(e.cause).includes('requires native linux/'+arch))
+  assert.equal((await fs.stat(binary)).mode&0o777,0o600)
+ }
+ await run(process.execPath,['scripts/verify-artifact.mjs','--restore-modes',path]);assert.equal((await fs.stat(join(release,'starterd'))).mode&0o777,0o755)
  await fs.symlink(release,join(p,'alias'));await assert.rejects(loadArtifact(join(p,'alias/manifest.json')),/symlink/)
 })
 
-test('all actual CI needs including release/strict TLS reject failure cancelled skipped and missing',async()=>{
+test('all actual CI needs including release reject failure cancelled skipped and missing',async()=>{
  const {requireAllNeeds}=await import('./require-starter-gates.mjs'),workflow=await fs.readFile('.github/workflows/ci.yaml','utf8'),gate=workflow.split('\n  starter-gate:')[1],jobs=gate.match(/\n    needs: \[([^\]]+)\]/)[1].split(',').map(s=>s.trim())
- assert.equal(new Set(jobs).size,jobs.length);assert.ok(jobs.includes('release'));assert.ok(jobs.includes('strict-tls'));assert.ok(jobs.includes('tunnel'));assert.ok(gate.includes('STARTER_GATE_NEEDS: ${{ toJSON(needs) }}'));assert.ok(gate.includes('run: node scripts/require-starter-gates.mjs'))
+ assert.equal(new Set(jobs).size,jobs.length);assert.ok(jobs.includes('release'));assert.ok(jobs.includes('tunnel'));assert.ok(gate.includes('STARTER_GATE_NEEDS: ${{ toJSON(needs) }}'));assert.ok(gate.includes('run: node scripts/require-starter-gates.mjs'))
  const declared=[...workflow.split('\njobs:\n')[1].matchAll(/^  ([a-z][a-z0-9-]*):$/gm)].map(match=>match[1]).filter(id=>id!=='starter-gate');assert.deepEqual([...jobs].sort(),declared.sort(),'gate needs must include every declared verification job')
  const {inventory}=await import('./require-starter-gates.mjs')
  const all=Object.fromEntries(jobs.map(id=>[id,{result:id==='docs'?'skipped':'success',...(id==='changes'?{outputs:{lane:'full'}}:{})}]))
@@ -472,12 +491,12 @@ python3 -c 'import json,os,sys;open(os.environ["STUB_MOUNT_ARGS"],"w").write(jso
  await fs.writeFile(join(bin,'node'),`#!/bin/bash
 python3 -c 'import json,os,sys;print(json.dumps({"task":os.environ.get("STARTER_PREVIEW_TASK"),"state":os.environ.get("STARTER_PREVIEW_HOME"),"build":os.environ.get("STARTER_PREVIEW_BUILD_HOME"),"args":sys.argv[1:]}))' "$@"
 `,{mode:0o700})
- const initial={...env,PATH:bin+':'+env.PATH,RUNNER_TEMP:runner,GITHUB_ENV:join(runner,'github-env'),STARTER_PREVIEW_IMAGE_SUITES:'oidc-embedded',STUB_BIN:bin,STUB_MOUNT_ARGS:mountArgs}
+ const initial={...env,PATH:bin+':'+env.PATH,RUNNER_TEMP:runner,GITHUB_ENV:join(runner,'github-env'),STARTER_PREVIEW_IMAGE_SUITES:'oidc',STUB_BIN:bin,STUB_MOUNT_ARGS:mountArgs}
  assert.equal(Object.hasOwn(initial,'STARTER_PREVIEW_TASK'),false)
  const received=JSON.parse(await run('bash',['-euo','pipefail','-c',script],{env:initial})),task='starter-preview-123-1-keyless-setup'
  assert.equal(received.task,task,'same-step setup must receive the newly generated task, not only later GITHUB_ENV consumers')
  assert.equal(received.state,join(runner,'starter-preview-state'));assert.equal(received.build,join(runner,'starter-preview-build'))
- assert.deepEqual(received.args,['scripts/preview-setup.mjs','--json','--suite','oidc-embedded','--prepare-images'])
+ assert.deepEqual(received.args,['scripts/preview-setup.mjs','--json','--suite','oidc','--prepare-images'])
  const exported=Object.fromEntries((await fs.readFile(initial.GITHUB_ENV,'utf8')).trim().split('\n').map(line=>line.split('=')))
  assert.deepEqual(exported,{STARTER_PREVIEW_HOME:received.state,STARTER_PREVIEW_BUILD_HOME:received.build,STARTER_PREVIEW_TASK:task})
  const mounted=JSON.parse(await fs.readFile(mountArgs,'utf8')),ownership=JSON.parse(await fs.readFile(join(received.state,'mount-ownership.json'),'utf8'))
@@ -485,82 +504,44 @@ python3 -c 'import json,os,sys;print(json.dumps({"task":os.environ.get("STARTER_
  assert.equal(ownership.source,task);assert.equal(ownership.path,received.build)
 })
 
-test('trusted browser startup diagnostics expose only bounded fixed enums, never raw output or error details',async()=>{
- const {browserStartupDiagnostic,cdpFailureKind}=await import('./runtime-env/trusted-browser.mjs')
- const raw=Buffer.from('password-secret\ncookie-secret\nSTARTER_BROWSER_PHASE_V1:CA\nSTARTER_BROWSER_PHASE_V1:apt-update\nPRIVATE KEY marker\nSTARTER_BROWSER_PHASE_V1:untrusted-secret\n')
- const result=browserStartupDiagnostic(raw,{running:true,exitCode:0,cdpFailure:'connection-refused',logStatus:'available'})
- assert.equal(result.phase,'apt-update');assert.equal(result.running,true);assert.equal(result.cdpFailure,'connection-refused')
- assert.doesNotMatch(JSON.stringify(result),/password-secret|cookie-secret|PRIVATE KEY|untrusted-secret/)
- assert.equal(browserStartupDiagnostic(Buffer.alloc(20000,120),{running:'secret',exitCode:'secret',cdpFailure:'secret',logStatus:'secret'}).phase,'unknown')
- assert.doesNotMatch(JSON.stringify(browserStartupDiagnostic(raw,{running:'secret',exitCode:'secret',cdpFailure:'secret',logStatus:'secret'})),/secret/)
- assert.equal(browserStartupDiagnostic(Buffer.concat([raw,Buffer.alloc(20000,120)]),{}).phase,'unknown','old markers outside bounded tail cannot be guessed')
- for(const phase of ['CA','apt-update','apt-install','NSS','Chrome','CDP'])assert.equal(browserStartupDiagnostic(Buffer.from('STARTER_BROWSER_PHASE_V1:'+phase+'\n'),{}).phase,phase)
- assert.equal(cdpFailureKind({cause:{code:'ECONNREFUSED'},message:'password-secret'}),'connection-refused')
- assert.equal(cdpFailureKind({name:'TimeoutError',message:'cookie-secret'}),'timeout')
- assert.equal(cdpFailureKind({message:'PRIVATE KEY'}),'fetch-failed')
-})
-
-test('explicit task browser preparation builds once from an empty context and rejects foreign recipe/image cleanup',async t=>{
- const {browserBase,browserImage,prepareBrowserImage,cleanupBrowserImage}=await import('./runtime-env/browser-image.mjs'),root=await temp(t)
- const priorTask=process.env.STARTER_PREVIEW_TASK,priorOverride=process.env.STARTER_PREVIEW_BROWSER_IMAGE
- process.env.STARTER_PREVIEW_TASK='browser-image-regression';delete process.env.STARTER_PREVIEW_BROWSER_IMAGE
- t.after(()=>{if(priorTask===undefined)delete process.env.STARTER_PREVIEW_TASK;else process.env.STARTER_PREVIEW_TASK=priorTask;if(priorOverride===undefined)delete process.env.STARTER_PREVIEW_BROWSER_IMAGE;else process.env.STARTER_PREVIEW_BROWSER_IMAGE=priorOverride})
- const baseId='sha256:'+'a'.repeat(64),derivedId='sha256:'+'b'.repeat(64),calls=[];let image
- const execute=async(command,args,options={})=>{
-  assert.equal(command,'docker');calls.push(args)
-  if(args[0]==='build'){
-   assert.equal(args.at(-1),'-');assert.match(options.input.toString(),new RegExp('^FROM '+browserBase.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')))
-   assert.doesNotMatch(options.input.toString(),/COPY|ADD|ca\.crt|password|STARTER_E2E/)
-   const labels={};for(let n=0;n<args.length;n++)if(args[n]==='--label'){const [key,...value]=args[n+1].split('=');labels[key]=value.join('=')}
-   image={Id:derivedId,RepoTags:[args[args.indexOf('--tag')+1]+':latest'],RepoDigests:[],Config:{Labels:labels}};return Buffer.alloc(0)
-  }
-  if(args[0]==='image'&&args[1]==='rm'){assert.equal(args.length,3);assert.equal(args[2]+':latest',image.RepoTags[0]);image=null;return Buffer.from('removed')}
-  if(args.at(-1)===browserBase)return Buffer.from(JSON.stringify([{Id:baseId}]))
-  assert.ok(image,'no implicit pull or missing-image recovery');return Buffer.from(JSON.stringify([image]))
- }
- await assert.rejects(browserImage(root,{execute}),/not prepared/);assert.equal(calls.length,0)
- const prepared=await prepareBrowserImage(root,{execute});assert.equal(prepared.imageId,derivedId);assert.equal(prepared.baseImageId,baseId);assert.equal(prepared.source,'task-prepared browser dependency image')
- const again=await prepareBrowserImage(root,{execute});assert.deepEqual(again,prepared);assert.equal(calls.filter(a=>a[0]==='build').length,1)
- assert.deepEqual(await browserImage(root,{execute}),prepared)
- assert.equal((await fs.stat(join(root,'browser-image.json'))).mode&0o777,0o600)
- const labels={...image.Config.Labels};image.Config.Labels['starter.allocation']='foreign'
- await assert.rejects(browserImage(root,{execute}),/identity mismatch/);await assert.rejects(cleanupBrowserImage(root,{execute}),/identity mismatch/)
- assert.equal(calls.filter(a=>a[1]==='rm').length,0);image.Config.Labels=labels
- image.Config.Labels['starter.browser.recipe']='c'.repeat(64);await assert.rejects(browserImage(root,{execute}),/recipe identity mismatch/)
- image.Config.Labels['starter.browser.recipe']=prepared.recipeSHA256
- image.Id=baseId;await assert.rejects(browserImage(root,{execute}),/identity mismatch/);image.Id=derivedId
- process.env.STARTER_PREVIEW_TASK='foreign-task';await assert.rejects(cleanupBrowserImage(root,{execute}),/record identity mismatch/);process.env.STARTER_PREVIEW_TASK='browser-image-regression'
- assert.equal((await cleanupBrowserImage(root,{execute})).status,'removed');assert.equal((await cleanupBrowserImage(root,{execute})).status,'already-absent')
- assert.equal(calls.filter(a=>a[1]==='rm').length,1);assert.equal(calls.some(a=>a.includes('--force')),false)
-})
-
-test('case browser has no package installation fallback and explicit override provenance stays distinct',async t=>{
- const {browserImage}=await import('./runtime-env/browser-image.mjs'),root=await temp(t),source=await fs.readFile('scripts/runtime-env/trusted-browser.mjs','utf8')
- const script=source.split('const script=`')[1].split('`\n const image=')[0]
- assert.doesNotMatch(script,/apt-get|apt-update|apt-install/);assert.match(script,/command -v certutil/);assert.match(script,/command -v setpriv/);assert.match(script,/exit 78/)
- assert.match(script,/certutil -A/);assert.match(script,/cp \/tls\/ca.crt/);assert.match(source,/n<240/)
- const actualScript=Function('uid','gid','port','return `'+script+'`')(1000,1000,31691)
- await run('/bin/bash',['-n'],{input:actualScript})
- await assert.rejects(run('/bin/bash',['-c',actualScript],{env:{...process.env,PATH:root}}),error=>error.exitCode===78&&String(error.cause).includes('explicitly run preview-setup'))
- const explicit=await browserImage(root,{override:'custom-browser:prepared',execute:async(command,args)=>{assert.deepEqual(args,['image','inspect','custom-browser:prepared']);return Buffer.from(JSON.stringify([{Id:'sha256:'+'f'.repeat(64)}]))}})
- assert.match(explicit.source,/recipe not provided/);assert.equal(Object.hasOwn(explicit,'baseReference'),false)
- await assert.rejects(browserImage(root,{override:'user:password@registry/image',execute:()=>{throw Error('must not inspect')}}),/credential-free/)
-})
-
 test('admission release requires descriptor exact Source Build platform toolchain size and SHA',async t=>{
  const {loadArtifact}=await import('./runtime-env/artifact.mjs'),{write}=await import('./runtime-env/core.mjs'),p=await temp(t),release=join(p,'release');await fs.mkdir(release)
  const files=['contracts/advanced/tunnel.json','server/internal/starter/tunnel/agentartifact/bundle.go'].map(path=>({path,mode:420,size:1,sha256:'0'.repeat(64)}))
  const source={format:'starter-source/v1',commit:'a'.repeat(40),dirty:false,sourceDateEpoch:1,files,sourceHash:hash(JSON.stringify(files))}
- const manifest={format:'starter-release/v1',revision:source.commit,sourceDateEpoch:1,buildId:'11111111-1111-4111-8111-111111111111',sourceHash:source.sourceHash,toolchain:{go:'go version go1.27.2 linux/amd64'},files:{}}
- const info={revision:source.commit,sourceHash:source.sourceHash,buildId:manifest.buildId,goos:'linux',goarch:'amd64',protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'}
- const binary=Buffer.from('finite test bytes; actual ELF inspection is exercised in Go with a real compiled binary')
- const descriptor={format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:'go1.27.2',size:binary.length,sha256:hash(binary)}
+ const manifest={format:'starter-release/v1',...platform,revision:source.commit,sourceDateEpoch:1,buildId:'11111111-1111-4111-8111-111111111111',sourceHash:source.sourceHash,files:{}}
+ const info={revision:source.commit,sourceHash:source.sourceHash,buildId:manifest.buildId,goos:'linux',goarch:arch,protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'}
+ const binary=fixtureBytes('starteredge','test payload')
+ const descriptor={format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:platform.toolchain.go.split(' ')[2],size:binary.length,sha256:hash(binary)}
  const put=async(name,value)=>{const b=Buffer.isBuffer(value)?value:typeof value==='object'?JSON.stringify(value):value;await fs.writeFile(join(release,name),b);manifest.files[name]=hash(b)}
- for(const name of ['starterd','starterctl','assets.json','runtime-grants.sql','e2e-fixture.py','starter_fixture.py','tunnel.json','tunnel-grants.sql','tunnel-control.example.json','tunnel-edge.example.json'])await put(name,'test fixture')
+ for(const name of ['starterd','starterctl','tunnel-fixture','assets.json','runtime-grants.sql','e2e-fixture.py','starter_fixture.py','tunnel.json','tunnel-edge.example.json'])await put(name,fixtureBytes(name,'test fixture'))
  await put('source.json',source);await put('starteredge',binary);await put('starteredge-version.json',{command:'starteredge',...info});await put('starteredge-artifact.json',descriptor)
  const path=join(release,'manifest.json');await write(path,manifest)
  assert.equal((await loadArtifact(path)).buildId,manifest.buildId)
- for(const edit of [d=>{d.info.buildId='22222222-2222-4222-8222-222222222222'},d=>{d.info.sourceHash='0'.repeat(64)},d=>{d.info.goarch='arm64'},d=>{d.filename='../starteredge'},d=>{d.goVersion='go1.0.0'},d=>{d.size++},d=>{d.size=16*1024**2+1},d=>{d.sha256='0'.repeat(64)},d=>{d.unreviewed='extra'}]){
+ const {recheckArtifact}=await import('./runtime-env/artifact.mjs')
+ const retained=await loadArtifact(path)
+ await recheckArtifact(retained)
+ for(const edit of [b=>{b.manifest.target='linux/'+foreign},b=>{b.manifest.files.starterctl='0'.repeat(64)},b=>{b.source.commit='0'.repeat(40)}]){
+  const stale=structuredClone(retained);edit(stale)
+  await assert.rejects(recheckArtifact(stale),/retained build identity mismatch/)
+ }
+ const original=await fs.readFile(join(release,'starterctl'))
+ await put('starterctl',fixtureBytes('starterd','rehashed'));await write(path,manifest)
+ await assert.rejects(loadArtifact(path),/release Go program or platform mismatch/)
+ await put('starterctl',original.subarray(0,64));await write(path,manifest)
+ await assert.rejects(loadArtifact(path),/unreadable Go build information/)
+ await put('starterctl',original);await write(path,manifest)
+ for(const change of [{target:undefined},{target:'linux/'+foreign},{target:'linux/s390x'},{toolchain:{go:'go version go1.27.2 linux/'+foreign}}]){
+  await write(path,{...manifest,...change})
+  await assert.rejects(loadArtifact(path),/target and Go toolchain/)
+ }
+ for(const name of ['starterd','starterctl','starteredge','tunnel-fixture','tunnel-issues']){
+  const previous=manifest.files[name]&&await fs.readFile(join(release,name))
+  await put(name,fixtureBytes(name,'foreign',foreign));await write(path,manifest)
+  await assert.rejects(loadArtifact(path),/release executable requires native/)
+  if(previous)await put(name,previous)
+  else delete manifest.files[name]
+ }
+ for(const edit of [d=>{d.info.buildId='22222222-2222-4222-8222-222222222222'},d=>{d.info.sourceHash='0'.repeat(64)},d=>{d.info.goarch=foreign},d=>{d.filename='../starteredge'},d=>{d.goVersion='go1.0.0'},d=>{d.size++},d=>{d.size=16*1024**2+1},d=>{d.sha256='0'.repeat(64)},d=>{d.unreviewed='extra'}]){
   const bad=structuredClone(descriptor);edit(bad);await put('starteredge-artifact.json',bad);await write(path,manifest)
   await assert.rejects(loadArtifact(path),/agent artifact descriptor/)
  }
@@ -580,11 +561,11 @@ async function retentionRegisteredFixture(t){
   const release=join(directory,'release');await mkdir(release);await mkdir(join(directory,'source'))
   for(const [path,bytes] of content){const target=join(directory,'source',path);await mkdir(join(target,'..'));await fs.writeFile(target,bytes,{mode:0o644});await fs.chmod(target,0o644)} // match the real snapshot producer, independent of caller umask
   await write(join(directory,'source.json'),source)
-  const manifest={format:'starter-release/v1',revision:source.commit,sourceDateEpoch:1,buildId:id,sourceHash:source.sourceHash,toolchain:{go:'go version go1.27.2 linux/amd64'},files:{},modes:{}}
-  const info={revision:source.commit,sourceHash:source.sourceHash,buildId:id,goos:'linux',goarch:'amd64',protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'},binary=Buffer.from('unit binary metadata only '+id)
-  const put=async(name,value)=>{const b=Buffer.isBuffer(value)?value:typeof value==='object'?JSON.stringify(value):value;await fs.writeFile(join(release,name),b);const mode=['starterd','starterctl','starteredge'].includes(name)?0o755:0o644;await fs.chmod(join(release,name),mode);manifest.files[name]=hash(b);manifest.modes[name]=mode}
-  for(const name of ['starterd','starterctl','assets.json','runtime-grants.sql','e2e-fixture.py','starter_fixture.py','tunnel.json','tunnel-grants.sql','tunnel-control.example.json','tunnel-edge.example.json'])await put(name,'unit fixture '+id)
-  await put('source.json',source);await put('starteredge',binary);await put('starteredge-version.json',{command:'starteredge',...info});await put('starteredge-artifact.json',{format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:'go1.27.2',size:binary.length,sha256:hash(binary)})
+  const manifest={format:'starter-release/v1',...platform,revision:source.commit,sourceDateEpoch:1,buildId:id,sourceHash:source.sourceHash,files:{},modes:{}}
+  const info={revision:source.commit,sourceHash:source.sourceHash,buildId:id,goos:'linux',goarch:arch,protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'},binary=fixtureBytes('starteredge','unit binary metadata only '+id)
+  const put=async(name,value)=>{const b=Buffer.isBuffer(value)?value:typeof value==='object'?JSON.stringify(value):value;await fs.writeFile(join(release,name),b);const mode=['starterd','starterctl','starteredge','tunnel-fixture'].includes(name)?0o755:0o644;await fs.chmod(join(release,name),mode);manifest.files[name]=hash(b);manifest.modes[name]=mode}
+  for(const name of ['starterd','starterctl','tunnel-fixture','assets.json','runtime-grants.sql','e2e-fixture.py','starter_fixture.py','tunnel.json','tunnel-edge.example.json'])await put(name,fixtureBytes(name,'unit fixture '+id))
+  await put('source.json',source);await put('starteredge',binary);await put('starteredge-version.json',{command:'starteredge',...info});await put('starteredge-artifact.json',{format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:platform.toolchain.go.split(' ')[2],size:binary.length,sha256:hash(binary)})
   await write(join(release,'manifest.json'),manifest)
   const names=[...Object.keys(manifest.files),'manifest.json'].sort(),sums=(await Promise.all(names.map(async name=>`${hash(await fs.readFile(join(release,name)))}  ${name}\n`))).join('')
   await fs.writeFile(join(release,'SHA256SUMS'),sums,{mode:0o644})
@@ -601,6 +582,78 @@ async function retentionRegisteredFixture(t){
  const cache=join(root,'images',shared.buildId+'.json');await write(cache,{managerId:target.managerId,buildId:shared.buildId,artifactSHA256:shared.artifactSHA256,id:'sha256:'+'a'.repeat(64),tag:'unit-image-reference-only'})
  return {p,manager,target,peer,shared,privateBuild,states,entries,calls,cache}
 }
+async function buildReuseFixture(t){
+ const f=await retentionRegisteredFixture(t),scratch=join(f.p,'scratch')
+ await fs.mkdir(scratch,{mode:0o700})
+ const previous=process.env.STARTER_PREVIEW_BUILD_HOME
+ process.env.STARTER_PREVIEW_BUILD_HOME=scratch
+ t.after(()=>{if(previous===undefined)delete process.env.STARTER_PREVIEW_BUILD_HOME;else process.env.STARTER_PREVIEW_BUILD_HOME=previous})
+ return f
+}
+async function replaceControl(build,other){
+ const {loadArtifact}=await import('./runtime-env/artifact.mjs')
+ const {write}=await import('./runtime-env/core.mjs')
+ const file=join(build.releaseDirectory,'manifest.json'),manifest=structuredClone(build.manifest)
+ await fs.copyFile(join(other.releaseDirectory,'starterctl'),join(build.releaseDirectory,'starterctl'))
+ manifest.files.starterctl=other.manifest.files.starterctl
+ await write(file,manifest)
+ const sums=join(build.releaseDirectory,'SHA256SUMS'),hashFromManifest=hash(await fs.readFile(file))
+ await fs.writeFile(sums,(await fs.readFile(sums,'utf8')).replace(/^.+  (manifest\.json|starterctl)$/gm,(_,name)=>(name==='starterctl'?manifest.files.starterctl:hashFromManifest)+'  '+name))
+ const actual=await loadArtifact(file)
+ assert.equal(actual.artifactSHA256,build.artifactSHA256)
+ assert.notEqual(actual.manifest.files.starterctl,build.manifest.files.starterctl)
+ return actual
+}
+test('retained recovery refuses a swapped native release, redirected paths and unknown state',async t=>{
+ const {resumeBuild}=await import('./runtime-env/build.mjs'),{write}=await import('./runtime-env/core.mjs')
+ const {manager,shared:a,privateBuild:b}=await buildReuseFixture(t)
+ const resume=()=>resumeBuild(manager.root,a.directory,a.buildId)
+ assert.equal((await resume()).buildId,a.buildId)
+ const swap=join(a.directory,'swap')
+ await fs.rename(a.releaseDirectory,swap);await fs.rename(b.releaseDirectory,a.releaseDirectory)
+ await assert.rejects(resume,/retained build identity mismatch/)
+ await fs.rename(a.releaseDirectory,b.releaseDirectory);await fs.rename(swap,a.releaseDirectory)
+ for(const edit of [{releaseDirectory:b.releaseDirectory},{directory:b.directory},{source:b.source,manifest:b.manifest},{state:'unknown'},{state:'building',phase:'commands',source:{...a.source,dirty:true}}]){
+  await write(join(a.directory,'state.json'),{...a,state:'built',...edit})
+  await assert.rejects(resume,/retained build identity mismatch|resume build identity mismatch/)
+ }
+})
+test('retained replay refuses a separately valid supplied package with changed starterctl',async t=>{
+ const {replayBuild}=await import('./runtime-env/build.mjs')
+ const {p,manager,shared,privateBuild}=await buildReuseFixture(t)
+ const releaseDirectory=join(p,'external','release')
+ await fs.cp(shared.releaseDirectory,releaseDirectory,{recursive:true})
+ const supplied=await replaceControl({...shared,releaseDirectory},privateBuild)
+ const dest=join(p,'replay')
+ await assert.rejects(replayBuild(manager.root,supplied,dest),/retained build identity mismatch/)
+ await assert.rejects(fs.stat(dest),{code:'ENOENT'})
+})
+test('retained candidates and approvals bind starterctl for private and external builds',async t=>{
+ const {candidateBuild,fixturePlan,resetPlan}=await import('./runtime-env/fixture-action.mjs')
+ const {migrationPlan,migrateDataset}=await import('./runtime-env/migration.mjs')
+ const {target,shared,privateBuild:b,p}=await buildReuseFixture(t)
+ const d={...target,build:shared,dataset:{datasetId:'dataset',fixtureVersion:'none/v1',migrations:{}}}
+ assert.equal((await candidateBuild(d,b.buildId)).buildId,b.buildId)
+ const releaseDirectory=join(p,'other','release')
+ await fs.cp(b.releaseDirectory,releaseDirectory,{recursive:true})
+ const pending={...b,directory:join(p,'other'),releaseDirectory}
+ const plans=async pendingBuild=>{
+  const env={...d,pendingBuild}
+  return Promise.all([migrationPlan(env),fixturePlan(env),resetPlan(env,'none',pendingBuild.buildId)])
+ }
+ const reviewed=await plans(pending)
+ const changed=await replaceControl(pending,shared)
+ await assert.rejects(candidateBuild({...d,pendingBuild:pending}),/retained build identity mismatch/)
+ await assert.rejects(candidateBuild({...d,pendingBuild:{buildId:b.buildId,artifactSHA256:b.artifactSHA256,releaseDirectory}}),/retained build identity mismatch/)
+ const revised=await plans(changed)
+ for(const [i,plan] of reviewed.entries())assert.notEqual(plan.planSHA256,revised[i].planSHA256)
+ await assert.rejects(migrateDataset(d,changed,reviewed[0].planSHA256),/exact reviewed plan/)
+ await assert.rejects(migrateDataset(d,pending,reviewed[0].planSHA256),/retained build identity mismatch/)
+ await assert.rejects(candidateBuild({...d,previousBuild:pending},b.buildId,changed),/retained build identity mismatch/)
+ const switched=await replaceControl(b,shared)
+ await assert.rejects(candidateBuild(d,b.buildId,switched),/retained build identity mismatch/)
+ await assert.rejects(candidateBuild(d,b.buildId),/retained build identity mismatch/)
+})
 test('retention control keeps future shared input protected and only plans expiry of registered private B',async t=>{
  const {preparePrivateRetention}=await import('./runtime-env/retention-control.mjs'),{collectBuilds}=await import('./runtime-env/retention.mjs'),{loadArtifact}=await import('./runtime-env/artifact.mjs'),{write}=await import('./runtime-env/core.mjs')
  async function treeBytes(directory){
@@ -810,4 +863,18 @@ test('retention control rejects unowned or unavailable peer and restores after e
   for(let i=0;i<121;i++)await f.manager.probe(f.target,f.candidate)
  }),/finite candidate probe budget/)
  assert.equal(f.manager.probe,original);assert.equal(Object.hasOwn(f.manager,'probe'),false)
+})
+
+test('new and retained preview images must bind to the local CPU and the exact owned build',async()=>{
+ const {requireArtifactImage}=await import('./runtime-env/artifact-process.mjs')
+ const d={task:'test',managerId:'owner'},build={buildId:'build',artifactSHA256:'a'.repeat(64)}
+ const image={Id:'sha256:'+'b'.repeat(64),Os:'linux',Architecture:arch,Config:{Labels:{task:d.task,'starter.manager':d.managerId,'starter.build':build.buildId,'starter.artifact':build.artifactSHA256}}}
+ for(const ref of [{},{id:image.Id}]){
+  requireArtifactImage(image,ref,d,build)
+  for(const edit of [x=>{x.Os='windows'},x=>{x.Architecture=foreign},x=>{x.Id='short'},...Object.keys(image.Config.Labels).map(k=>x=>{delete x.Config.Labels[k]})]){
+   const broken=structuredClone(image);edit(broken)
+   assert.throws(()=>requireArtifactImage(broken,ref,d,build),/image platform or ownership mismatch/)
+  }
+ }
+ assert.throws(()=>requireArtifactImage(image,{id:'sha256:'+'c'.repeat(64)},d,build),/ownership mismatch/)
 })

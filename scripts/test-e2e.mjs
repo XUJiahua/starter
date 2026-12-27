@@ -10,7 +10,7 @@ import { selectSuites,suites,moduleSuite,suiteDirectory } from './runtime-env/su
 import { Environment,describe } from './runtime-env/environment.mjs'
 import {isTunnelSuite,tunnelProfile} from './runtime-env/tunnel-profile.mjs'
 import {verifyFixtureImage} from './runtime-env/tunnel-images.mjs'
-import {gatewayProxyEvidence} from './runtime-env/tunnel-proxy-evidence.mjs'
+import {gatewayProxyEvidence,browserFailureEvidence} from './runtime-env/tunnel-proxy-evidence.mjs'
 import { home,uuid,run,write,json,hash,fail,installCancellation,withCleanup } from './runtime-env/core.mjs'
 import { build as buildArtifact } from './runtime-env/build.mjs'
 import {prepareBrowserSource,releaseBrowserSource} from './runtime-env/browser.mjs'
@@ -29,12 +29,6 @@ async function main(){
  if(process.env.STARTER_E2E_KEYCLOAK_ISSUER)fail('external issuer hint refused; common runner creates its own owned realm/client')
  if(values.case&&(selected.length!==1||values.target))fail('explicit case requires one suite and a new source/artifact test run')
  if([values.source,values.artifact,values.target].filter(Boolean).length!==1)fail('exactly one source/artifact/target required')
- if(selected.includes('oidc-embedded')){
-  if(selected.length!==1||!values.artifact||values.target||values.source)fail('oidc-embedded requires one explicit shared artifact target')
-  await timed('e2e-preflight','preparation',()=>setup({suite:values.suite,signal:cancellation}))
-  const args=[resolve('scripts/verify-preview-tls.mjs'),'--artifact',resolve(values.artifact),...(values.case?['--case',values.case]:[])]
-  try{process.stdout.write(await run(process.execPath,args))}catch(e){if(e.stdout?.length)process.stdout.write(e.stdout);process.exitCode=e.exitCode||1}return
- }
  let artifact=values.artifact?await loadArtifact(values.artifact):null
  const sourceCommit=values.source||artifact?.source.commit
  const definitions={...suites}
@@ -124,7 +118,10 @@ async function main(){
       if(isTunnelSuite(suite))result.gatewayProxy={status:'unavailable',reason:'cleanup-incomplete'}
       if(d&&result.cleanup==='success'){
        const closed=await manager.select(d.instanceId)
-       if(isTunnelSuite(suite))result.gatewayProxy=await gatewayProxyEvidence(manager.root,d,closed,result)
+       if(isTunnelSuite(suite)){
+        result.gatewayProxy=await gatewayProxyEvidence(manager.root,d,closed,result)
+        if(result.status==='failed')result.browserFailure=await browserFailureEvidence(manager.root,d,closed,result)
+       }
        result.fixture={version:closed.dataset?.fixtureVersion,codeSHA256:closed.dataset?.fixtureCodeSHA256||null,planHashes:closed.dataset?.planHashes||[]}
        result.datasetDataSHA256=closed.dataset?.dataSHA256||null
        result.privateServiceLogs=closed.dataset?.logEvidence||[]

@@ -5,8 +5,8 @@ import {isAbsolute} from 'node:path'
 import {run,fail} from './core.mjs'
 import {verifyFrozen} from './source.mjs'
 export const tunnelFixtureFiles=Object.freeze([
- ...['postgres17','keycloak26','playwright161'].flatMap(name=>['index','amd64-manifest','config'].map(file=>'contracts/advanced/'+name+'/'+file+'.json')),
- 'scripts/runtime-env/fetch-trusted.mjs','scripts/runtime-env/browser-apt-verify.cjs',
+ ...['postgres17','keycloak26','playwright161'].flatMap(name=>['index','amd64-manifest','config','arm64-manifest','arm64-config'].map(file=>'contracts/advanced/'+name+'/'+file+'.json')),
+ 'scripts/runtime-env/platform.mjs','scripts/runtime-env/fetch-trusted.mjs','scripts/runtime-env/browser-apt-verify.cjs',
  'server/internal/starter/e2e/keycloak/realm.json','server/internal/starter/e2e/keycloak/clients.json'
 ])
 export async function verifyTunnelSource(root,source){

@@ -3,8 +3,8 @@ package main
 import (
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/tls"
 	"encoding/json"
-	"encoding/pem"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -55,7 +55,7 @@ func nativeTestHarnessConfig(t *testing.T, configure func(*nativeOIDCConfig)) *n
 	}
 	h := &nativeHarness{claims: map[string]any{}, tokenEntered: make(chan struct{}), tokenRelease: make(chan struct{})}
 	var issuer string
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/realms/business/.well-known/openid-configuration":
@@ -97,15 +97,15 @@ func nativeTestHarnessConfig(t *testing.T, configure func(*nativeOIDCConfig)) *n
 			w.WriteHeader(404)
 		}
 	}))
+	// The stub IdP presents the certificate that TestMain placed in the
+	// process trust store; the client configuration carries no CA.
+	server.TLS = &tls.Config{Certificates: []tls.Certificate{processTrust.certificate}}
+	server.StartTLS()
 	t.Cleanup(server.Close)
 	issuer = server.URL + "/realms/business"
 	dir := t.TempDir()
-	ca := filepath.Join(dir, "ca.pem")
-	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
-		t.Fatal(err)
-	}
 	callback := "https://issues.test/_starter/oidc/callback/11111111-1111-4111-8111-111111111111"
-	config := nativeOIDCConfig{Issuer: issuer, ClientID: "issues-a", ClientSecret: strings.Repeat("private", 5), CallbackURL: callback, CAFile: ca, AllowedIPs: []string{"127.0.0.1"}, Subjects: map[string]bool{"person": true}}
+	config := nativeOIDCConfig{Issuer: issuer, ClientID: "issues-a", ClientSecret: strings.Repeat("private", 5), CallbackURL: callback, AllowedIPs: []string{"127.0.0.1"}, Subjects: map[string]bool{"person": true}}
 	if configure != nil {
 		configure(&config)
 	}

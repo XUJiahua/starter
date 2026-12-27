@@ -2,11 +2,9 @@ package edge
 
 import (
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"net/url"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,49 +12,33 @@ import (
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 )
 
-// Runtime admission pins one explicit CA bundle to the actual TLS pool and
-// configuration digest. It may be a provisioned copy of the normal system CA
-// bundle; it never installs roots globally. Register/diagnose retain their
-// independent existing trust behavior. File paths and credentials are excluded.
-func runtimeMetadata(cfg Config, info agentmeta.Info) (*url.URL, *Policy, *x509.CertPool, agentmeta.Hello, error) {
+// Runtime admission binds the effective control URL, local rules and egress
+// proxy to the configuration digest. TLS uses the operating system trust store;
+// Starter does not manage CA bundles. File paths and credentials are excluded.
+func runtimeMetadata(cfg Config, info agentmeta.Info) (*url.URL, *Policy, agentmeta.Hello, error) {
 	u, policy, err := cfg.validate()
 	if err != nil {
-		return nil, nil, nil, agentmeta.Hello{}, err
+		return nil, nil, agentmeta.Hello{}, err
 	}
 	if !info.Valid() {
-		return nil, nil, nil, agentmeta.Hello{}, agentmeta.ErrMetadata
+		return nil, nil, agentmeta.Hello{}, agentmeta.ErrMetadata
 	}
-	if !filepath.IsAbs(cfg.CAFile) {
-		return nil, nil, nil, agentmeta.Hello{}, ErrAgentConfig
-	}
-	ca, err := readLimited(cfg.CAFile, 1<<20)
-	if err != nil {
-		return nil, nil, nil, agentmeta.Hello{}, err
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(ca) {
-		return nil, nil, nil, agentmeta.Hello{}, ErrAgentConfig
-	}
-	hello := agentmeta.Hello{Info: info, ConfigHash: configurationDigest(u, policy, ca, cfg.TunnelProxy)}
-	return u, policy, pool, hello, nil
+	hello := agentmeta.Hello{Info: info, ConfigHash: configurationDigest(u, policy, cfg.TunnelProxy)}
+	return u, policy, hello, nil
 }
 
 // SecurityDigest compares the same effective security set across an explicit
 // local layout relocation. It grants no admission and never reads credentials.
-func SecurityDigest(cfg Config, ca []byte) (string, error) {
+func SecurityDigest(cfg Config) (string, error) {
 	u, policy, err := cfg.validate()
-	if err != nil || len(ca) < 1 || len(ca) > 1<<20 || !filepath.IsAbs(cfg.CAFile) {
+	if err != nil {
 		return "", ErrAgentConfig
 	}
-	if !x509.NewCertPool().AppendCertsFromPEM(ca) {
-		return "", ErrAgentConfig
-	}
-	return configurationDigest(u, policy, ca, cfg.TunnelProxy), nil
+	return configurationDigest(u, policy, cfg.TunnelProxy), nil
 }
 
-func configurationDigest(u *url.URL, policy *Policy, ca []byte, tunnelProxy string) string {
-	// Encode normalized effective local rules, not their display order. Exact
-	// bytes of the trusted CA bundle are hashed before creating the actual pool.
+func configurationDigest(u *url.URL, policy *Policy, tunnelProxy string) string {
+	// Encode normalized effective local rules, not their display order.
 	rules := make([]string, 0, len(policy.rules))
 	for _, r := range policy.rules {
 		ports := make([]int, 0, len(r.ports))
@@ -80,11 +62,11 @@ func configurationDigest(u *url.URL, policy *Policy, ca []byte, tunnelProxy stri
 	}
 	u.Host = strings.ToLower(u.Host)
 	b, _ := json.Marshal(struct {
-		ControlURL, CAHash string
-		Rules              []string
-		TunnelProxy        string `json:"TunnelProxy,omitempty"`
-	}{u.String(), digestBytes(ca), unique, tunnelProxy})
-	return digestBytes(append([]byte("starter-edge-config/1\x00"), b...))
+		ControlURL  string
+		Rules       []string
+		TunnelProxy string `json:"TunnelProxy,omitempty"`
+	}{u.String(), unique, tunnelProxy})
+	return digestBytes(append([]byte("starter-edge-config/2\x00"), b...))
 }
 
 func digestBytes(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }

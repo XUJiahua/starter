@@ -3,9 +3,11 @@ import * as fs from 'node:fs/promises'
 import {dirname,join} from 'node:path'
 import {parseArgs} from 'node:util'
 import {fingerprint} from './runtime-env/source.mjs'
+import {requireNativeLinux} from './runtime-env/platform.mjs'
 import {loadArtifact} from './runtime-env/artifact.mjs'
 const {values,positionals}=parseArgs({allowPositionals:true,options:{'restore-modes':{type:'boolean'},source:{type:'string'},repo:{type:'string'}}})
 if(positionals.length!==1)throw new Error('one manifest path required')
+requireNativeLinux()
 const artifact=await loadArtifact(positionals[0],{ignoreModes:values['restore-modes'],sourceCommit:values.source})
 if(values['restore-modes']){
  if(!artifact.manifest.modes)throw new Error('manifest has no file modes')
@@ -21,4 +23,4 @@ if(values.repo){
  }
  if((await fingerprint(values.repo)).sourceHash!==source.sourceHash)throw Error('prepared Source mode/hash mismatch')
 }
-await loadArtifact(positionals[0],{sourceCommit:values.source});console.log(JSON.stringify({status:'passed',buildId:artifact.buildId,sourceCommit:artifact.source.commit,sourceHash:artifact.source.sourceHash,artifactSHA256:artifact.artifactSHA256}))
+await loadArtifact(positionals[0],{sourceCommit:values.source});console.log(JSON.stringify({status:'passed',target:artifact.manifest.target,buildId:artifact.buildId,sourceCommit:artifact.source.commit,sourceHash:artifact.source.sourceHash,artifactSHA256:artifact.artifactSHA256}))

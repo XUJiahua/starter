@@ -3,12 +3,13 @@ package edge
 import (
 	"context"
 	"errors"
-	"github.com/rancher/remotedialer"
 	"net"
 	"net/netip"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/rancher/remotedialer"
 )
 
 var ErrDenied = errors.New("edge target denied")

@@ -18,6 +18,7 @@ export const rotateAgent = (tenant, row, signal) => request({ url: `${resource(t
 export const revokeAgent = (tenant, row) => request({ url: `${resource(tenant, 'agents', row.id)}/revoke`, method: 'post', data: { version: row.version } })
 export const probeApplication = (tenant, row) => request({ url: `${resource(tenant, 'applications', row.id)}/probe`, method: 'post', data: {} })
 export const launchApplication = (tenant, row) => request({ url: `${resource(tenant, 'applications', row.id)}/launch`, method: 'post', data: { version: row.version } })
+export const getTunnelDomain = tenant => request({ url: `${base(tenant)}/domain` })
 export const listEntries = tenant => request({ url: `${base(tenant)}/entries` })
 export const listSetups = tenant => request({ url: `${base(tenant)}/setups`, params: { limit: 20, offset: 0 } })
 export const getSetup = (tenant, id) => request({ url: `${base(tenant)}/setups/${encodeURIComponent(id)}` })

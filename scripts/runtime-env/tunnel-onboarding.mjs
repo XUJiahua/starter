@@ -1,13 +1,13 @@
 // The original local-core UI case now also exercises the real onboarding slice.
 // No mock auth, new manager, fixture HTTP seed, or KC dependency.
 import assert from 'node:assert/strict'
+import {linuxTarget,native} from './platform.mjs'
 import {humanRequest} from './tunnel-local.mjs'
 import * as fs from 'node:fs/promises'
 import {join} from 'node:path'
 import {hash,write} from './core.mjs'
 import {restart} from './tunnel-reconnect.mjs'
 import {healthSequence} from './tunnel-health.mjs'
-import {configureTunnelPresentation} from './tunnel-login.mjs'
 // Hold only the first matching *real* response in the fixture browser. Later
 // background reads still reach the server; no auth/body is supplied by the test.
 async function heldResponse(h,method,pathname,start,during,lose=false){
@@ -246,12 +246,10 @@ async function continueAgentSetup(h,expect,oldSetup){
  // The installer is a separate operator, not the browser target/context used
  // by the completed response-loss/fence injections above. Keep the original
  // login, permissions, download/SHA assertions and finite budgets unchanged.
- const previousPage=page
- h.context=await h.browser.newContext({locale:'zh-CN',acceptDownloads:true})
- h.context.setDefaultTimeout(10000)
- await configureTunnelPresentation(h.context,h.c.origins)
- h.page=await h.context.newPage();page=h.page
- await previousPage.close()
+ h.controllerObserver.close()
+ await h.context.close()
+ await h.openController()
+ page=h.page
  await h.login('preparer');await page.goto(root+'/#/starter/tunnel/onboarding?tenant=alpha&setup='+saved.data.setup.id)
  await page.getByRole('heading',{name:'接入配置已保存',exact:true}).waitFor()
  const section=page.locator('.tunnel-onboarding-steps'),state=join(h.d.root,'private/tunnel-data/agent-a')
@@ -260,10 +258,23 @@ async function continueAgentSetup(h,expect,oldSetup){
  await fingerprint.locator('summary').click()
  await section.getByText(h.d.build.manifest.files.starteredge,{exact:true}).waitFor()
  await page.getByRole('button',{name:'查看安装步骤',exact:true}).click()
+ assert.equal(h.d.build.manifest.target,linuxTarget)
+ await section.getByText('Linux/'+native.arch,{exact:true}).waitFor()
+ const commands=await section.locator('.tunnel-install code').textContent()
+ let last=-1
+ for(const part of ['set -eu','test "$(uname -sm)" = "Linux '+native.machine+'"','test "$(dpkg --print-architecture)" = "'+native.arch+'"',h.d.build.manifest.files.starteredge,'sha256sum --check -','sudo ./starteredge service-install -instance '+h.sites.a.agent.id]){
+  const at=commands.indexOf(part);assert.ok(at>last,'ordered local Agent installation guard: '+part);last=at
+ }
  let pending=page.waitForEvent('download');await section.getByRole('button',{name:'下载并校验 Agent',exact:true}).click()
  const binary=join(state,'wizard-approved-starteredge');await (await pending).saveAs(binary)
  assert.equal(hash(await fs.readFile(binary)),h.d.build.manifest.files.starteredge);await fs.unlink(binary)
  await section.getByText('浏览器已核对下载字节与本构建 SHA256；请在 Agent 主机继续校验并安装。',{exact:true}).waitFor()
+ // Inspect the actual command before any enrollment material is issued.
+ const install=section.locator('.tunnel-install')
+ await install.locator('summary').click()
+ await expect(install.getByRole('button',{name:'复制安装命令',exact:true})).toBeEnabled()
+ await install.screenshot({path:join(h.evidence,'agent-install.png')})
+ await install.locator('summary').click()
  const approved=h.d.tunnel.networks.find(r=>r.key==='edge-a').subnet
  await section.getByLabel('允许 Agent 访问的内网地址（必填）',{exact:true}).fill(approved)
  await section.getByLabel('我会在 Agent 主机核对并明确批准这份规则，不扩大其他规则',{exact:true}).check()

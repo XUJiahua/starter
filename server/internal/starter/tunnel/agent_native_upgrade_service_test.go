@@ -1,4 +1,4 @@
-//go:build linux && amd64
+//go:build linux && (amd64 || arm64)
 
 package tunnel
 
@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -69,7 +70,7 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 			t.Fatal("explicit native upgrade paths required")
 		}
 	}
-	infoB := agentmeta.Info{Revision: os.Getenv("STARTER_NATIVE_SERVICE_REVISION"), SourceHash: os.Getenv("STARTER_NATIVE_SERVICE_SOURCE_HASH"), BuildID: os.Getenv("STARTER_NATIVE_SERVICE_BUILD_ID"), GOOS: "linux", GOARCH: "amd64", Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
+	infoB := agentmeta.Info{Revision: os.Getenv("STARTER_NATIVE_SERVICE_REVISION"), SourceHash: os.Getenv("STARTER_NATIVE_SERVICE_SOURCE_HASH"), BuildID: os.Getenv("STARTER_NATIVE_SERVICE_BUILD_ID"), GOOS: "linux", GOARCH: runtime.GOARCH, Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
 	infoA := infoB
 	infoA.BuildID = os.Getenv("STARTER_NATIVE_UPGRADE_BUILD_A")
 	// LoadCatalog performs exactly the original full Load per bundle and owns
@@ -94,7 +95,7 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 		w.Write([]byte("native-upgrade-approved-target"))
 	}, infoB, false, catalog)
 	id := a.agent.ID
-	evidence := nativeUpgradeReport{Format: "starter-edge-native-upgrade/v1", Status: "failed", ManagerID: os.Getenv("STARTER_NATIVE_SERVICE_MANAGER"), AllocationID: os.Getenv("STARTER_NATIVE_SERVICE_ALLOCATION"), SourceHash: infoB.SourceHash, BuildID: infoB.BuildID, PreviousBuildID: infoA.BuildID, PreviousBinarySHA: aDesc.SHA256, CurrentBinarySHA: bDesc.SHA256, AgentID: id, CatalogRevision: a.m.service.catalog.revision, CatalogDigest: catalog.Digest(), Cleanup: "not-created", NamespacePrepared: nativeUpgradeNamespace{"unknown", "unknown", "unknown", "unknown", "unknown", "unknown", "unknown"}}
+	evidence := nativeUpgradeReport{Format: "starter-edge-native-upgrade/v1", Status: "failed", ManagerID: os.Getenv("STARTER_NATIVE_SERVICE_MANAGER"), AllocationID: os.Getenv("STARTER_NATIVE_SERVICE_ALLOCATION"), SourceHash: infoB.SourceHash, BuildID: infoB.BuildID, PreviousBuildID: infoA.BuildID, PreviousBinarySHA: aDesc.SHA256, CurrentBinarySHA: bDesc.SHA256, AgentID: id, CatalogRevision: a.m.service.catalog.revision, CatalogDigest: catalog.Digest(), Cleanup: "not-created", NamespacePrepared: nativeUpgradeNamespace{"unknown", "unknown", "unknown", "unknown", "unknown", "unknown"}}
 	if !agentmeta.CanonicalUUID(evidence.ManagerID) || !agentmeta.CanonicalUUID(evidence.AllocationID) {
 		t.Fatal("native allocation owner unavailable")
 	}
@@ -290,13 +291,14 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 		save()
 	})
 	cfg := a.cfg
+	cfg.ControlURL = a.plainControl(t) // the released binaries trust only the OS store
 	cfg.CredentialFile = "/var/lib/starteredge/" + id + "/credential.json"
 	prepared := filepath.Join(t.TempDir(), "edge.json")
 	raw, _ := json.Marshal(cfg)
 	if os.WriteFile(prepared, raw, 0600) != nil {
 		t.Fatal("native local preparation failed")
 	}
-	r, e := invoke(binaryA, "service-install", "-version", "0", "-config", prepared, "-ca-file", a.cfg.CAFile, "-binary-sha256", aDesc.SHA256, "-approve-local-acl")
+	r, e := invoke(binaryA, "service-install", "-version", "0", "-config", prepared, "-binary-sha256", aDesc.SHA256, "-approve-local-acl")
 	if r.Version > 0 {
 		version = r.Version
 	}
@@ -408,18 +410,14 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 	if !ok {
 		t.Fatal("native stable config hash missing")
 	}
-	caHash, ok := nativeUpgradeHash(ctx, "/etc/starteredge/"+id+"/control-ca.pem")
-	if !ok {
-		t.Fatal("native stable CA hash missing")
-	}
 	// Original semantic digest excludes only paths. Adoption cannot restore a
-	// different ACL, CA, control URL or credential reference by changing paths.
+	// different ACL, control URL or credential reference by changing paths.
 	_, d, valid := nativeUpgradeCapture(ctx, id, version, journalVersion, operation, known)
-	semantic, e := edge.SecurityDigest(cfg, mustNativeCA(t, a.cfg.CAFile))
+	semantic, e := edge.SecurityDigest(cfg)
 	if !valid || e != nil || d.SecurityDigest != semantic {
 		t.Fatal("native adoption changed safety set")
 	}
-	evidence.NamespacePrepared = nativeUpgradeNamespace{"verified-owned", "verified-owned", "verified-owned", "verified-owned", "verified-owned", "verified-owned", "verified-owned"}
+	evidence.NamespacePrepared = nativeUpgradeNamespace{"verified-owned", "verified-owned", "verified-owned", "verified-owned", "verified-owned", "verified-owned"}
 	save()
 	readAccess := func() {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+a.app.PublicHost+"/", nil)
@@ -473,9 +471,8 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 	trust := []string{"-catalog-revision", strconv.FormatInt(evidence.CatalogRevision, 10), "-catalog-digest", catalog.Digest()}
 	preserved := func() bool {
 		currentConfig, okc := nativeUpgradeHash(ctx, "/etc/starteredge/"+id+"/edge.json")
-		currentCA, oka := nativeUpgradeHash(ctx, "/etc/starteredge/"+id+"/control-ca.pem")
 		currentCredential, okk := nativeUpgradeHash(ctx, credentialPath)
-		return okc && oka && okk && currentConfig == configHash && currentCA == caHash && currentCredential == credentialHash
+		return okc && okk && currentConfig == configHash && currentCredential == credentialHash
 	}
 
 	// A complete copy of the real B bundle with one corrupt binary byte is a
@@ -591,9 +588,8 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 	verifyAccess()
 	countSlots()
 	currentConfig, okc := nativeUpgradeHash(ctx, "/etc/starteredge/"+id+"/edge.json")
-	currentCA, oka := nativeUpgradeHash(ctx, "/etc/starteredge/"+id+"/control-ca.pem")
 	currentCredential, okk := nativeUpgradeHash(ctx, credentialPath)
-	evidence.SecurityPreserved = okc && oka && currentConfig == configHash && currentCA == caHash
+	evidence.SecurityPreserved = okc && currentConfig == configHash
 	evidence.CredentialPreserved = okk && currentCredential == credentialHash
 	if !evidence.SecurityPreserved || !evidence.CredentialPreserved {
 		t.Fatal("native upgrade rolled back security or credential")
@@ -656,9 +652,8 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 			t.Fatal("maintenance lost current admission")
 		}
 		currentConfig, okc := nativeUpgradeHash(ctx, "/etc/starteredge/"+id+"/edge.json")
-		currentCA, oka := nativeUpgradeHash(ctx, "/etc/starteredge/"+id+"/control-ca.pem")
 		currentCredential, okk := nativeUpgradeHash(ctx, credentialPath)
-		if !okc || !oka || !okk || currentConfig != configHash || currentCA != caHash || currentCredential != credentialHash {
+		if !okc || !okk || currentConfig != configHash || currentCredential != credentialHash {
 			t.Fatal("maintenance changed security or credential")
 		}
 		if retiredAbsent && nativeCleanupLstat("/opt/starteredge/"+id+"/"+bSlot).Presence != "absent" {
@@ -729,12 +724,4 @@ func accountUID(u *user.User) string {
 		return ""
 	}
 	return u.Uid
-}
-func mustNativeCA(t *testing.T, path string) []byte {
-	t.Helper()
-	raw, e := os.ReadFile(path)
-	if e != nil {
-		t.Fatal("native CA input unavailable")
-	}
-	return raw
 }

@@ -7,10 +7,12 @@
       <el-input :id="`${id}-title`" v-model="fields.title" required maxlength="200" autocomplete="off" />
     </div>
     <template v-if="kind === 'applications'">
-      <div class="tunnel-field">
+      <ApplicationSlug v-if="suffix && !row" v-model="fields.slug" :suffix="suffix" />
+      <p v-else-if="suffix">公网入口：<code>{{ row.publicHost }}</code></p>
+      <div v-else class="tunnel-field">
         <label :for="`${id}-host`">公网应用 Host</label>
         <el-input :id="`${id}-host`" v-model="fields.publicHost" required maxlength="259" autocomplete="off" :aria-describedby="`${id}-host-help`" placeholder="edge.example.com" />
-        <small :id="`${id}-host-help`">只填已在部署白名单配置的主机名及可选端口，不含协议或路径。每个应用使用独立主机名。</small>
+        <small :id="`${id}-host-help`">只填受审入口目录中的主机名及可选端口，不含协议或路径。每个应用使用独立主机名。</small>
       </div>
       <div class="tunnel-field">
         <label :for="`${id}-target`">边缘内网目标</label>
@@ -28,14 +30,15 @@
 </template>
 <script setup>
 import { computed, nextTick, onMounted, reactive, ref, useId, watch } from 'vue'
+import ApplicationSlug from './ApplicationSlug.vue'
 import { useDirty } from '@/starter/page'
-const props = defineProps({ kind: { type: String, required: true }, row: { type: Object, default: null }, available: Boolean, busy: Boolean, error: { type: String, default: '' } })
+const props = defineProps({ suffix: { type: String, default: '' }, kind: { type: String, required: true }, row: { type: Object, default: null }, available: Boolean, busy: Boolean, error: { type: String, default: '' } })
 const emit = defineEmits(['save', 'cancel'])
 const id = useId(), form = ref(null)
 // Mount occurs only after an explicit editor-open action, not background reload.
 onMounted(async () => { await nextTick(); if (props.available && !props.busy) form.value?.querySelector('input')?.focus() })
-const fields = reactive({ title: '', enabled: true, publicHost: '', targetURL: '' })
-const initial = () => ({ title: props.row?.title || '', enabled: props.row?.enabled ?? true, publicHost: props.row?.publicHost || '', targetURL: props.row?.targetURL || '' })
+const fields = reactive({ slug: '', title: '', enabled: true, publicHost: '', targetURL: '' })
+const initial = () => ({ slug: '', title: props.row?.title || '', enabled: props.row?.enabled ?? true, publicHost: props.row?.publicHost || '', targetURL: props.row?.targetURL || '' })
 watch(() => props.row, () => Object.assign(fields, initial()), { immediate: true })
 const label = computed(() => ({ sites: '站点', agents: '设备', applications: '应用' })[props.kind])
 const heading = computed(() => `${props.row ? '编辑' : '新建'}${label.value}`)
@@ -44,7 +47,11 @@ function submit() {
   if (!props.available || props.busy) return
   const value = { title: fields.title.trim(), enabled: fields.enabled }
   if (!value.title || [...value.title].length > 200) return
-  if (props.kind === 'applications') Object.assign(value, { publicHost: fields.publicHost.trim(), targetURL: fields.targetURL.trim() })
+  if (props.kind === 'applications') {
+    value.targetURL = fields.targetURL.trim()
+    if (!props.suffix) value.publicHost = fields.publicHost.trim()
+    else if (!props.row) value.slug = fields.slug.trim()
+  }
   emit('save', value)
 }
 </script>

@@ -2,6 +2,7 @@
 // Finite native service specialist. Uses the existing owner, source/artifact,
 // resource budgets and evidence family; no new daemon or environment manager.
 import * as fs from 'node:fs/promises'
+import {native,linuxTarget,requireNativeLinux} from './runtime-env/platform.mjs'
 import {join,resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {parseArgs} from 'node:util'
@@ -87,14 +88,15 @@ async function main(){
  const manager=new Environment();await manager.init();const owner=await manager.registry(),allocationId=uuid(),root=join(manager.root,'native-service'),attempt=join(root,allocationId)
  await privateRoot(root);await fs.mkdir(attempt,{mode:0o700})
  const binding={managerId:owner.managerId,allocationId,sourceHash:artifact.source.sourceHash,buildId:artifact.buildId}
- const result={format:'starter-native-service-result/v1',status:'failed',...binding,sourceCommit:expected,artifactSHA256:artifact.artifactSHA256,caseCount:1,testName,cleanup:'unconfirmed'}
+ const result={format:'starter-native-service-result/v1',target:linuxTarget,status:'failed',...binding,sourceCommit:expected,artifactSHA256:artifact.artifactSHA256,caseCount:1,testName,cleanup:'unconfirmed'}
  const reportPath=join(attempt,'native.json'),rawPath=join(attempt,'raw-go.json'),platformPath=join(attempt,'native-platform.json')
  await write(join(attempt,'intent.json'),{...result,task:owner.task})
  let raw=Buffer.alloc(0)
  let nativeVerifiedSHA=null,platformVerifiedSHA=null,upgradeVerifiedSHA=null,cleanupBlocked=false
  try{
   const osRelease=await fs.readFile('/etc/os-release','utf8'),pid1=(await fs.readFile('/proc/1/comm','utf8')).trim()
-  if(process.platform!=='linux'||process.arch!=='x64'||pid1!=='systemd'||!/^ID="?ubuntu"?$/m.test(osRelease)||!/^VERSION_ID="?24\.04"?$/m.test(osRelease)) {result.status='environment-failed';result.caseCount=0;result.cleanup='not-created';throw Error('native runner platform precondition unavailable')}
+  if(process.platform!=='linux'||process.env.RUNNER_ARCH!==native.runner||artifact.manifest.target!==linuxTarget||pid1!=='systemd'||!/^ID="?ubuntu"?$/m.test(osRelease)||!/^VERSION_ID="?24\.04"?$/m.test(osRelease)) {result.status='environment-failed';result.caseCount=0;result.cleanup='not-created';throw Error('native runner platform precondition unavailable')}
+  requireNativeLinux()
   const env={...process.env,STARTER_NATIVE_SERVICE_JOB:'starter-edge-native/v1',STARTER_NATIVE_SERVICE_ARTIFACT:artifact.releaseDirectory,STARTER_NATIVE_SERVICE_REPORT:reportPath,STARTER_NATIVE_SERVICE_ALLOCATION:allocationId,STARTER_NATIVE_SERVICE_MANAGER:owner.managerId,STARTER_NATIVE_SERVICE_REVISION:expected,STARTER_NATIVE_SERVICE_SOURCE_HASH:artifact.source.sourceHash,STARTER_NATIVE_SERVICE_BUILD_ID:artifact.buildId}
   try{raw=await run('go',['test','-mod=readonly','-race','-json','-count=1','-run','^'+testName+'$','-timeout=150s','./internal/starter/tunnel'],{cwd:resolve('server'),env,privateFiles:true})}catch(error){raw=error.stdout||raw;throw error}
   const nativeBytes=await fs.readFile(reportPath),report=JSON.parse(nativeBytes.toString('utf8'))

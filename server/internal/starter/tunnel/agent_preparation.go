@@ -70,7 +70,7 @@ func (m *Module) prepareAgent(ctx context.Context, tenant, id string) (AgentPrep
 		advice.NeedsLocalDNS = false
 	}
 	state := "/var/lib/starteredge/" + view.Agent.ID
-	config := edge.Config{ControlURL: m.options.ConsoleURL, CAFile: "/etc/starteredge/" + view.Agent.ID + "/control-ca.pem", CredentialFile: state + "/credential.json", Rules: []edge.Rule{{CIDR: advice.SuggestedCIDR, Host: advice.Host, Ports: []int{n}}}}
+	config := edge.Config{ControlURL: m.options.ConsoleURL, CredentialFile: state + "/credential.json", Rules: []edge.Rule{{CIDR: advice.SuggestedCIDR, Host: advice.Host, Ports: []int{n}}}}
 	// An unresolved hostname intentionally has no broad fallback CIDR. The
 	// local operator must resolve/approve its network before this config can run.
 	if err = m.service.checkCatalog(ctx, m.service.db); err != nil {

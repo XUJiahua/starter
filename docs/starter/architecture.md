@@ -1,5 +1,10 @@
 # 架构与边界
 
+发布单元按 Linux AMD64 和 ARM64 分开。相同 Source 在各自原生主机上构建，
+服务端、控制工具、独立 Agent、测试程序和镜像共享同一目标架构。
+构建、制品校验、预览启动与服务安装分别核对平台。Agent 的目标架构是既有
+准入身份的一部分，切换架构需要新的发布和独立环境。见[原生发布包](production-delivery.md#原生发布包)。
+
 生产入口 server/cmd/starterd，本地 server/cmd/starterdev；internal/starter/runtime 组合服务、认证和 HTTP。没有 initialize/global/系统服务聚合器，离线 starterctl/startergen/starterverify 不作为 HTTP 工具暴露。技术栈与仓库 Go module 名称不变。
 
 五个身份概念：UUID 账号、可读 ID 租户、成员、角色（权限→范围）、分配。平台内置平台管理员，租户内置所有者和自定义角色；账号与租户在线创建，只有空库第一位平台管理员离线 init。详见 [身份设计](identity-design.md)。
@@ -26,21 +31,26 @@ tenant/owner 条件在分页前生效，无权限 403，范围外单条 404，�
 
 ## 可选边缘隧道
 
-显式启用后，`starterd` 同时承载隧道管理与应用网关；每个内网站点的独立
+平台在 `starter_platform_modules` 保存后缀、验证结果、控制台地址和启停状态。
+验证使用随机 Host、一次性响应、固定 HTTPS 端口与经过检查的 DNS 地址，提交前再次检查权限和版本。
+控制台只处理自己的 Host。泛域名只识别单层应用地址，后续检查精确主机名、版本、会话和实时范围。
+已审核的共享示例沿用独立目录，不能与平台后缀混用。受限管理模式只有记录管理，
+不会创建机器连接、网关或健康任务。停用时应用和机器请求均不可用。
+
+完整启用后，`starterd` 同时承载隧道管理与应用网关。每个内网站点的独立
 `starteredge` 主动出站建立 WSS 通道，按本机批准的 CIDR/host/ports 访问目标。
 当前每个站点对应一个未删除 Agent，可有多个应用。目标是已有 HTTP/HTTPS 服务，
 无需运行另一套 Starter；验收中的边缘 Starter 只是验证独立业务身份的示例。
 
 浏览器到控制台/应用公网入口使用 HTTPS；TLS 可在可信部署入口终结。
-中控到 Agent 的通道使用 WSS；Agent 到目标应用可为 HTTP 或正常验证 CA/SNI 的 HTTPS。
+中控到 Agent 的通道使用 WSS；Agent 到目标应用可为 HTTP，或使用公网受信证书、按系统信任库验证的 HTTPS。
 HTTP 目标的最后一段仍是明文，须在本机或适当受保护的内网使用。
 
 持续人工 Demo 使用[独立部署入口](tunnel-http-demo.md)：公网 HTTPS/WSS 在
 Cloudflare 终止，经加密 Tunnel 到专用 cloudflared，再接同机 HTTP/WS 中控和
 固定公网 HTTPS issuer 的 Keycloak；Agent 访问 HTTP 目标，各端 PG 通过独立
-受保护的 Unix socket + SCRAM 连接，不创建演示私有 CA。生产 TCP 数据库仍须
-verify-full。既有严格 TLS fixture 专门验证 CA/SNI/过期等安全边界，不作为
-该人工部署的持续运行依赖。后续人工预览统一采用此架构，旧预览退出服务与回退选择；
+受保护的 Unix socket + SCRAM 连接，不自建证书。Starter 不管理 CA 或证书文件，
+所有 TLS 验证使用操作系统信任库；TCP 数据库的 `sslmode` 由部署选择。后续人工预览统一采用此架构，旧预览退出服务与回退选择；
 历史数据和验收证据按[退役记录](operations.md#人工预览架构与旧环境退役2026-12-21)保留。
 
 中控使用主线 local/oidc/mixed 及实时成员、逐键 own/tenant 授权，不依赖 Keycloak。

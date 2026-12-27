@@ -30,7 +30,7 @@ func moduleCertificate(t *testing.T) (tls.Certificate, []byte, *x509.CertPool) {
 }
 func TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation(t *testing.T) {
 	f := setupService(t)
-	certificate, certificatePEM, roots := moduleCertificate(t)
+	certificate, _, roots := controlCertificate(t)
 	control := httptest.NewUnstartedServer(http.NotFoundHandler())
 	defer control.Close()
 	_, controlPort, _ := net.SplitHostPort(control.Listener.Addr().String())
@@ -38,7 +38,7 @@ func TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation(t *t
 	appHost := net.JoinHostPort("127.0.0.2", controlPort)
 	appOrigin := "https://" + appHost
 	principal, _ := identity.FromContext(f.alice)
-	module, e := NewModule(context.Background(), f.db, ModuleOptions{Build: testConnectionHello().Info, ConsoleURL: console, ApplicationHosts: []string{appHost}, Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil }, Verify: func(ctx context.Context, ref SessionReference) (identity.Principal, error) {
+	module, e := NewModule(context.Background(), f.db, ModuleOptions{Build: testConnectionHello().Info, ConsoleURL: console, CatalogHosts: []string{appHost}, Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil }, Verify: func(ctx context.Context, ref SessionReference) (identity.Principal, error) {
 		if ref.Reference != fixtureReference().Reference {
 			return identity.Principal{}, identity.ErrUnauthenticated
 		}
@@ -140,12 +140,10 @@ func TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation(t *t
 	}
 	private := t.TempDir()
 	os.Chmod(private, 0700)
-	caPath := filepath.Join(private, "ca.pem")
-	os.WriteFile(caPath, certificatePEM, 0600)
 	enrollmentPath := filepath.Join(private, "enrollment.json")
 	encoded, _ := json.Marshal(material)
 	os.WriteFile(enrollmentPath, encoded, 0600)
-	cfg := edge.Config{ControlURL: console, CAFile: caPath, CredentialFile: filepath.Join(private, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{port}}}}
+	cfg := edge.Config{ControlURL: console, CredentialFile: filepath.Join(private, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{port}}}}
 	if e = edge.Register(context.Background(), cfg, enrollmentPath); e != nil {
 		t.Fatal("module HTTPS enrollment failed")
 	}
@@ -222,7 +220,6 @@ func TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation(t *t
 	get := func(path string) *http.Response {
 		r, _ := http.NewRequest("GET", appOrigin+path, nil)
 		r.AddCookie(cookie)
-		r.AddCookie(&http.Cookie{Name: "__Host-starter_control_oidc", Value: "must-not-leak"})
 		r.Header.Set("X-Token", "must-not-leak")
 		r.Header.Set("Forwarded", "host=evil")
 		response, e := client.Do(r)
@@ -399,4 +396,34 @@ func TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation(t *t
 		t.Fatal("disable/drain removed persisted data")
 	}
 	t.Logf("classification=loopback-module-not-TN08 trustedFixtureIdentity=true streamSeconds=%.2f echoedWSFrames=%d revocationMilliseconds=%d", time.Since(started).Seconds(), messages, elapsed.Milliseconds())
+}
+
+func TestModuleActivationDefersWorkerUntilPublish(t *testing.T) {
+	f := setupService(t)
+	opts := ModuleOptions{ConsoleURL: "https://console.example", Suffix: fixtureDomain,
+		Capture: func(context.Context, *http.Request) (SessionReference, error) { return fixtureReference(), nil },
+		Verify:  func(context.Context, SessionReference) (identity.Principal, error) { return identity.Principal{}, nil },
+	}
+	for _, mode := range []string{"commit", "rollback", "management"} {
+		opts.ManagementOnly = mode == "management"
+		m, err := PrepareModule(t.Context(), f.db, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.workerStarted || opts.ManagementOnly && m.broker != nil {
+			t.Fatal("started before activation")
+		}
+		if mode == "rollback" {
+			m.Drain()
+		}
+		m.Start()
+		m.Start()
+		if err = m.Close(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		m.Start()
+		if m.workerStarted != (mode == "commit") {
+			t.Fatalf("unexpected worker state after %v", mode)
+		}
+	}
 }

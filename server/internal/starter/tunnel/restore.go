@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/XUJiahua/starter/server/internal/starter/audit"
+	"github.com/XUJiahua/starter/server/internal/starter/identityadmin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
@@ -33,6 +34,10 @@ func ResetMachineCredentials(ctx context.Context, db *gorm.DB, ackStopped bool) 
 			if e := tx.Exec("LOCK TABLE starter_tunnel_agents, starter_tunnel_enrollments, starter_tunnel_agent_approvals, starter_tunnel_health_delegations IN ACCESS EXCLUSIVE MODE").Error; e != nil {
 				return e
 			}
+		}
+		// Restored ingress proof cannot authorize a different deployment.
+		if err := identityadmin.ResetTunnelProof(ctx, tx); err != nil {
+			return err
 		}
 		active := func() *gorm.DB { return tx.Model(&Agent{}).Where("deleted=FALSE") }
 		var count, credentials int64

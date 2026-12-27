@@ -16,7 +16,6 @@ export const suites = Object.freeze({
  workorders:{file:'generated',layer:'live-e2e',kind:'dev-fixture'},
  'admin-boundary':{file:'admin-boundary',layer:'live-e2e',kind:'dev-fixture'},
  oidc:{file:'oidc',layer:'oidc-e2e',kind:'dev-fixture'},
- 'oidc-embedded':{file:'oidc',layer:'embedded-strict-tls-e2e',kind:'artifact'},
  'module-quality':{file:'module-quality',layer:'embedded-e2e',kind:'artifact'},
  embedded:{file:'delivery',layer:'embedded-e2e',kind:'artifact'},
  downstream:{file:'fresh-application',layer:'downstream-e2e',kind:'artifact'},

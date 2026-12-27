@@ -3,7 +3,7 @@ import json, os, re, sys
 from pathlib import Path
 
 VERIFY_STAGES=frozenset(['environment','backend-format','ci-wiring-tests','verification-tests',
-    'preview-tests','module-install','frontend-install','test-state','lint-starter',
+    'preview-tests','tunnel-http-demo','module-install','release-licenses','frontend-install','test-state','lint-starter',
     'browser-check','backend','build','tunnel-components','e2e-dev-suites','generated'])
 def summary(directory, code):
     with (directory/'stage.log').open('rb') as log:

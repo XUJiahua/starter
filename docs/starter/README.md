@@ -9,6 +9,7 @@
 
 | 能力 | 维护文档 |
 | --- | --- |
+| 原生环境、按影响验收与分层反馈 | [预检与预热](operations.md#原生预检与依赖预热)、[验收矩阵](operations.md#验证时机)、[诊断与计时](testing.md#诊断与反馈效率) |
 | 认证、租户/owner与事务审计 | [架构](architecture.md)、[OIDC](oidc.md) |
 | 身份与页面规则 | [已确认设计](identity-design.md) |
 | 在线开户/授权、离线首位管理员初始化与迁移 | [操作](operations.md)、[账号创建与初始化](account-provision.md)、[当前schema](schema-lineage.md) |
@@ -19,7 +20,7 @@
 | 独立下游与底座升级 | [演进](evolution.md) |
 | 嵌入交付、最小PG权限、备份恢复 | [生产交付](production-delivery.md) |
 | 可选边缘隧道、独立 Agent 与已有内网应用接入 | [使用与运维](tunnel.md)、[高级模块接入](advanced-modules.md) |
-| 公网 TLS + HTTP 内网应用的持续人工 Demo | [架构与部署](tunnel-http-demo.md)（独立于严格 TLS 验收 fixture） |
+| 公网 TLS + HTTP 内网应用的持续人工 Demo | [架构与部署](tunnel-http-demo.md) |
 | 依赖门禁 | [运行依赖](runtime-dependencies.md) |
 
 旧管理控制台、Casbin/active-role、插件、在线菜单/生成器与旧MCP退役；平台与租户权限独立，平台不隐式进入租户。

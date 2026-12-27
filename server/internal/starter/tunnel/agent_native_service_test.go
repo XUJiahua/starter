@@ -1,4 +1,4 @@
-//go:build linux && amd64
+//go:build linux && (amd64 || arm64)
 
 package tunnel
 
@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -61,7 +62,7 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 
 	evidence := report{Format: "starter-edge-native/v1", Status: "failed", AllocationID: os.Getenv("STARTER_NATIVE_SERVICE_ALLOCATION"), ManagerID: os.Getenv("STARTER_NATIVE_SERVICE_MANAGER"), Cleanup: "not-created"}
 	// Source identity is supplied only by the already manifest-checked CI caller.
-	info := agentmeta.Info{Revision: os.Getenv("STARTER_NATIVE_SERVICE_REVISION"), SourceHash: os.Getenv("STARTER_NATIVE_SERVICE_SOURCE_HASH"), BuildID: os.Getenv("STARTER_NATIVE_SERVICE_BUILD_ID"), GOOS: "linux", GOARCH: "amd64", Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
+	info := agentmeta.Info{Revision: os.Getenv("STARTER_NATIVE_SERVICE_REVISION"), SourceHash: os.Getenv("STARTER_NATIVE_SERVICE_SOURCE_HASH"), BuildID: os.Getenv("STARTER_NATIVE_SERVICE_BUILD_ID"), GOOS: "linux", GOARCH: runtime.GOARCH, Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
 	bundle, err := agentartifact.Load(release, info)
 	if err != nil {
 		t.Fatal("native release static inspection failed")
@@ -262,6 +263,9 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 		save()
 	})
 	config := a.cfg
+	// The native service reaches the same control handler over plain HTTP, as
+	// starterd does behind an external HTTPS gateway; no test CA is installed.
+	config.ControlURL = a.plainControl(t)
 	config.CredentialFile = state + "/credential.json"
 	config.Rules[0].CIDR = "192.0.2.0/24"
 	prepared := filepath.Join(t.TempDir(), "prepared.json")
@@ -272,7 +276,7 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 		}
 	}
 	writeConfig()
-	installed, e := invoke("service-install", "-version", "0", "-config", prepared, "-ca-file", a.cfg.CAFile, "-binary-sha256", bundle.Descriptor().SHA256, "-approve-local-acl")
+	installed, e := invoke("service-install", "-version", "0", "-config", prepared, "-binary-sha256", bundle.Descriptor().SHA256, "-approve-local-acl")
 	if installed.Version > 0 {
 		version = installed.Version
 	}
@@ -344,7 +348,7 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 	}
 	config.Rules[0].CIDR = "127.0.0.1/32"
 	writeConfig()
-	fixed, e := invoke("service-install", "-version", "1", "-config", prepared, "-ca-file", a.cfg.CAFile, "-binary-sha256", bundle.Descriptor().SHA256, "-approve-local-acl")
+	fixed, e := invoke("service-install", "-version", "1", "-config", prepared, "-binary-sha256", bundle.Descriptor().SHA256, "-approve-local-acl")
 	if fixed.Version > 1 {
 		version = fixed.Version
 	}

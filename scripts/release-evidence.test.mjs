@@ -1,8 +1,10 @@
+import {platform,fixtureBytes} from './tests/release-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
+import {hash} from './runtime-env/core.mjs'
 import {spawnSync} from 'node:child_process'
 
 async function temp(t){const root=await fs.mkdtemp(join(tmpdir(),'starter-release-observer-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));return root}
@@ -114,12 +116,19 @@ test('missing or invalid optional phase records do not turn a successful command
  const root=await temp(t),buildRoot=join(root,'scratch');await fs.mkdir(buildRoot,{mode:0o700})
  const previous=process.env.STARTER_PREVIEW_BUILD_HOME;process.env.STARTER_PREVIEW_BUILD_HOME=buildRoot
  try {
+  const fixture={format:'starter-source/v1',commit:source.commit,sourceHash:hash('[]'),sourceDateEpoch:1,files:[],dirty:false}
   for(const mode of ['missing','invalid']){
-   const directory=join(root,mode),scratch=join(buildRoot,buildId);await fs.mkdir(directory,{mode:0o700});await fs.mkdir(scratch,{mode:0o700});await fs.writeFile(join(directory,'source.json'),JSON.stringify(source),{mode:0o600})
+   const directory=join(root,mode),scratch=join(buildRoot,buildId);await fs.mkdir(directory,{mode:0o700});await fs.mkdir(scratch,{mode:0o700});await fs.writeFile(join(directory,'source.json'),JSON.stringify(fixture),{mode:0o600})
    const execute=async(command,args,options)=>{
     if(command==='du')return Buffer.from('123 scratch')
     if(command==='bash'){
-     await fs.mkdir(options.env.STARTER_RELEASE_DIR,{mode:0o700});await fs.writeFile(join(options.env.STARTER_RELEASE_DIR,'manifest.json'),'{"files":{}}',{mode:0o600})
+     const release=options.env.STARTER_RELEASE_DIR,files={}
+     await fs.mkdir(release,{mode:0o700})
+     for(const name of ['source.json','starterd','starterctl','assets.json','runtime-grants.sql','e2e-fixture.py','starter_fixture.py']){
+      const bytes=name==='source.json'?JSON.stringify(fixture):fixtureBytes(name,'unit fixture')
+      await fs.writeFile(join(release,name),bytes);files[name]=hash(bytes)
+     }
+     await fs.writeFile(join(release,'manifest.json'),JSON.stringify({format:'starter-release/v1',...platform,buildId,revision:fixture.commit,sourceHash:fixture.sourceHash,sourceDateEpoch:1,files}))
      if(mode==='missing')await fs.unlink(options.env.STARTER_RELEASE_PHASE_FILE)
      else await fs.writeFile(options.env.STARTER_RELEASE_PHASE_FILE,'arbitrary private content')
     }

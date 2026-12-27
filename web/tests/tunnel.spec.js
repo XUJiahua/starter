@@ -28,7 +28,8 @@ test('tunnel bounded canceled requests preserve independent live authorization a
  finally{await harness.report(status);await harness.close()}
 })
 
-// Core is independent of OIDC; the separate OIDC suite retains its seven modes.
+// Core is independent of OIDC. These lease checks are shared by every login mode;
+// the OIDC suite adds only the provider outage.
 for(const mode of ['role','membership','account','logout','expiry','database']){
  test('tunnel live '+mode+' revocation ends both edge WS SSE within10s',async({playwright})=>{
   const harness=await TunnelBrowser.connect(target,playwright.chromium,dirname(process.env.STARTER_E2E_TARGET))

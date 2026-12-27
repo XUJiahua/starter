@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"runtime"
 
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 )
@@ -20,7 +21,7 @@ func agentBuildStamp(args []string, out io.Writer) error {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return errors.New("invalid agent build identity")
 	}
-	info := agentmeta.Info{Revision: *revision, SourceHash: *source, BuildID: *build, GOOS: "linux", GOARCH: "amd64", Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
+	info := agentmeta.Info{Revision: *revision, SourceHash: *source, BuildID: *build, GOOS: "linux", GOARCH: runtime.GOARCH, Protocol: agentmeta.Protocol, Capability: agentmeta.Capability}
 	if !info.Valid() {
 		return errors.New("invalid agent build identity")
 	}

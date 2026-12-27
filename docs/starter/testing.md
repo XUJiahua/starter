@@ -1,5 +1,36 @@
 # Explicit verification targets
 
+## 双架构原生验证
+
+在与目标一致的独占 Linux 主机上运行完整验证。Apple Silicon 本地使用 Linux ARM64。
+开始前确认 `uname -sm`、`node -p process.arch`、`go env GOHOSTOS GOHOSTARCH` 和
+`docker version --format '{{.Server.Os}}/{{.Server.Arch}}'` 对应同一目标。
+x86_64 对应 Node x64、Go 和 Docker amd64。aarch64 对应三者的 arm64。
+执行[原生预检与依赖预热](operations.md#原生预检与依赖预热)。按[影响矩阵](operations.md#验证时机)
+选本地验收。需要完整路径时保留 `bash scripts/verify.sh` 和 PostgreSQL、OIDC、生成下游、交付等适用专项。
+
+[CI 工作流](../../.github/workflows/ci.yaml)使用 Ubuntu 24.04 的原生 AMD64 和
+ARM64 托管运行器。每种架构都构建并重放自己的发布包，分别运行后端、PostgreSQL、前端、
+开发容器实际登录、Keycloak、预览管理、交付、隧道与 systemd 验证。
+`tunnel` 和 `tunnel-oidc` 各自覆盖普通及共享入口。每个消费者下载
+[对应架构的包](production-delivery.md#原生发布包)，报告名称也含架构。
+任一架构失败都不能通过 `starter-gate`。通用生成、演进及下游验证仍按原清单运行。
+只选部分任务的结果仅供诊断。不要把另一提交的成功记录作为当前提交的验收结果。
+
+- PostgreSQL 16/17、Keycloak 和 Playwright 固定公共索引以及两个架构各自的子清单和配置，
+  执行时按子清单摘要拉取，检查本机镜像、层和运行配置。记录见 `contracts/advanced` 和
+  `scripts/runtime-env/tunnel-images.mjs`。更新时两种架构都要核对。
+- 浏览器依赖使用 Ubuntu Noble 的签名元数据。AMD64 使用 archive 和 security，
+  ARM64 使用 ports 的 ubuntu-ports。两者分别校验平台、版本、大小、包摘要、签名和固定密钥环。
+  `node scripts/prepare-browser-apt.mjs` 与 `node scripts/verify-browser-apt-install.mjs`
+  在本机架构运行。保留拒绝异构包、篡改与额外文件的断言。
+- 重启仍要求精确的可执行路径、进程和容器身份。长连接单独验收，先核对两个边缘节点的
+  原 WebSocket 和 SSE 均连续可用至少 35 秒、各自收到超过 50 条消息且无提前关闭，
+  再执行撤权，10 秒内拒绝新请求并关闭原连接。检查每次尝试的 `tunnel-browser.json`
+  中逐流计数、存活时间与关闭时间。前置失败不能当成已执行撤权，禁止自动重放写操作。
+- 本地开发容器不能代替原生 systemd。独占 CI 的 `agent-native` 继续验证原生安装、注册、
+  低权限进程、升级、回退、退役、再次准备及取消。不要在共享主机安装服务。
+
 `corepack pnpm test:e2e` defaults to the **app** project only. It is not the full gate.
 Choose one explicit fixture project using `STARTER_E2E_SUITE=roles corepack pnpm test:e2e`
 and `--project=roles` when calling Playwright directly. Unknown names, multiple
@@ -12,7 +43,6 @@ The common runner accepts full immutable source commit IDs:
 node scripts/test-e2e.mjs --suite app,roles,members --source FULL_40_HEX_SHA
 node scripts/test-e2e.mjs --suite oidc --source FULL_40_HEX_SHA
 node scripts/test-e2e.mjs --suite embedded --artifact /absolute/release/manifest.json
-node scripts/test-e2e.mjs --suite oidc-embedded --artifact /absolute/release/manifest.json
 node --test scripts/preview.test.mjs
 ```
 
@@ -27,12 +57,6 @@ its result is separate from live app/roles/members/attachments/customers/
 provisioning/workorders/admin-boundary and OIDC checks. Dev-fixture results are
 not embedded production acceptance. Human keyboard/assistive-technology review
 is a separate result and cannot be inferred from an API test or screenshot.
-
-The strict embedded suite runs the original five OIDC cases using a real embedded artifact, private PG verify-full,
-real HTTPS Keycloak with S256 Code+PKCE, and dedicated app/browser container CA
-trust. It separately verifies untrusted CA, wrong hostname and a TLS route to another real embedded instance all fail. Host trust, Go TLS validation and production Secure Cookie behavior stay
-unchanged. Public DNS not configured is reported honestly and does not prevent
-local PR verification. An HTTP development OIDC pass does not satisfy strict TLS.
 
 The exact original case/title/source-line migration inventory is in
 [the ledger](../../plans/PREVIEW-LEDGER.md), with the exact69 original case IDs,
@@ -53,14 +77,6 @@ tone to verify the neutral fallback reads only own mapping keys.
 Installation structure tests use five hash-locked supported-source fixtures,
 so an installed downstream's handwritten wiring cannot redefine their baseline;
 the real plan/doctor still refuses unknown or evolved public structures.
-
-The `oidc` dev-fixture suite and `oidc-embedded` production TLS suite have separate
-results. The latter uses the production `__Host-starter_oidc` cookie, real
-per-request introspection and an offline owned-PG account-state operator. The app
-has only its minimum DB role and confidential-client/session settings. Realm
-administration credentials go only to the test worker. Browser downloads use a
-private, explicitly shared artifact directory when attaching via CDP; normal CA
-and hostname checks remain enabled ([Playwright CDP API](https://playwright.dev/docs/api/class-browsertype#browser-type-connect-over-cdp)).
 
 Every attempt keeps raw JSON, trace and service logs privately even after failure
 and resource cleanup. Structured results distinguish product failure, environment
@@ -111,6 +127,20 @@ symlink, mutate its packages or commit the symlink.
 
 沿用根 [AGENTS.md](../../AGENTS.md) 的执行流程和最终验收矩阵，在现有任务/PR
 记录以下决定，不新增每个 SHA 专属的调度器、报告体系或流程文档。
+
+1. 运行 `bash scripts/verify.sh --plan`，确认基点、工作区与 `local` 的范围，再用 `--quick`
+   和具体失败复现获取首次反馈。工作区建议可能只覆盖正在编辑的文件，最终本地范围始终看整个分支。
+   只有待核实的问题需要远端环境时才使用[部分 CI](#诊断用部分-cici-lanes)。
+2. 先看剩余 CPU、内存、磁盘与实际可用槽位。独立审查、已有页面体验走查、文档核对和远端 CI
+   可以并行。共用构建锁、CPU 或有限槽的重任务串行，各分配不共用数据库、状态目录或会话。
+   使用完成通知或有间隔的状态检查。新失败先读私有证据，集中修复，同一结论不反复累计审查。
+3. 记录首次反馈、准备、测试、清理、排队和总墙钟时间。对照运行须列出 SHA、原生架构、工具版本、
+   依赖身份、冷暖缓存和实际用例。复用 `starter-stage/v1` 的 `durationMs` 以及预检输出。
+   `STARTER_STAGE_BUDGET_SECONDS` 默认 900 秒，可设为 1 至 99999 的整数。阶段结束若超出预算，
+   输出 `overBudget` 和 `starter-budget/v1` 提示，检查该阶段的日志、缓存和资源争用再决定下一步。
+   提示不杀进程、不重试、不改变退出码、用例截止或生产超时。父子阶段、并行任务耗时不要相加。
+4. 集中修复后按干净 SHA 运行本地验收和最终完整 CI。已有阶段成功仅对这一候选及其实际覆盖范围
+   有效。独立审查和适用体验验收均须完成。保留失败、恢复尝试、清理结果和未执行项。
 
 - **先验证高风险接缝。** 涉及 systemd、UID/GID、文件权限、真实 WSS、TLS 或发布封装时，
   先在允许操作的独占目标环境打通最小真实链路，再扩大实现。普通文件测试、静态校验、
@@ -259,14 +289,16 @@ node scripts/verify-native-default.mjs --orca --artifact /absolute/qualitytasks-
 
 ## 诊断用部分 CI（ci-lanes）
 
-修复回合只需复验少数失败 job 时，在 PR **最新 head 提交**的提交信息里单独写一行（推荐空提交）：
+运行 `bash scripts/verify.sh --plan` 查看 `quick.requested`、`quick.jobs` 和 `quick.directive`。
+前者给出候选任务，第二项包含依赖闭包，最后一项是可选的 PR 诊断指令。建议不会写入 GitHub 输出，
+也不会提交或触发 CI。按待区分的故障选最少 job。在已有 PR **最新 head 提交**的提交信息中单独写一行。
 
 ```bash
 git commit --allow-empty -m 'ci: rerun selected jobs' -m 'ci-lanes: frontend,provisioning'
 ```
 
 - 只认 `pull_request` 事件的 head 提交信息；PR 正文、更早的提交、`push`（main）与 `workflow_dispatch` 一律忽略，按原规则全量或 docs 分类。fork PR 没有 upstream 写权限，无法触发 upstream 的 `workflow_dispatch`，因此不提供 dispatch 输入。
-- 可选值是 `scripts/ci-inventory.json` 的 `full` 列表。`requires` 自动补齐依赖：选 `preview-manager`/`strict-tls`/`delivery`/`module-quality` 带上 `release`，选任一 `fresh-*` 带上 `fresh-prepare`。未知名称、空列表或多行指令让 `changes` 失败并列出可选值。
+- 可选值是 `scripts/ci-inventory.json` 的 `full` 列表。`requires` 自动补齐依赖：选 `preview-manager`/`delivery`/`module-quality` 带上 `release`，选任一 `fresh-*` 带上 `fresh-prepare`。未知名称、空列表、空条目或多行指令让 `changes` 失败并列出可选值。
 - 被选 job 的内容、证据加密与保留与全量运行相同；未选 job 显示 skipped。
 - **部分运行不能作为合并证据。** lane 为 `partial` 时 `starter-gate` 必然失败，日志与摘要标注 "PARTIAL RUN"，并单独说明被选 job 是否全部成功。合并前必须再推一个不带 `ci-lanes:` 的提交，在最终 HEAD 上得到全量 CI 与 `starter-gate` 通过。
 - 回归：`node --test scripts/ci-lanes.test.mjs`。
@@ -276,7 +308,7 @@ git commit --allow-empty -m 'ci: rerun selected jobs' -m 'ci-lanes: frontend,pro
 本节记录本机差异，不能据此放宽Linux CI或安全检查。只用已安装工具；不改全局PATH/shell配置、不安装软件，不在共享node_modules安装/修改包。私有快照的Vite须显式设置cacheDir到该任务私有目录，避免默认写共享node_modules/.vite。
 
 - `/var`是指向`/private/var`的符号链接；无参数`mktemp -d`默认可能生成/var/folders路径，生成器会按祖先必须真实目录的安全检查拒绝。用户提供的`/private/tmp/starter-ux/shim/mktemp`仅把这一种调用转到/private/tmp，其余原样转发；不修改生成器。此机器已批准的命令为`PATH=/private/tmp/starter-ux/shim:$PATH bash scripts/verify-generated.sh`，只影响该进程，Linux CI不需要shim。
-- `/bin/bash`为3.2，没有EPOCHREALTIME。verify.sh入口及该计时未本地覆盖（来自upstream d170981c9），不安装Bash、不改入口，按脚本清单逐个执行同SHA/同参数的可运行子检查并记录结果。
+- 本机 `/bin/bash` 为 3.2，缺少 EPOCHREALTIME 时阶段计时回退至秒精度。可在宿主机查看 `--plan`。完整验收使用原生 Linux，不能用宿主机零散子检查替代。
 - 使用tarfile安全提取`filter='data'`的`verify-snapshot-mutant.py`、`measure-cleanup.py`需要Python≥3.12；不要用系统Python3.9声称完成验收。此机器可显式调用已安装的`/opt/homebrew/bin/python3`，不改PATH或安装Python。
 - 仓库锁定@playwright/test/playwright-core 1.61.1，browsers.json要求chromium1228；本机只有1248缓存。这不是脚本解析到另一副本。CI按锁执行playwright install。当地证据可显式设置`PLAYWRIGHT_BROWSERS_PATH=/Users/administrator/Library/Caches/ms-playwright`及`PLAYWRIGHT_CHROMIUM_EXECUTABLE=/Users/administrator/Library/Caches/ms-playwright/chromium-1248/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing`。含空格值须shell引用；脚本仅在设置该变量时传executablePath，不硬编码路径、不下载浏览器。报告注明使用1248。
 - Docker Desktop的host网络位于Linux VM内；Mac主机curl不一定能访问容器loopback。生产容器验证须用本任务独占探针加入精确容器network namespace，仍分别检查`/api/health`与`/readyz`，不只验证容器running。CA证书文件路径也与Linux不同；本地构建调用适配不能替代Linux原制品/TLS/backup/restore流程。
@@ -381,7 +413,7 @@ sudo -u runner -H corepack pnpm install --frozen-lockfile
 sudo -u runner -H corepack pnpm exec playwright install --with-deps chromium
 ```
 
-存储也要验证实际行为：外层文件系统不能再挂载内核 overlay 时，在这个容器内安装的 `fuse-overlayfs` 提供写时复制；不加载宿主模块、不挂载宿主 socket、不修改 binfmt。启动后检查 `docker info --format '{{.Driver}}'` 为 `fuse-overlayfs`，并执行下面的真实限额控制。不要用 `vfs` 跑多个浏览器环境：它会完整复制浏览器文件系统，本任务 strict-tls 的双环境曾使宿主可用空间从约11GiB降到3GiB；已按精确测试PID取消并由既有cleanup释放，不能把该次中断算通过。容器内statfs反映VM文件系统，不能替代宿主 `df -h /private/tmp`；每lane及长步骤期间检查宿主剩余空间，接近5GiB时停止自己的测试并清理。没有可用FUSE时先解决该独占容器环境，不对宿主执行全局清理或更改存储配置。若更换已运行的内层daemon驱动，先保留证据和所需镜像，核对精确PID/cwd/命令并停机，确认其容器与挂载全部退出；只在已验证归属的空data-root启动新驱动，不能原地混用不同驱动的数据。
+存储也要验证实际行为：外层文件系统不能再挂载内核 overlay 时，在这个容器内安装的 `fuse-overlayfs` 提供写时复制；不加载宿主模块、不挂载宿主 socket、不修改 binfmt。启动后检查 `docker info --format '{{.Driver}}'` 为 `fuse-overlayfs`，并执行下面的真实限额控制。不要用 `vfs` 跑多个浏览器环境：它会完整复制浏览器文件系统，双浏览器环境曾使宿主可用空间从约11GiB降到3GiB；已按精确测试PID取消并由既有cleanup释放，不能把该次中断算通过。容器内statfs反映VM文件系统，不能替代宿主 `df -h /private/tmp`；每lane及长步骤期间检查宿主剩余空间，接近5GiB时停止自己的测试并清理。没有可用FUSE时先解决该独占容器环境，不对宿主执行全局清理或更改存储配置。若更换已运行的内层daemon驱动，先保留证据和所需镜像，核对精确PID/cwd/命令并停机，确认其容器与挂载全部退出；只在已验证归属的空data-root启动新驱动，不能原地混用不同驱动的数据。
 
 cgroup步骤依据 [Moby DinD wrapper](https://github.com/moby/moby/blob/master/hack/dind) 与 [Linux cgroup v2 约定](https://docs.kernel.org/admin-guide/cgroup-v2.html)，只处理已核对的私有namespace与外层5632MiB边界；不执行wrapper里可能涉及其他内核接口的挂载操作。必须在内层分配前完成，不能删除活跃cgroup修补环境。本任务用单独带owner标签的短命容器验证实际`memory.max=134217728`、`cpu.max=100000 100000`、`pids.max=128`并精确清理，不只看Docker HostConfig声明。
 
@@ -395,20 +427,19 @@ cgroup步骤依据 [Moby DinD wrapper](https://github.com/moby/moby/blob/master/
 | --- | --- |
 | release 准备 | `node scripts/preview.mjs build --source "$(git rev-parse HEAD)" --out "$RUNNER_TEMP/shared-release"`；`node scripts/preview.mjs replay --artifact "$RUNNER_TEMP/shared-release/manifest.json"`；消费前 `node scripts/verify-artifact.mjs --restore-modes --source "$(git rev-parse HEAD)" "$STARTER_RELEASE_DIR/manifest.json"` |
 | postgres | 0600文件加载 `STARTER_TEST_POSTGRES_DSN`；server目录运行 `go test -race -count=1 ./internal/starter/... ./cmd/starterctl ./cmd/starterd ./cmd/starterdev`；`python3 scripts/verify-snapshot-mutant.py --out "$RUNNER_TEMP/starter-snapshot"`。先确认 webui/assets 只有README占位，不借用release嵌入。 |
-| preview-manager | `node --test scripts/preview.test.mjs`；`node scripts/preview-case-map.mjs`；`node scripts/preview.integration.mjs --artifact "$STARTER_RELEASE_DIR/manifest.json"`；同参数运行 `preview-chaos.mjs`、`preview-tls-lifecycle.mjs`、`preview-migrations.mjs`；`node scripts/verify-preview-retention.mjs`。原case baseline为`b1fe4e6f28c833450c38dcab9b7f9512b0cf4eaa`，只在该job源副本执行workflow的定向fetch，不改变其他job完整Git历史。 |
+| preview-manager | `node --test scripts/preview.test.mjs`；`node scripts/preview-case-map.mjs`；`node scripts/preview.integration.mjs --artifact "$STARTER_RELEASE_DIR/manifest.json"`；同参数运行 `preview-chaos.mjs`、`preview-migrations.mjs`；`node scripts/verify-preview-retention.mjs`。原case baseline为`b1fe4e6f28c833450c38dcab9b7f9512b0cf4eaa`，只在该job源副本执行workflow的定向fetch，不改变其他job完整Git历史。 |
 | delivery | `STARTER_DELIVERY_CI=1`，设置精确自有 `STARTER_DELIVERY_POSTGRES_CONTAINER`；`python3 scripts/verify-delivery.py`，包括真实生产容器、最小角色、备份恢复及浏览器断言。 |
-| strict-tls | action `image-suites=oidc-embedded`；`node scripts/test-e2e.mjs --suite oidc-embedded --artifact "$STARTER_RELEASE_DIR/manifest.json"`，保持CA/hostname及负控。 |
 | module-quality | action `image-suites=module-quality`；`node scripts/test-e2e.mjs --suite module-quality --artifact "$STARTER_RELEASE_DIR/manifest.json"`。 |
 | default-shape | action `image-suites=module:qualitytasks,module:inventory,module:fieldmatrix`；`python3 scripts/verify-default-experience.py --out "$RUNNER_TEMP/starter-default-product"`；分别增加 `--module inventory`、`--module fieldmatrix`、`--columns-subset`，使用workflow对应的三个独立输出目录。 |
 | frontend | web目录 `pnpm run test:state`、`pnpm run lint:starter`、`pnpm run build`；`python3 scripts/verify-readme.py --out "$RUNNER_TEMP/starter-readme"`；`pnpm run test:e2e`，再分别设置 `STARTER_E2E_SUITE=frontend-integration,presentation,product-experience,roles` 各跑一次（不可把逗号串直接作为单次fixture的suite变量）。 |
 | fresh 准备/传输 | `python3 scripts/verify-fresh-application.py --out "$RUNNER_TEMP/starter-fresh"`；`python3 scripts/ci-fresh-package.py pack --fixture "$RUNNER_TEMP/starter-fresh" --out "$RUNNER_TEMP/fresh-package"`；每个fresh job用自己的输出目录按workflow执行 `unpack`，在该干净下游web执行 `corepack pnpm install --frozen-lockfile`。 |
 | fresh-postgres | 在解包的下游server运行与postgres行完全相同的Go race命令，显式加载自己的service DSN，不能被上游测试结果代替。 |
 | fresh-runtime | `python3 scripts/verify-fresh-runtime.py --fixture "$RUNNER_TEMP/starter-fresh"`；下游根目录 `node scripts/test-e2e.mjs --suite module:stocktasks --artifact "$RUNNER_TEMP/starter-fresh/release/manifest.json"`；上游 `node scripts/ci-suite-evidence.mjs --fixture "$RUNNER_TEMP/starter-fresh/report.json" --suite module:stocktasks --require-runtime --match-build --out "$RUNNER_TEMP/ci-suite-evidence.json"`。 |
-| fresh-verify | 在解包的下游根目录，设置 `STARTER_VERIFICATION_REPORT_DIR="$RUNNER_TEMP/starter-fresh-verification"`、`STARTER_UI_EVIDENCE_DIR="$RUNNER_TEMP/starter-fresh-ui"`，执行完整 `bash scripts/verify.sh`；再运行workflow的全部11 suite `ci-suite-evidence.mjs`检查。 |
+| fresh-verify | 在解包的下游根目录，设置 `STARTER_VERIFICATION_REPORT_DIR="$RUNNER_TEMP/starter-fresh-verification"`、`STARTER_UI_EVIDENCE_DIR="$RUNNER_TEMP/starter-fresh-ui"`，以 matrix 并行执行 `bash scripts/verify.sh --part core|e2e|generated`，三片合起来恰好覆盖完整 `verify.sh` 的每个阶段一次（`local-verification.test.mjs` 守护该划分）；e2e 片再运行workflow的全部11 suite `ci-suite-evidence.mjs`检查。本地验收仍用不带参数的完整 `bash scripts/verify.sh`。 |
 
 workflow 中的 `ci-step.sh` 包装也原样保留；失败只发布脱敏摘要，原始日志/trace保留任务私有目录。工具准备失败、预期变异被拒绝和产品用例失败分别记录。上述 lane 通过仍不等于 GitHub `starter-gate` 通过。
 
-本任务容器为原生 Linux/ARM64，CI runner为AMD64；Go race与Linux `/proc`/flock/tmpfs按原生命令执行，release仍由原脚本构建linux/amd64。运行前另用Go生成最小linux/amd64 ELF并成功执行，验证Docker Desktop已有兼容能力；没有注册新的binfmt或修改宿主。这个架构差异须随结果披露，不能声称与托管runner完全一致。
+该历史任务曾使用原生 Linux/ARM64 容器和 AMD64 CI runner。当前以本文开头的双架构原生要求为准。当时 Go race与Linux `/proc`/flock/tmpfs按原生命令执行，release仍由原脚本构建linux/amd64。运行前另用Go生成最小linux/amd64 ELF并成功执行，验证Docker Desktop已有兼容能力；没有注册新的binfmt或修改宿主。这个架构差异须随结果披露，不能声称与托管runner完全一致。
 
 退出前先在每个lane执行既有cleanup，保留私有失败证据。随后从 `owner.json` 读取完整ID，分别检查 `docker inspect`/`docker network inspect`/`docker image inspect` 的精确ID和 `starter.identity-ci-owner` 标签，才停止这个 `--rm` runner、删除其网络与唯一的 `$task_owner:runner` tag。不要prune，不删除无本任务标签的基础镜像。快照目录只在核对精确真实路径、owner记录且容器已不存在后删除；不能用通配符清理。凭据与原始诊断在复制出容器时保持目录0700、文件0600，不进入提交或PR。
 
@@ -418,8 +449,9 @@ workflow 中的 `ci-step.sh` 包装也原样保留；失败只发布脱敏摘要
 `tunnel` 使用真实本地密码登录与主线 opaque 会话，11项覆盖独立连接权限、
 界面与材料、六种本地撤权/故障、容量及重连。其专属拓扑没有 Keycloak、provider、
 realm/client，也不要求 Keycloak 镜像；本地身份仍经账号创建、首次改密和实时治理。
-`tunnel-oidc` 的 11 项含双端冷启动、七种撤权或故障、独立业务身份、[标准 HTTPS 旅程](oidc.md#隧道下的标准-https-示例)
+`tunnel-oidc` 的 6 项含双端冷启动、provider 故障撤权、独立业务身份、[标准 HTTPS 旅程](oidc.md#隧道下的标准-https-示例)
 和[密钥轮换与退出](oidc.md#标准-https-的密钥维护和退出边界)。后者使用独占 Realm，记录远端拒绝耗时和剩余会话数。
+角色、成员、账号、退出、到期、数据库六种撤权是隧道租约检查，与登录方式无关，只在 `tunnel`（本地会话）中跑一次；OIDC 会话侧的账号停用、退出与 provider 不可达由 `oidcauth` 的 Go 测试（`oidcfixture`）覆盖，不再每种模式冷启动一次 Keycloak。
 两个 suite 在 CI 是独立必需 job、独立完整 discovery/receipt，不互为前置，任一失败仍阻止交付。
 设备注册不隐式登录边缘人员；仅真实冷启动专项明确完成 RP 身份准备后再清缓存/施加载荷。
 

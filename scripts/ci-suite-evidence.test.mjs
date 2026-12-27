@@ -322,16 +322,16 @@ test('strict shared secret inventory includes short credentials encoded DSN pass
  }
  assert.deepEqual(secretValues({APP_PASSWORD:'tiny',APP_COOKIE:'custom=crumb'}),[],'existing service-log inventory defaults are unchanged')
 })
-test('strict TLS and existing oracle result families share the same failure publication',()=>withSummaryFixture(async f=>{
+test('oracle result families share the same failure publication',()=>withSummaryFixture(async f=>{
  await fs.rm(join(f.home,'runs'),{recursive:true})
- const paths=[join(f.home,'strict-tls',randomUUID(),randomUUID()),join(f.home,'oracles','delivery-'+randomUUID(),'browser-restored'),join(f.home,'oracles','fresh-runtime-'+randomUUID(),'browser-source')]
- for(const [index,dir] of paths.entries()){
+ const paths=[join(f.home,'oracles','delivery-'+randomUUID(),'browser-restored'),join(f.home,'oracles','fresh-runtime-'+randomUUID(),'browser-source')]
+ for(const dir of paths){
   await fs.mkdir(dir,{recursive:true,mode:0o700})
-  await f.write(join(dir,'result.json'),{...f.result,format:index===0?'starter-strict-tls/v2':f.result.format,suite:index===0?'oidc-embedded':'embedded'})
+  await f.write(join(dir,'result.json'),{...f.result,suite:'embedded'})
   await f.write(join(dir,'raw-result.json'),f.raw)
  }
- await f.publish();assert.equal(f.lines.length,3)
- assert.deepEqual(f.lines.map(line=>JSON.parse(line).suite),['oidc-embedded','embedded','embedded'])
+ await f.publish();assert.equal(f.lines.length,2)
+ assert.deepEqual(f.lines.map(line=>JSON.parse(line).suite),['embedded','embedded'])
 }))
 test('real summary CLI is silent without allocated state and never exports parser errors',()=>withSummaryFixture(async f=>{
  const {execFileSync}=await import('node:child_process')

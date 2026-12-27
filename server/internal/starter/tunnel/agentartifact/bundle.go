@@ -188,7 +188,11 @@ func validateBytes(b []byte, d Descriptor) error {
 		return ErrArtifact
 	}
 	defer exe.Close()
-	if exe.Machine != elf.EM_X86_64 || exe.Class != elf.ELFCLASS64 || exe.Type != elf.ET_EXEC || exe.Data != elf.ELFDATA2LSB {
+	machine := elf.EM_X86_64
+	if d.Info.GOARCH == "arm64" {
+		machine = elf.EM_AARCH64
+	}
+	if !d.Info.Valid() || exe.Machine != machine || exe.Class != elf.ELFCLASS64 || exe.Type != elf.ET_EXEC || exe.Data != elf.ELFDATA2LSB {
 		return ErrArtifact
 	}
 	info, err := buildinfo.Read(bytes.NewReader(b))
@@ -202,7 +206,7 @@ func validateBytes(b []byte, d Descriptor) error {
 		}
 		settings[s.Key] = s.Value
 	}
-	if settings["GOOS"] != "linux" || settings["GOARCH"] != "amd64" || settings["CGO_ENABLED"] != "0" || settings["-buildmode"] != "exe" {
+	if settings["GOOS"] != "linux" || settings["GOARCH"] != d.Info.GOARCH || settings["CGO_ENABLED"] != "0" || settings["-buildmode"] != "exe" {
 		return ErrArtifact
 	}
 	if settings["-trimpath"] != "true" || !agentmeta.SnapshotIdentity(b, d.Info) {

@@ -7,8 +7,14 @@
 server/internal/starter/projects 与 web/src/view/starter；只使用离线生成与迁移。
 完整工程和安全规则见 [AGENTS.md](AGENTS.md)。
 
-按根 [AGENTS.md](AGENTS.md) 和 [operations.md](docs/starter/operations.md) 矩阵选择最终本地验收；精确最终 HEAD 的全部适用完整 CI/starter-gate 和独立源码 review 要求不变。需要完整本地验收时，运行 `bash scripts/verify.sh`，并完成改动涉及的临时 PostgreSQL、OIDC Keycloak、
-固定生成验收、真实下游、嵌入交付和升级验证。PR 写明 commit SHA、实际命令/结果、
-CI 链接、未覆盖验收项和风险。starter-gate 通过后仍须独立 diff review；本地验证不代替 CI。
+先运行 `bash scripts/verify.sh --plan` 查看影响和诊断建议。在本机原生 Linux 架构上按需
+[预检和预热](docs/starter/operations.md#原生预检与依赖预热)，运行 `--quick` 与最小复现。
+仅已有 PR 且需要远端诊断时使用 [ci-lanes](docs/starter/testing.md#诊断用部分-cici-lanes)。
+
+集中修复后冻结干净提交，按 [验收矩阵](docs/starter/operations.md#验证时机) 核对
+`bash scripts/verify.sh --local` 的范围。高风险或不确定时执行完整 `bash scripts/verify.sh`
+和适用专项。在现有任务或 PR 说明 SHA、选择理由、命令、耗时、未覆盖项和风险。
+合并前须有精确最终 HEAD 的完整 CI 链接、绿色 `starter-gate`、独立源码审查和适用体验验收。
+本地快速检查和部分 CI 只供诊断。
 
 遵守 [Apache License 2.0](LICENSE)。

@@ -1,4 +1,4 @@
-const entries = new Set(['dataReadable', 'dataCreatable', 'dataAccessible', 'manager', 'accessAdministration', 'account', 'platformAccounts', 'platformTenants', 'platformProviders', 'platformAudit', 'tenantSettings', 'tenantAudit'])
+const entries = new Set(['dataReadable', 'dataCreatable', 'dataAccessible', 'manager', 'accessAdministration', 'account', 'platformAccounts', 'platformTenants', 'platformProviders', 'platformModules', 'platformAudit', 'tenantSettings', 'tenantAudit'])
 const validPath = (path) => typeof path === 'string' && /^[a-z][a-z0-9-]*$/.test(path.split('/')[0]) && path.split('/').every((part) => /^[a-z][a-z0-9-]*$/.test(part) || /^:[a-z][A-Za-z0-9]*$/.test(part))
 const icons = new Set(['Folder', 'Tickets', 'User', 'Paperclip', 'UserFilled', 'Box'])
 export function defineModule(module) {

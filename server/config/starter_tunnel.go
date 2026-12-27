@@ -1,14 +1,12 @@
 package config
 
-// StarterTunnel is trusted deployment configuration. A client cannot select the
-// control cookie profile, virtual hosts, upstream CA or gateway encryption key.
+// StarterTunnel contains internal wiring for the public console and optional
+// operator-pinned artifacts. The application namespace is governed in the DB.
 type StarterTunnel struct {
-	GatewayAdmissionMilliseconds int               `mapstructure:"gateway-admission-milliseconds" json:"gatewayAdmissionMilliseconds" yaml:"gateway-admission-milliseconds"`
-	SharedEntryDigests           map[string]string `mapstructure:"shared-entry-digests" json:"sharedEntryDigests" yaml:"shared-entry-digests"`
-	AgentCatalogFile             string            `mapstructure:"agent-catalog-file" json:"agentCatalogFile" yaml:"agent-catalog-file"`
-	AgentBundleDirectory         string            `mapstructure:"agent-bundle-directory" json:"agentBundleDirectory" yaml:"agent-bundle-directory"`
-	Enabled                      bool              `mapstructure:"enabled" json:"enabled" yaml:"enabled"`
-	ConsoleURL                   string            `mapstructure:"console-url" json:"consoleURL" yaml:"console-url"`
-	ApplicationHosts             []string          `mapstructure:"application-hosts" json:"applicationHosts" yaml:"application-hosts"`
-	UpstreamCAFile               string            `mapstructure:"upstream-ca-file" json:"upstreamCAFile" yaml:"upstream-ca-file"`
+	NoAgentBuild                 bool
+	ConsoleURL                   string
+	AgentBundleDirectory         string
+	AgentCatalogFile             string
+	SharedEntryDigests           map[string]string
+	GatewayAdmissionMilliseconds int
 }

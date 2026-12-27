@@ -70,15 +70,41 @@ function bound(home,started,closed,result){
   proof.instanceId===instanceId&&proof.revision===sourceCommit&&proof.sourceHash===source.sourceHash&&proof.buildId===buildId
 }
 
-export async function gatewayProxyEvidence(home,started,closed,result){
+// Preserve only process-level failure indicators from the owned Chrome log.
+// A flag is diagnostic, never a reason to skip or retry a failed case.
+function browserSignals(raw){
+ const facts={status:'available',networkServiceCrash:false,gpuExit:false,memoryPressure:false,signal:false}
+ for(const line of raw.toString().split('\n')){
+  const message=/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{9}Z (.*)$/.exec(line)?.[1]
+  if(!message)continue
+  if(/^Received signal (?:4|5|6|7|11)\b/.test(message))facts.signal=true
+  const event=/^\[\d+:\d+:\d{4}\/[\d.]+:(?:ERROR|FATAL):([\w/]+\.cc):\d+\] (.*)$/.exec(message)
+  if(!event)continue
+  const [,source,body]=event
+  if(source.endsWith('/network_service_instance_impl.cc')&&body.startsWith('Network service crashed'))facts.networkServiceCrash=true
+  if(source.endsWith('/gpu_process_host.cc')&&body.startsWith('GPU process exited unexpectedly'))facts.gpuExit=true
+  if(/^(?:Out of memory|No space left on device|Cannot allocate memory)\b/.test(body))facts.memoryPressure=true
+ }
+ return facts
+}
+
+export function gatewayProxyEvidence(home,started,closed,result){
+ return verifiedLog(home,started,closed,result,'starter-control',eventsFromLog)
+}
+export function browserFailureEvidence(home,started,closed,result){
+ if(result.status!=='failed')return unavailable('not-failed')
+ return verifiedLog(home,started,closed,result,'browser',browserSignals)
+}
+
+async function verifiedLog(home,started,closed,result,key,projectLog){
  try{
   if(!bound(home,started,closed,result))return unavailable('identity')
-  const refs=(closed.tunnel.logEvidence||[]).filter(r=>r.key==='starter-control')
+  const refs=(closed.tunnel.logEvidence||[]).filter(r=>r.key===key)
   if(refs.length!==1)return unavailable(refs.length?'ambiguous':'missing')
   const {path,bytes,sha256}=refs[0],dir=join(closed.root,'runtime')
-  const name=basename(path)
-  if(path!==join(dir,name)||!name.startsWith('tunnel-starter-control-')||!name.endsWith('.log')||
-   !uuid(name.slice('tunnel-starter-control-'.length,-4))||await fs.realpath(dir)!==dir)return unavailable('unsafe-log')
+  const name=basename(path),prefix='tunnel-'+key+'-'
+  if(path!==join(dir,name)||!name.startsWith(prefix)||!name.endsWith('.log')||
+   !uuid(name.slice(prefix.length,-4))||await fs.realpath(dir)!==dir)return unavailable('unsafe-log')
   const parent=await fs.lstat(dir)
   if(!parent.isDirectory()||parent.uid!==process.getuid()||parent.mode&0o077)return unavailable('unsafe-log')
   if(!Number.isSafeInteger(bytes)||bytes<0||bytes>4*1024*1024)return unavailable('limit')
@@ -91,7 +117,7 @@ export async function gatewayProxyEvidence(home,started,closed,result){
    if(stat.size!==bytes)return unavailable('integrity')
    const raw=Buffer.alloc(bytes+1)
    if((await file.read(raw)).bytesRead!==bytes||hash(raw.subarray(0,bytes))!==sha256)return unavailable('integrity')
-   return eventsFromLog(raw.subarray(0,bytes))
+   return projectLog(raw.subarray(0,bytes))
   }finally{await file.close()}
  }catch(error){return unavailable(error.code==='ENOENT'?'missing':'unreadable')}
 }

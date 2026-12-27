@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"github.com/XUJiahua/starter/server/internal/starter/tunneldomain"
 	"io"
 	"maps"
 	"net"
@@ -53,7 +54,13 @@ type ModuleEvent struct {
 	ProviderConnections              int32
 }
 
+// testUpstreamRoots is nil in production: HTTPS targets are verified against
+// the operating system trust store. Starter has no CA file setting; only tests set it.
+var testUpstreamRoots *x509.CertPool
+
 type ModuleOptions struct {
+	Suffix                       string
+	ManagementOnly               bool
 	GatewayAdmissionMilliseconds int
 	SharedEntryDigests           map[string]string
 	SharedExampleHash            string
@@ -62,8 +69,7 @@ type ModuleOptions struct {
 	AgentCatalog                 *agentartifact.Catalog
 	Observe                      func(ModuleEvent)
 	ConsoleURL                   string
-	ApplicationHosts             []string
-	UpstreamRoots                *x509.CertPool
+	CatalogHosts                 []string
 	Capture                      func(context.Context, *http.Request) (SessionReference, error)
 	Verify                       func(context.Context, SessionReference) (identity.Principal, error)
 }
@@ -90,6 +96,7 @@ type Module struct {
 	cancel          context.CancelFunc
 	mu              sync.Mutex
 	draining        bool
+	workerStarted   bool
 	next            uint64
 	requests        map[uint64]activeRequest
 	deviceRequests  map[uint64]activeDevice
@@ -115,7 +122,7 @@ func ConnectionContext(ctx context.Context, conn net.Conn) context.Context {
 	return context.WithValue(ctx, connectionKey{}, conn)
 }
 func ValidateTopology(console string, hosts []string) error {
-	if len(hosts) == 0 || len(hosts) > 64 {
+	if len(hosts) == 0 || len(hosts) > tunneldomain.MaxCatalogHosts {
 		return ErrInvalid
 	}
 	for _, host := range hosts {
@@ -139,14 +146,34 @@ func ValidateModuleOptions(options ModuleOptions) error {
 		return ErrInvalid
 	}
 	for host, pin := range options.SharedEntryDigests {
-		if !slices.Contains(options.ApplicationHosts, host) || len(pin) != 64 {
+		if !slices.Contains(options.CatalogHosts, host) || len(pin) != 64 {
 			return ErrInvalid
 		}
 	}
-	return ValidateTopology(options.ConsoleURL, options.ApplicationHosts)
+	if options.Suffix != "" {
+		u, err := originURL(options.ConsoleURL)
+		if err != nil || (u.Scheme != "https" && (!options.ManagementOnly || u.Hostname() != "localhost" && !net.ParseIP(u.Hostname()).IsLoopback())) || len(options.CatalogHosts) > 0 || tunneldomain.Validate(options.Suffix, options.ConsoleURL) != nil {
+			return ErrInvalid
+		}
+		return nil
+	}
+	if options.ManagementOnly {
+		return ErrInvalid
+	}
+	return ValidateTopology(options.ConsoleURL, options.CatalogHosts)
 }
 
 func NewModule(ctx context.Context, db *gorm.DB, options ModuleOptions) (*Module, error) {
+	m, err := PrepareModule(ctx, db, options)
+	if err == nil {
+		m.Start()
+	}
+	return m, err
+}
+
+// PrepareModule validates the candidate without starting background work.
+// The online switch may still abort the audit transaction at this point.
+func PrepareModule(ctx context.Context, db *gorm.DB, options ModuleOptions) (*Module, error) {
 	if e := ValidateModuleOptions(options); e != nil {
 		return nil, e
 	}
@@ -161,10 +188,10 @@ func NewModule(ctx context.Context, db *gorm.DB, options ModuleOptions) (*Module
 		options.AgentBundle = options.AgentCatalog.Current()
 	}
 	options.SharedEntryDigests = maps.Clone(options.SharedEntryDigests)
-	options.ApplicationHosts = append([]string(nil), options.ApplicationHosts...)
+	options.CatalogHosts = append([]string(nil), options.CatalogHosts...)
 	root, cancel := context.WithCancel(context.Background())
 	m := &Module{options: options, devices: NewConnections(), root: root, cancel: cancel, requests: map[uint64]activeRequest{}, deviceRequests: map[uint64]activeDevice{}, deviceGate: make(chan struct{}, 2), perSite: map[string]int{}, streams: make(chan struct{}, 16), pending: make(chan struct{}, pendingRequestLimit), enrollment: make(chan struct{}, 4), verification: make(chan struct{}, 1), downloads: make(chan struct{}, 2), closed: make(chan struct{})}
-	m.service = NewService(db, ServiceOptions{SharedEntryDigests: options.SharedEntryDigests, ConsoleURL: options.ConsoleURL, AllowedHosts: options.ApplicationHosts, OnChange: m.changed})
+	m.service = NewService(db, ServiceOptions{Suffix: options.Suffix, ManagementOnly: options.ManagementOnly, SharedEntryDigests: options.SharedEntryDigests, ConsoleURL: options.ConsoleURL, AllowedHosts: options.CatalogHosts, OnChange: m.changed})
 	m.service.catalog = catalog
 	m.sharedProfiles = map[string]SharedProfile{}
 	if err := m.service.checkSharedEntries(ctx, m.sharedProfiles); err != nil {
@@ -176,6 +203,9 @@ func NewModule(ctx context.Context, db *gorm.DB, options ModuleOptions) (*Module
 			cancel()
 			return nil, ErrConflict
 		}
+	}
+	if options.ManagementOnly {
+		return m, nil
 	}
 	m.broker = remotedialer.New(func(r *http.Request) (string, bool, error) {
 		secret, e := machineSecret(r)
@@ -198,9 +228,19 @@ func NewModule(ctx context.Context, db *gorm.DB, options ModuleOptions) (*Module
 	}, func(w http.ResponseWriter, r *http.Request, status int, e error) {
 		http.Error(w, "device channel rejected", status)
 	})
+	return m, nil
+}
+
+// Start begins health checks after activation has been committed.
+func (m *Module) Start() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.workerStarted || m.draining || m.options.ManagementOnly {
+		return
+	}
+	m.workerStarted = true
 	m.wg.Add(1)
 	go m.healthWorker()
-	return m, nil
 }
 func (m *Module) ManagementRoutes() []routecontract.Route {
 	return Routes(m.service, HTTPOptions{HealthCheck: m.checkApplicationHealth, Capture: m.options.Capture, Probe: m.probe, Status: m.agentStatus, VerifyAgent: m.verifyAgent, UnapproveAgent: m.unapproveAgent, Artifact: m.serveAgentArtifact, PrepareAgent: m.prepareAgent, Diagnostics: m.diagnoseApplication})
@@ -210,7 +250,16 @@ func (m *Module) Handler(console http.Handler) (http.Handler, error) {
 	if e != nil {
 		return nil, e
 	}
-	return routecontract.TunnelHosts(u.Host, m.options.ApplicationHosts, console, http.HandlerFunc(m.enroll), http.HandlerFunc(m.connect), http.HandlerFunc(m.agentCatalog), http.HandlerFunc(m.gateway))
+	if m.options.ManagementOnly {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Host != u.Host || r.URL.Path == routecontract.TunnelEnrollmentPath || r.URL.Path == routecontract.TunnelConnectionPath || r.URL.Path == routecontract.TunnelCatalogPath {
+				http.NotFound(w, r)
+				return
+			}
+			console.ServeHTTP(w, r)
+		}), nil
+	}
+	return routecontract.TunnelHosts(u.Host, m.options.CatalogHosts, m.options.Suffix, console, http.HandlerFunc(m.enroll), http.HandlerFunc(m.connect), http.HandlerFunc(m.agentCatalog), http.HandlerFunc(m.gateway))
 }
 func (m *Module) Ready(ctx context.Context) error {
 	m.mu.Lock()
@@ -773,7 +822,7 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 		m.gatewayReject(w, ErrDeviceAuthentication, "device_generation")
 		return
 	}
-	target, e := ValidateTarget("https://"+app.PublicHost, app.TargetURL, m.options.ConsoleURL, m.options.ApplicationHosts)
+	target, e := m.service.applicationTarget(ApplicationInput{PublicHost: app.PublicHost, TargetURL: app.TargetURL})
 	if e != nil {
 		m.gatewayReject(w, e, "target_configuration")
 		return
@@ -822,7 +871,7 @@ func (m *Module) gateway(w http.ResponseWriter, r *http.Request) {
 			return brokerDial(ctx, network, address)
 		}
 	}
-	proxy, e := newApplicationProxy(target, dial, m.options.UpstreamRoots, m.proxyFailureObserver(requestID, r.Context(), lease), observers...)
+	proxy, e := newApplicationProxy(target, dial, testUpstreamRoots, m.proxyFailureObserver(requestID, r.Context(), lease), observers...)
 	if e != nil {
 		m.gatewayReject(w, e, "proxy_configuration")
 		return
@@ -1047,13 +1096,9 @@ func (m *Module) probe(ctx context.Context, app Application) (ProbeResult, error
 		requestID = uuid.NewString()
 	}
 	result := ProbeResult{RequestID: requestID, Code: "agent_offline"}
-	agent, e := m.currentAgent(ctx, app)
-	binding, present := m.devices.snapshot(agent.AgentID)
-	if e != nil || !present || binding.Binding.Identity != agent || !m.acceptsBinding(binding.Binding) || !m.broker.HasSession(binding.Binding.brokerKey()) {
-		return result, nil
-	}
-	if err := m.service.checkCatalog(ctx, m.service.db); err != nil {
-		return result, err
+	binding, online, e := m.diagnosticBinding(ctx, app)
+	if e != nil || !online {
+		return result, e
 	}
 	result.Online = true
 	release, e := m.reserveVerification(app.SiteID)
@@ -1063,7 +1108,7 @@ func (m *Module) probe(ctx context.Context, app Application) (ProbeResult, error
 	defer release()
 	check, cancel := context.WithTimeout(ctx, admissionWindow)
 	defer cancel()
-	code, _, _ := m.checkFixedTarget(check, binding.Binding, app)
+	code, _, _ := m.checkFixedTarget(check, binding, app)
 	if err := m.service.checkCatalog(check, m.service.db); err != nil {
 		return result, err
 	}
@@ -1118,4 +1163,11 @@ func (m *Module) agentStatus(ctx context.Context, agent Agent) (AgentStatus, err
 		return state("recovering")
 	}
 	return state("admitted")
+}
+
+// RouteShapes returns the management routes without a live module, so an
+// online-toggle runtime can register them once and dispatch per request to the
+// current module. The handlers are never invoked.
+func RouteShapes() []routecontract.Route {
+	return Routes(&Service{}, HTTPOptions{})
 }

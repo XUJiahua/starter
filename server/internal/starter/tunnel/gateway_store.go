@@ -86,6 +86,9 @@ func (s *Service) ApplicationAccess(ctx context.Context, tenant, id, action stri
 	return row, e
 }
 func (s *Service) Launch(ctx context.Context, tenant, id string, version int64, ref SessionReference) (Launch, error) {
+	if s.options.ManagementOnly {
+		return Launch{}, ErrForbidden
+	}
 	if !validReference(ref) || version < 1 {
 		return Launch{}, ErrInvalid
 	}
@@ -156,7 +159,7 @@ func referenceFromSession(row gatewaySession) SessionReference {
 // EntryReference exposes only an opaque server-side reference to the trusted
 // authentication adapter. A matching string never creates a local Principal.
 func (s *Service) EntryReference(ctx context.Context, token, host string) (SessionReference, error) {
-	if !validToken(token) {
+	if s.options.ManagementOnly || !validToken(token) {
 		return SessionReference{}, ErrGatewayAuthentication
 	}
 	var row ticket
@@ -170,7 +173,7 @@ func (s *Service) ConsumeEntry(ctx context.Context, token, host string) (string,
 	return s.consumeEntry(ctx, token, host, nil)
 }
 func (s *Service) consumeEntry(ctx context.Context, token, host string, binding *pageBinding) (string, error) {
-	if !validToken(token) {
+	if s.options.ManagementOnly || !validToken(token) {
 		return "", ErrGatewayAuthentication
 	}
 	p, e := identity.FromContext(ctx)
@@ -242,7 +245,7 @@ func (s *Service) consumeEntry(ctx context.Context, token, host string, binding 
 	return secret, nil
 }
 func (s *Service) GatewayReference(ctx context.Context, token, host string) (SessionReference, error) {
-	if !validToken(token) {
+	if s.options.ManagementOnly || !validToken(token) {
 		return SessionReference{}, ErrGatewayAuthentication
 	}
 	var row gatewaySession
@@ -253,7 +256,7 @@ func (s *Service) GatewayReference(ctx context.Context, token, host string) (Ses
 	return referenceFromSession(row), nil
 }
 func (s *Service) AuthorizeGateway(ctx context.Context, token, host string) (GatewayGrant, error) {
-	if !validToken(token) {
+	if s.options.ManagementOnly || !validToken(token) {
 		return GatewayGrant{}, ErrGatewayAuthentication
 	}
 	p, e := identity.FromContext(ctx)

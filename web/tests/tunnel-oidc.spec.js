@@ -12,7 +12,11 @@ test('tunnel isolated dual Keycloak cold bootstrap with existing WS SSE and32MiB
 })
 
 
-for(const mode of ['role','membership','account','logout','expiry','database','provider']){
+// Only the provider outage is OIDC-specific. Role, membership, account, logout,
+// expiry and database revocation are tunnel lease checks shared by every login
+// mode: tunnel.spec.js runs them with local sessions, and the OIDC session part
+// (account, logout, outage) is covered by Go tests against oidcfixture.
+for(const mode of ['provider']){
  test('tunnel live '+mode+' revocation ends both edge WS SSE within10s',async({playwright})=>{
   const harness=await TunnelBrowser.connect(target,playwright.chromium,dirname(process.env.STARTER_E2E_TARGET))
   const {liveRevocation}=await import('../../scripts/runtime-env/tunnel-revocation.mjs')

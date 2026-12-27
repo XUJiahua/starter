@@ -1,4 +1,3 @@
-import {encryptionKeyBytes} from './identity-contract.mjs'
 import {collectBuilds} from './retention.mjs'
 import {startTunnel,probeTunnel,stopTunnel,destroyTunnel,recoverTunnel} from './tunnel-environment.mjs'
 import {retirementGuard,readRetirementJournal,retirementSummary,retireStopTunnel} from './tunnel-retirement.mjs'
@@ -8,7 +7,6 @@ import {suites} from './suites.mjs'
 import {isTunnelSuite,tunnelProfile} from './tunnel-profile.mjs'
 import {startDocumented,probeDocumented} from './documented-dev.mjs'
 import {inspectOwned,removeOwned} from './containers.mjs'
-import {prepareTLS,resumeTLS,probeTLS,stopTLS,configureDatasetTLS,provisionTLSIdentity,writeTLSIdentity} from './tls.mjs'
 import {ensureImage,launchArtifact,artifactAlive,retireArtifact} from './artifact-process.mjs'
 import {fixturePlan,resetPlan,candidateBuild} from './fixture-action.mjs'
 import {saveState,publicState,datasetBrief,saveDataset,datasetPrivate} from './state.mjs'
@@ -19,7 +17,8 @@ import { createServer } from 'node:net'
 import { randomBytes } from 'node:crypto'
 import { home, privateRoot, lock, run, json, write, uuid, exists, fail, identity, alive, stopProcess, buildHome, withCleanup, throwIfCancelled, hash } from './core.mjs'
 import { restoreDataset,rowSnapshot } from './recovery.mjs'
-import { loadArtifact,releasePath } from './artifact.mjs'
+import {requireNativeLinux,requireNativeDocker} from './platform.mjs'
+import { recheckArtifact,releasePath } from './artifact.mjs'
 import { migrationPlan, migrateDataset } from './migration.mjs'
 import { build, resumeBuild, budget, stateBudget } from './build.mjs'
 import { fingerprint } from './source.mjs'
@@ -31,6 +30,17 @@ import {assertTunnelCertificateValidityHours} from './tunnel-materials.mjs'
 
 async function portFree(port) {
  await new Promise((yes,no)=> {const s=createServer();s.once('error',()=>no(new Error('occupied port; no service reused')));s.listen(port,'127.0.0.1',()=>s.close(yes))})
+}
+// A delivery replica shares its primary's database and local sessions. Its
+// console Host, listener and preview identity belong to the new allocation.
+export function loopbackRuntime(instance,base){
+ const listen='127.0.0.1:'+instance.slot
+ if(instance.origins.local!=='http://'+listen)fail('loopback origin does not match the allocated slot')
+ return {...base,STARTER_LISTEN:listen,STARTER_PUBLIC_URL:instance.origins.local,STARTER_PREVIEW_INSTANCE:instance.instanceId}
+}
+async function requirePreviewHost(kind){
+ if(kind==='dev-fixture'||kind==='readme-dev')requireNativeLinux()
+ else await requireNativeDocker(run)
 }
 export class Environment {
  constructor(root=home()){if(!isAbsolute(root))fail('preview home must be absolute');this.root=resolve(root)}
@@ -65,16 +75,18 @@ export class Environment {
   })
  }
  async up(request){
+  // Local preview TLS (private CA, gateway and PostgreSQL verify-full files) was retired with Starter-managed certificates.
+  if(request&&Object.hasOwn(request,'tls'))fail('preview TLS mode was removed; Starter uses the operating system trust store')
   if(request&&Object.hasOwn(request,'certificateValidityHours')){
    if(request.certificateValidityHours===undefined)fail('certificate validity hours must be a strict integer between 1 and 168')
    assertTunnelCertificateValidityHours(request.certificateValidityHours)
    if(request.targetKind!=='tunnel-topology'&&!isTunnelSuite(request.suite))fail('certificate validity option requires a tunnel preview allocation')
   }
-  if(request.fixture==='tunnel-restore'&&(request.mode!=='test'||request.prepareOnly!==true||!request.build||(request.targetKind!==undefined&&request.targetKind!=='artifact')||request.tls||request.reuseDataset||request.restoreBackup))fail('recovery fixture requires a supplied artifact and isolated prepare-only test Dataset')
+  if(request.fixture==='tunnel-restore'&&(request.mode!=='test'||request.prepareOnly!==true||!request.build||(request.targetKind!==undefined&&request.targetKind!=='artifact')||request.reuseDataset||request.restoreBackup))fail('recovery fixture requires a supplied artifact and isolated prepare-only test Dataset')
   if((request.fixture==='readme'||request.targetKind==='readme-dev')&&(request.fixture!=='readme'||request.targetKind!=='readme-dev'))fail('README replay requires its explicit readme fixture')
   if((request.fixture?.startsWith('dev:')||request.targetKind==='dev-fixture')&&(request.fixture!=='dev:'+request.suite||request.targetKind!=='dev-fixture'||suites[request.suite]?.kind!=='dev-fixture'))fail('explicit suite-owned development fixture required')
   if(request.reuseDataset&&!request.replicaProof)fail('Dataset sharing is restricted to a verified replica test operation')
-  if(request.build){const checked=await loadArtifact(releasePath(request.build,'manifest.json'),{allowDirty:request.mode!=='test'});if(checked.buildId!==request.build.buildId||checked.artifactSHA256!==request.build.artifactSHA256)fail('supplied build identity mismatch');request={...request,build:{...request.build,...checked}}}
+  if(request.build)request={...request,build:await recheckArtifact(request.build,{allowDirty:request.mode!=='test'})}
   if(request.restoreBackup&&request.mode!=='test')fail('restore requires explicit isolated test allocation')
   await this.init()
   const worktree=await fs.realpath(request.worktree||process.cwd())
@@ -83,17 +95,21 @@ export class Environment {
   if(common===git)fail('main checkout refused; use isolated linked worktree')
   let descriptor=await this.registryLock(async()=>{
    const r=await this.registry(), prior=request.mode==='test'?null:r.instances.find(d=>d.worktree===worktree&&!d.destroyed&&d.mode!=='test')
-   if(prior)return json(join(this.root,'instances',prior.instanceId,'environment.json'))
+   if(prior){
+    const existing=await json(join(this.root,'instances',prior.instanceId,'environment.json'))
+    await requirePreviewHost(existing.targetKind)
+    return existing
+   }
    const tunnel=isTunnelSuite(request.suite)&&request.fixture===tunnelProfile(request.suite).fixture&&request.targetKind==='tunnel-topology'&&['test','preview'].includes(request.mode)
    if(!tunnel&&!(request.mode==='test'?['roles-basic','none','embedded-delivery','oidc-strict','readme','tunnel-restore'].includes(request.fixture)||request.fixture==='dev:'+request.suite&&suites[request.suite]?.kind==='dev-fixture'||/^module:[a-z][a-z0-9]{1,30}$/.test(request.fixture||''):['roles-basic','none'].includes(request.fixture)))fail('new up requires explicit --fixture roles-basic|none or finite tunnel allocation')
    const used=r.instances.filter(d=>!d.destroyed).map(d=>d.slot)
    const port=request.slot?Number(request.slot):r.slots.find(p=>!used.includes(p))
    if(!r.slots.includes(port)||used.includes(port))fail('unknown or full slot')
    await portFree(port)
+   await requirePreviewHost(request.targetKind)
    await budget(buildHome());await privateRoot(buildHome());await stateBudget(this.root)
    const instanceId=uuid(),root=join(this.root,'instances',instanceId)
    await fs.mkdir(root,{recursive:true,mode:0o700})
-   if(request.build)await loadArtifact(releasePath(request.build,'manifest.json'),{allowDirty:request.mode!=='test'})
    const d={...(request.build?{build:request.build}:{}),format:'starter-environment/v1',instanceId,allocationId:uuid(),managerId:r.managerId,task:r.task||'starter-preview',root,worktree,slot:port,mode:request.mode||'preview',targetKind:'artifact',runId:request.runId||null,state:'allocated',fixture:request.fixture,origins:{local:`http://127.0.0.1:${port}`,public:null},readiness:{local:'not-ready',public:'not-configured'},activeBuildId:null}
    await this.save(d);r.instances.push({instanceId,allocationId:d.allocationId,worktree,slot:port,mode:d.mode});await write(join(this.root,'registry.json'),r)
    return d
@@ -102,10 +118,10 @@ export class Environment {
    await retirementGuard(d)
    if(d.cleanupJournal)fail('allocation cleanup is pending; finish exact destroy before any up')
    if(request&&Object.hasOwn(request,'certificateValidityHours')&&d.tunnel)fail('certificate validity is creation-only; existing allocation unchanged')
-   if(d.state!=='allocated'&&request.tls!==undefined&&Boolean(request.tls)!==Boolean(d.tls))fail('existing TLS shape differs; up never silently changes identity configuration')
    if(d.state!=='allocated'&&request.build&&d.build&&(request.build.buildId!==d.build.buildId||request.build.artifactSHA256!==d.build.artifactSHA256))fail('existing Build differs; use explicit refresh')
    if(request.fixture&&request.fixture!==d.fixture)fail('needs-fixture-action: existing Dataset is never implicitly reset')
    if(d.targetKind==='tunnel-topology'&&d.state==='stopped')fail('stopped tunnel requires explicit recover; up never reseeds')
+   if(d.build&&['artifact','tunnel-topology'].includes(d.targetKind))await recheckArtifact(d.build,{allowDirty:d.mode!=='test'})
    if(d.state==='ready'){if(d.targetKind==='tunnel-topology'){await probeTunnel(this,d);return d}if(d.targetKind==='readme-dev'){await probeDocumented(d);return d}if(d.targetKind==='dev-fixture'){await probeDev(d);return d}if(!await artifactAlive(d))fail('registered artifact process is gone; recover explicitly');await this.probe(d,d.build);return d}
    if(d.state!=='allocated'&&d.state!=='stopped')fail('failed/interrupted allocation requires explicit diagnosis; no implicit reset')
    try {
@@ -117,8 +133,7 @@ export class Environment {
     if(request.reuseDataset){d.datasetOwner=request.datasetOwner;await this.save(d)}
     if(!d.dataset){d.state='preparing';await this.save(d);d.dataset=request.reuseDataset||await createDataset(d,d.build,d.fixture,{empty:Boolean(request.restoreBackup)});if(request.restoreBackup)await restoreDataset(d.dataset,d.build,request.restoreBackup);await this.save(d)}
     await checkDataset(d.dataset,d.build)
-    if(request.tls&&!d.tls)await prepareTLS(this,d)
-    if(request.reuseDataset){d.datasetOwner=request.datasetOwner;await write(join(d.root,'private/runtime-env.json'),request.replicaEnvironment);await this.save(d)}
+    if(request.reuseDataset)await write(join(d.root,'private/runtime-env.json'),loopbackRuntime(d,request.replicaEnvironment))
     if(request.prepareOnly){d.state='stopped';await this.save(d);return d}
     await this.start(d,d.build)
     return d
@@ -128,17 +143,16 @@ export class Environment {
  async start(d,b){
   if(d.targetKind==='tunnel-topology')fail('finite tunnel lifecycle required; generic start never seeds or replaces it')
   if(d.fixture==='tunnel-restore')fail('recovery fixture is Dataset-only; application start refused')
+  if(d.tls)fail('retired local TLS allocation cannot start; destroy it explicitly')
   throwIfCancelled();await portFree(d.slot)
   const privateDir=join(d.root,'private');await fs.mkdir(privateDir,{recursive:true,mode:0o700})
   const file=join(privateDir,'runtime-env.json')
   let env
   if(await exists(file))env=await json(file)
   else {
-   env={STARTER_LISTEN:`127.0.0.1:${d.slot}`,STARTER_PUBLIC_URL:d.origins.local,STARTER_LOOPBACK_TEST:'1',STARTER_DATABASE_DSN:d.dataset.appDSN,STARTER_OBSERVE_TOKEN:randomBytes(32).toString('hex'),STARTER_PREVIEW_INSTANCE:d.instanceId}
-   if(d.tls){delete env.STARTER_LOOPBACK_TEST;env.SSL_CERT_FILE='/tls/ca.crt';if(d.idp){env.STARTER_AUTH_MODE='mixed';env.STARTER_SESSION_KEY=randomBytes(encryptionKeyBytes).toString('base64');env.STARTER_PROVIDER_SECRET_KEY=randomBytes(encryptionKeyBytes).toString('base64');env.STARTER_OIDC_CONFIG='/tls/oidc.json'}}
+   env=loopbackRuntime(d,{STARTER_LOOPBACK_TEST:'1',STARTER_DATABASE_DSN:d.dataset.appDSN,STARTER_OBSERVE_TOKEN:randomBytes(32).toString('hex')})
    await write(file,env)
   }
-  if(d.tls)await resumeTLS(this,d)
   const image=await ensureImage(this,d,b)
   d.state='starting';d.privateEnvironmentFile=file;await this.save(d)
   let launchPhase='launch'
@@ -153,19 +167,23 @@ export class Environment {
    }
   }catch(e){await withCleanup(async()=>{try{await recordRuntimeFailure(this,d,b,{phase:launchPhase,error:e})}finally{await retireArtifact(this,d)}});throw e}
  }
- async probe(d,b=d.build){if(d.targetKind==='readme-dev')return probeDocumented(d);return d.tls?probeTLS(d,b):probe(d.origins.local,d,b)}
+ async probe(d,b=d.build){if(d.targetKind==='readme-dev')return probeDocumented(d);return probe(d.origins.local,d,b)}
  async recover(id,buildId,expectedOperation){return this.operation(id,async d=>{
   await retirementGuard(d)
   if(d.cleanupJournal)fail('cleanup is pending; finish exact destroy, never rebootstrap')
   if(d.resetJournal&&['stopping','creating','starting'].includes(d.resetJournal.stage))fail('interrupted reset requires reset-recover with exact original plan SHA; no implicit Dataset selection')
+  await requireNativeDocker(run)
   if(d.targetKind==='tunnel-topology'){await recoverTunnel(this,d,buildId,expectedOperation);await probeTunnel(this,d);d.readiness.local='ready';await this.save(d);return d}
   if(d.targetKind!=='artifact'||d.state==='destroyed')fail('recover requires an owned artifact allocation')
+  if(d.build&&(!buildId||buildId===d.build.buildId))await recheckArtifact(d.build,{allowDirty:d.mode!=='test'})
   if(await artifactAlive(d))fail('live owned artifact requires explicit stop before recovery')
   if(d.artifactContainer)await retireArtifact(this,d)
   d.process=null
   try {
-   if(d.build&&(!buildId||buildId===d.build.buildId))d.build={...d.build,...await loadArtifact(releasePath(d.build,'manifest.json'),{allowDirty:true})}
-   else {if(!buildId)fail('interrupted build requires explicit build UUID');d.build=await resumeBuild(this.root,join(d.root,'builds',buildId),buildId)}
+   if(!d.build||buildId&&buildId!==d.build.buildId){
+    if(!buildId)fail('interrupted build requires explicit build UUID')
+    d.build=await resumeBuild(this.root,join(d.root,'builds',buildId),buildId)
+   }
    if(d.dataset){await reconcileDataset(d.dataset);const file=join(d.root,'private/runtime-env.json');if(await exists(file)){const runtime=await json(file);runtime.STARTER_DATABASE_DSN=d.dataset.appDSN;await write(file,runtime)}}
    else d.dataset=await createDataset(d,d.build,d.fixture)
    await checkDataset(d.dataset,d.build);await this.start(d,d.build);return d
@@ -173,11 +191,10 @@ export class Environment {
  })}
  async prepareReplica(id,worktree){return this.operation(id,async owner=>{
   await retirementGuard(owner)
-  if(owner.tls)fail('replica control is the finite local-session delivery test; TLS identities are not shared')
   if(owner.mode!=='test'||owner.datasetOwner||owner.state!=='ready'||!owner.runId)fail('replica requires a live primary in an explicit isolated test run')
+  await requireNativeDocker(run);await recheckArtifact(owner.build)
   await checkDataset(owner.dataset,owner.build);const runtime=await json(owner.privateEnvironmentFile)
   const replica=await this.up({worktree,mode:'test',runId:owner.runId,fixture:owner.fixture,build:owner.build,reuseDataset:owner.dataset,datasetOwner:{instanceId:owner.instanceId,allocationId:owner.allocationId,datasetId:owner.dataset.datasetId},replicaProof:true,replicaEnvironment:runtime,prepareOnly:true})
-  const environment=await json(join(replica.root,'private/runtime-env.json'));environment.STARTER_LISTEN='127.0.0.1:'+replica.slot;environment.STARTER_PREVIEW_INSTANCE=replica.instanceId;await write(join(replica.root,'private/runtime-env.json'),environment)
   return this.recover(replica.instanceId)
  })}
  async noDatasetLeases(d){
@@ -199,14 +216,15 @@ export class Environment {
   if(d.targetKind==='tunnel-topology')fail('tunnel identity reset requires a new allocation')
   await this.noDatasetLeases(d)
   const {plan,planSHA256,candidate}=await resetPlan(d,fixture,buildId);if(expected!==planSHA256)fail('reset requires exact reviewed plan SHA256')
+  await recheckArtifact(d.build,{allowDirty:d.mode!=='test'})
   await ensureImage(this,d,candidate)
   const old=d.dataset,oldBuild=d.build,oldFixture=d.fixture,oldIdp=d.idp,oldEnv=await json(d.privateEnvironmentFile)
   await write(join(d.root,'private','reset-old-runtime.json'),oldEnv)
   d.retiredDatasets=[{...old,...(oldIdp?{idp:oldIdp}:{}),retiredAt:new Date().toISOString()}];d.resetJournal={plan,planSHA256,stage:'stopping',oldBuild,oldFixture};await this.save(d)
   try{
-   await retireArtifact(this,d);if(d.tls)await stopTLS(this,d)
-   d.resetJournal.stage='creating';d.fixture=fixture;d.build=candidate;if(d.tls)d.idp=null;d.activeBuildId=null;d.state='preparing';await this.save(d)
-   d.dataset=await createDataset(d,candidate,fixture);if(d.tls){await configureDatasetTLS(this,d);await provisionTLSIdentity(this,d)}await checkDataset(d.dataset,candidate)
+   await retireArtifact(this,d)
+   d.resetJournal.stage='creating';d.fixture=fixture;d.build=candidate;d.activeBuildId=null;d.state='preparing';await this.save(d)
+   d.dataset=await createDataset(d,candidate,fixture);await checkDataset(d.dataset,candidate)
    await fs.rm(d.privateEnvironmentFile,{force:true});d.resetJournal.stage='starting';await this.save(d)
    await this.start(d,candidate);d.resetJournal.stage='complete';d.resetJournal.newDatasetId=d.dataset.datasetId
    await fs.rm(join(d.root,'private/reset-old-runtime.json'),{force:true});await this.save(d);return d
@@ -215,7 +233,7 @@ export class Environment {
     const failed=d.dataset?.datasetId!==old.datasetId?{...d.dataset,...(d.idp?{idp:d.idp}:{})}:null
     try{if(d.artifactContainer)await retireArtifact(this,d);if(d.idp&&d.idp!==oldIdp)await stopIdP(d.idp)}catch(error){d.resetJournal.cleanupError=error.message}
     d.dataset=old;d.fixture=oldFixture;d.build=oldBuild;d.idp=oldIdp;d.retiredDatasets=failed?[{...failed,retiredAt:new Date().toISOString(),resetFailed:true}]:[]
-    await write(d.privateEnvironmentFile,oldEnv);if(d.tls)await writeTLSIdentity(d)
+    await write(d.privateEnvironmentFile,oldEnv)
     try{await reconcileDataset(old);await checkDataset(old,oldBuild);await this.start(d,oldBuild);d.resetJournal.stage='failed-old-restored'}catch(rollback){d.state='recovery-required';d.resetJournal.stage='failed-recovery-required';d.resetJournal.rollbackError=rollback.message}
     d.resetJournal.error=e.message;await this.save(d)
    });throw e
@@ -228,6 +246,7 @@ export class Environment {
   if(!journal||!['stopping','creating','starting','failed-recovery-required'].includes(journal.stage)||journal.planSHA256!==expected)fail('reset-recover requires exact pending reset plan SHA256')
   const oldRecord=[...(d.retiredDatasets||[]),{...d.dataset,...(d.idp?{idp:d.idp}:{})}].find(item=>item.datasetId===journal.plan.fromDatasetId)
   if(!oldRecord)fail('original reset Dataset identity missing; manual diagnosis required')
+  await requireNativeDocker(run);await recheckArtifact(journal.oldBuild,{allowDirty:d.mode!=='test'})
   const {idp:oldIdp,...old}=oldRecord
   if(d.artifactContainer)await retireArtifact(this,d)
   if(d.idp&&d.idp.resource?.id!==oldIdp?.resource?.id)await stopIdP(d.idp)
@@ -235,7 +254,6 @@ export class Environment {
   const runtime=await json(join(d.root,'private/reset-old-runtime.json'));runtime.STARTER_DATABASE_DSN=old.appDSN
   const interrupted=d.dataset?.datasetId!==old.datasetId?{...d.dataset,...(d.idp?{idp:d.idp}:{})}:null
   d.dataset=old;d.idp=oldIdp;d.build=journal.oldBuild;d.fixture=journal.oldFixture;d.retiredDatasets=interrupted?[{...interrupted,retiredAt:new Date().toISOString(),resetInterrupted:true}]:[]
-  if(d.tls)await writeTLSIdentity(d)
   await write(join(d.root,'private/runtime-env.json'),runtime);await this.save(d)
   await this.start(d,d.build);journal.stage='recovered-old';await this.save(d);return d
  })}
@@ -256,6 +274,7 @@ export class Environment {
   await retirementGuard(d)
   if(d.targetKind==='tunnel-topology')fail('tunnel migration needs explicit three-Dataset offline plan')
   await this.noDatasetLeases(d)
+  await requireNativeDocker(run)
   const {plan,planSHA256,candidate}=await migrationPlan(d,buildId)
   if(expectedPlan!==planSHA256)fail('offline migration requires exact reviewed plan SHA256')
   if(d.artifactContainer)await retireArtifact(this,d)
@@ -270,14 +289,21 @@ export class Environment {
    await retirementGuard(d)
    if(d.cleanupJournal)fail('cleanup in progress')
    if(!['ready','stopped'].includes(d.state))fail('refresh requires ready or stopped owned environment')
-   if(d.targetKind==='tunnel-topology'){await stateBudget(this.root);await fs.mkdir(join(d.root,'builds'),{recursive:true,mode:0o700});const candidate=request.build?await loadArtifact(releasePath(request.build,'manifest.json')):request.buildId?await candidateBuild(d,request.buildId):await build(this.root,d.worktree,join(d.root,'builds'),request);return refreshTunnel(this,d,candidate)}
+   await requireNativeDocker(run)
+   if(d.build)await recheckArtifact(d.build,{allowDirty:d.mode!=='test'})
+   if(d.targetKind==='tunnel-topology'){await stateBudget(this.root);await fs.mkdir(join(d.root,'builds'),{recursive:true,mode:0o700});const candidate=request.build||request.buildId?await candidateBuild(d,request.build?.buildId||request.buildId,request.build):await build(this.root,d.worktree,join(d.root,'builds'),request);return refreshTunnel(this,d,candidate)}
    const old=d.build
-   d.pendingBuild={state:'building'};await this.save(d)
+   if(!request.build&&!request.buildId){d.pendingBuild={state:'building'};await this.save(d)}
    try{
     await fs.mkdir(join(d.root,'builds'),{recursive:true,mode:0o700})
     const built=(!request.build&&!request.buildId)?await build(this.root,d.worktree,join(d.root,'builds'),request):null
-    const candidate=await this.registryLock(async()=>{const selected=request.build?await loadArtifact(releasePath(request.build,'manifest.json'),{allowDirty:false}):request.buildId?await candidateBuild(d,request.buildId):built;d.pendingBuild={buildId:selected.buildId,directory:selected.directory,releaseDirectory:selected.releaseDirectory,artifactSHA256:selected.artifactSHA256,state:'checking'};await this.save(d);return selected})
-    d.pendingBuild={buildId:candidate.buildId,directory:candidate.directory,releaseDirectory:candidate.releaseDirectory,artifactSHA256:candidate.artifactSHA256,state:'checking'};await this.save(d)
+    const candidate=await this.registryLock(async()=>{
+     const selected=request.build||request.buildId?await candidateBuild(d,request.build?.buildId||request.buildId,request.build):built
+     const {buildId,directory,releaseDirectory,source,manifest,artifactSHA256}=selected
+     d.pendingBuild={buildId,directory,releaseDirectory,source,manifest,artifactSHA256,state:'checking'}
+     await this.save(d)
+     return selected
+    })
     await checkDataset(d.dataset,candidate)
     await ensureImage(this,d,candidate)
     if(d.artifactContainer)await retireArtifact(this,d)
@@ -324,9 +350,10 @@ export class Environment {
   }
   return out
  }
- runtimeProcesses(d){const unique=new Map();for(const process of [...(d.processes||[]),...(d.listenerProofs||[]).map(item=>item.process)])unique.set([process.pid,process.boot,process.start].join(':'),process);return [...unique.values()]}
+ // A retired local TLS allocation may still record its gateway; stop/destroy stop it like any owned runtime process.
+ runtimeProcesses(d){const unique=new Map();for(const process of [...(d.processes||[]),...(d.listenerProofs||[]).map(item=>item.process),...(d.tls?.gatewayProcess?[d.tls.gatewayProcess]:[])])unique.set([process.pid,process.boot,process.start].join(':'),process);return [...unique.values()]}
  async runtimePortsFree(d){for(const port of [d.slot,...(['dev-fixture','readme-dev'].includes(d.targetKind)?[d.backendPort]:[]),...(d.tls?[d.tls.port]:[])]){for(let n=0;n<50;n++){try{await portFree(port);break}catch(error){if(n===49)throw error;await new Promise(r=>setTimeout(r,100))}}}}
- async stop(id){return this.cleanupOperation(id,async d=>{await retirementGuard(d);if(d.state==='destroyed'||d.cleanupJournal)return d;if(d.targetKind==='tunnel-topology'){await stopTunnel(this,d);return d}if(d.artifactContainer)await retireArtifact(this,d);if(d.tls)await stopTLS(this,d);for(const p of this.runtimeProcesses(d).toReversed())if(await alive(p))await stopProcess(p);if(d.process&&await alive(d.process))await stopProcess(d.process);await this.runtimePortsFree(d);d.process=null;d.state='stopped';d.readiness.local='not-ready';await this.save(d);return d})}
+ async stop(id){return this.cleanupOperation(id,async d=>{await retirementGuard(d);if(d.state==='destroyed'||d.cleanupJournal)return d;if(d.targetKind==='tunnel-topology'){await stopTunnel(this,d);return d}if(d.artifactContainer)await retireArtifact(this,d);for(const p of this.runtimeProcesses(d).toReversed())if(await alive(p))await stopProcess(p);if(d.process&&await alive(d.process))await stopProcess(d.process);await this.runtimePortsFree(d);d.process=null;d.state='stopped';d.readiness.local='not-ready';await this.save(d);return d})}
  async destroy(id,allocation,stoppedBefore){return this.cleanupOperation(id,async d=>{
   await retirementGuard(d)
   if(!allocation||d.allocationId!==allocation)fail('destroy requires exact expected allocation')
@@ -335,7 +362,6 @@ export class Environment {
    d.cleanupJournal||={stage:'stopping',allocationId:allocation};if(d.cleanupJournal.allocationId!==allocation)fail('cleanup journal allocation mismatch');d.readiness.local='not-ready';await this.save(d)
    if(d.targetKind==='tunnel-topology')await destroyTunnel(this,d)
    if(d.artifactContainer)await retireArtifact(this,d)
-   if(d.tls)await stopTLS(this,d)
    if(d.process&&await alive(d.process))await stopProcess(d.process)
    for(const p of this.runtimeProcesses(d).toReversed())if(await alive(p))await stopProcess(p)
    await this.runtimePortsFree(d)

@@ -8,15 +8,22 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/XUJiahua/starter/server/config"
+	"github.com/XUJiahua/starter/server/internal/starter/httpinput"
 	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 )
 
 type runtimeConfig struct {
 	Server                 config.Server
 	DSN, Listen, PublicURL string
+	// Driver is "pgsql" (default) or "sqlite", selected by STARTER_DATABASE_DRIVER.
+	Driver string
 }
 
 // A local socket is an alternative transport, never a TCP host override. Each
@@ -40,65 +47,87 @@ func readConfig(env func(string) string) (runtimeConfig, error) {
 	if err != nil || port == "" {
 		return r, fmt.Errorf("invalid STARTER_LISTEN")
 	}
-	r.PublicURL = env("STARTER_PUBLIC_URL")
-	public, err := url.Parse(r.PublicURL)
-	if err != nil || public.Hostname() == "" || public.User != nil || public.Path != "" || public.RawQuery != "" || public.Fragment != "" {
+	public, err := tunnel.ConsoleOrigin(env("STARTER_PUBLIC_URL"))
+	if err != nil {
 		return r, fmt.Errorf("STARTER_PUBLIC_URL must be an absolute origin without trailing slash")
 	}
+	r.PublicURL = public.String()
+	r.Driver = env("STARTER_DATABASE_DRIVER")
+	if r.Driver == "" {
+		r.Driver = "pgsql"
+	}
+	if r.Driver != "pgsql" && r.Driver != "sqlite" {
+		return r, fmt.Errorf("STARTER_DATABASE_DRIVER must be pgsql or sqlite")
+	}
 	r.DSN = env("STARTER_DATABASE_DSN")
-	db, err := url.Parse(r.DSN)
-	if err != nil || (db.Scheme != "postgres" && db.Scheme != "postgresql") || db.Path == "" || db.Fragment != "" {
-		return r, fmt.Errorf("STARTER_DATABASE_DSN must be a PostgreSQL URL")
-	}
-	q, err := url.ParseQuery(db.RawQuery)
-	if err != nil {
-		return r, fmt.Errorf("invalid database URL query")
-	}
-	for _, v := range q {
-		if len(v) != 1 {
-			return r, fmt.Errorf("duplicate database URL option")
-		}
-	}
-	socket := db.Host == "" && q.Get("host") == postgresSocketDirectory && q.Get("sslmode") == "disable"
-	if db.Hostname() == "" && !socket {
-		return r, fmt.Errorf("database requires a TCP host or the fixed local Unix socket")
-	}
 	test := env("STARTER_LOOPBACK_TEST")
 	if test != "" && test != "1" {
 		return r, fmt.Errorf("invalid loopback test flag")
 	}
-	if test == "1" {
-		if !loopback(host) || !loopback(public.Hostname()) || !loopback(db.Hostname()) || public.Scheme != "http" || q.Get("sslmode") != "disable" {
-			return r, fmt.Errorf("loopback test requires loopback listen/public/database, HTTP and sslmode=disable")
+	if r.Driver == "sqlite" {
+		// SQLite is a single local file: no host, TLS or role checks apply.
+		if r.DSN == "" || strings.HasPrefix(r.DSN, "postgres") {
+			return r, fmt.Errorf("STARTER_DATABASE_DSN must be a SQLite file path")
 		}
-	} else if public.Scheme != "https" || (!socket && q.Get("sslmode") != "verify-full") {
-		return r, fmt.Errorf("production requires HTTPS public origin and verified TCP TLS or the fixed local Unix socket")
-	}
-	// libpq overrides may redirect the actual connection outside validated hosts or disable TLS.
-	for k := range q {
-		if socket {
-			switch k {
-			case "host", "sslmode", "connect_timeout", "application_name":
-				continue
-			default:
-				return r, fmt.Errorf("unapproved local socket database option")
+		if test == "1" {
+			if !loopback(host) || !loopback(public.Hostname()) || public.Scheme != "http" {
+				return r, fmt.Errorf("loopback test requires loopback listen/public and HTTP")
+			}
+		} else if public.Scheme != "https" {
+			return r, fmt.Errorf("production requires HTTPS public origin")
+		}
+	} else {
+		db, err := url.Parse(r.DSN)
+		if err != nil || (db.Scheme != "postgres" && db.Scheme != "postgresql") || db.Path == "" || db.Fragment != "" {
+			return r, fmt.Errorf("STARTER_DATABASE_DSN must be a PostgreSQL URL")
+		}
+		q, err := url.ParseQuery(db.RawQuery)
+		if err != nil {
+			return r, fmt.Errorf("invalid database URL query")
+		}
+		for _, v := range q {
+			if len(v) != 1 {
+				return r, fmt.Errorf("duplicate database URL option")
 			}
 		}
-		switch k {
-		case "sslmode", "sslrootcert", "sslcert", "sslkey", "connect_timeout", "application_name":
-		default:
-			return r, fmt.Errorf("unapproved database URL option")
+		socket := db.Host == "" && q.Get("host") == postgresSocketDirectory && q.Get("sslmode") == "disable"
+		if db.Hostname() == "" && !socket {
+			return r, fmt.Errorf("database requires a TCP host or the fixed local Unix socket")
 		}
+		if test == "1" {
+			if !loopback(host) || !loopback(public.Hostname()) || !loopback(db.Hostname()) || public.Scheme != "http" || q.Get("sslmode") != "disable" {
+				return r, fmt.Errorf("loopback test requires loopback listen/public/database, HTTP and sslmode=disable")
+			}
+		} else if public.Scheme != "https" {
+			return r, fmt.Errorf("production requires HTTPS public origin")
+		}
+		// libpq overrides may redirect the actual connection outside validated hosts.
+		// Certificate files are not managed by Starter; sslmode is left to the deployment.
+		for k := range q {
+			if socket {
+				switch k {
+				case "host", "sslmode", "connect_timeout", "application_name":
+					continue
+				default:
+					return r, fmt.Errorf("unapproved local socket database option")
+				}
+			}
+			switch k {
+			case "sslmode", "connect_timeout", "application_name":
+			default:
+				return r, fmt.Errorf("unapproved database URL option")
+			}
+		}
+		q.Set("connect_timeout", "5")
+		q.Set("application_name", "starterd")
+		db.RawQuery = q.Encode()
+		r.DSN = db.String()
 	}
-	q.Set("connect_timeout", "5")
-	q.Set("application_name", "starterd")
-	db.RawQuery = q.Encode()
-	r.DSN = db.String()
 	ops := env("STARTER_OBSERVE_TOKEN")
 	if len(ops) < 32 || len(ops) > 256 {
 		return r, fmt.Errorf("observe secret of 32..256 bytes is required")
 	}
-	r.Server = config.Server{System: config.System{DbType: "pgsql", RouterPrefix: "/api", DisableAutoMigrate: true}, Starter: config.Starter{Environment: "production", Projects: true, Operations: true, ObserveTokenEnv: "STARTER_OBSERVE_TOKEN", HeaderOnly: true, WebUI: true, Customers: true, Attachments: true, MemberManagement: true, Modules: []string{"workorders"}}}
+	r.Server = config.Server{System: config.System{DbType: r.Driver, RouterPrefix: "/api", DisableAutoMigrate: true}, Starter: config.Starter{Environment: "production", Projects: true, Operations: true, ObserveTokenEnv: "STARTER_OBSERVE_TOKEN", HeaderOnly: true, WebUI: true, Customers: true, Attachments: true, MemberManagement: true, Modules: []string{"workorders"}}}
 	if proxies := env("STARTER_TRUSTED_PROXIES"); proxies != "" {
 		for _, cidr := range strings.Split(proxies, ",") {
 			if _, _, err := net.ParseCIDR(cidr); err != nil {
@@ -138,28 +167,34 @@ func readConfig(env func(string) string) (runtimeConfig, error) {
 	if test != "1" || r.Server.Starter.Auth.EffectiveMode() != "local" {
 		r.Server.Starter.OIDC.PublicBaseURL = r.PublicURL + "/api"
 	}
-	if file := env("STARTER_TUNNEL_CONFIG"); file != "" {
-		f, e := os.Open(file)
+	// Normal installations need only the public origin. Release images ship
+	// the verified Agent; an unpacked release carries it beside starterd.
+	edge := &r.Server.Starter.Tunnel
+	edge.ConsoleURL = r.PublicURL
+	edge.NoAgentBuild = !agentmeta.Current().Valid()
+	edge.AgentCatalogFile = env("STARTER_EDGE_CATALOG")
+	if edge.AgentCatalogFile == "" && !edge.NoAgentBuild {
+		exe, e := os.Executable()
 		if e != nil {
-			return r, fmt.Errorf("tunnel config unavailable")
+			return r, fmt.Errorf("release path unavailable")
 		}
-		defer f.Close()
-		data, e := io.ReadAll(io.LimitReader(f, 32769))
-		if e != nil || len(data) > 32768 {
-			return r, fmt.Errorf("tunnel config exceeds 32 KiB")
+		edge.AgentBundleDirectory = filepath.Dir(exe)
+		if exe == "/starterd" {
+			edge.AgentBundleDirectory = "/usr/share/starter/agent"
 		}
-		// An explicit null must not silently select the legacy integer default.
-		var budget struct {
-			Value json.RawMessage `json:"gatewayAdmissionMilliseconds"`
+	}
+	// Advanced shared examples still require an independent operator pin.
+	if pins := env("STARTER_SHARED_ENTRY_DIGESTS"); pins != "" {
+		if len(pins) > 32768 || httpinput.Decode([]byte(pins), &edge.SharedEntryDigests) != nil || len(edge.SharedEntryDigests) == 0 {
+			return r, fmt.Errorf("invalid shared entry pins")
 		}
-		if json.Unmarshal(data, &budget) == nil && strings.TrimSpace(string(budget.Value)) == "null" {
-			return r, fmt.Errorf("invalid tunnel gateway admission milliseconds")
+	}
+	if budget := env("STARTER_GATEWAY_ADMISSION_MS"); budget != "" {
+		n, e := strconv.Atoi(budget)
+		if e != nil || strconv.Itoa(n) != budget || n < 2000 || n > 5000 {
+			return r, fmt.Errorf("invalid gateway admission budget")
 		}
-		dec := json.NewDecoder(strings.NewReader(string(data)))
-		dec.DisallowUnknownFields()
-		if dec.Decode(&r.Server.Starter.Tunnel) != nil || dec.Decode(new(any)) != io.EOF {
-			return r, fmt.Errorf("invalid tunnel config")
-		}
+		edge.GatewayAdmissionMilliseconds = n
 	}
 	if err = r.Server.ValidateStarter(); err != nil {
 		return r, err

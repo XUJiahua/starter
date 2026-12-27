@@ -8,6 +8,15 @@ parser=argparse.ArgumentParser(description='Fetch only finite signed public Nobl
 parser.add_argument('--directory',required=True)
 parser.add_argument('--task',required=True)
 args=parser.parse_args()
+arch={'x86_64':'amd64','aarch64':'arm64'}.get(os.uname().machine)
+if not arch or os.uname().sysname!='Linux':
+ raise SystemExit('native linux/amd64 or linux/arm64 required')
+image={'amd64':'cf0daee9b994042e011bc29f20cdff1a9f682a039b43fcd738f7d8a9d3bcd9d6',
+       'arm64':'824f1a789072e648c62541c2cfa4479c4061a290d5c27766d67dc1dcbc19b321'}[arch]
+origins=[('noble-updates','https://archive.ubuntu.com/ubuntu'),('noble-security','https://security.ubuntu.com/ubuntu')]
+if arch=='arm64':
+ origins=[(suite,'https://ports.ubuntu.com/ubuntu-ports') for suite,_ in origins]
+index_dir='main/binary-'+arch+'/'
 root=Path(args.directory).absolute();assert root.is_dir() and not root.is_symlink()
 bundle=root/'bundle';bundle.mkdir(mode=0o700,exist_ok=False)
 for name in ['metadata','packages','proof']: (bundle/name).mkdir(mode=0o700,exist_ok=True)
@@ -59,13 +68,13 @@ def metadata(suite,origin):
     if not line.startswith(' '):break
     parts=line.split()
     if len(parts)==3:entries[parts[2]]={'sha256':parts[0],'size':int(parts[1])}
-  name=next(x for x in ['main/binary-amd64/Packages.xz','main/binary-amd64/Packages.gz'] if x in entries)
+  name=next(x for x in [index_dir+'Packages.xz',index_dir+'Packages.gz'] if x in entries)
   expected=entries[name];assert expected['size']<10*1024**2
   if not re.fullmatch('[0-9a-f]{64}',expected['sha256']): raise ValueError('invalid signed index digest')
  index=dest/Path(name).name
  prefix=origin+'/dists/'+suite+'/'
  try:
-  actual=fetch(suite,'index',prefix+'main/binary-amd64/by-hash/SHA256/'+expected['sha256'],index,10*1024**2)
+  actual=fetch(suite,'index',prefix+index_dir+'by-hash/SHA256/'+expected['sha256'],index,10*1024**2)
  except IndexNotFound:
   # One alternate address for the same signed bytes. Never refresh Release.
   actual=fetch(suite,'index-named',prefix+name,index,10*1024**2)
@@ -73,7 +82,7 @@ def metadata(suite,origin):
   assert actual==expected['sha256'] and index.stat().st_size==expected['size']
   data=lzma.decompress(index.read_bytes()) if name.endswith('.xz') else gzip.decompress(index.read_bytes())
   assert len(data)<100*1024**2
-  plain=entries['main/binary-amd64/Packages'];assert len(data)==plain['size'] and hashlib.sha256(data).hexdigest()==plain['sha256']
+  plain=entries[index_dir+'Packages'];assert len(data)==plain['size'] and hashlib.sha256(data).hexdigest()==plain['sha256']
   packages={}
   for block in data.decode().split('\n\n'):
    fields={}
@@ -84,19 +93,19 @@ def metadata(suite,origin):
     packages[fields['Package']]={k:fields.get(k) for k in ['Package','Version','Architecture','Filename','Size','SHA256','Depends']}
  return {'suite':suite,'origin':origin,'inReleaseSHA256':hashlib.sha256(inrelease.read_bytes()).hexdigest(),'signedIndex':expected,'uncompressedIndex':plain,'packages':packages}
 with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
- futures=[pool.submit(metadata,*row) for row in [('noble-updates','https://archive.ubuntu.com/ubuntu'),('noble-security','https://security.ubuntu.com/ubuntu')]]
+ futures=[pool.submit(metadata,*row) for row in origins]
  metas=[f.result() for f in futures]
 chosen={}
 for m in metas:
  for name,p in m['packages'].items():
   old=chosen.get(name)
   if old is None or subprocess.run(['dpkg','--compare-versions',p['Version'],'gt',old['package']['Version']]).returncode==0:chosen[name]={'package':p,'origin':m['origin'],'suite':m['suite']}
-proof={'format':'starter-task-public-apt-bundle/v1','task':args.task,'createdAt':datetime.datetime.now(datetime.timezone.utc).isoformat(),'baseImage':'mcr.microsoft.com/playwright@sha256:cf0daee9b994042e011bc29f20cdff1a9f682a039b43fcd738f7d8a9d3bcd9d6','keyringSHA256':hashlib.sha256((root/'ubuntu-archive-keyring.gpg').read_bytes()).hexdigest(),'metadata':metas,'packages':[]}
+proof={'format':'starter-task-public-apt-bundle/v1','task':args.task,'createdAt':datetime.datetime.now(datetime.timezone.utc).isoformat(),'baseImage':'mcr.microsoft.com/playwright@sha256:'+image,'keyringSHA256':hashlib.sha256((root/'ubuntu-archive-keyring.gpg').read_bytes()).hexdigest(),'metadata':metas,'packages':[]}
 for name in ['libnss3','libnss3-tools']:
  with stage(chosen.get(name,{}).get('suite','unknown'),name+'-pin'):
   p=chosen[name]['package']
   assert p['Version']=='2:3.98-1ubuntu0.3'
-  assert p['Architecture']=='amd64' and p['Filename'].startswith('pool/main/n/nss/')
+  assert p['Architecture']==arch and p['Filename'].startswith('pool/main/n/nss/')
 for name in ['libnss3','libnss3-tools']:
  item=chosen[name];p=item['package']
  file=bundle/'packages'/Path(p['Filename']).name
