@@ -13,12 +13,14 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/XUJiahua/starter/server/internal/starter/testutil"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentartifact"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel/edge"
@@ -149,10 +151,20 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 	invoke := func(binary, verb string, args ...string) (edgeservice.Result, error) {
 		cmd := exec.CommandContext(opCtx, "/usr/bin/sudo", append([]string{"-n", "--", binary, verb, "-instance", id}, args...)...)
 		cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
-		if verb == "service-register" {
-			cmd.Stdin = bytes.NewReader(inputCode)
+		var raw []byte
+		var commandErr error
+		if verb == "service-register" && !slices.Contains(args, "-code-stdin") {
+			// The first install uses the operator's sudo command and a real
+			// controlling terminal. Maintenance below covers the private pipe.
+			line := append(inputCode, '\n')
+			defer clear(line)
+			raw, commandErr = testutil.RunRegistrationTerminal(t, cmd, id, a.cfg.ControlURL, line)
+		} else {
+			if verb == "service-register" {
+				cmd.Stdin = bytes.NewReader(inputCode)
+			}
+			raw, commandErr = cmd.Output()
 		}
-		raw, commandErr := cmd.Output()
 		r, valid, err := readNativeServiceInvocation(raw, id, commandErr)
 		if !valid {
 			return edgeservice.Result{}, edgeservice.ErrService
@@ -329,7 +341,7 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 		t.Fatal("native material unavailable")
 	}
 	inputCode = registrationCode(t, material)
-	if r, e := invoke(binaryA, "service-register", "-control-origin", a.cfg.ControlURL, "-code-stdin"); e != nil || r.Code != "registered_credential_stored" || r.Generation != material.Generation || r.Registration != "stored" {
+	if r, e := invoke(binaryA, "service-register", "-control-origin", a.cfg.ControlURL); e != nil || r.Code != "registered_credential_stored" || r.Generation != material.Generation || r.Registration != "stored" {
 		t.Fatal("native low UID registration failed")
 	}
 	clear(inputCode)
