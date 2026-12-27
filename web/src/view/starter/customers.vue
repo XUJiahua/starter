@@ -5,7 +5,8 @@
     :disabled-message="enabled ? '' : t('customers.disabled')" :forbidden-message="t('customers.noAccess')">
     <template #cell-phone="{ row }">{{ row.phone || t('common.notProvided') }}</template>
     <template #detail="{ record }"><dl class="starter-detail-fields">
-      <dt>{{ t('customers.phone') }}</dt><dd>{{ record.phone || t('common.notProvided') }}</dd>
+      <dt><el-icon aria-hidden="true"><Phone /></el-icon>{{ t('customers.phone') }}</dt>
+      <dd class="starter-contact"><span>{{ record.phone || t('common.notProvided') }}</span><IconAction v-if="record.phone" :icon="CopyDocument" :label="t('workspace.contactCopy')" :disabled="crud.busy.value" @click="copyContact(record)" /></dd>
     </dl>
     </template>
     <template #editor>
@@ -23,12 +24,14 @@
 </template>
 <script setup>
 import { computed } from 'vue'
+import { CopyDocument, Phone } from '@element-plus/icons-vue'
 import { invalidResponse } from '@/starter/records'
 import { t } from '@/starter/locale'
 import { useCrudFields, useCrudPage } from '@/starter/crud'
 import { getCustomer, listCustomers, createCustomer, updateCustomer, deleteCustomer } from '@/api/starter/customers'
 import StarterCrudView from '@/components/starter/StarterCrudView.vue'
 import ChangedMark from '@/components/starter/ChangedMark.vue'
+import IconAction from '@/components/starter/IconAction.vue'
 const api = { list: listCustomers, get: getCustomer, create: (tenant, v) => createCustomer(tenant, v.name, v.phone), update: (tenant, row, v) => updateCustomer(tenant, row, v.name, v.phone), remove: deleteCustomer }
 const singular = computed(() => t('customers.singular'))
 const sortFields = ['id', 'name', 'createdAt', 'updatedAt']
@@ -59,4 +62,10 @@ const crud = useCrudPage({
 })
 const enabled = computed(() => crud.capabilities.value.enabledModules?.includes('customers'))
 const f = useCrudFields(crud)
+async function copyContact(record) {
+  try {
+    await navigator.clipboard.writeText(record.phone)
+    crud.result.value = { kind: 'contactCopied', name: displayName(record) }
+  } catch { crud.result.value = { kind: 'contactFailed' } }
+}
 </script>

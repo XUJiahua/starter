@@ -1,7 +1,7 @@
 <template>
   <section class="starter-page">
     <header class="starter-page-header">
-      <div class="starter-page-intro"><h1>{{ title }}</h1><p v-if="description">{{ description }}</p></div>
+      <div class="starter-page-intro"><h1>{{ title }}</h1><slot name="title-suffix" /><p v-if="description">{{ description }}</p></div>
       <div v-if="$slots.actions" class="starter-page-actions"><slot name="actions" /></div>
     </header>
     <Feedback v-if="notice" kind="success" :message="notice" />

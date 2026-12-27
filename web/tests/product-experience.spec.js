@@ -81,6 +81,7 @@ test('PX05 real 65-row authorized query restores sorting and page after detail',
   await page.getByRole('searchbox', { name: '查找客户' }).fill('Product')
   await page.getByRole('searchbox', { name: '查找客户' }).press('Enter')
   await expect(page).toHaveURL(/q=Product/)
+  await page.getByRole('button', { name: '表格', exact: true }).click()
   await page.getByRole('columnheader', { name: /客户名称/ }).getByRole('button').click()
   await expect(page).toHaveURL(/sort=name&direction=asc/)
   await expect(page.getByRole('columnheader', { name: /客户名称/ })).toHaveAttribute('aria-sort', 'ascending')

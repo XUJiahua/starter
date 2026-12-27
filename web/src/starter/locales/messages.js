@@ -1,8 +1,10 @@
+import { workspaceMessages } from './workspace.js'
 import { identityMessages } from './identity.js'
 // Plain text only. Stored values, permission keys and identity never use translations.
 export const messages = {
   'zh-CN': {
     ...identityMessages['zh-CN'],
+    ...workspaceMessages['zh-CN'],
     'crud.invalidIdentifier': '该记录的标识无效。请刷新数据或联系管理员；当前记录无法打开或更改。',
     'projects.deleteTitle': '删除项目',
     'crud.emptyValue': '空值',
@@ -249,6 +251,7 @@ export const messages = {
   },
   'en-US': {
     ...identityMessages['en-US'],
+    ...workspaceMessages['en-US'],
     'crud.invalidIdentifier': 'This record has an invalid identifier. Refresh or contact an administrator; it cannot be opened or changed.',
     'projects.deleteTitle': 'Delete project',
     'crud.emptyValue': 'empty value',

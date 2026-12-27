@@ -11,6 +11,7 @@ import { usePageContext, confirmAction, useDirty, usePageLoader, errorText } fro
 import { discardOptions, useModalPause } from '@/starter/presentation'
 import { readListQuery } from '@/starter/list-query'
 import { t } from '@/starter/locale'
+import { session } from '@/starter/session'
 
 export const PAGE_SIZE = 20
 const MAX_OFFSET = 100000
@@ -48,6 +49,9 @@ export function useCrudPage(options) {
   const { hasTenant, tenant, available, contextError, capabilities } = usePageContext()
   const route = useRoute(), router = useRouter()
   const split = useSplitViewport()
+  // Only these two installed modules opt in. Other generated pages keep the standard CRUD view.
+  const workspace = ['customers', 'workorders'].includes(options.module)
+  const heldPosition = ref(false), selecting = ref(false)
   const defaultSort = options.defaultSort || { sort: 'updatedAt', direction: 'desc' }
   const filterOptions = options.filterOptions || {}
 
@@ -65,7 +69,7 @@ export function useCrudPage(options) {
   const routeId = computed(() => typeof route.params.id === 'string' ? route.params.id : '')
   const isDetail = computed(() => !!routeId.value)
   const showList = computed(() => !isDetail.value || split.value)
-  const loading = computed(() => listLoading.value || detailLoading.value || saving.value)
+  const loading = computed(() => listLoading.value || detailLoading.value || saving.value || selecting.value)
   const busy = computed(() => !available.value || loading.value || outcomeUnknown.value)
   const listQuery = () => Object.fromEntries(Object.entries(route.query).filter(([key]) => key !== 'tenant'))
   // Tenant first, then the list query in URL order, so list ↔ detail round trips return the same URL.
@@ -93,39 +97,67 @@ export function useCrudPage(options) {
     for (const field of Object.keys(filterOptions)) filterValues.value[field] = state.query[`filter.${field}`] || ''
     return state
   }
+  async function fetchPage(state) {
+    const target = tenant.value
+    const page = readPage(await options.api.list(target, state.offset, state.query), { limit: PAGE_SIZE, offset: state.offset })
+    page.rows = page.rows.map(recordValue)
+    if (workspace && page.rows.some(row => row.tenantId !== target)) throw invalidResponse()
+    return page
+  }
+  // A step across a page boundary resolves the destination ID before navigating. Hand that
+  // single authorized response to the route watcher instead of racing a second list request.
+  let arrival, stepTarget
   async function loadList() {
     const current = ++listRequest
-    if (!available.value || !tenant.value || !canRead.value || !showList.value) return
-    listLoading.value = true; failure.value = null
+    if (!available.value || !tenant.value || !canRead.value || (!workspace && !showList.value)) return
+    listLoading.value = true; failure.value = null; heldPosition.value = false
     try {
       const state = readQuery()
-      const page = readPage(await options.api.list(tenant.value, state.offset, state.query), { limit: PAGE_SIZE, offset: state.offset })
+      const pending = arrival
+      arrival = null
+      const page = pending && pending.path === route.fullPath && session.current(pending.stamp) ? pending.page : await fetchPage(state)
       if (current !== listRequest) return
-      rows.value = page.rows.map(recordValue); hasMore.value = page.hasMore; count.value = page.count; listLoaded.value = true
+      rows.value = page.rows; hasMore.value = page.hasMore; count.value = page.count; listLoaded.value = true
     } catch (err) { if (current === listRequest) { rows.value = []; hasMore.value = false; count.value = null; failure.value = { err, read: true } } }
     finally { if (current === listRequest) listLoading.value = false }
     if (current === listRequest && returnFocusId && !isDetail.value) { const id = returnFocusId; returnFocusId = ''; await nextTick(); focusRow(id) }
   }
   async function loadDetail() {
     const current = ++detailRequest
+    const target = stepTarget
+    stepTarget = null
     if (!isDetail.value) { detail.value = null; detailLoading.value = false; focusedDetailId = ''; return }
     if (!available.value || !tenant.value || !canRead.value) return
     const known = rows.value.find((row) => row.id === routeId.value)
+    if (workspace && failure.value?.detail) failure.value = null
     if (known) detail.value = known; else { detail.value = null; detailLoading.value = true }
     try {
       const value = recordValue((await options.api.get(tenant.value, routeId.value)).data)
-      if (current === detailRequest) detail.value = value
-    } catch (err) { if (current === detailRequest) { detail.value = null; failure.value = { err, read: true } } }
+      if (current !== detailRequest) return
+      if (workspace && (value.id !== routeId.value || value.tenantId !== tenant.value)) throw invalidResponse()
+      detail.value = value
+    } catch (err) { if (current === detailRequest) { detail.value = null; failure.value = { err, read: true, detail: true } } }
     finally { if (current === detailRequest) detailLoading.value = false }
     // Move focus only when a different record opens, never on a background reload of the same one.
-    if (current === detailRequest && detail.value && focusedDetailId !== detail.value.id) { focusedDetailId = detail.value.id; await nextTick(); detailHeading.value?.focus() }
+    if (current === detailRequest && detail.value && focusedDetailId !== detail.value.id) {
+      focusedDetailId = detail.value.id
+      await nextTick()
+      if (current !== detailRequest) return
+      if (target?.id === focusedDetailId && target.button?.isConnected) target.button.focus()
+      else detailHeading.value?.focus()
+    }
   }
   const load = () => Promise.all([loadList(), loadDetail()])
 
   // Query changes reload the list; id changes reload the detail. A shared-view module keeps this
   // component mounted across both, so stale responses are discarded by request sequence above.
-  watch(() => JSON.stringify([route.query, showList.value]), () => { if (showList.value) loadList() })
-  watch(routeId, (id, previous) => { if (!id && previous) returnFocusId = previous; loadDetail(); if (!id && previous && listLoaded.value && showList.value) nextTick(() => { if (returnFocusId === previous) { returnFocusId = ''; focusRow(previous) } }) })
+  const pageKey = computed(() => JSON.stringify([route.query, workspace || showList.value]))
+  watch(pageKey, () => { if (workspace || showList.value) loadList() })
+  watch(routeId, (id, previous) => {
+    if (!id && previous && (!workspace || !listLoading.value)) returnFocusId = previous
+    loadDetail()
+    if (!id && previous && listLoaded.value && showList.value) nextTick(() => { if (returnFocusId === previous) { returnFocusId = ''; focusRow(previous) } })
+  })
   // Only committed router changes reach this watcher. A cancelled dirty
   // navigation preserves the editor; an admitted one discards it even when
   // list and detail reuse this component. Keep uncertain-write locks intact.
@@ -147,12 +179,12 @@ export function useCrudPage(options) {
     }, { immediate: true })
     if (opened) stop()
   })
-  onBeforeUnmount(() => clearTimeout(searchTimer))
+  onBeforeUnmount(() => { clearTimeout(searchTimer); listRequest++; detailRequest++ })
 
   function pushQuery(next, { replace = false } = {}) {
     const query = { tenant: tenant.value, ...next }
     for (const key of Object.keys(query)) if (query[key] === '' || query[key] === undefined) delete query[key]
-    const location = { name: isDetail.value ? options.routes.detail : options.routes.list, params: route.params, query }
+    const location = workspace ? { name: options.routes.list, query } : { name: isDetail.value ? options.routes.detail : options.routes.list, params: route.params, query }
     return replace ? router.replace(location) : router.push(location)
   }
   const currentQuery = () => {
@@ -171,6 +203,7 @@ export function useCrudPage(options) {
     return pushQuery(next, { replace })
   }
   function sortBy(field, nextDirection) {
+    clearTimeout(searchTimer)
     const dir = nextDirection || (sortField.value === field && direction.value === 'asc' ? 'desc' : 'asc')
     sortField.value = field; direction.value = dir
     return pushQuery(currentQuery())
@@ -178,6 +211,37 @@ export function useCrudPage(options) {
   function page(delta) { return pushQuery({ ...listQuery(), offset: Math.max(0, Math.min(MAX_OFFSET, offset.value + delta)) || undefined }) }
   function resetQuery() { clearTimeout(searchTimer); return router.push({ name: options.routes.list, query: { tenant: tenant.value } }) }
   function closeDetail() { return router.push(listLocation.value) }
+  async function step(row, delta, button) {
+    if (busy.value || !row) return
+    const index = rows.value.findIndex(r => r.id === row.id)
+    if (index < 0) return
+    let destination = rows.value[index + delta]
+    let nextOffset = offset.value
+    const stamp = session.capture(), path = route.fullPath, request = listRequest
+    const current = () => session.current(stamp) && available.value && route.fullPath === path && request === listRequest
+    try {
+      let page
+      if (!destination) {
+        if (delta < 0 ? !offset.value : !hasMore.value || offset.value + PAGE_SIZE > MAX_OFFSET) return
+        nextOffset = Math.max(0, offset.value + delta * PAGE_SIZE)
+        selecting.value = true
+        page = await fetchPage({ ...readListQuery(route.query, options.sortFields, filterOptions, defaultSort), offset: nextOffset })
+        if (!current()) return
+        destination = page.rows[delta < 0 ? offset.value - nextOffset - 1 : 0]
+        if (!destination || destination.id === row.id) { await loadList(); return }
+      }
+      if (!validRecordId(destination.id)) throw invalidResponse()
+      const location = detailLocation(destination)
+      if (page) {
+        if (nextOffset) location.query.offset = String(nextOffset)
+        else delete location.query.offset
+        arrival = { stamp, page, path: router.resolve(location).fullPath }
+      }
+      stepTarget = { button, id: destination.id }
+      await router.push(location)
+    } catch (err) { if (current()) failure.value = { err, read: true } }
+    finally { selecting.value = false; arrival = null; stepTarget = null }
+  }
   const dismissResult = () => { result.value = null }
   // Module-specific writes (for example upload) reuse the shared outcome handling.
   const setResult = (kind, row) => { result.value = { kind, name: options.displayName(row), row: validRecordId(row?.id) ? row : null } }
@@ -207,19 +271,45 @@ export function useCrudPage(options) {
     fieldErrors.value = errors
     if (errors.length) return false
     const row = editing.value, target = targetTenant
-    const saved = await mutate(() => row ? options.api.update(target, row, values) : options.api.create(target, values), target)
+    const key = pageKey.value
+    const applyUpdate = workspace && row ? (saved) => {
+      recordValue(saved)
+      if (saved.tenantId !== target || saved.id !== row.id || saved.version !== row.version + 1) throw invalidResponse()
+      return key === pageKey.value && replaceVisibleRow(saved)
+    } : null
+    const saved = await mutate(() => row ? options.api.update(target, row, values) : options.api.create(target, values), target, { applyUpdate })
     // The notice names the record even when a write-only response carries no display fields.
     if (saved) result.value = { kind: row ? (options.savedResult || 'saved') : 'created', name: options.displayName({ ...row, ...values, ...saved }), row: validRecordId(saved.id) ? saved : null }
     return !!saved
   }
-  async function mutate(run, target, { reload = true } = {}) {
+  // Keep the authorized page in its reading order until the user asks for the server order.
+  // The two workspaces search a single literal field and have only exact-match filters.
+  function replaceVisibleRow(saved) {
+    const index = rows.value.findIndex(item => item.id === saved.id)
+    if (index < 0 || !listLoaded.value || listLoading.value) return false
+    const { query } = readListQuery(route.query, options.sortFields, filterOptions, defaultSort)
+    if (!(options.module === 'customers' ? saved.name : saved.title).includes(query.q)) return false
+    if (Object.keys(filterOptions).some(key => query[`filter.${key}`] && String(saved[key]) !== query[`filter.${key}`])) return false
+    if (rows.value[index][query.sort] !== saved[query.sort] && (offset.value || rows.value.length > 1)) heldPosition.value = true
+    rows.value[index] = saved
+    if (routeId.value === saved.id) { detailRequest++; detailLoading.value = false; detail.value = saved }
+    return true
+  }
+  function resort() {
+    if (offset.value && sortField.value === 'updatedAt' && direction.value === 'desc') {
+      return router.push({ ...listLocation.value, query: { ...route.query, offset: undefined } })
+    }
+    return load()
+  }
+  async function mutate(run, target, { reload = true, applyUpdate = null } = {}) {
     if (outcomeUnknown.value) return null
     result.value = null; saving.value = true; failure.value = null
     try {
       const response = await run()
       const saved = response?.data && typeof response.data === 'object' ? response.data : {}
+      const replaced = tenant.value === target && applyUpdate?.(saved)
       editorOpen.value = false
-      if (reload && tenant.value === target) await load()
+      if (reload && tenant.value === target && !replaced) await load()
       return saved
     } catch (err) {
       failure.value = { err, read: false }; conflict.value = err.response?.status === 409; comparison.value = null
@@ -274,6 +364,7 @@ export function useCrudPage(options) {
   async function beforeEditorClose(done) { if (await closeEditor()) done() }
 
   return {
+    workspace: workspace ? { options, recordValue, heldPosition, resort, step, selecting } : null,
     // context
     hasTenant, tenant, available, contextError, capabilities, split,
     // list and detail

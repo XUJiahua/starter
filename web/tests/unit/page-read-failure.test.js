@@ -10,12 +10,18 @@ import { readPage } from '../../src/starter/records.js'
 // Execute the actual renderer load function, without the outer router's epoch
 // remount masking its local stale-record behavior. This is not a live E2E claim.
 const consumers = ['src/starter/crud.js']
+function listLoader(source, loadSource, scope) {
+  const fetchSource = source.match(/async function fetchPage\(state\) \{[\s\S]*?\n {2}\}/)[0]
+  return vm.runInNewContext(fetchSource + '\n(' + loadSource + ')', Object.assign(scope, {
+    workspace: false, heldPosition: { value: false }, arrival: null, route: scope.route || {}
+  }))
+}
 test('returning to the list clears a pending detail loader even after its stale response ends', async () => {
   const source = await readFile(new URL('../../src/starter/crud.js', import.meta.url), 'utf8')
   const loadSource = source.match(/async function loadDetail\(\) \{[\s\S]*?\n {2}\}/)[0]
   const ref = value => ({ value })
   const response = Promise.withResolvers()
-  const scope = { detailRequest: 0, isDetail: ref(true), detail: ref(null), detailLoading: ref(false), focusedDetailId: '',
+  const scope = { workspace: false, stepTarget: null, detailRequest: 0, isDetail: ref(true), detail: ref(null), detailLoading: ref(false), focusedDetailId: '',
     available: ref(true), tenant: ref('alpha'), canRead: ref(true), rows: ref([]), routeId: ref('pending'),
     options: { api: { get: () => response.promise } }, recordValue: row => row }
   const load = vm.runInNewContext('(' + loadSource + ')', scope)
@@ -44,7 +50,7 @@ for (const file of consumers) test(`R1 SP2 actual renderer load clears failed-pa
     offset: ref(0), searchText: ref(''), sortField: ref('id'), direction: ref('asc'), rows: ref(Array.from({ length: 20 }, (_, i) => ({ id: 'old-' + i }))), count: ref(null), hasMore: ref(true),
     readListQuery: () => ({ offset: 20, query: { q: '', sort: 'id', direction: 'asc' } }), api: { list }, recordValue: row => row, options: { api: { list }, recordValue: row => row, sortFields: ['id'] }, listLoading: ref(false), listLoaded: ref(false), showList: ref(true), defaultSort: { sort: 'id', direction: 'asc' }, PAGE_SIZE: 20, listRequest: 0, returnFocusId: '', listCustomers: list, readPage, customerRecord: row => row }
   scope.readQuery = () => { scope.offset.value = 20; return scope.readListQuery() }
-  const load = vm.runInNewContext('(' + loadSource + ')', scope)
+  const load = listLoader(source, loadSource, scope)
   await load()
   assert.equal(calls, 1); assert.equal(scope.failure.value.err, failure)
   assert.equal(scope.rows.value.length, 0, 'previous-page rows must not be displayed as the failed requested page')
@@ -63,7 +69,7 @@ test('shared list loader drops a stale response when a newer query starts first'
   const scope = { available: ref(true), tenant: ref('alpha'), canRead: ref(true), showList: ref(true), listLoading: ref(false), listLoaded: ref(false), failure: ref(null), rows: ref([]), count: ref(null), hasMore: ref(false),
     isDetail: ref(false), returnFocusId: '', listRequest: 0, PAGE_SIZE: 20, readPage, recordValue: row => row, options: { api: { list }, recordValue: row => row },
     readQuery: () => ({ offset: 0, query: { q, sort: 'id', direction: 'asc' } }) }
-  const load = vm.runInNewContext('(' + loadSource + ')', scope)
+  const load = listLoader(source, loadSource, scope)
   const first = load(); q = 'new'; const second = load()
   resolvers[1](); await second
   resolvers[0](); await first
@@ -77,7 +83,7 @@ test('drawer animation completion never steals focus from a field already being 
   assert.ok(focusSource)
   let focused = 0, inside = true
   const form = { contains: () => inside, querySelector: () => ({ focus: () => { focused++ } }) }
-  const focusFirst = vm.runInNewContext('(' + focusSource + ')', { formEl: { value: { $el: form } }, document: { activeElement: {} } })
+  const focusFirst = vm.runInNewContext('(' + focusSource + ')', { props: { crud: { editing: { value: null } } }, formEl: { value: { $el: form } }, document: { activeElement: {} } })
   focusFirst()
   assert.equal(focused, 0, 'an already active select must stay open when the drawer finishes its animation')
   inside = false

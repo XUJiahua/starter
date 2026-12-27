@@ -8,18 +8,20 @@
       <div class="starter-data-region starter-data-wide" role="region" :aria-label="label" tabindex="0">
         <table class="starter-data-table">
           <caption class="starter-visually-hidden">{{ label }}</caption>
-          <thead><tr>
+          <thead :class="{ 'starter-visually-hidden': directory }"><tr>
+            <th v-if="$slots.select" scope="col" class="starter-row-select"><slot name="select" /></th>
             <th v-for="column in columns" :key="column.key" scope="col" :class="alignClass(column)" :aria-sort="ariaSort(column)">
-              <button v-if="column.sortable" type="button" class="starter-data-sort" @click="emit('sort', column.key)">
+              <button v-if="column.sortable && !directory" type="button" class="starter-data-sort" :disabled="disabled" @click="emit('sort', column.key)">
                 <span>{{ column.label }}</span><span aria-hidden="true" :class="['starter-data-glyph', { idle: sortField !== column.key }]">{{ glyph(column) }}</span>
               </button>
               <span v-else>{{ column.label }}</span>
             </th>
             <th v-if="$slots.actions" scope="col" class="starter-data-actions"><span class="starter-visually-hidden">{{ t('common.actions') }}</span></th>
           </tr></thead>
-          <tbody><tr v-for="row in rows" :key="row.id" :class="{ 'is-active': row.id === activeId }" @click="onRowClick($event, row)">
-            <td v-for="column in columns" :key="column.key" :class="[alignClass(column), { 'is-primary': column.primary }]">
-              <RouterLink v-if="column.primary && linkable(row)" :ref="rowLink?.(row.id, 'table')" class="starter-data-name" :to="to(row)" :title="text(row, column)" :aria-current="row.id === activeId ? 'true' : undefined"><span>{{ text(row, column) }}</span></RouterLink>
+          <tbody><tr v-for="row in rows" :key="row.id" :data-record="row.id" :class="{ 'is-active': row.id === activeId, 'is-selected': selected?.has(row.id) }" @click="onRowClick($event, row)">
+            <td v-if="$slots.select" class="starter-row-select" @click.stop><slot name="select" :row="row" /></td>
+            <td v-for="column in columns" :key="column.key" :data-column="column.key" :class="[alignClass(column), { 'is-primary': column.primary }]">
+              <RouterLink v-if="column.primary && linkable(row)" :ref="rowLink?.(row.id, 'table')" class="starter-data-name" :to="to(row)" :title="text(row, column)" :aria-current="row.id === activeId ? 'true' : undefined"><slot name="mark" :row="row" /><span>{{ text(row, column) }}</span></RouterLink>
               <span v-else-if="column.primary" class="starter-data-name">{{ text(row, column) }}</span>
               <slot v-else :name="`cell-${column.key}`" :row="row"><span :class="{ 'starter-data-clamp': column.clamp }">{{ text(row, column) }}</span></slot>
             </td>
@@ -28,12 +30,13 @@
         </table>
       </div>
       <ul class="starter-data-cards" :aria-label="label">
-        <li v-for="row in rows" :key="row.id" :class="{ 'is-active': row.id === activeId }">
+        <li v-for="row in rows" :key="row.id" :data-record="row.id" :class="{ 'is-active': row.id === activeId, 'is-selected': selected?.has(row.id) }">
+          <slot name="select" :row="row" />
           <div class="starter-data-card-main">
-            <RouterLink v-if="linkable(row)" :ref="rowLink?.(row.id, 'card')" class="starter-data-name" :to="to(row)" :title="text(row, primary)" :aria-current="row.id === activeId ? 'true' : undefined"><span>{{ text(row, primary) }}</span></RouterLink>
+            <RouterLink v-if="linkable(row)" :ref="rowLink?.(row.id, 'card')" class="starter-data-name" :to="to(row)" :title="text(row, primary)" :aria-current="row.id === activeId ? 'true' : undefined"><slot name="mark" :row="row" /><span>{{ text(row, primary) }}</span></RouterLink>
             <span v-else class="starter-data-name">{{ text(row, primary) }}</span>
             <dl v-if="cardColumns.length">
-              <div v-for="column in cardColumns" :key="column.key"><dt>{{ column.label }}</dt><dd><slot :name="`cell-${column.key}`" :row="row"><span :class="{ 'starter-data-clamp': column.clamp }">{{ text(row, column) }}</span></slot></dd></div>
+              <div v-for="column in cardColumns" :key="column.key" :data-column="column.key"><dt>{{ column.label }}</dt><dd><slot :name="`cell-${column.key}`" :row="row"><span :class="{ 'starter-data-clamp': column.clamp }">{{ text(row, column) }}</span></slot></dd></div>
             </dl>
           </div>
           <div v-if="$slots.actions" class="starter-data-card-actions"><slot name="actions" :row="row" /></div>
@@ -56,6 +59,9 @@ const props = defineProps({
   direction: { type: String, default: 'asc' },
   activeId: { type: String, default: '' },
   loading: Boolean,
+  directory: Boolean,
+  disabled: Boolean,
+  selected: Map,
   to: { type: Function, required: true },
   linkable: { type: Function, default: () => true },
   rowLink: { type: Function, default: undefined }
@@ -71,7 +77,7 @@ const ariaSort = (column) => column.sortable && props.sortField === column.key ?
 const glyph = (column) => props.sortField !== column.key ? '↕' : props.direction === 'asc' ? '↑' : '↓'
 // Whole-row click is a pointer convenience; the record link remains the keyboard and assistive path.
 function onRowClick(event, row) {
-  if (!props.linkable(row) || event.target.closest('a, button, input, select, textarea, summary, [role="menuitem"]')) return
+  if (props.disabled || !props.linkable(row) || event.target.closest('a, button, input, select, textarea, summary, [role="menuitem"]')) return
   if (window.getSelection()?.toString()) return
   router.push(props.to(row))
 }

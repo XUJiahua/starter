@@ -64,6 +64,10 @@ function focusFirst() {
   const form = formEl.value?.$el
   // A user may already be editing during the enter animation; do not close their select.
   if (!form || form.contains(document.activeElement)) return
+  if (props.crud.editing.value && props.crud.workspace?.options.module === 'customers') {
+    document.getElementById(props.fieldId('phone'))?.focus()
+    return
+  }
   form.querySelector('input:not([disabled]), textarea:not([disabled]), select:not([disabled])')?.focus()
 }
 const summary = computed(() => props.crud.fieldErrors.value)

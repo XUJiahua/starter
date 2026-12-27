@@ -4,20 +4,35 @@
      Business fields are the default slot; system information is a collapsible group. -->
 <template>
   <component :is="split ? 'aside' : 'article'" :class="split ? 'starter-detail-panel' : 'starter-detail-page'" :aria-labelledby="headingId" @keydown.esc="onEscape">
-    <RouterLink v-if="!split" class="starter-detail-back" :to="crud.listLocation.value"><span aria-hidden="true">← </span>{{ backLabel }}</RouterLink>
+    <div v-if="layout" class="starter-detail-navigation">
+      <span v-if="split">{{ t('workspace.detail', { module: moduleLabel }) }}</span>
+      <RouterLink v-else class="starter-detail-back" :to="crud.listLocation.value"><span aria-hidden="true">← </span>{{ backLabel }}</RouterLink>
+      <div class="starter-detail-steps">
+        <IconAction :icon="ArrowLeft" :label="t('workspace.previous', { module: moduleLabel })" :disabled="!layout.canStep(-1)" @click="crud.workspace.step(record, -1, $event.currentTarget)" />
+        <span aria-live="polite">{{ layout.position }}<template v-if="layout.position && layout.total"> / {{ layout.total }}</template></span>
+        <IconAction :icon="ArrowRight" :label="t('workspace.next', { module: moduleLabel })" :disabled="!layout.canStep(1)" @click="crud.workspace.step(record, 1, $event.currentTarget)" />
+        <IconAction v-if="split && crud.isDetail.value" :icon="Close" :label="t('crud.closeDetail')" @click="crud.closeDetail" />
+      </div>
+    </div>
+    <RouterLink v-else-if="!split" class="starter-detail-back" :to="crud.listLocation.value"><span aria-hidden="true">← </span>{{ backLabel }}</RouterLink>
     <div class="starter-detail-head">
       <!-- The page h1 stays the module title; the record name is the panel or page section heading and
            is not repeated in the field list. -->
+      <RecordMark v-if="layout && record" :id="record.id" :ticket="!layout.customers" />
       <h2 :id="headingId" :ref="crud.setDetailHeading" tabindex="-1">{{ record ? displayName(record) : loadingLabel }}</h2>
-      <IconAction v-if="split" :icon="Close" :label="t('crud.closeDetail')" @click="crud.closeDetail" />
+      <el-button v-if="layout && record && crud.canWrite(record)" class="starter-detail-edit" :icon="EditPen" :disabled="crud.busy.value" @click="crud.openEditor(record)">{{ t('common.edit') }}</el-button>
+      <IconAction v-if="split && !layout" :icon="Close" :label="t('crud.closeDetail')" @click="crud.closeDetail" />
     </div>
     <div v-if="!record" class="starter-data-skeleton" aria-hidden="true"><span v-for="n in 4" :key="n" /></div>
     <template v-else>
       <slot :record="record" />
-      <details class="starter-detail-info">
-        <summary>{{ t('crud.recordInfo') }}</summary>
+      <dl v-if="layout" class="starter-detail-fields starter-detail-owner">
+        <dt><el-icon aria-hidden="true"><User /></el-icon>{{ t('workspace.owner') }}</dt><dd><OwnerName :owner="record.owner" avatar /></dd>
+      </dl>
+      <details class="starter-detail-info" :open="layout?.customers && split">
+        <summary>{{ t('crud.recordInfo') }}<RecordTime v-if="layout" list :value="record.updatedAt" /></summary>
         <dl class="starter-detail-fields">
-          <dt>{{ t('common.owner') }}</dt><dd><OwnerName :owner="record.owner" /><EntityId :value="record.ownerId" /></dd>
+          <dt>{{ t('common.owner') }}</dt><dd><OwnerName v-if="!layout" :owner="record.owner" /><EntityId :value="record.ownerId" /></dd>
           <dt>{{ t('common.updatedAt') }}</dt><dd><RecordTime :value="record.updatedAt" /></dd>
           <dt>{{ t('common.createdAt') }}</dt><dd><RecordTime :value="record.createdAt" /></dd>
           <dt>{{ t('common.version') }}</dt><dd>{{ formatNumber(record.version, locale) }}</dd>
@@ -30,21 +45,22 @@
 </template>
 <script setup>
 import { computed, useId } from 'vue'
-import { Close } from '@element-plus/icons-vue'
+import { ArrowLeft, ArrowRight, Close, EditPen, User } from '@element-plus/icons-vue'
 import { locale, t } from '@/starter/locale'
 import { formatNumber } from '@/starter/format'
 import IconAction from './IconAction.vue'
 import EntityId from './EntityId.vue'
 import RecordTime from './RecordTime.vue'
 import OwnerName from './OwnerName.vue'
+import RecordMark from './RecordMark.vue'
 import FormActions from './FormActions.vue'
 
-const props = defineProps({ crud: { type: Object, required: true }, displayName: { type: Function, required: true }, backLabel: { type: String, required: true }, loadingLabel: { type: String, required: true } })
+const props = defineProps({ crud: { type: Object, required: true }, layout: Object, moduleLabel: String, displayName: { type: Function, required: true }, backLabel: { type: String, required: true }, loadingLabel: { type: String, required: true } })
 const headingId = useId()
 const split = computed(() => props.crud.split.value)
-const record = computed(() => props.crud.detail.value)
+const record = computed(() => props.layout ? props.layout.record : props.crud.detail.value)
 // Escape closes only the panel, and never while a menu, popover or dialog inside it handles the key.
-function onEscape(event) { if (split.value && !event.defaultPrevented && !document.querySelector('.el-overlay:not([style*="display: none"])')) props.crud.closeDetail() }
+function onEscape(event) { if (props.crud.isDetail.value && (props.layout || split.value) && !event.defaultPrevented && !document.querySelector('.el-overlay:not([style*="display: none"])')) props.crud.closeDetail() }
 </script>
 <style scoped>
 .starter-detail-panel, .starter-detail-page { background: var(--starter-surface); border: 1px solid var(--starter-border); border-radius: var(--starter-radius); padding: 1rem 1.25rem; min-inline-size: 0; }

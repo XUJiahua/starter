@@ -1,3 +1,4 @@
+@use './starter-workspace';
 /* Starter-only semantic theme. Element Plus is themed through its public variables. */
 .starter-application {
   --starter-page: #f5f7fb;
@@ -166,4 +167,61 @@ html.dark:has(.starter-application) { color-scheme: dark; }
   max-block-size: calc(100dvh - 1.5rem);
   overflow: auto;
   scroll-padding-block: 1rem;
+}
+
+/* The customer and work order workspaces share the same chrome and semantic palette.
+   Keep editor and confirmation colors consistent when Element Plus teleports them. */
+.starter-application.starter-layout:has(.starter-workspace),
+body:has(.starter-workspace) .starter-application:is(.starter-record-editor, .starter-confirmation, .application-drawer) {
+  --starter-page: #f7f8fc;
+  --starter-raised: #f7f8fc;
+  --starter-text: #1c2543;
+  --starter-muted: #5b6783;
+  --starter-border: #e1e5f0;
+  --starter-input-border: #bdc6dc;
+  --starter-accent: #4e40d8;
+  --starter-tint: #eeedff;
+  --starter-focus: #5044e1;
+  --starter-action: #5548ed;
+  --starter-hover: #4335c7;
+  --starter-mark-orange: #eb7217;
+  --starter-mark-jade: #008472;
+  --starter-mark-purple: #9450df;
+  --starter-mark-blue: #2163c2;
+  --starter-mark-teal: #138196;
+  --starter-mark-gold: #95771d;
+  --starter-control-radius: .7rem;
+  --starter-control-font: 1rem;
+  .el-button--primary {
+    --el-button-bg-color: var(--starter-action);
+    --el-button-border-color: var(--starter-action);
+    --el-button-hover-bg-color: var(--starter-hover);
+    --el-button-hover-border-color: var(--starter-hover);
+    --el-button-active-bg-color: var(--starter-hover);
+    --el-button-active-border-color: var(--starter-hover);
+  }
+  .dark & {
+    --starter-page: #151629;
+    --starter-raised: #23243a;
+    --starter-surface: #1b1c30;
+    --starter-text: #eef0ff;
+    --starter-muted: #b9bfd9;
+    --starter-border: #393c56;
+    --starter-input-border: #6b7291;
+    --starter-accent: #b5afff;
+    --starter-focus: #b5afff;
+    --starter-tint: #35325b;
+  }
+  @media (forced-colors: active) {
+    --starter-page: Canvas;
+    --starter-raised: Canvas;
+    --starter-surface: Canvas;
+    --starter-text: CanvasText;
+    --starter-muted: CanvasText;
+    --starter-accent: LinkText;
+    --starter-focus: Highlight;
+    --starter-tint: Canvas;
+    --starter-border: CanvasText;
+    --starter-input-border: ButtonText;
+  }
 }

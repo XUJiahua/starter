@@ -5,10 +5,11 @@
   <div role="search" class="starter-list-query" :aria-label="label">
     <div v-if="searchable" class="starter-list-query-main">
       <label class="starter-visually-hidden" :for="inputId">{{ label }}</label>
-      <el-input :id="inputId" class="starter-list-query-input" :model-value="modelValue" type="search" :placeholder="placeholder" :maxlength="100" :aria-describedby="helpId" :disabled="disabled" clearable
+      <el-input :id="inputId" class="starter-list-query-input" :model-value="modelValue" type="search" :placeholder="placeholder" :maxlength="100" :aria-describedby="helpId" :disabled="disabled" :prefix-icon="$slots.sort ? Search : undefined" clearable
         @update:model-value="onInput" @keydown.enter.prevent="emit('submit')" @clear="emit('submit')" />
       <!-- Rules stay linked to the input for assistive tech and can be opened in place by anyone. -->
       <button type="button" class="starter-list-query-help" :aria-label="t('crud.searchRules')" :aria-expanded="rulesOpen" :aria-controls="helpId" @click="rulesOpen = !rulesOpen">?</button>
+      <slot name="sort" />
       <el-button v-if="active" :disabled="disabled" @click="emit('reset')">{{ t('common.reset') }}</el-button>
       <p :id="helpId" :class="['starter-list-query-rules', { 'starter-visually-hidden': !rulesOpen }]">{{ help }}</p>
     </div>
@@ -17,6 +18,7 @@
 </template>
 <script setup>
 import { ref, useId } from 'vue'
+import { Search } from '@element-plus/icons-vue'
 import { t } from '@/starter/locale'
 defineProps({ searchable: { type: Boolean, default: true }, label: { type: String, required: true }, modelValue: { type: String, default: '' }, placeholder: { type: String, default: '' }, help: { type: String, required: true }, active: Boolean, disabled: Boolean })
 const emit = defineEmits(['update:modelValue', 'input', 'submit', 'reset'])
