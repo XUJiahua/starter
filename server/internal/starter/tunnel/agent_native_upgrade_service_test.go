@@ -715,6 +715,69 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 	}
 	observeMaintenance("candidate-cancelled", "", "", 5, true, true)
 
+	// The retained A2 installation must also be usable after the upgrade
+	// workflow ends. Rotate once in place, then revoke and recover a lost file.
+	for _, lost := range []bool{false, true} {
+		inputCode = nil
+		if blocked, err := invoke(binaryB, "service-register", "-control-origin", a.cfg.ControlURL, "-code-stdin"); err == nil || blocked.Code != "registration_not_started" {
+			t.Fatal("active v2 service allowed registration input")
+		}
+		if stopped, err := invoke(binaryB, "service-stop", "-version", "5"); err != nil || stopped.Running {
+			t.Fatal("v2 stop before registration failed")
+		}
+		state, err := invoke(binaryB, "service-status")
+		if err != nil || state.Version != 5 || state.SlotID != a2 || state.Running || state.Registration != "stored" || state.Generation != generation {
+			t.Fatal("v2 stopped registration state unavailable")
+		}
+		agent, err := a.f.s.GetAgent(a.f.alice, "alpha", id)
+		if err != nil || agent.Generation != generation {
+			t.Fatal("registration generation changed before rotation")
+		}
+		if lost {
+			if a.f.s.RevokeAgent(a.f.alice, "alpha", id, agent.Version) != nil {
+				t.Fatal("v2 revoke failed")
+			}
+			agent, err = a.f.s.GetAgent(a.f.alice, "alpha", id)
+			if err != nil || agent.Generation <= generation {
+				t.Fatal("v2 revocation not observed")
+			}
+			removeNativeTestCredential(t, ctx, id, credentialHash, evidence.NativeUID)
+			state, err = invoke(binaryB, "service-status")
+			if err != nil || state.Running || state.Registration != "missing" || state.Generation != 0 {
+				t.Fatal("lost v2 credential not reported")
+			}
+		}
+		next, err := a.f.s.RotateAgent(a.f.alice, "alpha", id, agent.Version)
+		if err != nil || next.Generation <= agent.Generation {
+			t.Fatal("v2 registration issuance failed")
+		}
+		inputCode = registrationCode(t, next)
+		stored, err := invoke(binaryB, "service-register", "-control-origin", a.cfg.ControlURL, "-code-stdin")
+		clear(inputCode)
+		if err != nil || stored.Version != 5 || stored.SlotID != a2 || stored.JournalVersion != journalVersion || stored.OperationID != operation || stored.Registration != "stored" || stored.Generation != next.Generation {
+			t.Fatal("v2 service registration failed or altered deployment")
+		}
+		fresh, valid := nativeUpgradeHash(ctx, credentialPath)
+		if !valid || fresh == credentialHash {
+			t.Fatal("v2 credential not replaced")
+		}
+		credentialHash, generation = fresh, next.Generation
+		started, err := invoke(binaryB, "service-start", "-version", "5")
+		if err != nil || !started.Running || started.MainPID < 1 {
+			t.Fatal("v2 start after registration failed")
+		}
+		runtimeEventually(t, time.Now().Add(10*time.Second), func() bool {
+			c, ok := a.m.devices.snapshot(id)
+			return ok && c.Binding.Identity.Generation == generation && c.Binding.Hello.Info == infoA && a.m.broker.HasSession(c.Binding.brokerKey())
+		})
+		verifyAccess()
+		if !lost {
+			stage("v2_rotation_verified_access")
+		} else {
+			stage("v2_credential_recovery_verified_access")
+		}
+	}
+
 	evidence.Status = "passed"
 	save()
 }
@@ -723,4 +786,33 @@ func accountUID(u *user.User) string {
 		return ""
 	}
 	return u.Uid
+}
+
+// Exercise loss only on the exclusive test VM and only after checking the
+// exact file written in this run, its account, and the closed private tree.
+func removeNativeTestCredential(t *testing.T, ctx context.Context, id, expected string, uid uint32) {
+	t.Helper()
+	if !nativeExclusiveVM() || !agentmeta.CanonicalUUID(id) || uid == 0 {
+		t.Fatal("native loss fixture unowned")
+	}
+	account, err := user.Lookup("se-" + strings.ReplaceAll(id, "-", "")[:24])
+	if err != nil || account.Uid != strconv.FormatUint(uint64(uid), 10) {
+		t.Fatal("native loss account changed")
+	}
+	gid, valid := nativeCleanupUID(account.Gid)
+	dir := "/var/lib/starteredge/" + id
+	file := dir + "/credential.json"
+	parent := nativeCleanupStat(ctx, dir)
+	leaf := nativeCleanupStat(ctx, file)
+	if !valid || !nativeCleanupDirectory(parent, uid, gid) || !nativeCleanupFile(leaf, uid, gid, 4096) {
+		t.Fatal("native loss fixture owner changed")
+	}
+	digest, ok := nativeUpgradeHash(ctx, file)
+	entries, read := nativeCleanupList(ctx, dir)
+	if !ok || digest != expected || !read || entries != "credential.json\n" || !nativeCleanupSame(parent, nativeCleanupStat(ctx, dir)) || !nativeCleanupSame(leaf, nativeCleanupStat(ctx, file)) {
+		t.Fatal("native loss fixture changed")
+	}
+	if _, err := nativeCleanupCommand(ctx, "/usr/bin/rm", "--", file); err != nil {
+		t.Fatal("native loss fixture failed")
+	}
 }

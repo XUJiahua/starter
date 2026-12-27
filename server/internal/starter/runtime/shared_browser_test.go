@@ -62,14 +62,13 @@ func sharedEdge(t *testing.T, service *tunnel.Service, actor context.Context, co
 	require(err)
 	data, err := json.Marshal(mat)
 	require(err)
-	file := filepath.Join(dir, "material.json")
-	require(os.WriteFile(file, data, 0600))
+	code := []byte("se1." + base64.RawURLEncoding.EncodeToString(data))
 	_, port, err := net.SplitHostPort(strings.TrimPrefix(view.Application.TargetURL, "http://"))
 	require(err)
 	n, err := strconv.Atoi(port)
 	require(err)
-	cfg := edge.Config{ControlURL: console, CredentialFile: filepath.Join(dir, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{n}}}}
-	require(edge.Register(t.Context(), cfg, file))
+	cfg := edge.Config{AgentID: view.Agent.ID, ControlURL: console, CredentialFile: filepath.Join(dir, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{n}}}}
+	require(edge.Register(t.Context(), cfg, code))
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	connected := make(chan struct{})

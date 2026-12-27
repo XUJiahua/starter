@@ -22,6 +22,7 @@
               <template v-if="kind.key === 'agents'"><dt>凭据代次</dt><dd>{{ row.generation }}</dd><template v-if="!domain.managementOnly"><dt>设备连接</dt><dd>{{ statusText(statuses[row.id]?.state) }}</dd></template></template>
               <template v-else><dt>{{ domain.managementOnly ? '预留地址' : '公网入口' }}</dt><dd>{{ row.publicHost }}</dd><dt>边缘目标</dt><dd>{{ row.targetURL }}</dd><template v-if="!domain.managementOnly"><dt>最近探测</dt><dd>{{ probeText(probes[row.id]) }}</dd></template><template v-if="probes[row.id]?.requestId"><dt>关联标识</dt><dd>{{ probes[row.id].requestId }}</dd></template></template>
             </dl>
+            <p v-if="kind.key === 'agents' && registrationUnknown[row.id]" role="status">{{ t('tunnel.enroll.unknown') }}</p>
             <p v-if="kind.key === 'agents' && admissionUnknown[row.id]" role="status">验证或撤准入结果未知，请先刷新连接状态核对；不会重放原写入。</p>
             <p v-if="kind.key === 'applications' && diagnostics[row.id]" role="status">{{ diagnostics[row.id].code }} / {{ diagnostics[row.id].stage }} · 关联标识 {{ diagnostics[row.id].requestId }}。可达不等于业务健康。</p>
             <div class="tunnel-actions">
@@ -29,9 +30,9 @@
                 <el-button :disabled="!available || !snapshotReady || loading || busy" @click="checkStatus(row)">刷新连接状态</el-button>
                 <el-button v-if="can('agents', 'verify', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor || !statuses[row.id]?.online || admissionUnknown[row.id]" @click="verify(row)">指定验证并准入</el-button>
                 <el-button v-if="can('agents', 'unapprove', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor || !statuses[row.id]?.approvalVersion || admissionUnknown[row.id]" @click="unapprove(row)">撤销准入</el-button>
-                <el-button v-if="can('agents', 'credential', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor || !site.enabled || !row.enabled" @click="rotate(row, $event)">{{ issueLabel(row) }}</el-button>
+                <el-button v-if="can('agents', 'credential', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor || !site.enabled || !row.enabled || registrationUnknown[row.id]" @click="rotate(row, $event)">{{ issueLabel(row) }}</el-button>
                 <el-button v-if="can('agents', 'credential', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor" @click="checkRegistration(row)">{{ t('tunnel.enroll.check') }}</el-button>
-                <el-button v-if="can('agents', 'credential', row)" type="danger" plain :disabled="!available || !snapshotReady || loading || busy || !!editor" @click="revoke(row)">撤销凭据</el-button>
+                <el-button v-if="can('agents', 'credential', row)" type="danger" plain :disabled="!available || !snapshotReady || loading || busy || !!editor || registrationUnknown[row.id]" @click="revoke(row)">{{ t('tunnel.enroll.revoke') }}</el-button>
               </template>
               <template v-else-if="!domain.managementOnly">
                 <el-button v-if="can('applications', 'connect', row)" type="primary" :disabled="!available || !snapshotReady || loading || busy || !!editor || !site.enabled || !row.enabled" @click="launch(row)">打开应用</el-button>
@@ -67,6 +68,7 @@ const { available, tenant } = usePageContext()
 const route = useRoute(), router = useRouter(), sectionId = useId(), refreshButton = ref(null)
 let editorInvoker
 const snapshotReady = ref(false)
+const registrationUnknown = reactive({})
 const domain = ref({})
 const site = ref(null), loading = ref(false), busy = ref(false), error = ref(''), notice = ref(''), editor = ref(null), editError = ref(''), materialDialog = ref(null)
 const records = reactive({ agents: [], applications: [] }), offsets = reactive({ agents: 0, applications: 0 }), sectionErrors = reactive({ agents: '', applications: '' }), statuses = reactive({}), probes = reactive({}), admissionUnknown = reactive({}), diagnostics = reactive({})
@@ -135,28 +137,32 @@ async function remove(kind, row) {
   try { await confirmAction(`确认删除${kind.label}“${row.title}”？${impact}`, `删除${kind.label}`, { type: 'warning' }); await operation(() => deleteRecord(tenant.value, kind.key, row), async () => { notice.value = '已删除。'; await load() }) } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
 }
 async function checkStatus(row) { await operation(() => agentStatus(tenant.value, row.id), (response) => { statuses[row.id] = response.data; delete admissionUnknown[row.id] }) }
-const issueLabel = row => t(row.generation === 1 || statuses[row.id]?.state === 'unregistered' ? 'tunnel.enroll.issue' : 'tunnel.enroll.rotate')
+const issueLabel = row => t(row.generation === 1 ? 'tunnel.enroll.issue' : 'tunnel.enroll.rotate')
 async function checkRegistration(row) {
   if (!can('agents', 'credential', row)) return
   await operation(() => registrationStatus(tenant.value, row.id), async ({ data }) => {
     notice.value = t('tunnel.enroll.record', { state: t(`tunnel.enroll.status.${data.state}`) }) + ' · ' + t('tunnel.enroll.generation', { generation: data.generation })
     if (data.agentVersion !== row.version) await load()
+    const latest = records.agents.find(item => item.id === row.id)
+    if (snapshotReady.value && latest?.version === data.agentVersion && latest.generation === data.generation) {
+      delete registrationUnknown[row.id]
+    } else registrationUnknown[row.id] = true
   })
 }
 async function rotate(row, event) {
-  if (!available.value || !snapshotReady.value || loading.value || busy.value || !can('agents', 'credential', row)) return
+  if (!available.value || !snapshotReady.value || loading.value || busy.value || registrationUnknown[row.id] || !can('agents', 'credential', row)) return
   const invoker = event.currentTarget, stamp = session.capture()
   try {
     await confirmAction(t('tunnel.enroll.confirm'), issueLabel(row), { type: 'warning' })
-    if (!mounted || !session.current(stamp) || !can('agents', 'credential', row) || !records.agents.includes(row)) return
+    if (!mounted || !session.current(stamp) || registrationUnknown[row.id] || !can('agents', 'credential', row) || !records.agents.includes(row) || !site.value.enabled || !row.enabled || domain.value.managementOnly) return
     let material
     const saved = await operation(() => rotateAgent(tenant.value, row), async ({ data }) => {
       material = data
       statuses[row.id] = { state: 'unregistered', online: false }
       await load()
     }, error, () => {
-      error.value = t('tunnel.enroll.unknown')
-      snapshotReady.value = false
+      registrationUnknown[row.id] = true
+      error.value = ''
     })
     // Native dialog focus restoration needs its invoker enabled before showModal.
     // operation clears busy in finally; wait for that DOM update first.
@@ -165,8 +171,8 @@ async function rotate(row, event) {
   } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
 }
 async function revoke(row) {
-  if (!available.value || !snapshotReady.value || loading.value || busy.value || !can('agents', 'credential', row)) return
-  try { await confirmAction('撤销后当前凭据和待用注册码失效，当前设备连接会断开。', '撤销设备凭据', { type: 'warning' }); await operation(() => revokeAgent(tenant.value, row), async () => { notice.value = '凭据已撤销。'; statuses[row.id] = { state: 'offline' }; await load() }) } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
+  if (!available.value || !snapshotReady.value || loading.value || busy.value || registrationUnknown[row.id] || !can('agents', 'credential', row)) return
+  try { await confirmAction(t('tunnel.enroll.revokeWarning'), t('tunnel.enroll.revokeTitle'), { type: 'warning' }); await operation(() => revokeAgent(tenant.value, row), async () => { notice.value = t('tunnel.enroll.revoked'); statuses[row.id] = { state: 'offline' }; await load() }) } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
 }
 async function verify(row) {
   const current = statuses[row.id]
@@ -207,7 +213,7 @@ async function launch(row) {
   })
   if (!opened) popup.close()
 }
-watch([tenant, () => route.params.id], () => { sequence++; site.value = null; records.agents = []; records.applications = []; offsets.agents = 0; offsets.applications = 0; editor.value = null; error.value = ''; notice.value = ''; for (const key of Object.keys(statuses)) delete statuses[key]; for (const key of Object.keys(probes)) delete probes[key]; for (const key of Object.keys(admissionUnknown)) delete admissionUnknown[key]; for (const key of Object.keys(diagnostics)) delete diagnostics[key]; load() })
+watch([tenant, () => route.params.id], () => { sequence++; site.value = null; records.agents = []; records.applications = []; offsets.agents = 0; offsets.applications = 0; editor.value = null; error.value = ''; notice.value = ''; for (const key of Object.keys(statuses)) delete statuses[key]; for (const key of Object.keys(probes)) delete probes[key]; for (const key of Object.keys(registrationUnknown)) delete registrationUnknown[key]; for (const key of Object.keys(admissionUnknown)) delete admissionUnknown[key]; for (const key of Object.keys(diagnostics)) delete diagnostics[key]; load() })
 usePageLoader(load)
 onMounted(load)
 onBeforeUnmount(() => { mounted = false; sequence++ })

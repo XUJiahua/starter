@@ -23,7 +23,7 @@ Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => { copi
 document.addEventListener('click', event => { if (event.target.closest('a[download]')) event.preventDefault() }, true)
 const button = label => [...document.querySelectorAll('dialog button')].find(node => node.textContent.trim() === label)
 const show = () => component.value.show({
-  token: 'x'.repeat(43), tenantId: application.tenant, siteId: '33333333-3333-4333-8333-333333333333',
+  token: 'x'.repeat(42) + 'A', tenantId: application.tenant, siteId: '33333333-3333-4333-8333-333333333333',
   agentId: '22222222-2222-4222-8222-222222222222', controlOrigin: 'https://console.example.test',
   generation: 2, version: 2, expiresAt: new Date(Date.now() + 120000).toISOString()
 }, document.querySelector('#invoker'))

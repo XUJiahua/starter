@@ -124,14 +124,18 @@ func (s *privateStore) reserve() (*os.File, string, error) {
 	return file, temp, nil
 }
 
-func (s *privateStore) publish(temp string, old Credential, before os.FileInfo) error {
+func (s *privateStore) publish(temp string, written os.FileInfo, old Credential, before os.FileInfo) error {
+	file, e := s.root.Lstat(temp)
+	if e != nil || !os.SameFile(file, written) || !file.Mode().IsRegular() || file.Mode().Perm() != 0600 || file.Sys().(*syscall.Stat_t).Nlink != 1 || file.Size() != written.Size() {
+		return ErrEnrollment
+	}
 	c, now, err := s.read()
 	if err != nil || c != old || (now == nil) != (before == nil) {
 		return ErrEnrollment
 	}
 	if before == nil {
 		// Never clobber an unexpected destination on first registration.
-		if s.root.Link(temp, s.name) != nil || s.root.Remove(temp) != nil {
+		if renameNew(int(s.dir.Fd()), temp, s.name) != nil {
 			return ErrEnrollment
 		}
 	} else if !os.SameFile(before, now) || s.root.Rename(temp, s.name) != nil {

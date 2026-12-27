@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 
@@ -90,7 +91,7 @@ func run(args []string) error {
 		if verified.AgentID == "" {
 			verified.AgentID = *instance
 		}
-		if verified.AgentID != cfg.AgentID || verified.CredentialFile != cfg.CredentialFile || verified.ControlURL != origin {
+		if !reflect.DeepEqual(verified, cfg) {
 			return edge.ErrAgentConfig
 		}
 		observation, err := edge.RegisterObserved(ctx, verified, code)

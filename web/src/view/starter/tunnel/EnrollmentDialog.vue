@@ -125,13 +125,13 @@ function show(value, invoker) {
 }
 
 async function copyCommand() {
-  const current = command.value
+  const owner = material.value, current = command.value
   if (!current) return
   try {
     await navigator.clipboard.writeText(current)
-    if (command.value === current) message.value = 'tunnel.enroll.copiedCommand'
+    if (material.value === owner && command.value === current) message.value = 'tunnel.enroll.copiedCommand'
   } catch {
-    if (command.value !== current) return
+    if (material.value !== owner || command.value !== current) return
     commandInput.value?.focus()
     commandInput.value?.select()
     message.value = 'tunnel.enroll.manual'

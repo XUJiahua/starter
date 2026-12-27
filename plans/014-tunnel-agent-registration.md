@@ -38,8 +38,8 @@
 
 | 操作 | 契约 |
 | --- | --- |
-| 核对登记 | `GET /api/starter/tenants/:tenantID/tunnel/agents/:id/registration`。现有 `state: string`、`agentVersion: int64`、`generation: int64`、`expiresAt?: timestamp`。追加 `controlOrigin?: string`，由当前 HTTPS runtime 注入 |
-| 签发／轮换 | `POST /api/starter/tenants/:tenantID/tunnel/agents/:id/rotate`，严格 DTO `{version: int64}`。一次性响应包含六个绑定字段 `tenantId, siteId, agentId, generation, version, expiresAt` 与 `token`。浏览器只在当前视图内用材料编码注册码。展示前校验记录、最新视图和预期 origin 一致 |
+| 核对登记 | `GET /api/starter/tenants/:tenantID/tunnel/agents/:id/registration`。现有 `state: string`、`agentVersion: int64`、`generation: int64`、`expiresAt?: timestamp`。追加 `controlOrigin: string`，由当前 HTTPS runtime 注入 |
+| 签发／轮换 | `POST /api/starter/tenants/:tenantID/tunnel/agents/:id/rotate`，严格 DTO `{version: int64}`。一次性响应包含六个绑定字段 `tenantId, siteId, agentId, generation, version, expiresAt` 、`controlOrigin` 与 `token`。浏览器只在当前视图内用材料编码注册码。展示前校验记录、最新视图和预期 origin 一致 |
 | 撤销 | 同路径的 `POST .../revoke` 保留 `{version: int64}`，废止材料和已有运行凭据，断开对应旧代次 |
 | 下载制品与准备配置 | 复用 `GET .../agents/:id/artifact`、`GET .../setups/:id/preparation`，继续分别检查其动作范围。来源、CPU 架构、摘要和本机确认沿用已批准的制品流程 |
 
@@ -152,4 +152,5 @@ PG 命令须显式使用独占测试库的 `STARTER_TEST_POSTGRES_DSN` 并检查
 
 - 初步验证通过注册弹窗的真实 Chromium 组件检查、前台 HTTPS 注册和 WSS 接入、切换安全修订后新连接重新准入、制品身份和生命周期测试。组件使用模拟设备、状态和剪贴板。原生 systemd 仅在独占 runner 上验证。
 - 发现两处旧断言在目标关闭后直接对原连接发起验证。改为等待已撤下旧连接、建立新 nonce、修订与 DB 相符且尚未准入，再执行一次显式验证。最小复现和 `bash scripts/verify.sh --quick` 已通过。
-- 接下来用冻结的开发构建验证一次性码、真实 TLS、应用访问及轮换。若页面核对失败、容器内实例绑定失败或目标更新后未等到新连接，按有限阶段、控制面 HTTP 状态及目标响应分类处理。不得重放写入或采集秘密。最终交付以完整候选重新验收。
+- 开发构建 `64d47e27` 通过真实浏览器与 TLS 的双站点注册、应用访问及停机轮换，含丢响应分支。若页面核对失败、容器内实例绑定失败或目标更新后未等到新连接，按有限阶段、控制面 HTTP 状态及目标响应分类处理。不得重放写入或采集秘密。最终交付以完整候选重新验收。
+- 原生诊断选用 `ci-lanes: agent-native`。假设独占 VM 的系统信任、固定低权限 UID 或升级布局停止状态可能阻止注册。核对两种架构的安装、注册、升级后停机轮换、凭据丢失恢复、重新准入与目标访问阶段，以及清理结果。失败时按首个失败阶段修正或补足诊断，通过后再冻结完整候选。部分 CI 仅用于开发反馈。

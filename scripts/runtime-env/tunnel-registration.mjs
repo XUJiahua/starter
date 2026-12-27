@@ -36,7 +36,7 @@ export async function copyRegistration(h, id, siteId) {
     await dialog.getByRole('button', {name:'复制命令',exact:true}).click()
     await dialog.getByRole('status').filter({hasText:'已复制命令'}).waitFor()
     const valid = await page.evaluate(async expected => await navigator.clipboard.readText() === expected,
-      './starteredge register -instance ' + id + ' -control-origin ' + origin)
+      './starteredge register -instance ' + id + " -control-origin '" + origin + "'")
     assert.ok(valid, 'registration command must contain only the expected identity and control origin')
     await dialog.getByRole('button', {name:'复制注册码',exact:true}).click()
     await dialog.getByRole('status').filter({hasText:'已复制注册码'}).waitFor()

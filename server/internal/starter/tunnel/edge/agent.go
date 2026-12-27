@@ -55,12 +55,26 @@ type Registration struct {
 
 func LoadConfig(path string) (Config, error) {
 	var cfg Config
-	st, err := os.Lstat(path)
-	if !filepath.IsAbs(path) || err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0022 != 0 || st.Sys().(*syscall.Stat_t).Uid != 0 && st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+	if !filepath.IsAbs(path) || path != filepath.Clean(path) {
 		return cfg, ErrAgentConfig
 	}
-	b, e := readLimited(path, 32768)
-	if e != nil || len(b) > 32768 {
+	// Validate and read the very same descriptor. A FIFO cannot hold the
+	// registration command open and the last path component may not be a link.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return cfg, ErrAgentConfig
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0022 != 0 || st.Size() > 32768 {
+		return cfg, ErrAgentConfig
+	}
+	owner := st.Sys().(*syscall.Stat_t).Uid
+	if owner != 0 && owner != uint32(os.Geteuid()) {
+		return cfg, ErrAgentConfig
+	}
+	b, err := io.ReadAll(io.LimitReader(f, 32769))
+	if err != nil || int64(len(b)) != st.Size() {
 		return cfg, ErrAgentConfig
 	}
 	return ParseConfig(b)
@@ -219,11 +233,15 @@ func register(ctx context.Context, cfg Config, code []byte, observation *Registr
 		return ErrEnrollment
 	}
 	note("credential_close", "private_storage", 0)
+	st, e := out.Stat()
+	if e != nil {
+		return ErrEnrollment
+	}
 	if e = out.Close(); e != nil {
 		return ErrEnrollment
 	}
 	note("credential_publish", "private_storage", 0)
-	return store.publish(temp, old, before)
+	return store.publish(temp, st, old, before)
 }
 
 // Run opens only outbound WSS and approved local TCP targets. Logs are fixed
@@ -324,17 +342,4 @@ func RunObservedWithBuild(ctx context.Context, cfg Config, build agentmeta.Info,
 		}
 	}
 	return nil
-}
-
-func readLimited(path string, limit int) ([]byte, error) {
-	f, e := os.Open(path)
-	if e != nil {
-		return nil, ErrAgentConfig
-	}
-	defer f.Close()
-	b, e := io.ReadAll(io.LimitReader(f, int64(limit)+1))
-	if e != nil || len(b) > limit {
-		return nil, ErrAgentConfig
-	}
-	return b, nil
 }
