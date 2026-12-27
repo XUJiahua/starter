@@ -384,6 +384,7 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 		t.Fatal("native v1A start failed")
 	}
 	captureConnection(r, infoA)
+	firstStarted := time.Now()
 	initialStatus, statusErr := a.m.agentStatus(a.f.alice, a.agent)
 	if statusErr != nil || !initialStatus.Online || initialStatus.State != "pending" {
 		t.Fatal("running v1A incorrectly implies control admission")
@@ -780,6 +781,17 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 		credentialHash, generation = fresh, next.Generation
 		if lost {
 			stage("v2_recovery_stored")
+			// The exclusive Ubuntu 24.04 VM limits this unit to five starts
+			// in ten seconds. V1, A2, B, rollback and rotation already used
+			// all five. Pace the sixth *before* its single systemctl start,
+			// without resetting manager state or retrying a failed action.
+			if remaining := time.Until(firstStarted.Add(10 * time.Second)); remaining > 0 {
+				select {
+				case <-ctx.Done():
+					t.Fatal("native start interval exceeded the case budget")
+				case <-time.After(remaining):
+				}
+			}
 		}
 		started, err := invoke(binaryB, "service-start", "-version", "5")
 		if err != nil || !started.Running || started.MainPID < 1 {
