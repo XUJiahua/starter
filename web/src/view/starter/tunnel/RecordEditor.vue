@@ -21,6 +21,7 @@
       </div>
     </template>
     <label class="tunnel-checkbox" :for="`${id}-enabled`"><input :id="`${id}-enabled`" v-model="fields.enabled" type="checkbox">启用{{ label }}</label>
+    <p v-if="kind === 'applications' && (fields.enabled || row?.enabled) && (fields.enabled !== row?.enabled || fields.targetURL.trim() !== row?.targetURL)" class="tunnel-help">{{ t('tunnel.setup.targetChanges') }}</p>
     <p v-if="kind === 'sites'" class="tunnel-help">停用会拒绝新连接并结束相关访问，保留站点与设备数据。</p>
     <div class="tunnel-actions">
       <el-button native-type="submit" type="primary" :loading="busy" :disabled="!available || busy">保存{{ label }}</el-button>
@@ -31,6 +32,7 @@
 <script setup>
 import { computed, nextTick, onMounted, reactive, ref, useId, watch } from 'vue'
 import ApplicationSlug from './ApplicationSlug.vue'
+import { t } from '@/starter/locale'
 import { useDirty } from '@/starter/page'
 const props = defineProps({ suffix: { type: String, default: '' }, kind: { type: String, required: true }, row: { type: Object, default: null }, available: Boolean, busy: Boolean, error: { type: String, default: '' } })
 const emit = defineEmits(['save', 'cancel'])

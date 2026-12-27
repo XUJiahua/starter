@@ -26,20 +26,23 @@ export async function registerAgent(h, ref, id, code) {
 
 // Exercise both real copy actions. Never put the code in an assertion message,
 // artifact, command line, browser screenshot or registration material file.
-export async function copyRegistration(h, id, siteId) {
+export async function copyRegistration(h, id, siteId, locale = 'zh-CN') {
+  const english = locale === 'en-US'
   const {page, context} = h, origin = h.c.origins.control
   const dialog = page.locator('dialog.tunnel-material[open]')
-  await dialog.getByRole('heading', {name: '注册 Agent', exact: true}).waitFor()
+  await dialog.getByRole('heading', {name: english ? 'Register Agent' : '注册 Agent', exact: true}).waitFor()
   await dialog.getByRole('combobox').selectOption('foreground')
   await context.grantPermissions(['clipboard-read','clipboard-write'], {origin})
   try {
-    await dialog.getByRole('button', {name:'复制命令',exact:true}).click()
-    await dialog.getByRole('status').filter({hasText:'已复制命令'}).waitFor()
+    const command = dialog.getByRole('button', { name: english ? 'Copy command' : '复制命令', exact: true })
+    await command.press('Enter')
+    await dialog.getByRole('status').filter({hasText:english ? 'Command copied' : '已复制命令'}).waitFor()
     const valid = await page.evaluate(async expected => await navigator.clipboard.readText() === expected,
       './starteredge register -instance ' + id + " -control-origin '" + origin + "'")
     assert.ok(valid, 'registration command must contain only the expected identity and control origin')
-    await dialog.getByRole('button', {name:'复制注册码',exact:true}).click()
-    await dialog.getByRole('status').filter({hasText:'已复制注册码'}).waitFor()
+    const copy = dialog.getByRole('button', { name: english ? 'Copy code' : '复制注册码', exact: true })
+    await copy.press('Enter')
+    await dialog.getByRole('status').filter({hasText:english ? 'Code copied' : '已复制注册码'}).waitFor()
     const code = await page.evaluate(() => navigator.clipboard.readText())
     let material
     try {
@@ -51,7 +54,7 @@ export async function copyRegistration(h, id, siteId) {
     return {code, generation:material.generation}
   } finally {
     await page.evaluate(() => navigator.clipboard.writeText(''))
-    await dialog.getByRole('button', {name:'关闭并清除',exact:true}).click()
+    await dialog.getByRole('button', {name:english ? 'Close and clear' : '关闭并清除',exact:true}).click()
     await dialog.waitFor({state:'hidden'})
     assert.ok(await page.locator('dialog.tunnel-material input').evaluate(el => el.value === ''))
   }

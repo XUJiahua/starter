@@ -2,8 +2,6 @@ package tunnel
 
 import (
 	"context"
-	"errors"
-	"gorm.io/gorm"
 	"net/netip"
 	"strconv"
 	"time"
@@ -101,27 +99,36 @@ func (s *Service) RegistrationStatus(ctx context.Context, tenant, id string) (Re
 	if err != nil {
 		return RegistrationStatus{}, err
 	}
-	var agent Agent
-	if err = scopedResource(s.db.WithContext(ctx), d, "agents").Where("id = ?", id).Take(&agent).Error; err != nil {
+	// Keep the device version, generation and token state in one snapshot.
+	// A registration or rotation can commit while the operator checks a code.
+	db := s.db.WithContext(ctx)
+	visible := scopedResource(db, d, "agents").Where("id = ?", id).
+		Select("id, tenant_id, site_id, version, generation, credential_hash <> '' AS registered")
+	var row struct {
+		Version, Generation int64
+		Registered          bool
+		Consumed            *bool
+		ExpiresAt           *time.Time
+	}
+	err = db.Table("(?) AS device", visible).
+		Select("device.version, device.generation, device.registered, en.consumed, en.expires_at").
+		Joins("LEFT JOIN starter_tunnel_enrollments en ON en.agent_id = device.id AND en.tenant_id = device.tenant_id AND en.site_id = device.site_id AND en.generation = device.generation").
+		Order("en.created_at DESC").Take(&row).Error
+	if err != nil {
 		return RegistrationStatus{}, notFound(err)
 	}
-	out := RegistrationStatus{ControlOrigin: s.options.ConsoleURL, State: "not_issued", AgentVersion: agent.Version, Generation: agent.Generation}
-	if agent.CredentialHash != "" {
+	out := RegistrationStatus{ControlOrigin: s.options.ConsoleURL, State: "not_issued", AgentVersion: row.Version, Generation: row.Generation}
+	if row.Registered {
 		out.State = "registered"
 		return out, nil
 	}
-	var en enrollment
-	err = s.db.WithContext(ctx).Where("agent_id = ? AND generation = ?", id, agent.Generation).Order("created_at DESC").Take(&en).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	if row.ExpiresAt == nil || row.Consumed == nil {
 		return out, nil
 	}
-	if err != nil {
-		return RegistrationStatus{}, err
-	}
-	out.ExpiresAt = &en.ExpiresAt
-	if en.Consumed {
+	out.ExpiresAt = row.ExpiresAt
+	if *row.Consumed {
 		out.State = "consumed"
-	} else if !en.ExpiresAt.After(time.Now()) {
+	} else if !row.ExpiresAt.After(time.Now()) {
 		out.State = "expired"
 	} else {
 		out.State = "issued"

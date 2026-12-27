@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { installAgentCommands } from '../../src/starter/tunnel-install.js'
+import { enrollmentCode, installAgentCommands, matchesIssuance, registerAgentCommand } from '../../src/starter/tunnel-install.js'
 
 const id = '22222222-2222-4222-8222-222222222222'
 const file = 'non-executable test bytes'
@@ -44,5 +44,39 @@ test('the copied command checks kernel, package architecture and actual digest b
     const ok = run()
     assert.equal(ok.status, 0, ok.stderr)
     assert.match(ok.stdout, /service-install\nservice-status\n$/)
+  }
+})
+
+const issued = {
+  agentId: id, siteId: '33333333-3333-4333-8333-333333333333', tenantId: 'tenant-A',
+  controlOrigin: 'https://[2001:db8::1]:8443', version: 4, generation: 2,
+  token: 'A'.repeat(43), expiresAt: '2030-01-02T03:04:05Z'
+}
+
+test('registration uses a shell-safe origin and leaves the one-time code out of both commands', () => {
+  const payload = enrollmentCode({ ...issued, untrusted: 'never forward' })
+  assert.match(payload, /^se1\.[A-Za-z0-9_-]{1,2044}$/)
+  assert.deepEqual(JSON.parse(Buffer.from(payload.slice(4), 'base64url')), issued)
+  for (const service of [true, false]) {
+    const command = registerAgentCommand(issued, service)
+    const prefix = service ? 'sudo ./starteredge service-register' : './starteredge register'
+    assert.equal(command, `${prefix} -instance ${id} -control-origin '${issued.controlOrigin}'`)
+    assert.ok(!command.includes(issued.token) && !command.includes(payload))
+  }
+  for (const value of ['http://console.test', 'https://console.test:443', 'https://console.test:0', 'https://example.test/', "https://a'$(id)", 'https://foo\nbar', 'https://[::1]#', 'https://-bad.host', 'https://host..name']) {
+    const bad = { ...issued, controlOrigin: value }
+    assert.equal(registerAgentCommand(bad, true), '')
+    assert.equal(enrollmentCode(bad), '')
+  }
+  for (const bad of [{ agentId: id + ' ' }, { siteId: 'x' }, { generation: 0 }, { version: 1.1 }, { token: 'B'.repeat(43) }, { tenantId: 'α' }, { expiresAt: null }]) {
+    assert.equal(enrollmentCode({ ...issued, ...bad }), '')
+  }
+})
+
+test('only an issuance for the selected tenant, site, Agent, version and approved origin can be displayed', () => {
+  const selection = { ...issued, version: 3 }
+  assert.ok(matchesIssuance(issued, selection))
+  for (const change of [{ tenantId: 'other' }, { agentId: issued.siteId }, { siteId: id }, { version: 5 }, { controlOrigin: 'https://other.test' }]) {
+    assert.ok(!matchesIssuance({ ...issued, ...change }, selection))
   }
 })

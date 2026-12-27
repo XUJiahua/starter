@@ -12,6 +12,7 @@ import (
 	"github.com/XUJiahua/starter/server/internal/starter/audit"
 	"github.com/XUJiahua/starter/server/internal/starter/identity"
 	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 	"github.com/XUJiahua/starter/server/internal/starter/tunneldomain"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -301,7 +302,7 @@ func (s *Service) CreateApplication(ctx context.Context, tenant, siteID string, 
 		if e = tx.Model(&Application{}).Where("site_id = ? AND deleted = ?", siteID, false).Count(&count).Error; e != nil {
 			return e
 		}
-		if count >= 32 {
+		if count >= agentmeta.MaxTargets {
 			return ErrCapacity
 		}
 		var hosts int64

@@ -262,3 +262,56 @@ func TestRegistrationDoesNotReplaceForeignDestination(t *testing.T) {
 		t.Fatal("foreign file modified")
 	}
 }
+
+func TestRegistrationRejectsUnsafeConfigurationFile(t *testing.T) {
+	dir := t.TempDir()
+	cfg := Config{AgentID: registrationAgent, ControlURL: "https://console.example.test", CredentialFile: filepath.Join(dir, "credential.json"), Rules: []Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{8080}}}}
+	valid := filepath.Join(dir, "edge.json")
+	link, fifo := filepath.Join(dir, "link"), filepath.Join(dir, "fifo")
+	raw, err := json.Marshal(cfg)
+	if err != nil || os.WriteFile(valid, raw, 0600) != nil || os.Symlink(valid, link) != nil || syscall.Mkfifo(fifo, 0600) != nil {
+		t.Fatal("prepare config candidates")
+	}
+	if got, err := LoadConfig(valid); err != nil || got.AgentID != cfg.AgentID {
+		t.Fatal("valid configuration refused")
+	}
+	if _, err = LoadConfig(link); !errors.Is(err, ErrAgentConfig) {
+		t.Fatal("symlink to valid configuration accepted")
+	}
+	if err = os.Chmod(valid, 0666); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{valid, dir, fifo} {
+		if _, err := LoadConfig(bad); !errors.Is(err, ErrAgentConfig) {
+			t.Fatal("untrusted configuration accepted")
+		}
+	}
+}
+
+func TestRegistrationDoesNotFollowHTTPSRedirect(t *testing.T) {
+	var received atomic.Int32
+	destination := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { received.Add(1) }))
+	defer destination.Close()
+	var attempts atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		http.Redirect(w, r, destination.URL, http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	trustCertificates(t, srv.Certificate(), destination.Certificate())
+	dir := t.TempDir()
+	if os.Chmod(dir, 0700) != nil {
+		t.Fatal("private directory unavailable")
+	}
+	cfg := Config{AgentID: registrationAgent, ControlURL: srv.URL, CredentialFile: filepath.Join(dir, "credential.json"), Rules: []Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{8080}}}}
+	if err := Register(t.Context(), cfg, codeForTest(t, destination.URL, 2, nil)); !errors.Is(err, ErrAgentConfig) || attempts.Load() != 0 || received.Load() != 0 {
+		t.Fatal("code selected its own origin")
+	}
+	out, err := RegisterObserved(t.Context(), cfg, codeForTest(t, srv.URL, 2, nil))
+	if !errors.Is(err, ErrEnrollment) || out.HTTPStatus != http.StatusTemporaryRedirect || attempts.Load() != 1 || received.Load() != 0 {
+		t.Fatal("registration followed redirect or repeated exchange")
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatal("redirect left private output")
+	}
+}

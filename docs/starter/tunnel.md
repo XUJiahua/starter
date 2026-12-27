@@ -122,7 +122,7 @@ starterctl module-enable -module tunnel -reason "resume"
 | --- | --- |
 | 查看站点与资源 | `tunnel.sites.read`，以及相应的 `tunnel.agents.read`、`tunnel.applications.read` |
 | 维护站点、设备、应用 | 相应资源的 read/create/update/delete；创建与父站点检查仍按服务规则执行 |
-| 生成注册材料、轮换或撤销凭据 | 设备/站点读取依赖及独立 `tunnel.agents.credential` |
+| 生成注册码、轮换或撤销凭据 | 设备/站点读取依赖及独立 `tunnel.agents.credential` |
 | 探测目标 | 应用/站点读取依赖及独立 `tunnel.applications.probe` |
 | 打开应用 | 应用/站点读取依赖及独立 `tunnel.applications.connect` |
 
@@ -143,22 +143,25 @@ starterctl module-enable -module tunnel -reason "resume"
    `<前缀>-<标识>.<后缀>`。名称在整个部署内唯一。改名不换址，删除后可读前缀冷却
    7 天，之后复用仍分配全新主机名，旧链接和旧浏览器存储不会转给新应用。
    当前不提供逐应用自定义域名、存量应用批量换址、路径前缀代理或多副本同步。
-   Agent 一次性令牌注册、固定中控地址和集中下发范围留待后续，现阶段继续使用本机 ACL。
 
 站点、设备和应用的启停是各自的状态；保存成功不等于设备已连接或目标已可达。
 编辑、删除及凭据操作使用当前版本，遇到版本冲突先“刷新详情”，不要重复提交旧表单。
 
 ### 4. 运维人员注册并运行 Agent
 
-有 credential 权限的维护人员点击“注册 / 轮换”，确认后下载一次性注册材料，
-通过批准的私有渠道交给该内网的运维人员，并点击“关闭并清除”。材料不是用户登录令牌。
-运维按下文的 `starteredge register` 和 `starteredge run` 命令完成一次性注册并运行，
-成功后删除注册文件，保护生成的运行凭据。控制台不能重新读出旧材料。
-丢失材料或注册响应不确定时，刷新设备版本并显式轮换，不能盲重试原注册。
+1. 完成下载校验、系统证书信任和主机 ACL 审批。选择前台运行或已安装并停止的 systemd 实例。
+   站点和设备都要启用。中控的 HTTPS 地址由 `STARTER_PUBLIC_URL` 决定。
+2. 在接入向导或站点的设备卡片点击「生成注册码」。已有凭据时先停止旧进程，再确认「轮换注册」。
+   **确认轮换会立即废止旧凭据、旧码并断开原连接**。授权人员与主机运维可以分工。
+3. 选择运行方式，复制页面上的一行命令，在目标 Linux 主机执行。先核对终端显示的设备 ID 和
+   HTTPS 地址。出现隐藏输入提示后，再复制两分钟内有效的一次性注册码，粘贴并回车。
+   浏览器无法复制时可手动复制已选中的内容。只通过获准的私密渠道交接注册码。
+4. 主机确认保存成功后，在网页「关闭并清除」，自行清理系统剪贴板。另行启动 Agent，
+   刷新连接状态。连接待验证时由有权人员执行「指定验证并准入」，最后由有连接权限的用户打开应用。
 
-回到设备卡片点击“刷新连接状态”查看是否在线，再在应用卡片点击“探测目标”。
-在线只表示 Agent 与中控的连接正常；“目标可达”表示该 Agent 能到达所配置目标，
-不表示当前用户已取得目标应用的业务权限。
+注册码用完、过期或关闭弹窗后无法取回。关闭只清除当前页面，不撤销已签发的码。
+需要使泄露的码失效时应立即撤销或轮换凭据。结果不明时先「核对注册记录」并检查本机代次。
+服务器已登记只说明服务器已提交。本机保存、进程运行、WSS 在线、准入和目标健康要分别核实。
 
 ### 5. 业务用户打开应用
 
@@ -169,8 +172,8 @@ starterctl module-enable -module tunnel -reason "resume"
 
 ### 6. 日常停用、轮换与故障处理
 
-维护人员可按授权停用站点/设备/应用、撤销设备凭据，或生成新代次材料重新注册。
-轮换须按下文停止旧 Agent、使用新私有路径注册并重启的顺序执行；不要删除凭据保护来覆盖旧文件。
+维护人员可按授权停用站点/设备/应用、撤销设备凭据，或按当前版本重新签发注册码。
+先停 Agent，核对设备和本机状态，再轮换并在同一路径重新注册。核对凭据代次后单独启动并验证。
 本地成员/角色/账号与会话变化由实时授权和租约检查处理；远端 IdP 撤权时效见
 [主线身份与撤权时效](#主线身份与撤权时效)，不对所有提供方承诺统一10秒。
 
@@ -238,22 +241,27 @@ checkout 中的离线预检工具（不加 `--restore-modes`/`--repo` 时只读�
    JIT 只创建裸账号，租户成员和逐 key 的 own/tenant 角色须显式治理；没有 Manager/profile
    或旧 membership 数据范围兼容。网关只保留可信内部 session hash，不保存原 token。
    隧道表已纳入主迁移和统一的最小运行授权，无独立安装步骤。
-3. 每个边缘将 `tunnel-edge.example.json` 复制到本机，修改真实 controlURL、有限
-   CIDR/host/ports。Agent 以系统信任库验证中控证书；HTTPS 目标须出示公网受信 CA
-   签发、与目标名匹配的证书，否则在受保护内网改用 HTTP 目标。公网 Host/Origin
-   仍保持应用域名，不使用 skipTLS。
-4. 创建归属当前部署用户的700目录保存 credentialFile，配置文件不放令牌。
-   在中控创建站点、设备、应用，使用“注册 / 轮换”下载一次性材料到私有600文件。
-   控制台不可再次读取材料；丢失或响应不明时刷新版本后显式轮换，不重试原注册。
+3. 在中控创建站点、设备和应用。优先用向导下载非秘密配置。`tunnel-edge.example.json`
+   仅展示字段，使用时须将 `agentId`、凭据路径中的 UUID 和 ACL 替换为真实批准值。
+   `controlURL` 必须等于当前中控规范 HTTPS origin，包括非默认端口，不含路径和尾斜杠。
+   本机配置由 root 或运行用户所有，禁止组及其他用户写入。核对系统信任库、主机名和时间。
+4. 前台运行时，将配置放到当前运行用户的 `~/.config/starteredge/AGENT_UUID/edge.json`。
+   如设置 `XDG_CONFIG_HOME`，则用它代替 `~/.config`。把 `credentialFile` 改为该用户
+   私有目录中的绝对路径，先创建这个目录并设为 `0700`。以下示例的 UUID 与地址由网页填好。
+   先在已校验的发布目录运行第一行，按终端提示输入注册码，确认保存后单独运行第二行。
 
    ```sh
-   starteredge register -config /etc/starteredge/edge.json -enrollment-file /private/enrollment.json
-   starteredge run -config /etc/starteredge/edge.json
+   ./starteredge register -instance AGENT_UUID -control-origin 'https://console.example.com'
+   ./starteredge run -instance AGENT_UUID
    ```
 
-5. 注册成功后删除一次性文件；运行凭据文件保持600，已有文件不会被自动覆盖。
-   轮换后先停旧 Agent、用新材料在新的私有路径注册，再显式更新 credentialFile
-   并重启；撤销后的旧代次拒绝重连。Agent 自主出站 WSS，不开放公网入站。
+   自选配置路径时，两条命令均可追加 `-config /absolute/edge.json`。仅在受控自动化中
+   显式向注册命令追加 `-code-stdin`，通过私有管道交付一行注册码并关闭写端。
+   不能使用普通文件重定向，也不要把码放进命令参数、环境变量、URL、配置、日志或截图。
+5. 运行凭据为 `0600` 普通文件。注册和轮换在同一私有目录内原子发布。已有凭据仅在
+   设备与中控地址相同、新代次更高且旧 Agent 已停止时允许替换。链接、未知内容、权限异常
+   或其他实例的文件都会阻止注册。中断后先核对登记状态与正式文件，勿直接采用临时文件。
+   Agent 主动出站，不开放公网入站。
 6. 目标应用继续运行原程序，不要求另装 Starter。若目标也是使用 OIDC 的 Starter，
    使用自己的数据库、OIDC client、准确公网回调/Origin 与精确 issuer/sub 身份治理。
    默认 JIT 只创建裸账号；中控 connect 不授边缘业务权限，不按 email/username 或外部 role 自动绑定。
@@ -262,6 +270,19 @@ checkout 中的离线预检工具（不加 `--restore-modes`/`--repo` 时只读�
 只读/可写的精确挂载提供。Agent 需要到中控的 WSS 出站路由及到批准内网目标的路由；
 仅选择 OIDC 的中控或目标应用另需各自到提供方的路由，Agent 本身不登录 IdP。
 不能用任意 IdP 反代补足网络前提。所有应用流量由中控解密并转发，部署者须信任中控并按冻结预算验收容量。
+
+### 中控下发的访问范围
+
+中控与 Agent 需使用本版批准的构建及 `starter-edge-admission/2` 能力，旧凭据和旧注册文件无法使用。
+WSS 升级的 `101` 响应必须保留单个 `X-Starter-Edge-Target-Scope` 头以及协议和 ACK 头。
+单个范围头上限为 4096 字节，反向代理应为完整响应头留出额外空间。中控读取当前站点
+启用的应用，按有效 host 和端口生成去重摘要，绑定设备、代次、站点安全修订和本次连接 nonce。
+站点最多保存 32 个未删除的应用。没有启用目标时可以建立管理连接，但不能向任何目标拨号。
+
+Agent 先核对本次范围，再执行本机 host、CIDR、端口与 DNS 校验。中控授权不能扩大本机 ACL。
+同目标的多个应用共享拨号端点，应用访问仍按每个应用和用户分别授权。变更目标地址或启停目标
+会使原范围失效并中断活动流。等待 Agent 重连，再对整站启用目标发起验证。
+只更新显示名称不改变范围。范围丢失、重复、绑定失配或无效时应检查代理和构建版本。
 
 ### 注册前的本机预检
 
@@ -280,9 +301,10 @@ starteredge diagnose -config /etc/starteredge/edge.json
 输出固定 `starter-edge-diagnostic/v1` JSON，含本次本机生成的关联 ID、阶段、有限 code、
 nextAction 和静态建议。默认不含内网地址、路径、原异常、响应正文或秘密；本地操作者
 显式 `-details` 才包含最多8个 DNS 答案，含详情的输出应仅保存在其私有文件中。
-配置中的 controlURL 和目标都不接受请求方任意路径/redirect；两者都只允许 HTTP/HTTPS
-origin。`starterd` 本身只提供 HTTP，HTTPS 由外部网关终结；controlURL 使用 `http://`
-时 Agent 照常运行，`run`/`register` 在 stderr 打印一条警告，生产应经 HTTPS 网关接入。默认输出 `online:null`、`healthy:null`，不把预检成功当作注册、准入或业务健康。
+控制端只接受规范 HTTPS origin。`starterd` 可在受信入口后提供 HTTP，
+Agent 通过该入口的 HTTPS 和 WSS 连接中控。目标可使用 HTTP 或 HTTPS origin。
+两类地址均不得包含任意路径。默认输出 `online:null`、`healthy:null`，
+预检成功后仍需核对注册、准入与应用健康。
 
 目标预检使用与 Agent 转发同一 DNS/ACL 判定，任何混合允许/禁止答案都在拨号前拒绝；
 用批准的同一解析集 pin socket，不再解析第二次。总截止5秒、响应头最多8193字节、不带
@@ -291,11 +313,11 @@ Cookie/Authorization、不跟随重定向、不使用环境代理。HTTPS 正常
 无目标的预检返回 `control_authentication_required` 时，仅表示 TLS 正常且该路由要求认证，
 **尚未完成已认证 WSS 握手**；继续按注册、运行服务和控制台设备状态核对真实上线。
 
-`register` 失败现在另外输出原 `RegisterObserved` 的有限 stage/code/httpStatus，不改变
-单次交换、材料消费或凭据写入语义。网络交换前的本地配置/私有路径错误先修正本机；
-交换后响应未知、格式异常或凭据落盘失败，先核对设备当前状态，再由有 credential 权限
-者显式按版本轮换、使用新私有路径恢复。不要自动重试原注册或覆盖已有 credential。
-该预检不是新在线 diagnostics 权限通路，也不是 P2 全部安装/准入旅程已交付的证明。
+注册命令的有限输出用于判断失败阶段。机器交换只发起一次，不跟随重定向。
+若交换尚未开始，修正实例、配置、终端或目录问题后再操作。若已开始交换但响应不明，
+先从网页核对当前代次和登记状态，再从主机核对凭据。若当前代次已经存储，可继续启动。
+服务端已登记但凭据丢失或写入失败时，先停机再显式轮换。禁止盲目重试原注册。
+本机预检不授予在线诊断或访问权限。
 
 ## 固定准入预算
 
@@ -348,7 +370,7 @@ provider check、全部 launch/gateway session、未删除
 IdP 的全局 SSO，也不代替该核对。
 
 核对成功后再配置、启用新中控；旧设备文件不能重连。每个设备须经有独立
-credential 权限的用户读取新版本、显式轮换并用新私有路径注册，清理旧材料。
+credential 权限的用户读取新版本，按恢复后的身份、代次和中控地址准备主机，显式轮换并重新注册。恢复库若与原主机代次冲突，使用新的空私有目录或新主机，严禁降低代次检查。
 停用模块保留业务表/拓扑；重新启用仍需显式配置、离线 grants 和正常证书验证。
 `-ack-stopped` 是停机事实声明，不是进程发现或网络与数据库原子性的保证。
 
@@ -449,11 +471,10 @@ HTTP最小角色只SELECT入口目录，不能INSERT/UPDATE/DELETE；setup可SEL
 
 ## 指定连接准入与安装准备（012 P2）
 
-本增量开发中，原生Ubuntu/systemd生命周期尚待独占runner验收，下面命令或容器在线
-不算AC22通过。核心不依赖Keycloak；共享域名/SSO不在本包。保存后向导三步是下载与
-本机ACL准备、注册上线、指定验证与访问。下载独立agents.artifact，材料独立credential，
-指定verify需agents.verify和完整启用应用集read/probe，访问仍独立connect。缺权可交接
-资源ID，不补权/放宽ACL/代发材料。已有owner新增key只用离线
+保存后向导按下载与本机准备、注册上线、指定验证与访问三步进行。
+制品下载需要 `agents.artifact`，签发、核对与撤销需要 `agents.credential`，
+验证需要 `agents.verify` 及全部启用应用的 read/probe，访问还需 connect。
+缺权时交接资源 ID，由有权同事完成相应步骤。已有owner新增key只用离线
 `tunnel-owner-permission-plan/apply -tenant ...`，apply需ack-stopped及精确plan-sha256；
 自定义角色不自动授予，已有较小range不扩大。
 
@@ -463,7 +484,7 @@ URL/版本。构造核实际平台/GoInfo/Source/Build/protocol/capability/SHA�
 和精确binary SHA。浏览器缺WebCrypto时要求本机核SHA，不伪称已校验。DNS目标不猜宽
 CIDR，必须本机确认；单目标样例不能覆盖已有其他批准ACL。
 
-先完成下载校验、ACL与服务准备，再生成当前两分钟材料。首期有限CLI语法：
+先完成下载校验、ACL 与服务准备，再生成两分钟内有效的注册码。以下为 systemd 首次安装流程。
 
 ```bash
 # 在私有目录中按向导核对本批次的架构、完整 SHA256 和配置 ACL。
@@ -480,8 +501,8 @@ chmod 0755 ./starteredge
 # AGENT_UUID 来自向导，路径替换为已检查的实际绝对路径。
 sudo ./starteredge service-install -instance AGENT_UUID -version 0 -config /absolute/prepared.json -binary-sha256 "$APPROVED_SHA256" -approve-local-acl
 sudo ./starteredge service-status -instance AGENT_UUID
-# 只有准备成功后才生成材料，私有文件600；N是status返回的安装version。
-sudo ./starteredge service-register -instance AGENT_UUID -version N -enrollment-file /private/enrollment.json
+# 确认本机安装完成并已停止，执行页面复制的命令，按提示粘贴一次性注册码。
+sudo ./starteredge service-register -instance AGENT_UUID -control-origin 'https://console.example.com'
 # 确认注册结果，读取最新版本并替换 M 后再单独执行启动命令。
 sudo ./starteredge service-status -instance AGENT_UUID
 # sudo ./starteredge service-start -instance AGENT_UUID -version M
@@ -497,8 +518,25 @@ sudo ./starteredge service-status -instance AGENT_UUID
 Agent 以系统信任库验证中控，安装目录不含 CA 文件，配置摘要为 `starter-edge-config/2`
 （control URL、规范化规则与隧道代理）。含旧 `caFile`/`control-ca.pem` 的安装没有升级路径，须重新安装。
 
-未知结果先status和网页“核对注册记录”。服务器已注册/消费不证明本机落盘成功；丢失/
-过期/本地写失败需显式versioned轮换、新私有credential文件名再准备，不重放register。
+用 `service-status` 核对当前安装 `version` 和本机凭据。`registration=stored` 时
+`generation` 应与网页一致。`missing` 表示未找到文件，`unconfirmed` 表示无法安全确认，
+需先查明文件、权限或所有权问题。注册不会自动启动，也不会借用网页版的设备版本启动服务。
+新装及本版已升级布局均要求停止状态，且无未结束的切换、撤销或清理操作。升级进行中
+先用 `service-upgrade-status` 核对下一步。完成操作后，按当前版本停止服务再注册。
+
+```sh
+sudo ./starteredge service-status -instance AGENT_UUID
+sudo ./starteredge service-stop -instance AGENT_UUID -version N
+# 在网页轮换后，执行当前实例的 service-register 命令。再次核对代次和安装版本后启动。
+sudo ./starteredge service-status -instance AGENT_UUID
+sudo ./starteredge service-start -instance AGENT_UUID -version N
+```
+
+已登记设备更换中控地址时，先停旧主机，在新地址对应的中控核对租户和设备。
+前台使用新的私有目录与重新批准的配置。受保护的升级布局不支持原地改地址，
+在另一台干净主机上为同一设备完成准备，再显式轮换、注册、启动和验证。
+旧凭据不会发往新地址。旧主机保持停用，按原部署流程退役。
+
 `service-clean-preparation -instance AGENT_UUID -slot SLOT_UUID`只清明确且未发布、停用
 状态的准备slot；预验固定普通文件、拒绝未知项/symlink、逐个移除，不碰state或凭据。
 未确认目录需本机审阅，不自动改权限或RemoveAll。
@@ -776,7 +814,7 @@ fixture IdP operator TLS 校验失败并留下 failed normal stop seal。没有�
 1. 本地管理员首登→改密→建立租户/成员/角色；按职责矩阵只授予动作所需键，另用仅 read
    或只 connect 的合成账号核对 403/隐藏按钮不代替服务端拒绝。
 2. 从“接入内网应用”保存草案/新资源→刷新/重开继续同一 setup→授权人查看非秘密进度→
-   下载并校验同源 release→按私有路径注册 `starteredge`→刷新成在线→**待验证不承载业务**→
+   下载并校验同源 release→执行单行命令、粘贴一次性注册码→刷新成在线→**待验证不承载业务**→
    显式指定验证（缺权限/过期连接/目标变更被拒）→`starteredge diagnose` 核对受控
    失败→修正本机配置后重验→打开应用并实际读写目标、核对结果与审计。
 3. 检查健康与有限历史：无配置/无样本不显示健康成功；401/503 可达但非默认健康；

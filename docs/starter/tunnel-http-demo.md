@@ -117,7 +117,7 @@ docker compose -f compose.json up -d app-control app-a app-b idp
 
 中控启动后由平台管理员到“平台 → 模块”填写原因并启用受审入口。
 应用与 PG、IdP 数据持久目录均在新 root 的 `state/`。Compose 不默认启动 Agent，
-没有获批注册材料时不能通过 dummy credential 令其伪在线。
+没有完成注册时不能通过 dummy credential 令其伪在线。
 
 ## 专用公网入口与 Keycloak
 
@@ -218,18 +218,25 @@ Realm、SDK、Cookie 和统一退出边界仍见[OIDC](oidc.md)。
 
 ## Agent 注册与 HTTP 目标
 
-在控制台为本端创建站点/设备、按当前 UI 批准凭据并下载一次性注册材料。
-将它以 0600 存到新 root 的 `enrollments/a.json` 或 `b.json`，不要输出其内容。
+先在中控创建两个站点及各自的设备和应用。目标分别为 `http://app-a.internal:8080` 和
+`http://app-b.internal:8080`，映射到各自的公网入口。核对 `config/edge-a.json`、
+`config/edge-b.json` 中的中控 HTTPS 地址与本端私有 /29、服务名和 8080 端口。
+在新 root 的终端中设置下列**非秘密设备 ID**，值取自对应的设备卡片。
+后续重新创建容器时也要提供这两个 ID。不得将注册码写入环境或 Compose 文件。
 
 ```bash
+export STARTER_AGENT_A_ID='替换为站点 A 的设备 UUID'
+export STARTER_AGENT_B_ID='替换为站点 B 的设备 UUID'
+# 分别运行以下命令。核对设备 ID 和中控地址后，在网页生成对应的码，按终端提示粘贴。
 docker compose -f compose.json run --rm register-a
 docker compose -f compose.json run --rm register-b
+# 两端都确认已保存后再启动
 docker compose -f compose.json --profile agents up -d agent-a agent-b
 ```
 
-两端 Agent 只可访问本端私有 /29 中的 `app-a.internal:8080` 或 `app-b.internal:8080`。
-在控制台创建目标 `http://app-a.internal:8080` / `http://app-b.internal:8080`，
-映射到新 entry，显式探测准入后打开。对浏览器仍是 A/B 的公网 HTTPS，目标无需装证书。
+两个注册命令需要交互终端。请逐台操作，注册码两分钟有效。轮换前先停止对应的
+`agent-a` 或 `agent-b`，核对注册记录后只为该设备签发新码。再次登记和启动后，
+在网页刷新连接，显式验证准入再打开应用。公网入口仍是 HTTPS，内网 HTTP 目标无需装证书。
 准入、设备/target/version、entry/fence、连接与应用权限均走原路径。
 目标自己的登录/业务会话独立，不能把 control connect 等同于目标项目权限。
 

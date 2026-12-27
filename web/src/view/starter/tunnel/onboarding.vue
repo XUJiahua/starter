@@ -1,14 +1,14 @@
 <template>
-  <PageContainer class="tunnel-page tunnel-onboarding-page" :title="saved ? saved.application.title : '接入内网应用'" :description="`当前空间：${tenant} · ${saved ? '管理内网接入' : '选择业务入口和接入位置。'}`" :notice="notice">
+  <PageContainer class="tunnel-page tunnel-onboarding-page" :title="saved ? saved.application.title : '接入内网应用'" :description="saved ? t('tunnel.site.space', { tenant }) : `当前空间：${tenant} · 选择业务入口和接入位置。`" :notice="notice">
     <template #actions><StatusBadge v-if="saved && domain.managementOnly" :label="t('identity.modules.management')" tone="warning" />
-      <StatusBadge v-else-if="saved" :label="unknown ? '结果待核对' : connectionView.label" :tone="unknown ? 'warning' : connectionView.tone" /></template>
-    <RouterLink class="tunnel-back" :to="{ name: 'StarterTunnel', query: { tenant } }">返回应用接入与站点管理</RouterLink>
+      <StatusBadge v-else-if="saved" :label="unknown ? t('tunnel.setup.unknownState') : connectionView.label" :tone="unknown ? 'warning' : connectionView.tone" /></template>
+    <RouterLink class="tunnel-back" :to="{ name: 'StarterTunnel', query: { tenant } }">{{ t('tunnel.site.backToSites') }}</RouterLink>
     <p v-if="!readable">当前权限不能读取应用接入记录。需要站点、设备和应用的读取权限。</p>
-    <p v-else-if="loading && !initialized" role="status">正在核对接入记录…</p>
+    <p v-else-if="loading && !initialized" role="status">{{ t('tunnel.site.checkingSaved') }}</p>
     <template v-else>
-      <p v-if="loading" class="tunnel-help" role="status">正在核对接入记录…</p>
+      <p v-if="loading" class="tunnel-help" role="status">{{ t('tunnel.site.checkingSaved') }}</p>
       <p v-if="error && !editing" ref="errorSummary" class="tunnel-notice is-error" role="alert" tabindex="-1">{{ error }}</p>
-      <div v-if="unknown && !editing" class="tunnel-notice" role="status"><p>保存结果尚不明确。请先核对原请求；不会自动重放写入或生成新注册材料。</p><el-button v-if="saved" :disabled="busy || !available" @click="reloadSaved">重新读取已保存配置</el-button></div>
+      <div v-if="unknown && !editing" class="tunnel-notice" role="status"><p>保存结果尚不明确。请先核对原请求；不会自动重放写入或生成新注册材料。</p><el-button v-if="saved" :disabled="busy || !available" @click="reloadSaved">{{ t('tunnel.site.checkSaved') }}</el-button></div>
       <div v-if="!saved && conflict" class="tunnel-notice" role="status"><p>保存发生冲突，输入仍保留。请显式核对原请求、业务入口与接入位置，再决定是否保存。</p><RouterLink v-if="confirmedRequest" :to="{ name: 'StarterTunnelOnboarding', query: { tenant, setup: confirmedRequest } }">打开原请求已保存的接入</RouterLink></div>
       <p v-if="domain.managementOnly" class="tunnel-notice" role="status">{{ t('tunnel.management') }}</p>
       <p v-if="!saved && !domain.suffix && !entries.length && !error">当前没有可用入口。请联系平台管理员核对应用域名。</p>
@@ -19,7 +19,7 @@
           <div class="tunnel-field"><label :for="`${id}-target`">内网应用地址（必填）</label><el-input :id="`${id}-target`" v-model="fields.targetURL" name="targetURL" type="url" required maxlength="2048" autocorrect="off" autocapitalize="none" :spellcheck="false" :aria-describedby="`${id}-target-help`" /><small :id="`${id}-target-help`">仅填写 HTTP/HTTPS origin，不含路径或尾斜杠。HTTPS 校验证书；HTTP 的内网一段为明文。保存不会扩大 Agent 本机 ACL。</small></div>
           <ApplicationSlug v-if="domain.suffix" v-model="fields.slug" :suffix="domain.suffix" />
           <div v-else class="tunnel-field"><label :for="`${id}-entry`">已批准业务入口（必填）</label><select :id="`${id}-entry`" v-model="fields.entryId" name="entryId" required><option value="" disabled>选择业务入口</option><option v-for="entry in entries" :key="entry.id" :value="entry.id" :disabled="usedEntries.has(entry.id)">{{ entry.publicHost }} · {{ usedEntries.has(entry.id) ? '已接入' : entry.profile === 'example-shared-v1' ? '共享事项应用' : '独立网站' }}</option></select><small>入口由部署人员批准。已标出最近接入使用的入口，保存时会再次检查占用情况。</small></div>
-          <div class="tunnel-field"><label :for="`${id}-site`">接入位置</label><select :id="`${id}-site`" v-model="fields.siteId" name="siteId" @change="selectSite"><option value="">{{ domain.managementOnly ? '新位置' : '新位置（需在主机安装）' }}</option><option v-for="site in sites" :key="site.id" :value="site.id">已有：{{ site.title }}</option></select></div>
+          <div class="tunnel-field"><label :for="`${id}-site`">{{ t('tunnel.site.place') }}</label><select :id="`${id}-site`" v-model="fields.siteId" name="siteId" @change="selectSite"><option value="">{{ domain.managementOnly ? '新位置' : '新位置（需在主机安装）' }}</option><option v-for="site in sites" :key="site.id" :value="site.id">已有：{{ site.title }}</option></select></div>
           <p v-if="sharedEntry" class="tunnel-help">共享入口仅支持已审核的事项应用。请选择{{ approvedPlace ? '“' + approvedPlace.title + '”' : '部署人员批准的已有位置' }}，并填写该位置批准的完整内网地址。</p>
           <p v-else-if="domain.managementOnly && !fields.siteId" class="tunnel-help">新位置会同时保存站点和设备记录，暂不注册设备。</p>
           <p v-else-if="!fields.siteId" class="tunnel-help">首次接入将创建站点和设备，需主机管理员安装并注册 Agent。已有在线设备？选择它所在的位置即可复用，保存后仍需验证。</p>
@@ -34,12 +34,12 @@
         <div class="tunnel-actions"><EntityId :value="requestId" /><el-button :disabled="busy || !available" @click="recover">{{ conflict ? '核对原请求与接入位置' : '核对原请求' }}</el-button></div>
       </details>
       <OnboardingSteps v-if="saved" :key="String(domain.managementOnly)" :management-only="domain.managementOnly" ref="installation" :setup="saved" :blocked="busy || unknown || dirty" :setup-unknown="unknown" @dirty="installationDirty = $event" @state="connectionView = $event">
-        <template #summary><aside class="tunnel-card tunnel-config-summary" aria-label="接入配置摘要">
-          <header><h2>接入配置已保存</h2><el-button ref="editInvoker" native-type="button" text :disabled="busy || !available || connectionView.busy" @click="openEditor">修改配置</el-button></header>
-          <dl><dt>接入位置</dt><dd>{{ saved.site.title }}</dd><dt>内网应用地址</dt><dd><code>{{ saved.application.targetURL }}</code></dd><dt>{{ domain.suffix ? '应用地址' : '已批准业务入口' }}</dt><dd><code>{{ saved.application.publicHost }}</code></dd><dt>出站设备</dt><dd>{{ saved.agent.title }}</dd></dl>
-          <RouterLink v-if="domain.managementOnly" :to="{ name: 'StarterTunnelSite', params: { id: saved.site.id }, query: { tenant } }">查看站点与应用</RouterLink>
-          <p v-else class="tunnel-help">应用自己的登录和业务权限保持独立。保存配置不代表设备已上线或目标可达。</p>
-          <el-button v-if="!editing && !unknown" native-type="button" text :disabled="busy || !available" @click="reloadSaved">重新读取已保存配置</el-button>
+        <template #summary><aside class="tunnel-card tunnel-config-summary" :aria-label="t('tunnel.site.summary')">
+          <header><h2>{{ t('tunnel.site.configuration') }}</h2><el-button ref="editInvoker" native-type="button" text :disabled="busy || !available || connectionView.busy" @click="openEditor">{{ t('tunnel.site.editConfig') }}</el-button></header>
+          <dl><dt>{{ t('tunnel.site.place') }}</dt><dd>{{ saved.site.title }}</dd><dt>{{ t('tunnel.site.appTarget') }}</dt><dd><code>{{ saved.application.targetURL }}</code></dd><dt>{{ domain.suffix ? t('tunnel.site.appAddress') : t('tunnel.site.allowed') }}</dt><dd><code>{{ saved.application.publicHost }}</code></dd><dt>{{ t('tunnel.site.agent') }}</dt><dd>{{ saved.agent.title }}</dd></dl>
+          <RouterLink v-if="domain.managementOnly" :to="{ name: 'StarterTunnelSite', params: { id: saved.site.id }, query: { tenant } }">{{ t('tunnel.site.viewSite') }}</RouterLink>
+          <p v-else class="tunnel-help">{{ t('tunnel.site.appAuth') }}</p>
+          <el-button v-if="!editing && !unknown" native-type="button" text :disabled="busy || !available" @click="reloadSaved">{{ t('tunnel.site.checkSaved') }}</el-button>
         </aside></template>
       </OnboardingSteps>
       <section v-if="!saved && recent.length" class="tunnel-section" :aria-labelledby="`${id}-recent`"><h2 :id="`${id}-recent`">最近保存的接入</h2><ul class="tunnel-list"><li v-for="row in recent" :key="row.id"><RouterLink :to="{ name: 'StarterTunnelOnboarding', query: { tenant, setup: row.id } }"><strong>{{ row.applicationTitle }}</strong><br>{{ row.siteTitle }}</RouterLink><EntityId :value="row.applicationId" /></li></ul></section>
@@ -51,12 +51,12 @@
       <form v-if="saved" ref="form" class="tunnel-setup-edit-form" method="post" :action="formAction" @submit.prevent="submit">
         <fieldset :disabled="busy || !available || unknown"><legend>应用配置</legend>
           <div class="tunnel-field"><label :for="`${id}-edit-title`">应用名称（必填）</label><el-input :id="`${id}-edit-title`" v-model="fields.title" name="title" required maxlength="200" /></div>
-          <div class="tunnel-field"><label :for="`${id}-edit-target`">内网应用地址（必填）</label><el-input :id="`${id}-edit-target`" v-model="fields.targetURL" name="targetURL" type="url" :readonly="saved.application.shared" required maxlength="2048" autocorrect="off" autocapitalize="none" :spellcheck="false" /><small v-if="saved.application.shared">共享目标由部署人员离线批准，此处仅可改名。</small><small v-else>修改目标需要重新验证；改名不撤销已批准的安全配置。</small></div>
+          <div class="tunnel-field"><label :for="`${id}-edit-target`">内网应用地址（必填）</label><el-input :id="`${id}-edit-target`" v-model="fields.targetURL" name="targetURL" type="url" :readonly="saved.application.shared" required maxlength="2048" autocorrect="off" autocapitalize="none" :spellcheck="false" /><small v-if="saved.application.shared">共享目标由部署人员离线批准，此处仅可改名。</small><small v-else>{{ t('tunnel.setup.targetChanges') }} {{ t('tunnel.site.renamed') }}</small></div>
         </fieldset><p v-if="!writable">当前权限只允许查看；修改需要应用更新权限。</p>
-        <el-button native-type="button" text :disabled="busy || !available" @click="reloadSaved">重新读取已保存配置</el-button>
+        <el-button native-type="button" text :disabled="busy || !available" @click="reloadSaved">{{ t('tunnel.site.checkSaved') }}</el-button>
         <button type="submit" hidden tabindex="-1" aria-hidden="true" :disabled="!writable || !available || busy || unknown || conflict" />
       </form>
-      <template #footer><div class="tunnel-actions tunnel-drawer-actions"><el-button native-type="button" :disabled="busy" @click="beforeEditorClose(() => { editing = false })">取消</el-button><el-button native-type="button" type="primary" :disabled="!writable || !available || busy || unknown || conflict" :loading="busy" @click="form?.requestSubmit()">保存应用修改</el-button></div></template>
+      <template #footer><div class="tunnel-actions tunnel-drawer-actions"><el-button native-type="button" :disabled="busy" @click="beforeEditorClose(() => { editing = false })">{{ t('tunnel.site.cancel') }}</el-button><el-button native-type="button" type="primary" :disabled="!writable || !available || busy || unknown || conflict" :loading="busy" @click="form?.requestSubmit()">保存应用修改</el-button></div></template>
     </el-drawer>
   </PageContainer>
 </template>

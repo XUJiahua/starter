@@ -32,12 +32,15 @@ test('actual material component clears owned state and native DOM before dismiss
   server = await chromium.launchServer({ headless: true, host: '127.0.0.1', timeout: 10000, ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) })
   browserIdentity = await identity(server.process().pid); assert.ok(browserIdentity)
   browser = await chromium.connect(server.wsEndpoint(), { timeout: 10000 }); report.browserVersion = browser.version()
-  for (const mode of ['button', 'exposed', 'cancel', 'escape', 'unmount', 'tenant', 'unavailable', 'session', 'permissions', 'reopen', 'command', 'late-copy', 'rotated', 'checked', 'registered', 'english']) {
+  for (const mode of ['button', 'exposed', 'cancel', 'escape', 'unmount', 'tenant', 'unavailable', 'session', 'permissions', 'reopen', 'command', 'late-copy', 'rotated', 'checked', 'registered', 'expired', 'read-error', 'manual', 'english']) {
     await t.test(mode, async () => {
       const context = await browser.newContext(); const page = await context.newPage(); page.setDefaultTimeout(5000)
       const check = { mode, status: 'running' }; report.checks.push(check)
       try {
-        await page.route('**/agents/*/registration', route => route.fulfill({ json: {
+        if (mode === 'expired') await page.clock.install()
+        await page.route('**/agents/*/registration', route => mode === 'read-error'
+          ? route.fulfill({ status: 502, json: { code: 502 } })
+          : route.fulfill({ json: {
           code: 0, data: { generation: mode === 'rotated' ? 3 : 2, state: mode === 'registered' ? 'registered' : 'issued', controlOrigin: 'https://console.example.test' }
         } }))
         await page.goto(`http://127.0.0.1:${address.port}/tests/fixtures/tunnel-material.html`)
@@ -45,7 +48,29 @@ test('actual material component clears owned state and native DOM before dismiss
         await page.waitForFunction(() => window.tunnelMaterialFixture?.snapshot().open && !window.tunnelMaterialFixture.snapshot().blank)
         await page.evaluate(() => window.tunnelMaterialFixture.retain())
         let result
-        if (mode === 'english') {
+        if (['expired', 'read-error', 'manual'].includes(mode)) {
+          if (mode === 'expired') {
+            await page.clock.fastForward(121000)
+            await page.getByRole('status').filter({ hasText: '已过期' }).waitFor()
+          } else {
+            if (mode === 'manual') await page.evaluate(() => {
+              Object.defineProperty(navigator, 'clipboard', { value: {
+                writeText: async () => { throw new DOMException('Denied', 'NotAllowedError') }
+              }, configurable: true })
+            })
+            await page.getByRole('button', { name: '复制注册码', exact: true }).click()
+            if (mode === 'manual') {
+              await page.getByRole('status').filter({ hasText: '手动复制' }).waitFor()
+              assert.ok(await page.locator('dialog input').evaluate(input => document.activeElement === input &&
+                input.selectionStart === 0 && input.selectionEnd === input.value.length && input.value.length > 0))
+            } else await page.getByRole('status').filter({ hasText: '无法核对' }).waitFor()
+          }
+          const snapshot = await page.evaluate(() => window.tunnelMaterialFixture.snapshot())
+          assert.equal(snapshot.copies, 0)
+          assert.equal(snapshot.blank, mode === 'expired')
+          await page.getByRole('button', { name: '关闭并清除' }).click()
+          result = await page.evaluate(() => window.tunnelMaterialFixture.snapshot())
+        } else if (mode === 'english') {
           await page.setViewportSize({ width: 360, height: 640 })
           await page.evaluate(async () => (await import('/src/starter/locale.js')).setLocale('en-US'))
           await page.getByRole('heading', { name: 'Register Agent' }).waitFor()

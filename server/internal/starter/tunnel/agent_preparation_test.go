@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/XUJiahua/starter/server/internal/starter/access"
+	"github.com/XUJiahua/starter/server/internal/starter/audit"
 	"github.com/XUJiahua/starter/server/internal/starter/identity"
 	"github.com/XUJiahua/starter/server/internal/starter/testfixture"
 )
@@ -170,5 +171,51 @@ func TestRegistrationExpiryTimestampRoundTripUsesUTC(t *testing.T) {
 	status, err := f.s.RegistrationStatus(f.alice, "alpha", agent.ID)
 	if err != nil || status.State != "expired" {
 		t.Fatal("canonical expired fixture not observable")
+	}
+}
+
+func TestRegistrationConcurrentExchangeCommitsOneCredentialAndAudit(t *testing.T) {
+	f := setupService(t)
+	site := createSite(t, f, f.alice, "alpha")
+	agent := createAgent(t, f, f.alice, site)
+	code, err := f.s.RotateAgent(f.alice, "alpha", agent.ID, agent.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := onboardingPeer(t, f) // Independent PG connections, normal single-writer pool on SQLite.
+	type receipt struct {
+		credential DeviceCredential
+		err        error
+	}
+	start := make(chan struct{})
+	results := make(chan receipt, 2)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	for _, svc := range []*Service{f.s, peer} {
+		go func() {
+			<-start
+			credential, err := svc.RegisterAgent(ctx, "alpha", site.ID, agent.ID, code.Token)
+			results <- receipt{credential, err}
+		}()
+	}
+	close(start)
+	a, b := <-results, <-results
+	if b.err == nil {
+		a, b = b, a
+	}
+	if a.err != nil || a.credential.Generation != code.Generation || a.credential.AgentID != agent.ID ||
+		!errors.Is(b.err, ErrDeviceAuthentication) || b.credential != (DeviceCredential{}) {
+		t.Fatal("concurrent exchange did not produce exactly one successful receipt")
+	}
+	if current, err := f.s.AuthenticateAgent(ctx, a.credential.Secret); err != nil || current.AgentID != agent.ID || current.Generation != code.Generation {
+		t.Fatal("winning credential unavailable")
+	}
+	state, err := f.s.RegistrationStatus(f.alice, "alpha", agent.ID)
+	if err != nil || state.State != "registered" || state.AgentVersion != code.Version+1 || state.Generation != code.Generation {
+		t.Fatal("registration version advanced more than once")
+	}
+	var count int64
+	if f.db.Model(&audit.Event{}).Where("tenant_id = ? AND resource_id = ? AND action = ?", "alpha", agent.ID, "tunnel.agents.register").Count(&count).Error != nil || count != 1 {
+		t.Fatal("registration must write exactly one audit event")
 	}
 }

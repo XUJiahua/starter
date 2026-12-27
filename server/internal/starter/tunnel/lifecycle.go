@@ -118,7 +118,7 @@ func (c *Connections) publish(start connectionSnapshot, proof connectionProof) b
 	id := start.Binding.Identity.AgentID
 	current, ok := c.devices[id]
 	if !ok || c.draining || current.binding != start.Binding || current.fence != start.Fence ||
-		!start.Binding.Hello.Valid() || proof.CatalogRevision != start.Binding.CatalogRevision || proof.ApprovalVersion <= current.approvalFloor || proof.ApprovalVersion < current.proof.ApprovalVersion || proof.ApprovalVersion < 1 || proof.SiteRevision < 1 || start.Binding.SiteRevision > 0 && proof.SiteRevision != start.Binding.SiteRevision ||
+		!start.Binding.Hello.Valid() || proof.CatalogRevision != start.Binding.CatalogRevision || proof.ApprovalVersion <= current.approvalFloor || proof.ApprovalVersion < current.proof.ApprovalVersion || proof.ApprovalVersion < 1 || proof.SiteRevision < 1 || proof.SiteRevision != start.Binding.SiteRevision ||
 		proof.ConfigHash != start.Binding.Hello.ConfigHash || !agentmeta.Digest(proof.TargetsHash, 32) {
 		return false
 	}

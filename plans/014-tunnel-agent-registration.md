@@ -39,7 +39,7 @@
 | 操作 | 契约 |
 | --- | --- |
 | 核对登记 | `GET /api/starter/tenants/:tenantID/tunnel/agents/:id/registration`。现有 `state: string`、`agentVersion: int64`、`generation: int64`、`expiresAt?: timestamp`。追加 `controlOrigin: string`，由当前 HTTPS runtime 注入 |
-| 签发／轮换 | `POST /api/starter/tenants/:tenantID/tunnel/agents/:id/rotate`，严格 DTO `{version: int64}`。一次性响应包含六个绑定字段 `tenantId, siteId, agentId, generation, version, expiresAt` 、`controlOrigin` 与 `token`。浏览器只在当前视图内用材料编码注册码。展示前校验记录、最新视图和预期 origin 一致 |
+| 签发／轮换 | `POST /api/starter/tenants/:tenantID/tunnel/agents/:id/rotate`，严格 DTO `{version: int64}`。一次性响应包含八个字段 `tenantId, siteId, agentId, generation, version, expiresAt, controlOrigin, token`。浏览器只在当前视图内用材料编码注册码。展示前校验记录、最新视图和预期 origin 一致 |
 | 撤销 | 同路径的 `POST .../revoke` 保留 `{version: int64}`，废止材料和已有运行凭据，断开对应旧代次 |
 | 下载制品与准备配置 | 复用 `GET .../agents/:id/artifact`、`GET .../setups/:id/preparation`，继续分别检查其动作范围。来源、CPU 架构、摘要和本机确认沿用已批准的制品流程 |
 
@@ -50,8 +50,8 @@
 运维选择前台运行或 systemd 后，页面从受信配置及设备记录生成完整命令。准备配置包含不可混用的 `agentId`。前台准备步骤把配置写到当前用户配置目录的 `starteredge/<instance>/edge.json`，`register` 与 `run` 按实例读取同一份配置。systemd 从受管实例的部署记录读取配置。页面只插入经校验的规范 origin 和 UUID，复制原文即可执行。
 
 ```bash
-./starteredge register -instance AGENT_UUID -control-origin https://console.example.com
-sudo ./starteredge service-register -instance AGENT_UUID -control-origin https://console.example.com
+./starteredge register -instance AGENT_UUID -control-origin 'https://console.example.com'
+sudo ./starteredge service-register -instance AGENT_UUID -control-origin 'https://console.example.com'
 ```
 
 - 注册码为 `se1.<base64url>`。负载是闭集 JSON `{controlOrigin,tenantId,siteId,agentId,generation,version,expiresAt,token}`，采用现有一次性 32 字节随机 token。编码仅用于单行交接，整串按凭据处理。接受一行至多 2 KiB，去除终端行结束符后严格解码、拒绝未知或重复键、检查绑定字段与期限。CLI 校验码中的实例和规范 origin 与命令及配置一致，提交后仍检查响应实例和代次。
@@ -60,6 +60,8 @@ sudo ./starteredge service-register -instance AGENT_UUID -control-origin https:/
 - 机器注册继续使用固定 `POST /api/starter/tunnel/agent/enroll`，显式 JSON `{tenantId,siteId,agentId,token}`，响应 `{agentId,generation,secret}`。注册请求体上限 8192 字节。拒绝 Cookie、身份提示和 Authorization。跨租户、错误绑定、过期与重放统一拒绝。保持当前 400/401、容量拒绝和运行不可用契约，客户端只显示有限错误类别。机器请求永远不产生人员 Principal。
 - 规范 origin 由生产 `STARTER_PUBLIC_URL` 经现有 `ConsoleOrigin` 校验后注入。接入准备直接写入 `controlURL`，CLI 校验同一值，固定注册路径和 `wss://<origin authority>/api/starter/tunnel/agent/connect`，保留非默认端口。浏览器地址、Host/X-Forwarded-*、目标应用域名、注册码本身都不决定连接地址。系统信任库验证 TLS，拒绝重定向和明文降级。测试用本任务自己的可信 HTTPS 入口走同一产品路径。
 - 落盘运行凭据为严格 DTO `{format,agentId,generation,controlOrigin,secret}`，其中 `controlOrigin` 为本次实际通过 TLS 校验的规范地址。每次 `run`、重启和重连在构造 WSS 请求前验证凭据的实例与 origin 和受保护配置一致，并要求 HTTPS；不匹配时在发送 bearer 前退出。换址须停止服务，使用新地址生成的准备配置并按本版轮换流程重新登记与验证，不能直接编辑凭据地址。
+
+换址操作保留本版的本机配置审批。先停用旧进程，在同一中控新地址核对既有设备与权限。前台使用新配置及空私有目录。升级布局的受保护配置绑定原地址，不能原地编辑或通过卸载重置。在干净的替换主机上为同一设备准备新实例，再明确轮换、注册、启动和验证。旧主机保留停用并按受控流程退役。
 
 ### 事务、并发和恢复
 
@@ -156,3 +158,5 @@ PG 命令须显式使用独占测试库的 `STARTER_TEST_POSTGRES_DSN` 并检查
 - 原生诊断选用 `ci-lanes: agent-native`。假设独占 VM 的系统信任、固定低权限 UID 或升级布局停止状态可能阻止注册。核对两种架构的安装、注册、升级后停机轮换、凭据丢失恢复、重新准入与目标访问阶段，以及清理结果。失败时按首个失败阶段修正或补足诊断，通过后再冻结完整候选。部分 CI 仅用于开发反馈。
 - [原生开发诊断 95331af6](https://github.com/XUJiahua/starter/actions/runs/52072270433) 的两种架构均通过首次注册、真实服务、升级、回滚、再次维护和原地轮换后的准入访问。第二次恢复未完成，升级命名空间清理未确认。已有结构化报告止于轮换成功，未提供丢失恢复的具体阶段。下一次仅运行同一原生专项，区分停止、撤销、凭据丢失、再次签发、写入、启动及清理。若快速连续第六次启动被 systemd 限制，仅读取服务 Result 的固定分类，调整测试的运行节奏并保留服务保护。若停止或丢失凭据状态被拒绝，修复对应状态检查。禁止重放启动或降低清理要求。
 - [原生诊断 9abec5a2](https://github.com/XUJiahua/starter/actions/runs/52072972428) 两种架构均在丢失后补发、写入成功，随后出现 `v2_start_limit_hit`、`cleanup_tree_unconfirmed`。独占 Ubuntu VM 同一单元在短时间内已启动 v1、A2、B、回滚、轮换五次。保留管理器策略和原案例截止，仅在第六次启动前等待第一次成功启动后十秒窗口的剩余时间。用同一专项确认两架构都能完成再次启动、准入、访问以及清理与环境还原，不重试失败写入、不执行 reset-failed。
+- [原生诊断 2fdbf796](https://github.com/XUJiahua/starter/actions/runs/52073529490) 的两架构发布和原生作业均通过。首次安装、低权运行、实际访问、升级、回滚、停机替换、撤销后凭据丢失与重新准入均通过。两个架构各两例，清理成功且平台还原。部分运行如期被总门禁拦截。
+- SQLite 和独立 PostgreSQL 17 的并发注册验收均确认只有一份凭据和一条审计。控制范围通过真实跨站点拒绝与最大 32 个目标的 TLS 反向代理握手检查。下一步用开发发布包在 390px 英文向导、中文站点卡片和真实剪贴板上核对版本、操作焦点、权限交接、核对后恢复及端到端访问。截图仅覆盖未签发注册码的界面。

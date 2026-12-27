@@ -148,7 +148,7 @@ async function checkCode(copy) {
   try {
     const { data } = await registrationStatus(tenant.value, current.agentId, request.signal)
     if (material.value !== current) return
-    emit('checked', data)
+    emit('checked', data, current.agentId)
     if (data.generation !== current.generation || data.controlOrigin !== current.controlOrigin) return finish('tunnel.enroll.stale')
     if (data.state === 'registered') return finish('tunnel.enroll.registered')
     if (data.state === 'expired' || Date.parse(current.expiresAt) <= Date.now()) return finish('tunnel.enroll.expired')
