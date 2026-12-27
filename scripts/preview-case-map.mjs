@@ -34,6 +34,8 @@ try{
  const additionalIdentity=row=>[row.title,row.project,row.networkMode]
  const byTitle=([a],[b])=>a.localeCompare(b)
  assert.deepEqual(additional.map(additionalIdentity).sort(byTitle),[
+  ['E+ fault-injected-live Keycloak cookie replacement stops a confirmed batch before the next order','oidc','fault-injected-live'],
+  ['E+ fault-injected-live Keycloak cookie replacement stops a confirmed batch before the automatic list reload','oidc','fault-injected-live'],
   ['fault-injected-live committed membership create with gateway 502 keeps the form locked after reading','members','fault-injected-live'],
   ['fault-injected-live member state waits for row reload before the next audited action','members','fault-injected-live'],
   ['fault-injected-live committed role create with gateway 502 locks confirmation until manual resolution','roles','fault-injected-live'],

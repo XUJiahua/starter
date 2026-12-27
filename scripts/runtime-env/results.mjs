@@ -19,6 +19,7 @@ const injectedTitles=new Set([
  'E+ fault-injected-live second tab account change stops writes',
  'E+ fault-injected-live second tab account change stops CSV delivery',
  'E+ fault-injected-live Keycloak cookie replacement stops a confirmed batch before the next order',
+ 'E+ fault-injected-live Keycloak cookie replacement stops a confirmed batch before the automatic list reload',
  'fault-injected-live unmodified rich product commit followed by gateway 502 never replays POST',
  'fault-injected-live committed role create with gateway 502 locks confirmation until manual resolution',
  'fault-injected-live committed membership create with gateway 502 keeps the form locked after reading',

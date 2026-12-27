@@ -188,8 +188,9 @@ export function useWorkspaceSelection(crud, getColumns) {
         name: row && options.displayName(row), id: row?.id
       }
       selected.clear()
-      // Only read back the authorized page. No result, including an unknown one, is retried.
-      if (!document.hidden && crud.available.value && (done || reason)) await crud.load()
+      // The last PATCH has no following row to check the session. Its automatic
+      // list read is also a new business request, never a retry of a mutation.
+      if (!document.hidden && reason !== 'stopped' && current() && await proposal.verifyAccount() && current()) await crud.load()
     } finally { finish() }
   }
   return reactive({ selected, readable, toggle, canChange, all, partial, page, clear, prepare, cancel, commit, prepared, status, setStatus, dismiss, phase, progress, report })

@@ -234,7 +234,7 @@ test('password and Keycloak share local role management; external roles grant no
   await context.close()
 })
 
-test('E+ fault-injected-live Keycloak cookie replacement stops a confirmed batch before the next order', async ({ page, request, browser }) => {
+for (const last of [false, true]) test(`E+ fault-injected-live Keycloak cookie replacement stops a confirmed batch before the ${last ? 'automatic list reload' : 'next order'}`, async ({ page, request, browser }) => {
   test.setTimeout(90000)
   const admin = await administrator(request)
   await oidcSignIn(page, 'oidc-alice')
@@ -258,12 +258,15 @@ test('E+ fault-injected-live Keycloak cookie replacement stops a confirmed batch
     await page.bringToFront()
     await page.goto('/#/starter/workorders?tenant=alpha&q=Cookie&sort=title&direction=asc')
     await page.getByRole('button', { name: '表格', exact: true }).click()
-    await page.getByRole('checkbox', { name: '全选本页', exact: true }).check()
-    await expect(page.getByText('已选 2 条')).toBeVisible()
+    await page.getByRole('checkbox', { name: last ? '选择“Cookie A”' : '全选本页', exact: true }).check()
+    await expect(page.getByText(last ? '已选 1 条' : '已选 2 条')).toBeVisible()
     await page.getByRole('button', { name: '修改状态', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '修改状态' })
     await dialog.getByRole('combobox').selectOption('closed')
-    const writes = []
+    const writes = [], reloads = []
+    page.on('request', req => {
+      if (req.method() === 'GET' && new URL(req.url()).pathname === orders) reloads.push(req.method())
+    })
     await page.route('**' + orders + '/*', async route => {
       if (route.request().method() !== 'PATCH') return route.continue()
       const response = await route.fetch()
@@ -276,6 +279,7 @@ test('E+ fault-injected-live Keycloak cookie replacement stops a confirmed batch
     await dialog.getByRole('button', { name: '确认修改' }).click()
     await expect(page).toHaveURL(/#\/login/)
     expect(writes).toEqual([200])
+    expect(reloads).toEqual([])
     const fresh = await Promise.all(records.map(row => json(peer.request, orders + '/' + row.id, {})))
     expect(fresh.map(row => row.status)).toEqual(['closed', 'open'])
   } finally { await peerContext.close() }
