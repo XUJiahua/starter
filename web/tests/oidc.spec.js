@@ -234,11 +234,11 @@ test('password and Keycloak share local role management; external roles grant no
   await context.close()
 })
 
-for (const last of [false, true]) test(`E+ fault-injected-live Keycloak cookie replacement stops a confirmed batch before the ${last ? 'automatic list reload' : 'next order'}`, async ({ page, request, browser }) => {
+async function selectedOrders({ page, request, browser }, last, run) {
   test.setTimeout(90000)
   const admin = await administrator(request)
   await oidcSignIn(page, 'oidc-alice')
-  await joinBare(page, request, admin, business())
+  const alice = await joinBare(page, request, admin, business())
   const origin = new URL(page.url()).origin
   const orders = tenantBase + '/workorders'
   const records = []
@@ -249,17 +249,29 @@ for (const last of [false, true]) test(`E+ fault-injected-live Keycloak cookie r
   try {
     const peer = await peerContext.newPage()
     await oidcSignIn(peer, 'oidc-bob')
-    await joinBare(peer, request, admin, { ...business(), 'workorders.read': 'tenant', 'workorders.update': 'tenant' })
+    const bob = await joinBare(peer, request, admin, { ...business(), 'workorders.read': 'tenant', 'workorders.update': 'tenant' })
     const replacement = (await peerContext.cookies()).find(cookie => cookie.name === cookieName)
     expect(replacement?.httpOnly).toBe(true)
     const capabilities = await json(peer.request, '/api/starter/capabilities', {})
     const space = capabilities.spaces.find(item => item.tenantId === 'alpha')
     expect(space.actions.workorders.update).toBe('tenant')
     await page.bringToFront()
+    const requests = []
+    page.on('request', req => {
+      if (new URL(req.url()).pathname.startsWith(orders)) requests.push(req)
+    })
     await page.goto('/#/starter/workorders?tenant=alpha&q=Cookie&sort=title&direction=asc')
     await page.getByRole('button', { name: '表格', exact: true }).click()
     await page.getByRole('checkbox', { name: last ? '选择“Cookie A”' : '全选本页', exact: true }).check()
     await expect(page.getByText(last ? '已选 1 条' : '已选 2 条')).toBeVisible()
+    await run({ admin, alice, bob, peer, records, replacement, orders, requests })
+    expect(requests.length).toBeGreaterThan(0)
+    for (const req of requests) expect(req.headers()['if-account-match']).toBe('oidc:gva:' + alice.account.id)
+  } finally { await peerContext.close() }
+}
+
+for (const last of [false, true]) test(`E+ fault-injected-live Keycloak cookie replacement stops a confirmed batch before the ${last ? 'automatic list reload' : 'next order'}`, async ({ page, request, browser }) => {
+  await selectedOrders({ page, request, browser }, last, async ({ peer, records, replacement, orders }) => {
     await page.getByRole('button', { name: '修改状态', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '修改状态' })
     await dialog.getByRole('combobox').selectOption('closed')
@@ -282,5 +294,47 @@ for (const last of [false, true]) test(`E+ fault-injected-live Keycloak cookie r
     expect(reloads).toEqual([])
     const fresh = await Promise.all(records.map(row => json(peer.request, orders + '/' + row.id, {})))
     expect(fresh.map(row => row.status)).toEqual(['closed', 'open'])
-  } finally { await peerContext.close() }
+  })
+})
+
+for (const write of [true, false]) test(write
+  ? 'E+ fault-injected-live Keycloak switch after account check rejects the first PATCH'
+  : 'E+ fault-injected-live Keycloak switch after account check rejects the first CSV read', async ({ page, request, browser }) => {
+  await selectedOrders({ page, request, browser }, false, async ({ admin, alice, bob, peer, records, replacement, orders, requests }) => {
+    if (write) {
+      await page.getByRole('button', { name: '修改状态', exact: true }).click()
+      await page.getByRole('dialog', { name: '修改状态' }).getByRole('combobox').selectOption('closed')
+    }
+    const downloads = []
+    page.on('download', () => downloads.push(true))
+    const start = requests.length
+    let swapped = false
+    // Finish the real probe as Alice, then replace only the HttpOnly cookie
+    // before the UI gets its positive response. The next request uses Bob.
+    await page.route('**/api/starter/me', async route => {
+      const response = await route.fetch()
+      expect(response.status()).toBe(200)
+      expect((await response.json()).data.account.id).toBe(alice.account.id)
+      await page.context().addCookies([replacement])
+      swapped = true
+      await route.fulfill({ response })
+    }, { times: 1 })
+    const first = page.waitForResponse(response => new URL(response.url()).pathname === orders + '/' + records[0].id)
+    await page.getByRole('button', { name: write ? '确认修改' : '导出 CSV', exact: true }).click()
+    const refused = await first
+    expect(swapped).toBe(true)
+    expect(refused.status()).toBe(412)
+    expect(await refused.json()).toMatchObject({ code: 412, error: { key: 'account_changed' } })
+    await expect(page).toHaveURL(/#\/login/)
+    await expect(page.getByRole('alert').filter({ hasText: '账号或登录方式已变化' })).toBeVisible()
+    expect(requests.slice(start).map(req => req.method())).toEqual([write ? 'PATCH' : 'GET'])
+    expect(downloads).toEqual([])
+    expect((await json(page.request, '/api/starter/me', {})).account.id).toBe(bob.account.id)
+    for (const row of records) {
+      const fresh = await json(peer.request, orders + '/' + row.id, {})
+      expect(fresh).toMatchObject({ status: 'open', version: row.version, ownerId: row.ownerId })
+      const events = await json(request, tenantBase + '/audit?resourceId=' + row.id, admin)
+      expect(events.map(event => event.action)).toEqual(['workorders.create'])
+    }
+  })
 })

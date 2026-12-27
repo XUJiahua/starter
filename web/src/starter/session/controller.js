@@ -1,7 +1,8 @@
 // Framework-independent authority for JavaScript credential and response effects.
 export function createSessionController({ readToken, writeToken, changed = () => {} }) {
-  const state = { sessionEpoch: 0, viewEpoch: 0, mode: readToken() ? 'local' : 'cookie', status: 'unconfirmed' }
+  const state = { sessionEpoch: 0, viewEpoch: 0, mode: readToken() ? 'local' : 'cookie', status: 'unconfirmed', accountChanged: false }
   let authentication = null
+  let confirmedAccount = ''
   let observedToken = readToken()
   const saveToken = (token) => { writeToken(token); observedToken = readToken() }
   const capture = () => ({ sessionEpoch: state.sessionEpoch, viewEpoch: state.viewEpoch })
@@ -12,7 +13,9 @@ export function createSessionController({ readToken, writeToken, changed = () =>
   const current = (stamp) => sameSession(stamp) && stamp.viewEpoch === state.viewEpoch
   const allowsRequests = () => ['unconfirmed', 'ready'].includes(state.status)
   const accountChanged = () => Object.assign(new Error('当前账号已变化，请刷新后重试'), { code: 'account_changed' })
-  function isolate(status) {
+  function isolate(status, changedAccount = false) {
+    confirmedAccount = ''
+    state.accountChanged = changedAccount
     state.sessionEpoch++
     state.viewEpoch++
     state.status = status
@@ -23,6 +26,17 @@ export function createSessionController({ readToken, writeToken, changed = () =>
     saveToken('')
     isolate('expired')
     return true
+  }
+  // A mismatch belongs to this tab's old view. The new credentials can
+  // already be in use elsewhere, so do not clear them or send a logout.
+  function rejectAccount(stamp) {
+    if (!sameSession(stamp)) return false
+    isolate('expired', true)
+    return true
+  }
+  function accountCondition() {
+    if (state.status !== 'ready' || !confirmedAccount || !credentialsCurrent()) throw accountChanged()
+    return confirmedAccount
   }
   function rotate(stamp, token) {
     if (!sameSession(stamp) || state.mode !== 'local' || !token) return false
@@ -70,7 +84,7 @@ export function createSessionController({ readToken, writeToken, changed = () =>
     return runAuthentication(async ({ logoutConfirmed }) => { await operation(); logoutConfirmed() }, true)
   }
   function retryAuthentication() { if (!authentication && state.status === 'auth-unknown') state.status = 'unconfirmed' }
-  return { state, capture, credentialsCurrent, sameSession, current, invalidate, rotate, authenticate: (operation) => runAuthentication(operation), recoverLogout, retryAuthentication,
+  return { state, capture, credentialsCurrent, sameSession, current, invalidate, rejectAccount, accountCondition, rotate, authenticate: (operation) => runAuthentication(operation), recoverLogout, retryAuthentication,
     changeView() { state.viewEpoch++; changed(state) },
     reconcile() {
       // A storage or focus event is never confirmation of a failed logout.
@@ -81,6 +95,9 @@ export function createSessionController({ readToken, writeToken, changed = () =>
     },
     allowsRequests,
     token: readToken,
-    confirm() { state.status = 'ready'; changed(state) }
+    confirm({ authentication, principal }) {
+      confirmedAccount = authentication + ':' + principal.subject
+      state.status = 'ready'; changed(state)
+    }
   }
 }

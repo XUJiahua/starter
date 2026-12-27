@@ -6,6 +6,7 @@
     </header>
     <main class="starter-login-main"><section class="starter-login-panel">
       <h1>{{ t('common.signIn') }}</h1><p v-if="applicationSubtitle" class="starter-login-description">{{ applicationSubtitle }}</p>
+            <p v-if="epochs.accountChanged" role="alert" class="mb-6">{{ t('login.accountChanged') }}</p>
             <div v-if="epochs.status === 'auth-unknown' || recoveryBusy" role="alert" class="mb-6">
               <p id="login-auth-recovery-hint" class="mb-3">{{ t('login.recovery') }}</p>
               <el-button native-type="button" :loading="recoveryBusy" :disabled="recoveryBusy" aria-describedby="login-auth-recovery-hint" @click="retryEndSession">{{ t('login.endSession') }}</el-button>

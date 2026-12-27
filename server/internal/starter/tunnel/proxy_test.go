@@ -68,6 +68,17 @@ func TestProxyPreservesPublicAuthorityWhileVerifyingPrivateSNI(t *testing.T) {
 			http.Error(w, "edge flow lost", 400)
 			return
 		}
+		// The edge applies the condition to its own session. It must reach
+		// the edge unchanged without forwarding any control credentials.
+		if r.Method == "PATCH" {
+			if r.Header.Get("If-Account-Match") != "oidc:gva:expected" {
+				http.Error(w, "account precondition lost", 400)
+				return
+			}
+			w.WriteHeader(http.StatusPreconditionFailed)
+			io.WriteString(w, `{"code":412,"error":{"key":"account_changed"}}`)
+			return
+		}
 		http.SetCookie(w, &http.Cookie{Name: "__Host-starter_oidc", Value: "new-edge", Domain: "example", Path: "/", HttpOnly: true})
 		for _, name := range []string{"__Host-starter_gateway"} {
 			http.SetCookie(w, &http.Cookie{Name: name, Value: "overwrite", Path: "/"})
@@ -116,6 +127,14 @@ func TestProxyPreservesPublicAuthorityWhileVerifyingPrivateSNI(t *testing.T) {
 	cookies := recorder.Result().Cookies()
 	if len(cookies) != 1 || cookies[0].Name != "__Host-starter_oidc" || cookies[0].Domain != "" || !cookies[0].Secure {
 		t.Fatal("response cookie boundary failed")
+	}
+	patch := httptest.NewRequest("PATCH", "https://edge.example/api/resource", nil)
+	patch.Header = request.Header.Clone()
+	patch.Header.Set("If-Account-Match", "oidc:gva:expected")
+	refusal := httptest.NewRecorder()
+	proxy.ServeHTTP(refusal, patch)
+	if refusal.Code != 412 || refusal.Body.String() != `{"code":412,"error":{"key":"account_changed"}}` {
+		t.Fatalf("edge refusal changed, status %d", refusal.Code)
 	}
 }
 func TestProxyRejectsWrongUpstreamCertificateAndUntrustedHost(t *testing.T) {

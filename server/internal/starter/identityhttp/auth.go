@@ -162,6 +162,25 @@ func (a *Auth) Authentication(restricted bool) gin.HandlerFunc {
 			}
 			c.Request = c.Request.WithContext(verified)
 		}
+		// A tab can keep an old view after the browser replaces an HttpOnly
+		// cookie. This optional precondition can only reject the principal
+		// already authenticated for this request. Never select one from it.
+		if values := c.Request.Header.Values("If-Account-Match"); len(values) != 0 {
+			ctx := c.Request.Context()
+			principal, err := identity.FromContext(ctx)
+			if err != nil {
+				respond(c, nil, err)
+				return
+			}
+			kind := identity.Authentication(ctx).Kind
+			if len(values) != 1 || (kind != "local" && kind != "oidc") || values[0] != kind+":"+principal.Subject {
+				c.AbortWithStatusJSON(http.StatusPreconditionFailed, gin.H{
+					"code": http.StatusPreconditionFailed, "error": gin.H{"key": "account_changed"},
+					"msg": "账号或登录方式已变化，请重新确认登录",
+				})
+				return
+			}
+		}
 		c.Next()
 	}
 }

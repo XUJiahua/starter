@@ -23,7 +23,7 @@ const base = {
 test('a credential replacement stops the very next request before any storage event or focus refresh', async () => {
   let token = 'first'
   const session = createSessionController({ readToken: () => token, writeToken: value => { token = value } })
-  session.confirm()
+  session.confirm({ authentication: 'local', principal: { subject: 'gva:first' } })
   const stamp = session.capture()
   const current = () => session.current(stamp)
   const calls = []
@@ -40,7 +40,7 @@ test('a credential replacement stops the very next request before any storage ev
   assert.equal(token, 'replacement')
   assert.equal(session.reconcile(), true)
   assert.equal(current(), false)
-  session.confirm()
+  session.confirm({ authentication: 'local', principal: { subject: 'gva:replacement' } })
   const next = session.capture()
   await assert.rejects(readSelection({ ...base, current: () => session.current(next), get: async (...args) => {
     calls.push(session.token())

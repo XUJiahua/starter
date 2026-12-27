@@ -50,7 +50,7 @@ func TestCookiePrecedenceOriginAndRestrictedBoundary(t *testing.T) {
 	auth.Register(root)
 	root.GET("/protected", auth.Authentication(false), func(c *gin.Context) { c.Status(204) })
 	root.POST("/protected", auth.Authentication(false), func(c *gin.Context) { c.Status(204) })
-	request := func(method, path, token, cookie, origin, body string) *httptest.ResponseRecorder {
+	request := func(method, path, token, cookie, origin, body string, conditions ...string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		if token != "" {
@@ -61,6 +61,9 @@ func TestCookiePrecedenceOriginAndRestrictedBoundary(t *testing.T) {
 		}
 		if origin != "" {
 			req.Header.Set("Origin", origin)
+		}
+		for _, value := range conditions {
+			req.Header.Add("If-Account-Match", value)
 		}
 		out := httptest.NewRecorder()
 		r.ServeHTTP(out, req)
@@ -93,6 +96,12 @@ func TestCookiePrecedenceOriginAndRestrictedBoundary(t *testing.T) {
 		}
 	}
 	for _, cookie := range []string{identitystore.SecureCookiePrefix + identitystore.OIDCCookieName + "=invalid", identitystore.SecureCookiePrefix + identitystore.OIDCCookieName + "=", identitystore.SecureCookiePrefix + identitystore.OIDCCookieName + "=one; " + identitystore.SecureCookiePrefix + identitystore.OIDCCookieName + "=two"} {
+		if got := request("GET", "/api/protected", formal.Token, cookie, "", "", "wrong"); got.Code != 401 {
+			t.Fatal("precondition ran before cookie authentication", got.Code)
+		}
+		if got := request("POST", "/api/protected", formal.Token, cookie, "", "", "wrong"); got.Code != 403 {
+			t.Fatal("precondition ran before Origin check", got.Code)
+		}
 		if got := request("GET", "/api/protected", formal.Token, cookie, "", ""); got.Code != 401 {
 			t.Fatal("external cookie fell back to header", got.Code)
 		}

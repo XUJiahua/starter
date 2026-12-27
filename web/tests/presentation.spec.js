@@ -2,12 +2,12 @@
 import { test, expect } from '@playwright/test'
 import { openPageTabs } from './helpers/shell.js'
 import { openAccount } from './helpers/account.js'
-const me = { account: { id: '11111111-1111-4111-8111-111111111111', displayName: 'Alice' }, authenticationMode: 'mixed' }
+const me = { account: { id: '11111111-1111-4111-8111-111111111111', displayName: 'Alice' }, authenticationMode: 'mixed', authentication: 'local' }
 const effective = (tenantId, actions) => ({ kind: 'tenant', tenantId, displayName: tenantId, permissions: {}, actions })
 const dataActions = Object.fromEntries(['projects', 'customers', 'attachments', 'workorders'].map((id) => [id, { read: 'own', create: 'own', update: 'own', delete: 'own' }]))
 const caps = { format: 'starter-capabilities/v4', fingerprint: 'fixture-effective-actions', spaces: [effective('alpha', { ...dataActions, members: { read: 'tenant', manage: 'tenant' } }), effective('beta', dataActions)], enabledModules: ['projects', 'customers', 'attachments', 'members', 'workorders'] }
 async function context(page, { unified = false } = {}) {
-  const mePayload = unified ? { ...me, externalSession: { unifiedLogoutAvailable: true } } : me
+  const mePayload = unified ? { ...me, authentication: 'oidc', externalSession: { unifiedLogoutAvailable: true } } : me
   await page.route('**/api/starter/me', (route) => route.fulfill({ json: { code: 0, data: mePayload } }))
   await page.route('**/api/starter/capabilities', (route) => route.fulfill({ json: { code: 0, data: caps } }))
   await page.route('**/api/starter/tenants/**', (route) => route.fulfill({ json: { code: 0, data: [], meta: { limit: 20, offset: 0, hasMore: false } } }))
