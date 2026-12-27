@@ -485,8 +485,11 @@ export class TunnelBrowser {
    await page.locator('.el-message-box').getByRole('button',{name:'确定',exact:true}).click()
    assert.equal(await bounded(revoked.promise,'committed revocation response pause'),200)
    await page.getByText(/撤销结果待核对/).waitFor()
+   // Transport failure invalidates the global permission snapshot first.
+   const detail=page.getByRole('button',{name:'刷新详情',exact:true})
+   assert.ok(await detail.isDisabled())
    const refreshed=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sites/'+site.site.id+'/agents'))
-   await page.getByRole('button',{name:'刷新详情',exact:true}).click()
+   await page.getByRole('button',{name:'刷新权限',exact:true}).click()
    assert.equal((await refreshed).status(),200)
    await page.waitForFunction(()=>[...document.querySelectorAll('.tunnel-page button')].some(b=>b.textContent.trim()==='核对注册记录'&&!b.disabled))
    assert.ok(await revoke.isDisabled()&&await rotation.isDisabled())
