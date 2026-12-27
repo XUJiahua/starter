@@ -394,7 +394,13 @@ test('E+ narrow audit filters retain local instants across resize and reset', as
   await expect(to).toHaveValue(end)
   const echoes = page.locator('.identity-instant time')
   await expect(echoes).toHaveText(['2026-01-10 09:30', '2026-06-11 17:45'])
+  // At normal text size the native editor fits. Enlarging the text makes
+  // the fallback necessary even though the viewport itself has not changed.
+  await page.evaluate(() => { document.documentElement.style.fontSize = '28px' })
   await expect(echoes.first()).toBeVisible()
+  await expect(echoes.last()).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.evaluate(() => { document.documentElement.style.fontSize = '' })
   const waitForAudit = () => page.waitForResponse(r => new URL(r.url()).pathname === tenantBase + '/audit')
   const response = waitForAudit()
   await page.getByRole('button', { name: '查询', exact: true }).click()
