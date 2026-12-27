@@ -603,12 +603,12 @@ PR #80 已补齐标准HTTPS合作示例的共享原生OIDC与同入口SSO；必�
 
 | 项 / 组合 | 已支持与验证边界 | 未支持/禁止替代 |
 | --- | --- | --- |
-| 控制面 + `starteredge` 构建 | 同一发布批次 Source/Build；本机 Linux AMD64 或 ARM64 产物、protocol/capability/大小/SHA 目录校验后下载；可信目录可显式登记 current + 已审 previous | 不同批/未知平台/旧 Release 同名文件不能冒充；协议号相同不等于兼容；macOS/Windows/arm64 仅交叉构建未实机支持 |
+| 控制面 + `starteredge` 构建 | Linux AMD64、ARM64 分别原生构建、重放，并在各自的 Ubuntu 24.04 原生 CI 验证 Agent 服务安装和升级。下载按所在发布包核对 Source/Build、架构、协议、能力、大小和 SHA，可信目录可登记当前版本和已审上一版。见[原生发布包](production-delivery.md#原生发布包) | macOS、Windows 的原生 Agent 服务与跨架构原地升级仍待验证。制品与发布包的身份须完整匹配 |
 | Schema / 升级 | 新库离线 install，已有当前库追加迁移到 `0028_tunnel_catalog_reapproval.sql`，校验 ledger/checksum，重授同批 `runtime-grants.sql` | 历史 SQL 字节不改，无自动 down、删表或 HTTP 建表及 seed |
 | 本地核心身份 | 主线本地账号/opaque 会话、实时授权与租约；核心不启动 Keycloak、无需 issuer/IdP secret | 远端 IdP 撤权时效不能等同本地 10 秒；OIDC 提供方必须按其 introspection/refresh 能力核对 |
 | 标准 HTTPS OIDC | 独立client、精确issuer/sub、逐请求introspection（有端点时）、refresh/CAS、换密/签名键轮换与恢复；PR #72显式RP-Initiated退出，PR #80标准共享原生SSO及独立本地权限已合入。原生必要动作仅作回调接入冒烟 | P6受限前通道独立后续；不承诺front/backchannel推送、全局≤10s退出、需id_token_hint的provider或任意主题/策略；固定KC26.8.3接入基线 |
 | 人工预览 / 一次性受管验收 | 后续人工预览使用[公网 TLS + HTTP 内网应用](tunnel-http-demo.md)，不自建证书；[旧环境退役与未完成清理](operations.md#人工预览架构与旧环境退役2026-12-21)分列 | 公网一层域名/DNS/证书仍须 operator 显式提供和验证，不自动更新 DNS/信任；localhost/Host 直连不能冒充公网；不得接管现有 human allocation；旧入口退役不等于旧 allocation 数据删除；官方 stop guard 拒绝不得手工绕过 |
-| 共享业务入口 / 内网 HTTP | PR #78 local核心与PR #80标准HTTPS native模式已交付：受审合作Go示例、每页证明/私有jar、真实WSS与独立client/权限；operator批准后启用 | 不隔离同源恶意脚本，不支持任意网站零适配；持续普通Demo尚需shared/native部署接线；浏览器不能直达IdP的P6场景另列后续 |
+| 共享业务入口 / 内网 HTTP | PR #78 交付本地认证，PR #80 交付标准 HTTPS 原生 OIDC，PR #81 完成共享入口的持续公网 Demo 接线与真实用户旅程。受审合作 Go 应用经 operator 批准后使用每页证明、私有 Cookie 容器、WSS、独立 OIDC client 与本地权限。见[部署与验收记录](operations.md#当前主线与共享原生sso交付收口2026-12-22) | 同源恶意脚本隔离、任意第三方网站零适配、浏览器无法直达 IdP 的 P6 场景超出此支持范围 |
 
 ### PR #70 合并与旧预览验收台账（历史快照）
 

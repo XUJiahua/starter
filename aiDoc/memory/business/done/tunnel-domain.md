@@ -2,6 +2,24 @@
 
 需求来自 [goodloris/starter#7](https://github.com/goodloris/starter/issues/7) 及评审后的实施请求，体验负责人 john.xu。
 
+## 交付状态
+
+一期泛域名、Linux AMD64／ARM64 原生交付及分层验收优化已随
+[PR #85](https://github.com/XUJiahua/starter/pull/85) 合入 `XUJiahua/starter` 的
+`main`（合并提交 `c77ec1ca`，验收源 `a4804d57`，文件树一致）。
+`bash scripts/verify.sh` 在原生 ARM64 上通过 17 个阶段、11 组共 95 例，独立源码审查完成。
+[PR 完整 CI](https://github.com/XUJiahua/starter/actions/runs/52049127814)
+及 [`main` 版本 `f1ddb55f` 的完整 CI](https://github.com/XUJiahua/starter/actions/runs/52052677014)
+均为 41 项成功、文档专用作业跳过、`starter-gate` 通过。两种架构均通过发布、Agent
+服务安装与升级以及四组共 21 例隧道验证。#85 合并后单独触发的 main
+运行 [52050742820](https://github.com/XUJiahua/starter/actions/runs/52050742820) 为取消终态。
+
+已将实现范围及与原稿的差异[同步到上游 #7](https://github.com/goodloris/starter/issues/7#issuecomment-8112779666)。
+该 Issue 仍开放，待上游确认交付范围。逐应用自定义域名、存量批量换址和 Agent
+简化注册单列后续。当前原生制品和持续演示支持范围见[隧道兼容表](../../../../docs/starter/tunnel.md#兼容与已验证边界)。
+
+## 一期行为
+
 平台在模块页保存后缀、自检和启停。自检未通过或构建不含正式 Agent 时只能显式选择管理模式。自检结果与模式分开保存，重启不会自动开放访问。租户从接入向导或站点创建应用，系统分配带随机标识的不可变地址，删除后可读部分冷却七天。只允许受信任应用共用后缀，控制台与应用分离可注册域。现有受审入口保留独立的目录审批。升级时暂停旧入口，按原生效范围重新审批。自定义域名、存量应用整体换址、简化 Agent 注册后续处理。
 
 ## 补充范围与验收

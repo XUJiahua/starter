@@ -4,4 +4,4 @@
 
 如果某个需求已阶段性完成，应更新其状态并按需要移入 `../done/`。
 
-- [隧道泛域名接入、原生双架构及交付验证优化](tunnel-domain.md)
+已交付记录见 [Done](../done/README.md)，全部需求见[需求索引](../demand-index.md)。
