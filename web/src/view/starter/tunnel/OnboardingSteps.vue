@@ -145,6 +145,11 @@ const currentStatus = computed(() => !unknown.value && !props.setupUnknown && st
 const blockedReason = computed(() => registrationBlock({
   site: props.setup.site, agent: props.setup.agent, status: status.value, record: registration.value
 }))
+// Disabling a site leaves the Agent version unchanged. A later registration
+// or setup read can invalidate a connection, but cannot restore admission.
+watch([blockedReason, status, statusReady], ([reason, connection, ready]) => {
+  if (ready && reason && !registrationBlock({ status: connection })) statusReady.value = false
+}, { flush: 'sync' })
 const hasCredential = computed(() => currentStatus.value
   ? status.value.online || status.value.state === 'offline'
   : registration.value?.state === 'registered')
