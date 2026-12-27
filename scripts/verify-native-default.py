@@ -130,7 +130,7 @@ socket.onmessage=event=>{
 };
 """
   subprocess.run(['node','--input-type=module','-e',program,value['capabilities']['webSocketUrl'],target['origins']['local'],str(width),str(height)],check=True,stdout=subprocess.PIPE,stderr=logs[0])
- call('POST',prefix+'/url',{'url':target['origins']['local']+'/#/starter/qualitytasks'})
+ call('POST',prefix+'/url',{'url':target['origins']['local']+'/#/starter/qualitytasks?tenant=alpha'})
  wait('return !!document.querySelector("input[placeholder]")')
  fill('input[placeholder="请输入用户名"]',personas['usernames']['alice'])
  fill('input[placeholder="请输入密码"]',personas['password'])
@@ -218,6 +218,7 @@ socket.onmessage=event=>{
  # Row actions are in a per-record menu; the record page carries the visible Edit button.
  js('document.querySelector("a.starter-data-name").click()')
  wait('return !!document.querySelector("article.starter-detail-page")')
+ wait('return document.activeElement.matches("article.starter-detail-page h2")')
  click_text('编辑')
  wait('return [...document.querySelectorAll("p")].some(p=>p.textContent.includes("unexpected_native_key"))')
  (root/'unknown-native200-320.png').write_bytes(base64.b64decode(call('GET',prefix+'/screenshot')))
@@ -269,11 +270,18 @@ socket.onmessage=event=>{
  js('[...document.querySelectorAll("button")].find(b=>b.textContent.includes("登") && b.textContent.includes("录")).click()')
  wait('return !!document.querySelector("#starter-main h1")')
  viewport(1280,720)
- call('POST',prefix+'/url',{'url':target['origins']['local']+'/#/starter/access'})
+ call('POST',prefix+'/url',{'url':target['origins']['local']+'/#/starter/access?tenant=alpha'})
  wait('return document.querySelector("#starter-main h1")?.textContent==="角色与授权" && !!document.querySelector("[aria-label=角色列表] tbody tr")')
- indices=js('return [...document.querySelectorAll("main button")].map((b,i)=>!b.disabled&&b.getAttribute("aria-disabled")!=="true"?i:null).filter(i=>i!==null)')
+ # Element Plus mounts the hidden drawer close button before the drawer opens.
+ # Exercise every initially enabled control when its owning surface is visible.
+ buttons=js('return [...document.querySelectorAll("main button")].map((b,index)=>({index,enabled:!b.disabled&&b.getAttribute("aria-disabled")!=="true",label:b.getAttribute("aria-label")||b.textContent.trim(),visible:!!b.getClientRects().length,drawer:!!b.closest(".el-drawer")})).filter(b=>b.enabled)')
  access=[]
- for index in indices:
+ for button in buttons:
+  index=button['index']
+  if not button['visible']:
+   assert button['label']=='关闭此对话框' and button['drawer'],button
+   click_text('新建角色')
+   wait('const b=document.querySelectorAll("main button")['+str(index)+'];return b?.getAttribute("aria-label")==="关闭此对话框" && b.getClientRects().length && !b.closest(".el-drawer").getAnimations().length')
   js('document.querySelectorAll("main button")[arguments[0]].focus()',index)
   native_key('Shift+Tab');time.sleep(.1);native_key('Tab');time.sleep(.15)
   item=js('const b=document.querySelectorAll("main button")[arguments[0]],r=b.getBoundingClientRect(),p=b.closest(".starter-viewport").getBoundingClientRect(),h=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {name:b.getAttribute("aria-label")||b.textContent.trim(),focus:b===document.activeElement,top:r.top,bottom:r.bottom,portTop:p.top,portBottom:p.bottom,viewportBottom:innerHeight,centreHitsButton:!!h&&b.contains(h)}',index)
