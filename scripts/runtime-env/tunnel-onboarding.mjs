@@ -1,3 +1,4 @@
+import {copyRegistration, registerAgent} from './tunnel-registration.mjs'
 // The original local-core UI case now also exercises the real onboarding slice.
 // No mock auth, new manager, fixture HTTP seed, or KC dependency.
 import assert from 'node:assert/strict'
@@ -259,7 +260,7 @@ async function continueAgentSetup(h,expect,oldSetup){
  await section.getByText(h.d.build.manifest.files.starteredge,{exact:true}).waitFor()
  await page.getByRole('button',{name:'查看安装步骤',exact:true}).click()
  assert.equal(h.d.build.manifest.target,linuxTarget)
- await section.getByText('Linux/'+native.arch,{exact:true}).waitFor()
+ await section.getByText('安装目标为 Linux/'+native.arch+'，请先确认 Agent 主机架构与此构建一致。',{exact:true}).waitFor()
  const commands=await section.locator('.tunnel-install code').textContent()
  let last=-1
  for(const part of ['set -eu','test "$(uname -sm)" = "Linux '+native.machine+'"','test "$(dpkg --print-architecture)" = "'+native.arch+'"',h.d.build.manifest.files.starteredge,'sha256sum --check -','sudo ./starteredge service-install -instance '+h.sites.a.agent.id]){
@@ -287,7 +288,7 @@ async function continueAgentSetup(h,expect,oldSetup){
  const local=JSON.parse(await h.resources.exec(ref,['/release/starteredge','diagnose','-config','/fixture/edge.json','-target','http://echo-a.internal:8081']))
  assert.equal(local.reachable,true)
  await section.getByRole('button',{name:'下一步：注册与上线',exact:true}).click()
- assert.equal(await section.getByRole('button',{name:'生成 / 轮换一次性材料',exact:true}).count(),0)
+ assert.equal(await section.getByRole('button',{name:/^(生成注册码|轮换注册)$/}).count(),0)
  const agentRecord=await humanRequest(page,path+'/agents/'+h.sites.a.agent.id);assert.equal(agentRecord.status,200)
  assert.equal((await humanRequest(page,path+'/agents/'+h.sites.a.agent.id+'/rotate','POST',{version:agentRecord.body.data.version})).status,403)
  await h.login('registrar');await page.goto(root+'/#/starter/tunnel/onboarding?tenant=alpha&setup='+saved.data.setup.id)
@@ -296,28 +297,40 @@ async function continueAgentSetup(h,expect,oldSetup){
  assert.equal((await humanRequest(page,path+'/agents/'+h.sites.a.agent.id+'/artifact')).status,403)
  await page.getByRole('button',{name:'查看安装步骤',exact:true}).click()
  await section.getByRole('button',{name:'下一步：注册与上线',exact:true}).click()
- const issue=section.getByRole('button',{name:'生成 / 轮换一次性材料',exact:true})
+ const issue=section.getByRole('button',{name:/^(生成注册码|轮换注册)$/})
  assert.equal(await issue.isDisabled(),true)
  await section.getByRole('button',{name:'返回下载与本机准备',exact:true}).click()
  const confirmation=section.getByLabel('我已核对本人或有权同事完成本机下载校验、CA、ACL 与运行准备',{exact:true})
  assert.equal(await confirmation.isChecked(),false);await confirmation.check()
  await section.getByRole('button',{name:'下一步：注册与上线',exact:true}).click()
  await expect(section.getByRole('heading',{name:'注册与上线',exact:true})).toBeFocused()
+ // Inspect both languages at the real handoff. Capture only the empty step,
+ // before a code exists, and exercise the actual narrow-screen keyboard flow.
+ const viewport=page.viewportSize()
+ const switchLanguage=async locale=>{
+  await page.locator('.account-trigger').click()
+  await page.locator('.starter-language select').selectOption(locale)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('html')).toHaveAttribute('lang',locale)
+ }
+ await switchLanguage('en-US')
+ await page.setViewportSize({width:390,height:844})
+ const registrationStep=section.getByRole('region',{name:'Application setup wizard',exact:true})
+ await expect(registrationStep.getByRole('heading',{name:'Register and connect',exact:true})).toBeVisible()
+ await expect(registrationStep.getByRole('button',{name:'Check registration',exact:true})).toBeEnabled()
+ await expect(section.locator('dialog.tunnel-material[open]')).toHaveCount(0)
+ assert.ok(await registrationStep.evaluate(node=>node.scrollWidth<=node.clientWidth+1))
+ await registrationStep.screenshot({path:join(h.evidence,'registration-step-english-390.png')})
  const rotate=page.waitForResponse(r=>new URL(r.url()).pathname===path+'/agents/'+h.sites.a.agent.id+'/rotate'&&r.request().method()==='POST')
- await section.getByRole('button',{name:'生成 / 轮换一次性材料',exact:true}).click();await page.locator('.el-message-box').getByRole('button',{name:'确定',exact:true}).click()
+ await registrationStep.getByRole('button',{name:'Rotate credential',exact:true}).press('Enter')
+ await page.locator('.el-message-box').getByRole('button',{name:'Confirm',exact:true}).click()
  assert.equal((await rotate).status(),200)
- const dialog=page.locator('dialog[open]');await dialog.getByRole('heading',{name:'一次性注册材料',exact:true}).waitFor()
- pending=page.waitForEvent('download');await dialog.getByRole('button',{name:'下载注册材料',exact:true}).click()
- const materialFile=join(state,'enrollment.json');await (await pending).saveAs(materialFile);await fs.chmod(materialFile,0o600)
- const material=JSON.parse(await fs.readFile(materialFile,'utf8'));assert.equal(material.agentId,h.sites.a.agent.id)
- await dialog.getByRole('button',{name:'关闭并清除',exact:true}).click();await dialog.waitFor({state:'hidden'})
- assert.equal(await page.locator('dialog.tunnel-material input').inputValue(),'')
+ const material=await copyRegistration(h,h.sites.a.agent.id,h.sites.a.site.id,'en-US')
+ await page.setViewportSize(viewport)
+ await switchLanguage('zh-CN')
  const old=join(state,'credential.json'),oldCredential=JSON.parse(await fs.readFile(old,'utf8'))
  assert.ok(material.generation>oldCredential.generation)
- const retained=join(state,'credential-explicitly-retired-generation-'+oldCredential.generation+'.json')
- await fs.rename(old,retained)
- const registered=JSON.parse(await h.resources.exec(ref,['/release/starteredge','register','-config','/fixture/edge.json','-enrollment-file','/agent-state/enrollment.json']));assert.equal(registered.status,'registered');await fs.unlink(materialFile)
- await restart(h,'agent-a')
+ await restart(h,'agent-a',()=>registerAgent(h,ref,h.sites.a.agent.id,material.code))
  await section.getByRole('button',{name:'核对注册记录',exact:true}).click()
  await section.getByText(/注册记录：服务器注册已完成/).waitFor()
  const deadline=Date.now()+10000
@@ -344,10 +357,15 @@ async function continueAgentSetup(h,expect,oldSetup){
  await wizard.getByText(/诊断：target_reachable/).waitFor()
  // A is healthy, but a different enabled app B is now outside the Agent's
  // locally approved port. The complete-set result must point at B, never A.
+ const waitForScope=async()=>expect.poll(async()=>{
+  const r=await humanRequest(page,path+'/agents/'+h.sites.a.agent.id+'/status')
+  return r.status===200 && r.body.data.online && r.body.data.state==='pending'
+ },{timeout:10000}).toBe(true)
  const broken=h.sites.a.applications.find(app=>!app.transport)
  const existing=await humanRequest(page,path+'/applications/'+broken.id);assert.equal(existing.status,200)
  const input={title:existing.body.data.title,enabled:true,publicHost:existing.body.data.publicHost,targetURL:'http://app-a.internal:8081',version:existing.body.data.version}
  const changed=await humanRequest(page,path+'/applications/'+broken.id,'PATCH',input);assert.equal(changed.status,200)
+ await waitForScope()
  await section.getByRole('button',{name:'刷新接入状态',exact:true}).click()
  let failure=page.waitForResponse(r=>new URL(r.url()).pathname===path+'/agents/'+h.sites.a.agent.id+'/verify'&&r.request().method()==='POST')
  await section.getByRole('button',{name:'指定验证并准入',exact:true}).click()
@@ -369,6 +387,7 @@ async function continueAgentSetup(h,expect,oldSetup){
  await wizard.getByText(new RegExp('诊断：'+diagnosed.code+' / '+diagnosed.stage)).waitFor()
  // An explicitly authorized disable removes B from the complete enabled set.
  assert.equal((await humanRequest(page,path+'/applications/'+broken.id,'PATCH',{...input,enabled:false,version:changed.body.data.version})).status,200)
+ await waitForScope()
  await section.getByRole('button',{name:'刷新接入状态',exact:true}).click()
  failure=page.waitForResponse(r=>new URL(r.url()).pathname===path+'/agents/'+h.sites.a.agent.id+'/verify'&&r.request().method()==='POST')
  await section.getByRole('button',{name:'指定验证并准入',exact:true}).click()

@@ -26,6 +26,12 @@ HTTPS 443 入口指向同一中控。保留原始 Host 和挑战路径，关闭�
 Agent 无需安装数据库、Vue 或另一套 Starter；目标应用无需由 Starter 生成。
 多实例中控/HA 并非这份部署说明的承诺，须另按实际拓扑验证连接归属和容量。
 
+为 Agent 准备本版匹配的发布包、系统证书信任和本机 ACL。网页提供注册命令和单独复制的
+两分钟一次性码。注册与 WSS 只使用 `STARTER_PUBLIC_URL` 的规范 HTTPS origin。
+入口代理须保留原始 Host、WSS 升级和 101 响应中的协议、ACK、`X-Starter-Edge-Target-Scope`
+单值头。该范围头上限 4096 字节，验收时使用完整规模的目标集。中控与 Agent 同批更新，
+历史注册材料与运行凭据不能复用。部署及停机轮换见[注册与运行](tunnel.md#4-运维人员注册并运行-agent)。
+
 控制台与每个应用的公网入口使用不同 hostname 的 HTTPS，入口代理需保留实际
 Host/Origin 并支持 WSS/WS/SSE 和流式传输。TLS 可以在部署入口终结；不要求
 `starterd` 或每个内网应用自行终结公网 TLS。Agent 主动出站连接中控，内网目标

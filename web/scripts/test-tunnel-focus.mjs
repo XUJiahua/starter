@@ -31,7 +31,7 @@ test('actual editor keeps one immediate keyboard focus ring across owned animati
   pid = server.process().pid; assert.ok(await identity(pid))
   browser = await chromium.connect(server.wsEndpoint(), { timeout: 10000 }); report.browserVersion = browser.version()
   for (const mode of ['normal', 'without-shadow-transition', 'forced-colors']) await t.test(mode, async () => {
-    const context = await browser.newContext({ forcedColors: mode === 'forced-colors' ? 'active' : 'none', viewport: { width: 1440, height: 1000 } }), page = await context.newPage()
+    const context = await browser.newContext({ locale: 'zh-CN', forcedColors: mode === 'forced-colors' ? 'active' : 'none', viewport: { width: 1440, height: 1000 } }), page = await context.newPage()
     page.setDefaultTimeout(5000)
     const check = { mode, status: 'running', cycles: [] }; report.checks.push(check)
     try {

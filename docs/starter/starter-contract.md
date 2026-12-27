@@ -79,6 +79,24 @@ managementOnly。泛域名下两个创建入口均允许可选 slug，服务端�
 同请求重放保持同一地址。创建冲突从 tunnelCode 区分 slug_taken 和 slug_cooling，
 不自动重发。修改显示名称不改变地址。详见[隧道手册](tunnel.md)。
 
+### Agent 注册与范围
+
+以 `/api/starter/tenants/:tenantID/tunnel/agents/:id` 为前缀。`POST /rotate` 与
+`POST /revoke` 都只接受 `{version}`。签发、撤销与 `GET /registration` 需要
+`tunnel.agents.credential` 及读取依赖。签发只返回一次
+`{tenantId,siteId,agentId,version,generation,controlOrigin,expiresAt,token}`。
+核对只返回 `{state,agentVersion,generation,controlOrigin,agentEnabled,siteEnabled,expiresAt?}`。
+登记结果与站点、设备启用状态取自同一快照。任一停用时停止复制并隐藏启动指引。
+浏览器将签发响应编码为 `se1.<base64url>`，按设备单独复制命令与两分钟有效的码。
+核对和复制前读取登记状态，结果未知时先核对，不重放写入。关闭、过期或权限边界变化时清空码。
+
+机器端 `POST /api/starter/tunnel/agent/enroll` 只收 `{tenantId,siteId,agentId,token}`，
+一次性返回 `{agentId,generation,secret}`，不接收人员身份。准备配置、运行凭据和 WSS
+固定到 `STARTER_PUBLIC_URL` 的规范 HTTPS origin。WSS 的 `101` 响应包含单个
+`X-Starter-Edge-Target-Scope`，绑定本次 nonce、设备、代次与站点安全修订。
+只有中控范围与本机 ACL 均许可时才能拨号。目标变更后重新建立连接并验证。
+本版只支持新注册流程。[设计与验证](../../plans/014-tunnel-agent-registration.md)
+
 ## 租户创建
 
 以下路径包含生产前缀。字段定义见[租户服务](../../server/internal/starter/identityadmin/tenants.go)，

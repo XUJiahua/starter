@@ -19,7 +19,7 @@ import (
 
 const (
 	Protocol    = "starter-tunnel/2"
-	Capability  = "starter-edge-admission/1"
+	Capability  = "starter-edge-admission/2"
 	HelloHeader = "X-Starter-Edge-Metadata"
 	AckHeader   = "X-Starter-Edge-Acknowledgment"
 	MaxHeader   = 2048

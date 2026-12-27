@@ -44,7 +44,9 @@ func NewPolicy(rules []Rule, remote *Policy) (*Policy, error) {
 			return nil, ErrDenied
 		}
 		host := strings.ToLower(r.Host)
-		if strings.ContainsAny(host, "/:@?# \\*") {
+		if ip, e := netip.ParseAddr(host); e == nil && ip.Zone() == "" {
+			host = ip.Unmap().String()
+		} else if strings.ContainsAny(host, "/:@?#% \\*") {
 			return nil, ErrDenied
 		}
 		ports := map[string]bool{}
@@ -60,6 +62,9 @@ func NewPolicy(rules []Rule, remote *Policy) (*Policy, error) {
 }
 func (p *Policy) allowed(host, port string, ip netip.Addr) bool {
 	ip = ip.Unmap()
+	if literal, err := netip.ParseAddr(host); err == nil {
+		host = literal.Unmap().String()
+	}
 	if !ip.IsValid() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip == netip.MustParseAddr("100.100.100.200") || ip == netip.MustParseAddr("fd00:ec2::254") || ip == netip.MustParseAddr("168.63.129.16") {
 		return false
 	}

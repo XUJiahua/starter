@@ -1,3 +1,4 @@
+import {registrationCommand, startCommand} from './runtime-env/tunnel-registration.mjs'
 import {platform,fixtureBytes,arch} from './tests/release-fixture.mjs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
@@ -139,7 +140,7 @@ async function lifecycleFixture(t){
  async function artifact(){
   const buildId=uuid(),dir=join(root,'build-'+buildId),bytes={starterd:'unit-server-'+buildId,starterctl:'unit-ctl',starteredge:'unit-edge-'+buildId,'tunnel-fixture':'unit-fixture','assets.json':'{}','e2e-fixture.py':'# unit','starter_fixture.py':'# unit','tunnel.json':'{}','tunnel-edge.example.json':'{}','source.json':JSON.stringify(source)}
   for(const name of Object.keys(bytes))bytes[name]=fixtureBytes(name,bytes[name])
-  const info={revision:source.commit,sourceHash:source.sourceHash,buildId,goos:'linux',goarch:arch,protocol:'starter-tunnel/2',capability:'starter-edge-admission/1'}
+  const info={revision:source.commit,sourceHash:source.sourceHash,buildId,goos:'linux',goarch:arch,protocol:'starter-tunnel/2',capability:'starter-edge-admission/2'}
   bytes['starteredge-version.json']=JSON.stringify({...info,command:'starteredge'})
   bytes['starteredge-artifact.json']=JSON.stringify({format:'starter-edge-artifact/v1',filename:'starteredge',info,goVersion:platform.toolchain.go.split(' ')[2],size:Buffer.byteLength(bytes.starteredge),sha256:hash(bytes.starteredge)})
   for(const name of ['runtime-grants.sql'])bytes[name]=await fs.readFile(new URL('../deploy/starter/'+name,import.meta.url),'utf8')
@@ -230,17 +231,17 @@ test('stopped publication checks original HostConfig while running requires the 
 })
 
 test('first stop never adopts an arbitrary valid current credential; original register/start provenance is required',async t=>{
- const f=await lifecycleFixture(t),{noteTunnelAgentOperation,sealTunnelStop}=await import('./runtime-env/tunnel-lifecycle.mjs'),ref=f.d.tunnel.containers.find(r=>r.key==='agent-a'),file=join(f.root,'private/tunnel-data/agent-a/credential.json'),credential={agentId:uuid(),generation:1,secret:Buffer.alloc(32,1).toString('base64url')}
+ const f=await lifecycleFixture(t),{noteTunnelAgentOperation,sealTunnelStop}=await import('./runtime-env/tunnel-lifecycle.mjs'),ref=f.d.tunnel.containers.find(r=>r.key==='agent-a'),file=join(f.root,'private/tunnel-data/agent-a/credential.json'),credential={format:'starter-edge-credential/v1',controlOrigin:f.d.tunnel.origins.control,agentId:uuid(),generation:1,secret:Buffer.alloc(32,1).toString('base64url')}
  await write(file,credential)
  await assert.rejects(sealTunnelStop(f.manager,f.d),/lacks original registration provenance/)
- const resources=new TunnelResources(f.manager,f.d),registration=['/release/starteredge','register','-config','/fixture/edge.json','-enrollment-file','/agent-state/enrollment.json']
+ const resources=new TunnelResources(f.manager,f.d),registration=registrationCommand(credential.agentId,f.d.tunnel.origins.control)
  await noteTunnelAgentOperation(resources,ref,registration,Buffer.from('{"status":"registered"}'))
  assert.equal(f.d.tunnel.registrations['agent-a'].credential.agentId,credential.agentId)
- await noteTunnelAgentOperation(resources,ref,['touch','/tmp/start-agent'],Buffer.from(''))
+ await noteTunnelAgentOperation(resources,ref,startCommand(credential.agentId),Buffer.from(''))
  assert.deepEqual(f.d.tunnel.startedAgents['agent-a'],{agentId:credential.agentId,generation:1})
  // A later credential that the control stub accepts is insufficient by itself.
  await write(file,{...credential,generation:2,secret:Buffer.alloc(32,2).toString('base64url')})
- await assert.rejects(noteTunnelAgentOperation(resources,ref,['touch','/tmp/start-agent'],Buffer.from('')),/original authenticated registration provenance/)
+ await assert.rejects(noteTunnelAgentOperation(resources,ref,startCommand(credential.agentId),Buffer.from('')),/original authenticated registration provenance/)
  await assert.rejects(sealTunnelStop(f.manager,f.d),/lacks original registration provenance/)
 })
 

@@ -1,3 +1,4 @@
+import {registrationCommand} from './runtime-env/tunnel-registration.mjs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
@@ -20,7 +21,7 @@ import {previewTunnel} from './preview-tunnel.mjs'
 const components=['browser','starter-control','starter-a','starter-b','pg-control','pg-a','pg-b','agent-a','agent-b','front','edge-tls-a','edge-tls-b','echo-a','echo-b']
 const creationOrder=['pg-control','pg-a','pg-b','browser','starter-control','starter-a','starter-b','front','edge-tls-a','echo-a','agent-a','edge-tls-b','echo-b','agent-b']
 const hex64=value=>hash(String(value)).repeat(2).slice(0,64)
-const callArgs=['/release/starteredge','register','-config','/fixture/edge.json','-enrollment-file','/agent-state/enrollment.json']
+const controlOrigin='https://control.example.test'
 
 async function retirementFixture(t,{registrations=true,sourceMode=0o644,sealAgents=false,existingSealStop=false,lifecycleTransform=null}={}){
  const managerRoot=await fs.mkdtemp(join(tmpdir(),'starter-retirement-'));await fs.chmod(managerRoot,0o700);t.after(()=>fs.rm(managerRoot,{recursive:true,force:true}))
@@ -42,7 +43,7 @@ async function retirementFixture(t,{registrations=true,sourceMode=0o644,sealAgen
   const bindings=component.startsWith('pg-')?[{type:'bind',source:join(dataRoot,component),target:'/var/lib/postgresql/data',rw:true}]:[]
   return {component,containerId:id,status:'passed-before-start',files,bindings,environmentSHA256:hex64('env-'+component),environmentKeys:[],resourceIds:[]}
  })
- const credentialPins={};for(const key of ['agent-a','agent-b']){const agentId=uuid(),generation=key==='agent-a'?3:2;const credentialHash=hex64('cred-'+key);credentialPins[key]={agentId,generation,sha256:hex64('sha-'+key),credentialHash,device:1,inode:key==='agent-a'?11:12};const cdir=join(dataRoot,key);await fs.writeFile(join(cdir,'credential.json'),JSON.stringify({agentId,generation,secret:'A'.repeat(43)}),{mode:0o600});await fs.chmod(join(cdir,'credential.json'),0o600)}
+ const credentialPins={};for(const key of ['agent-a','agent-b']){const agentId=uuid(),generation=key==='agent-a'?3:2;const credentialHash=hex64('cred-'+key);credentialPins[key]={agentId,generation,sha256:hex64('sha-'+key),credentialHash,device:1,inode:key==='agent-a'?11:12};const cdir=join(dataRoot,key);await fs.writeFile(join(cdir,'credential.json'),JSON.stringify({format:'starter-edge-credential/v1',controlOrigin,agentId,generation,secret:'A'.repeat(43)}),{mode:0o600});await fs.chmod(join(cdir,'credential.json'),0o600)}
  const network={key:'control',id:hex64('network-control'),name:'net-control',subnet:'172.20.0.0/24'}
  const network2={key:'egress-b',id:hex64('network-egress-b'),name:'net-egress-b',subnet:'172.21.0.0/24'}
  const refIp=index=>'172.20.0.'+(index+2)
@@ -68,7 +69,7 @@ async function retirementFixture(t,{registrations=true,sourceMode=0o644,sealAgen
  const lifecycleRaw=JSON.stringify(lifecycle,null,2)+'\n';await fs.writeFile(join(tunnelDir,'lifecycle.json'),lifecycleRaw,{mode:0o600});await fs.chmod(join(tunnelDir,'lifecycle.json'),0o600)
  await writePrivate('materials.json',{format:'starter-tunnel-material-provenance/v1',instanceId,allocationId,materials:[],secretResources:[],plans:[]})
  await writePrivate('runtime-sources.json',{format:'starter-tunnel-runtime-sources/v1',instanceId,allocationId,secrets:[],environments:[]})
- if(registrations){const commands=[];for(const key of ['agent-a','agent-b'])commands.push({id:uuid(),component:key,containerId:containers.find(c=>c.key===key).id,command:callArgs,environmentKeys:[],inputSHA256:null,exit:0,outputSHA256:hex64('register-'+key),milliseconds:10});await writePrivate('commands.json',commands)}
+ if(registrations){const commands=[];for(const key of ['agent-a','agent-b'])commands.push({id:uuid(),component:key,containerId:containers.find(c=>c.key===key).id,command:registrationCommand(credentialPins[key].agentId,controlOrigin),environmentKeys:[],inputSHA256:null,exit:0,outputSHA256:hex64('register-'+key),milliseconds:10});await writePrivate('commands.json',commands)}
  const d={format:'starter-environment/v1',instanceId,allocationId,managerId,task:'starter-retirement-task',root,worktree,slot:31601,mode:'preview',targetKind:'tunnel-topology',state:'ready',fixture:'tunnel-local/v1',source:{commit:sourceCommit,sourceHash,dirty:false},build,readiness:{local:'ready',public:'not-configured'},dataset:{datasetId},tunnel:{authentication:'local',runtimeOwner:fixtureOwner(),origins:{control:'https://control.example.test',a:'https://a.example.test',b:'https://b.example.test'},containers,networks:[network,network2],preflights,componentBuilds,fixtureBuild:componentBuilds.browser,lifecycleSHA256:hash(lifecycleRaw),operatorConfigSHA256:hash(await readTunnelPrivate(join(tunnelDir,'config.json'))),materialsSHA256:hash(await readTunnelPrivate(join(tunnelDir,'materials.json'))),runtimeSourcesSHA256:hash(await readTunnelPrivate(join(tunnelDir,'runtime-sources.json'))),readiness:{url:'configured',processes:'ready',static:'not-checked',smoke:'not-run'}}}
  if(registrations){d.tunnel.registrations=Object.fromEntries(['agent-a','agent-b'].map(key=>[key,{instanceId,allocationId,component:key,containerId:containers.find(c=>c.key===key).id,credential:credentialPins[key]}]));d.tunnel.startedAgents=Object.fromEntries(['agent-a','agent-b'].map(key=>[key,{agentId:credentialPins[key].agentId,generation:credentialPins[key].generation}]))}
  const states=new Map(creationOrder.map((component,index)=>{

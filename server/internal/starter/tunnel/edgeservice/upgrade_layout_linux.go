@@ -60,7 +60,7 @@ func securityDir(id string) string    { return "/etc/starteredge/" + id }
 func deploymentFile(id string) string { return securityDir(id) + "/deployment.json" }
 
 func strictFile(root *os.Root, name string, limit int64, mode os.FileMode, uid, gid uint32) ([]byte, error) {
-	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, journalFailed("layout_open_failed", err)
 	}
@@ -297,7 +297,7 @@ func slotProof(root *os.Root, names []string) (upgradeDirectoryProof, []upgradeF
 		if !ok || !st.Mode().IsRegular() || st.Size() < 1 || st.Size() > proofLimit(name) {
 			return d, nil, ErrService
 		}
-		f, e := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+		f, e := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 		if e != nil {
 			return d, nil, ErrService
 		}
@@ -450,7 +450,7 @@ func readSafetyV2(r *os.Root, d deploymentV2, raw []byte) (edge.Config, error) {
 		return cfg, ErrService
 	}
 	cfg, err = edge.ParseConfig(config)
-	if err != nil || cfg.CredentialFile != stateDir(id)+"/"+d.CredentialName {
+	if err != nil || cfg.AgentID != id || cfg.CredentialFile != stateDir(id)+"/"+d.CredentialName {
 		return cfg, ErrService
 	}
 	digest, err := edge.SecurityDigest(cfg)
@@ -471,7 +471,8 @@ func currentCredential(id string, d deploymentV2, cfg edge.Config) (edge.Credent
 	if err != nil {
 		return edge.Credential{}, err
 	}
-	if !credentialFor(raw, id) || httpinput.Decode(raw, &c) != nil || cfg.CredentialFile != stateDir(id)+"/"+d.CredentialName {
+	c, err = edge.ParseCredential(raw, id, cfg.ControlURL)
+	if err != nil || cfg.AgentID != id || cfg.CredentialFile != stateDir(id)+"/"+d.CredentialName {
 		return edge.Credential{}, ErrService
 	}
 	return c, nil

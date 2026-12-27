@@ -9,7 +9,7 @@ import {hash,fail,write} from './core.mjs'
 import {checkedBrowserAPT} from './browser-apt.mjs'
 
 const inside=(parent,path)=>path===parent||path.startsWith(parent+'/')
-const privateKinds=new Set(['leaf-key','realm','enrollment','operator','secret'])
+const privateKinds=new Set(['leaf-key','realm','operator','secret'])
 const componentKeys=new Set(['browser','idp','starter-control','starter-a','starter-b','pg-control','pg-a','pg-b','agent-a','agent-b','front','edge-tls-a','edge-tls-b','echo-a','echo-b','issues-a','issues-b'])
 function policies(){
  const policies={
@@ -20,7 +20,7 @@ function policies(){
  }
  for(const key of ['a','b']){
   policies['starter-'+key]={'oidc.json':'config:oidc-'+key,'idp-ca.crt':'ca:idp','tls/ca.crt':'ca:pg-'+key}
-  policies['agent-'+key]={'edge.json':'config:agent-'+key,'tls/ca.crt':'ca:front','enrollment.json':'enrollment:'+key}
+  policies['agent-'+key]={'edge.json':'config:agent-'+key,'tls/ca.crt':'ca:front'}
   policies['edge-tls-'+key]={'front.json':'config:edge-tls-'+key,'tls/server.crt':'leaf:edge-'+key,'tls/server.key':'leaf-key:edge-'+key}
   policies['echo-'+key]={'echo.json':'config:echo-'+key}
   policies['issues-'+key]={'native-oidc.json':'secret:issues-native-'+key,'idp-ca.crt':'ca:idp'}
@@ -97,11 +97,10 @@ export function componentFilePolicy(component,name,authentication='oidc'){
  if(component.startsWith('pg-')){const key=component.slice(3);if(new RegExp('^'+key+'-(account-[a-z]+|access-(alpha|beta))\\.json$').test(name))return 'seed:'+component+':'+name}
  return filePolicies[component]?.[name]||null
 }
-export const requiredComponentFiles=(component,authentication='oidc')=>Object.keys(filePolicies[component]||{}).filter(name=>name!=='enrollment.json'&&componentFilePolicy(component,name,authentication))
+export const requiredComponentFiles=(component,authentication='oidc')=>Object.keys(filePolicies[component]||{}).filter(name=>componentFilePolicy(component,name,authentication))
 function privateOwner(component,id){
  if(id==='secret:issues-native-a'||id==='secret:issues-native-b')return component==='issues-'+id.at(-1)
  if(id==='realm:idp')return component==='idp'
- if(id.startsWith('enrollment:'))return component==='agent-'+id.slice('enrollment:'.length)
  if(id.startsWith('leaf-key:')){
   const key=id.slice('leaf-key:'.length)
   return component===(key==='idp'||key==='front'?key:key.startsWith('pg-')?key:'edge-tls-'+key.slice('edge-'.length))
@@ -114,7 +113,7 @@ export class TunnelMounts {
  }
  async origin(id,owner,kind,path,options={}){
   if(this.materials.has(id)||!['public','config','source','seed',...privateKinds].includes(kind))fail('duplicate/unknown material origin')
-  const expected=['secret:issues-native-a','secret:issues-native-b'].includes(id)?'secret':id.startsWith('leaf-key:')?'leaf-key':id.startsWith('realm:')?'realm':id.startsWith('enrollment:')?'enrollment':id.startsWith('operator:')?'operator':/^(ca|leaf|bundle):/.test(id)?'public':id.startsWith('source:')?'source':id.startsWith('config:')?'config':id.startsWith('seed:')?'seed':null
+  const expected=['secret:issues-native-a','secret:issues-native-b'].includes(id)?'secret':id.startsWith('leaf-key:')?'leaf-key':id.startsWith('realm:')?'realm':id.startsWith('operator:')?'operator':/^(ca|leaf|bundle):/.test(id)?'public':id.startsWith('source:')?'source':id.startsWith('config:')?'config':id.startsWith('seed:')?'seed':null
   if(kind!==expected)fail('material ID/classification mismatch')
   path=resolve(path);const s=await fs.lstat(path)
   if(await fs.realpath(path)!==path||!s.isFile()||s.isSymbolicLink()||s.uid!==process.getuid()||s.size>2*1024**2||privateKinds.has(kind)&&s.mode&0o077)fail('unsafe material origin')

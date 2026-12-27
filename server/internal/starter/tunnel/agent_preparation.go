@@ -2,8 +2,6 @@ package tunnel
 
 import (
 	"context"
-	"errors"
-	"gorm.io/gorm"
 	"net/netip"
 	"strconv"
 	"time"
@@ -70,7 +68,7 @@ func (m *Module) prepareAgent(ctx context.Context, tenant, id string) (AgentPrep
 		advice.NeedsLocalDNS = false
 	}
 	state := "/var/lib/starteredge/" + view.Agent.ID
-	config := edge.Config{ControlURL: m.options.ConsoleURL, CredentialFile: state + "/credential.json", Rules: []edge.Rule{{CIDR: advice.SuggestedCIDR, Host: advice.Host, Ports: []int{n}}}}
+	config := edge.Config{AgentID: view.Agent.ID, ControlURL: m.options.ConsoleURL, CredentialFile: state + "/credential.json", Rules: []edge.Rule{{CIDR: advice.SuggestedCIDR, Host: advice.Host, Ports: []int{n}}}}
 	// An unresolved hostname intentionally has no broad fallback CIDR. The
 	// local operator must resolve/approve its network before this config can run.
 	if err = m.service.checkCatalog(ctx, m.service.db); err != nil {
@@ -87,10 +85,13 @@ func (m *Module) prepareAgent(ctx context.Context, tenant, id string) (AgentPrep
 }
 
 type RegistrationStatus struct {
-	State        string     `json:"state"`
-	AgentVersion int64      `json:"agentVersion"`
-	Generation   int64      `json:"generation"`
-	ExpiresAt    *time.Time `json:"expiresAt,omitempty"`
+	ControlOrigin string     `json:"controlOrigin"`
+	State         string     `json:"state"`
+	SiteEnabled   bool       `json:"siteEnabled"`
+	AgentEnabled  bool       `json:"agentEnabled"`
+	AgentVersion  int64      `json:"agentVersion"`
+	Generation    int64      `json:"generation"`
+	ExpiresAt     *time.Time `json:"expiresAt,omitempty"`
 }
 
 // Read back authoritative state, never the one-time token or runtime secret.
@@ -100,27 +101,40 @@ func (s *Service) RegistrationStatus(ctx context.Context, tenant, id string) (Re
 	if err != nil {
 		return RegistrationStatus{}, err
 	}
-	var agent Agent
-	if err = scopedResource(s.db.WithContext(ctx), d, "agents").Where("id = ?", id).Take(&agent).Error; err != nil {
+	// Keep the device version, generation and token state in one snapshot.
+	// A registration or rotation can commit while the operator checks a code.
+	db := s.db.WithContext(ctx)
+	visible := scopedResource(db, d, "agents").Where("id = ?", id).
+		Select("id, tenant_id, site_id, enabled, version, generation, credential_hash <> '' AS registered")
+	var row struct {
+		Version, Generation                   int64
+		Registered, AgentEnabled, SiteEnabled bool
+		Consumed                              *bool
+		ExpiresAt                             *time.Time
+	}
+	err = db.Table("(?) AS device", visible).
+		Select("device.version, device.generation, device.registered, device.enabled AS agent_enabled, site.enabled AS site_enabled, en.consumed, en.expires_at").
+		Joins("JOIN starter_tunnel_sites site ON site.id = device.site_id AND site.tenant_id = device.tenant_id AND site.deleted = FALSE").
+		Joins("LEFT JOIN starter_tunnel_enrollments en ON en.agent_id = device.id AND en.tenant_id = device.tenant_id AND en.site_id = device.site_id AND en.generation = device.generation").
+		Order("en.created_at DESC").Take(&row).Error
+	if err != nil {
 		return RegistrationStatus{}, notFound(err)
 	}
-	out := RegistrationStatus{State: "not_issued", AgentVersion: agent.Version, Generation: agent.Generation}
-	if agent.CredentialHash != "" {
+	out := RegistrationStatus{
+		ControlOrigin: s.options.ConsoleURL, State: "not_issued", AgentVersion: row.Version, Generation: row.Generation,
+		SiteEnabled: row.SiteEnabled, AgentEnabled: row.AgentEnabled,
+	}
+	if row.Registered {
 		out.State = "registered"
 		return out, nil
 	}
-	var en enrollment
-	err = s.db.WithContext(ctx).Where("agent_id = ? AND generation = ?", id, agent.Generation).Order("created_at DESC").Take(&en).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	if row.ExpiresAt == nil || row.Consumed == nil {
 		return out, nil
 	}
-	if err != nil {
-		return RegistrationStatus{}, err
-	}
-	out.ExpiresAt = &en.ExpiresAt
-	if en.Consumed {
+	out.ExpiresAt = row.ExpiresAt
+	if *row.Consumed {
 		out.State = "consumed"
-	} else if !en.ExpiresAt.After(time.Now()) {
+	} else if !row.ExpiresAt.After(time.Now()) {
 		out.State = "expired"
 	} else {
 		out.State = "issued"

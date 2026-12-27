@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+
 	"errors"
 	"io"
 	"net"
@@ -151,18 +152,13 @@ func newAgentRuntimeCatalog(t *testing.T, target http.HandlerFunc, build agentme
 	if err = os.Chmod(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	a.cfg = edge.Config{ControlURL: console, CredentialFile: filepath.Join(dir, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{n}}}}
+	a.cfg = edge.Config{AgentID: a.agent.ID, ControlURL: console, CredentialFile: filepath.Join(dir, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{n}}}}
 	if enroll {
 		material, err := a.f.s.RotateAgent(a.f.alice, "alpha", a.agent.ID, a.agent.Version)
 		if err != nil {
 			t.Fatal(err)
 		}
-		materialFile := filepath.Join(dir, "material.json")
-		b, _ := json.Marshal(material)
-		if os.WriteFile(materialFile, b, 0600) != nil {
-			t.Fatal("owned material preparation failed")
-		}
-		if edge.Register(context.Background(), a.cfg, materialFile) != nil {
+		if edge.Register(context.Background(), a.cfg, registrationCode(t, material)) != nil {
 			t.Fatal("actual HTTPS enrollment failed")
 		}
 	}
@@ -693,6 +689,7 @@ func TestModuleVerificationReferencesFailedMemberOfCompleteTargetSet(t *testing.
 	if e != nil {
 		t.Fatal(e)
 	}
+	waitForFreshScope(t, a.m, a.agent.ID, connection.Binding)
 	fixed, e := a.m.verifyAgent(a.f.alice, "alpha", a.agent.ID, VerifyInput{a.agent.Version, 0})
 	if e != nil || fixed.State != "admitted" {
 		t.Fatal("complete healthy remainder did not admit after explicit disable", e)
@@ -707,48 +704,45 @@ func TestModuleVerificationReferencesFailedMemberOfCompleteTargetSet(t *testing.
 	}
 }
 
-// plainControl serves the control handler over plain HTTP and returns its URL.
-// Like an external gateway, it forwards requests with the console Host, which
-// starterd uses for routing.
-func (a *agentRuntimeFixture) plainControl(t *testing.T) string {
+func registrationCode(t *testing.T, m EnrollmentMaterial) []byte {
 	t.Helper()
-	host := strings.TrimPrefix(a.cfg.ControlURL, "https://")
-	handler := a.control.Config.Handler
-	plain := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Host = host
-		handler.ServeHTTP(w, r)
-	}))
-	plain.Config.ConnContext = ConnectionContext
-	plain.Start()
-	t.Cleanup(plain.Close)
-	return plain.URL
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal("could not prepare registration")
+	}
+	return []byte("se1." + base64.RawURLEncoding.EncodeToString(raw))
 }
 
-// starterd serves plain HTTP behind an external HTTPS gateway, so an Agent may
-// register and run against an http:// control URL.
-func TestAgentRegistersAndRunsOverPlainHTTPControl(t *testing.T) {
+func TestAgentRejectsPlainHTTPControl(t *testing.T) {
 	a := newAgentRuntimeBuild(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }, testConnectionHello().Info, false)
-	a.cfg.ControlURL = a.plainControl(t)
+	a.cfg.ControlURL = strings.Replace(a.cfg.ControlURL, "https://", "http://", 1)
 	material, err := a.f.s.RotateAgent(a.f.alice, "alpha", a.agent.ID, a.agent.Version)
 	if err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(filepath.Dir(a.cfg.CredentialFile), "material.json")
-	b, _ := json.Marshal(material)
-	if os.WriteFile(file, b, 0600) != nil {
-		t.Fatal("material write failed")
+	if obs, err := edge.RegisterObserved(context.Background(), a.cfg, registrationCode(t, material)); err == nil || obs.Stage != "configuration" {
+		t.Fatal("plaintext enrollment enabled")
 	}
-	if obs, err := edge.RegisterObserved(context.Background(), a.cfg, file); err != nil {
-		t.Fatal("plain HTTP enrollment failed", obs)
+	if err := edge.RunObservedWithBuild(context.Background(), a.cfg, a.build, nil); err == nil {
+		t.Fatal("plaintext control enabled")
 	}
-	if a.agent, err = a.f.s.GetAgent(a.f.alice, "alpha", a.agent.ID); err != nil {
-		t.Fatal(err)
+}
+
+// A routing change destroys the old management session, including its scope.
+// Observe the new unapproved revision before issuing exactly one user write.
+func waitForFreshScope(t *testing.T, m *Module, id string, previous connectionBinding) {
+	t.Helper()
+	var site Site
+	if err := m.service.db.Where("id = ?", previous.Identity.SiteID).Take(&site).Error; err != nil || site.SafetyRevision <= previous.SiteRevision {
+		t.Fatal("site revision did not change")
 	}
-	a.start(t)
-	if _, err = a.m.verifyAgent(a.f.alice, "alpha", a.agent.ID, VerifyInput{a.agent.Version, 0}); err != nil {
-		t.Fatal("plain HTTP agent not admitted", err)
-	}
-	if a.get(t, a.gatewayCookie(t)) != 200 {
-		t.Fatal("gateway request through plain HTTP agent failed")
+	runtimeEventually(t, time.Now().Add(8*time.Second), func() bool {
+		current, ok := m.devices.snapshot(id)
+		return ok && current.Binding.Nonce != previous.Nonce && current.Binding.SiteRevision == site.SafetyRevision && current.Proof == (connectionProof{}) && m.broker.HasSession(current.Binding.brokerKey()) && !m.broker.HasSession(previous.brokerKey())
+	})
+	// A delayed post-commit notification for this revision cannot revoke it.
+	m.changed(Change{Resource: "applications", SiteID: site.ID, SafetyRevision: site.SafetyRevision})
+	if current, ok := m.devices.snapshot(id); !ok || current.Binding.SiteRevision != site.SafetyRevision {
+		t.Fatal("late event removed new scope")
 	}
 }

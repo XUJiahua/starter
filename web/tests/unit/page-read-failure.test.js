@@ -1,7 +1,9 @@
+import { translate } from '../../src/starter/locales/messages.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
+import { registrationBlock, validAgentId } from '../../src/starter/tunnel-install.js'
 import { slugError } from '../../src/starter/tunnel-domain.js'
 import { readPage } from '../../src/starter/records.js'
 
@@ -92,15 +94,51 @@ async function onboardingController(t) {
   const fixture = { status: { online: true, state: 'admitted', agentVersion: 4, approvalVersion: 7 }, allowed: new Set(['agents.verify', 'applications.diagnostics']), calls: [], emitted: [] }
   const props = vue.reactive({ setup: { setup: { id: 'setup' }, agent: { id: 'agent' }, site: { id: 'site' }, application: { id: 'app', siteId: 'site', routingRevision: 2 } }, blocked: false })
   const scope = vue.effectScope(), controller = {}, epochs = vue.reactive({ sessionEpoch: 0, viewEpoch: 0 })
-  const context = { ...vue, epochs, defineProps: () => props, defineEmits: () => (key, value) => fixture.emitted.push({ key, value }), defineExpose: () => {}, useId: () => 'unit-onboarding', useModalPause: () => {}, onMounted: () => {}, onBeforeUnmount: fn => { fixture.unmount = fn }, usePageLoader: () => {}, usePageContext: () => ({ tenant: vue.ref('alpha'), principal: vue.ref('user'), available: vue.ref(true) }),
+  const context = { ...vue, epochs, registrationBlock, validAgentId, t: (key, params) => translate('zh-CN', key, params), defineProps: () => props, defineEmits: () => (key, value) => fixture.emitted.push({ key, value }), defineExpose: () => {}, useId: () => 'unit-onboarding', useModalPause: () => {}, onMounted: () => {}, onBeforeUnmount: fn => { fixture.unmount = fn }, usePageLoader: () => {}, usePageContext: () => ({ tenant: vue.ref('alpha'), principal: vue.ref('user'), available: vue.ref(true) }),
     session: { capture: () => ({ sessionEpoch: epochs.sessionEpoch, viewEpoch: epochs.viewEpoch }), current: value => value.sessionEpoch === epochs.sessionEpoch && value.viewEpoch === epochs.viewEpoch }, canAct: (_module, key) => fixture.allowed.has(key), AbortController, clearTimeout, setTimeout, URL, Blob, document: { createElement: () => ({ click() {} }) },
     confirmAction: async (...args) => { fixture.confirmations ??= []; fixture.confirmations.push(args); if (fixture.confirmBarrier) await fixture.confirmBarrier; if (fixture.confirmRejected) throw 'cancel' }, discardOptions: value => value, unapproveAgent: async (_tenant, id, version, signal) => { fixture.calls.push('unapprove:' + id + ':' + version); fixture.unapproveSignal = signal; if (fixture.unapproveError) throw fixture.unapproveError; fixture.status = { ...fixture.status, state: 'pending', approvalVersion: version + 1 }; if (fixture.afterUnapprove) fixture.afterUnapprove() },
-    agentStatus: async () => { fixture.calls.push('status'); if (fixture.readError) throw fixture.readError; if (fixture.readBarrier) { fixture.readEntered?.resolve(); await fixture.readBarrier } return { data: { ...fixture.status } } }, registrationStatus: async () => ({ data: { state: 'issued', agentVersion: 5, generation: 2 } }), agentPreparation: async () => { fixture.calls.push('preparation'); if (fixture.preparationError) throw fixture.preparationError; throw Error('unexpected artifact requirement') },
+    agentStatus: async () => { fixture.calls.push('status'); if (fixture.readError) throw fixture.readError; if (fixture.readBarrier) { fixture.readEntered?.resolve(); await fixture.readBarrier } return { data: { ...fixture.status } } }, registrationStatus: async () => ({ data: fixture.registration ?? { state: 'issued', agentVersion: 5, generation: 2 } }), agentPreparation: async () => { fixture.calls.push('preparation'); if (fixture.preparationError) throw fixture.preparationError; throw Error('unexpected artifact requirement') },
     verifyAgent: async (_tenant, _id, input) => { fixture.calls.push('verify'); if (fixture.verifyBarrier) { fixture.verifyEntered?.resolve(); await fixture.verifyBarrier } return { data: { agentVersion: input.agentVersion, approvalVersion: fixture.status.approvalVersion, state: 'admitted', ...fixture.verification } } }, diagnoseApplication: async (_tenant, id) => { fixture.calls.push('diagnose:' + id); return { data: { reachable: true } } }, getApplication: async (_tenant, id) => { fixture.calls.push('application:' + id); if (fixture.failureApplication?.id === id) return { data: fixture.failureApplication }; throw Error('not currently visible') }, errorText: () => 'finite failure', controller }
-  scope.run(() => vm.runInNewContext(setup + '\nObject.assign(controller,{ refresh, recover, verify, diagnose, action, cancelOperation, changeStep, showOverview, showMaintenance: typeof showMaintenance === "undefined" ? undefined : showMaintenance, unapprove: typeof unapprove === "undefined" ? undefined : unapprove, statusCheckedAt: typeof statusCheckedAt === "undefined" ? undefined : statusCheckedAt, confirmingMaintenance: typeof confirmingMaintenance === "undefined" ? undefined : confirmingMaintenance, maintenanceHeading, status, statusReady, panel, step, admitted, summary, targetFact, targetObservation, cidr, localPrepared, unknown, busy, message, error, diagnosticTarget, verification, stateText, currentStatus: typeof currentStatus === "undefined" ? undefined : currentStatus });', context))
+  scope.run(() => vm.runInNewContext(setup + '\nObject.assign(controller,{ refresh, recover, checkRegistration, verify, diagnose, action, cancelOperation, changeStep, showOverview, showMaintenance: typeof showMaintenance === "undefined" ? undefined : showMaintenance, unapprove: typeof unapprove === "undefined" ? undefined : unapprove, statusCheckedAt: typeof statusCheckedAt === "undefined" ? undefined : statusCheckedAt, confirmingMaintenance: typeof confirmingMaintenance === "undefined" ? undefined : confirmingMaintenance, maintenanceHeading, status, statusReady, panel, step, admitted, summary, targetFact, targetObservation, hasCredential, firstRegistration, blockedReason, startCommands, registration, cidr, localPrepared, localACL, artifactChecked, unknown, busy, message, error, diagnosticTarget, verification, stateText, currentStatus: typeof currentStatus === "undefined" ? undefined : currentStatus });', context))
   t.after(() => scope.stop())
   return { fixture, props, c: controller, vue, epochs }
 }
+test('checking registration alone invalidates a previously admitted connection when another session disables the site', async t => {
+  const { c, fixture } = await onboardingController(t)
+  fixture.allowed.add('agents.credential')
+  await c.refresh()
+  await c.verify()
+  assert.equal(c.admitted.value, true)
+  assert.equal(c.targetFact.value.tone, 'success')
+  const agentVersion = c.status.value.agentVersion
+  fixture.registration = { state: 'registered', siteEnabled: false, agentEnabled: true, agentVersion }
+  await c.checkRegistration()
+  assert.equal(c.blockedReason.value, 'tunnel.enroll.siteDisabled')
+  assert.equal(c.currentStatus.value, false)
+  assert.equal(c.admitted.value, false)
+  assert.equal(c.targetFact.value.tone, 'neutral')
+  assert.equal(c.summary.value.label, '状态待核对')
+  fixture.registration.siteEnabled = true
+  await c.checkRegistration()
+  assert.equal(c.admitted.value, false, 're-enabling the site cannot revive an old admission')
+})
+
+test('reloading the saved setup rechecks a re-enabled site even if Agent and routing versions are unchanged', async t => {
+  const { c, fixture, props } = await onboardingController(t)
+  props.setup.site.enabled = false
+  fixture.status = { online: false, state: 'site_disabled', agentVersion: 5 }
+  await c.refresh()
+  c.registration.value = { state: 'registered', siteEnabled: false, agentEnabled: true, agentVersion: 5 }
+  assert.equal(c.blockedReason.value, 'tunnel.enroll.siteDisabled')
+  fixture.status = { online: false, state: 'offline', agentVersion: 5 }
+  props.setup = { ...props.setup, site: { ...props.setup.site, enabled: true } }
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(fixture.calls, ['status', 'status'])
+  assert.equal(c.status.value.state, 'offline')
+  assert.equal(c.registration.value, null)
+  assert.ok(!c.blockedReason.value)
+})
+
 test('onboarding authoritative admission does not invent reachability or require registration credentials', async t => {
   const { c, fixture } = await onboardingController(t)
   await c.refresh()
@@ -130,8 +168,11 @@ test('onboarding status, approval and routing changes invalidate observations; d
   await c.verify(); fixture.status.state = 'recovering'; await c.refresh()
   assert.equal(c.admitted.value, false); assert.equal(c.targetFact.value.label, '尚未核对')
   fixture.status.state = 'admitted'; await c.refresh(); await c.verify()
+  c.localPrepared.value = true; c.localACL.value = true; c.artifactChecked.value = true; c.cidr.value = '10.0.0.2/32'
   props.setup.application.routingRevision++; await vue.nextTick(); await vue.nextTick()
   assert.equal(c.targetFact.value.label, '尚未核对'); assert.equal(c.panel.value, 'steps'); assert.equal(c.step.value, 3)
+  assert.equal(c.localPrepared.value, false); assert.equal(c.localACL.value, false)
+  assert.equal(c.artifactChecked.value, false); assert.equal(c.cidr.value, '')
 })
 test('onboarding failed status read and unknown mutation never show old success as current', async t => {
   const { c, fixture } = await onboardingController(t)
@@ -179,9 +220,62 @@ test('onboarding material reconciliation waits for current connection status bef
   const response = Promise.withResolvers(); fixture.readBarrier = response.promise; fixture.readEntered = Promise.withResolvers()
   fixture.status = { online: false, state: 'unregistered', agentVersion: 5, approvalVersion: 8 }
   const pending = c.recover(); await fixture.readEntered.promise
-  assert.equal(c.unknown.value, '')
+  assert.equal(c.unknown.value, 'material')
   const interim = c.admitted.value; response.resolve(); await pending
   assert.equal(interim, false); assert.equal(c.admitted.value, false)
+  assert.equal(c.unknown.value, '')
+})
+test('a concurrent credential update keeps the wizard locked until both reads agree', async t => {
+  const { c, fixture } = await onboardingController(t)
+  c.unknown.value = 'material'
+  await c.recover()
+  assert.equal(c.unknown.value, 'material')
+  assert.equal(c.registration.value, null)
+  assert.equal(c.currentStatus.value, false)
+  assert.equal(c.admitted.value, false)
+  fixture.status = { online: false, state: 'unregistered', agentVersion: 5, approvalVersion: 8 }
+  await c.recover()
+  assert.equal(c.registration.value.agentVersion, 5)
+  assert.equal(c.unknown.value, '')
+  assert.equal(c.hasCredential.value, false)
+  assert.equal(c.firstRegistration.value, false)
+})
+test('disabled site or Agent suppresses startup even when the credential is still registered', async t => {
+  const { c, fixture, props } = await onboardingController(t)
+  props.setup.agent.id = '22222222-2222-4222-8222-222222222222'
+  props.setup.agent.enabled = true
+  props.setup.site.enabled = true
+  await c.refresh()
+  assert.match(c.startCommands.value, /starteredge run -instance/)
+  for (const [state, key] of [['disabled', 'agentDisabled'], ['site_disabled', 'siteDisabled']]) {
+    fixture.status = { online: false, state, agentVersion: 5 }
+    await c.refresh()
+    assert.equal(c.blockedReason.value, 'tunnel.enroll.' + key)
+    assert.equal(c.startCommands.value, '')
+    assert.equal(c.admitted.value, false)
+  }
+  fixture.status = { online: false, state: 'offline', agentVersion: 5 }
+  await c.refresh()
+  c.registration.value = { state: 'registered', siteEnabled: false, agentEnabled: true, agentVersion: 5 }
+  assert.equal(c.startCommands.value, '')
+  props.setup.site.enabled = false
+  await c.refresh()
+  assert.equal(c.startCommands.value, '')
+  props.setup.site.enabled = true
+  assert.match(c.startCommands.value, /starteredge run -instance/)
+  props.setup.agent.enabled = false
+  assert.equal(c.startCommands.value, '')
+})
+test('after a successful registration the wizard guides the operator to start the device', async t => {
+  const { c, fixture, props } = await onboardingController(t)
+  props.setup.agent.generation = 1
+  fixture.status = { online: false, state: 'unregistered', agentVersion: 1 }
+  await c.refresh()
+  assert.equal(c.firstRegistration.value, true)
+  fixture.status = { online: false, state: 'offline', agentVersion: 3 }
+  await c.refresh()
+  assert.equal(c.firstRegistration.value, false)
+  assert.equal(c.hasCredential.value, true)
 })
 test('onboarding new failed verification does not retain an earlier successful reachability observation', async t => {
   const { c, fixture } = await onboardingController(t)
@@ -217,7 +311,7 @@ async function setupEditorController(t, { creating = false } = {}) {
   const code = source.split('<script setup>')[1].split('</script>')[0].replace(/^import .*$/gm, '')
   const record = version => ({ setup: { id: 'setup', version }, application: { title: 'stored', targetURL: 'http://target.example', entryId: 'entry', version: version + 10 }, site: { id: 'site' }, agent: { id: 'agent' } })
   const fixture = { edits: [], creates: [], reads: [], record, response: record(1), editError: null, readError: null, active: true, approved: [{ id: 'entry', enabled: true }], site: { id: 'site', version: 3, enabled: true }, agents: [{ id: 'agent', version: 4 }] }, controller = {}, stamp = {}, scope = vue.effectScope()
-  const context = { ...vue, controller, slugError, t: key => key, useId: () => 'setup-unit', useRoute: () => ({ query: {} }), useRouter: () => ({}), usePageContext: () => ({ tenant: vue.ref('alpha'), principal: vue.ref('user'), available: vue.ref(true) }), useModalPause: () => {}, useDirty: () => {}, usePageLoader: () => {}, onMounted: () => {}, onBeforeUnmount: () => {}, canAct: () => true, session: { capture: () => stamp, current: s => s === stamp && fixture.active }, errorText: () => 'finite failure',
+  const context = { ...vue, controller, slugError, t: (key, params) => translate('zh-CN', key, params), useId: () => 'setup-unit', useRoute: () => ({ query: {} }), useRouter: () => ({}), usePageContext: () => ({ tenant: vue.ref('alpha'), principal: vue.ref('user'), available: vue.ref(true) }), useModalPause: () => {}, useDirty: () => {}, usePageLoader: () => {}, onMounted: () => {}, onBeforeUnmount: () => {}, canAct: () => true, session: { capture: () => stamp, current: s => s === stamp && fixture.active }, errorText: () => 'finite failure',
     confirmSetup: async (_tenant, id) => { fixture.reads.push('request:' + id); if (fixture.requestError) throw fixture.requestError; if (fixture.confirmBarrier) { fixture.confirmEntered?.resolve(); await fixture.confirmBarrier } if (fixture.confirmed) return { data: fixture.confirmed }; throw { response: { status: 404 } } }, listEntries: async () => { fixture.reads.push('entries'); if (fixture.catalogError) throw fixture.catalogError; return { data: fixture.approved } }, getSite: async (_tenant, id) => { fixture.reads.push('site:' + id); if (fixture.siteBarrier) { fixture.siteEntered?.resolve(); await fixture.siteBarrier } if (fixture.siteError) throw fixture.siteError; return { data: fixture.site } }, listChildren: async (_tenant, id) => { fixture.reads.push('agents:' + id); if (fixture.agentsError) throw fixture.agentsError; return { data: fixture.agents } }, saveSetup: async (_tenant, input) => { fixture.creates.push(input); if (fixture.editError) throw fixture.editError; return { data: fixture.response } },
     getTunnelDomain: async () => ({ data: fixture.domain || {} }),
     editSetup: async (_tenant, _id, body) => { fixture.edits.push(body); if (fixture.editError) throw fixture.editError; return { data: fixture.response } }, getSetup: async () => { if (fixture.readError) throw fixture.readError; return { data: fixture.response } } }
@@ -326,7 +420,7 @@ test('onboarding finite failure B remains independently diagnosable when current
 test('onboarding driver consumes the actual saved notice at both existing waits', async () => {
   const page = await readFile(new URL('../../src/view/starter/tunnel/onboarding.vue', import.meta.url), 'utf8')
   const driver = await readFile(new URL('../../../scripts/runtime-env/tunnel-onboarding.mjs', import.meta.url), 'utf8')
-  const notice = page.match(/editing.value = false; notice.value = '([^']+)'/)[1]
+  const notice = translate('zh-CN', page.match(/editing.value = false; notice.value = t\('([^']+)'\)/)[1])
   const waits = [...driver.matchAll(/page.getByText\('([^']+)'[,]\{exact:true\}\)/g)].map(match => match[1]).filter(text => text.startsWith('已保存。') || text === notice)
   assert.deepEqual(waits, [notice, notice])
 })
@@ -557,7 +651,7 @@ test('a slug conflict is editable without replaying the create or discarding the
   await c.submit()
   assert.equal(c.conflict.value, false)
   assert.equal(c.unknown.value, false)
-  assert.equal(c.error.value, 'identity.error.slug_taken')
+  assert.equal(c.error.value, translate('zh-CN', 'identity.error.slug_taken'))
   assert.equal(c.fields.slug, 'stock')
   assert.equal(fixture.creates.length, 1)
   assert.equal(fixture.creates[0].slug, 'stock')

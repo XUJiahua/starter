@@ -60,7 +60,8 @@ func TestTunnelProxyActualRuntimeTLSHelloAckAndBearer(t *testing.T) {
 		}
 		inner <- r.Host == expectedHost && r.TLS.ServerName == expectedSNI && r.Header.Get("Authorization") == "Bearer "+strings.Repeat("s", 43)
 		ack, _ := (agentmeta.Ack{Hello: hello, Nonce: "33333333-3333-4333-8333-333333333333"}).HeaderValue()
-		headers := http.Header{agentmeta.AckHeader: []string{ack}, remotedialer.ProtocolHeader: []string{remotedialer.ProtocolVersion}}
+		scope, _ := agentmeta.ScopeValue("33333333-3333-4333-8333-333333333333", "11111111-1111-4111-8111-111111111111", 2, 3, nil)
+		headers := http.Header{agentmeta.ScopeHeader: []string{scope}, agentmeta.AckHeader: []string{ack}, remotedialer.ProtocolHeader: []string{remotedialer.ProtocolVersion}}
 		ws, err := upgrader.Upgrade(w, r, headers)
 		if err != nil {
 			t.Error("target upgrade failed")
@@ -97,9 +98,12 @@ func TestTunnelProxyActualRuntimeTLSHelloAckAndBearer(t *testing.T) {
 	}))
 	defer proxy.Close()
 	dir := t.TempDir()
+	if os.Chmod(dir, 0700) != nil {
+		t.Fatal("private directory unavailable")
+	}
 	trustCertificates(t, target.Certificate())
-	cfg := Config{ControlURL: "https://" + expectedHost, CredentialFile: filepath.Join(dir, "credential.json"), Rules: []Rule{{CIDR: "10.0.0.0/8", Host: "app.internal", Ports: []int{8080}}}, TunnelProxy: proxy.URL}
-	raw, _ := json.Marshal(Credential{AgentID: "11111111-1111-4111-8111-111111111111", Generation: 2, Secret: strings.Repeat("s", 43)})
+	cfg := Config{AgentID: "11111111-1111-4111-8111-111111111111", ControlURL: "https://" + expectedHost, CredentialFile: filepath.Join(dir, "credential.json"), Rules: []Rule{{CIDR: "10.0.0.0/8", Host: "app.internal", Ports: []int{8080}}}, TunnelProxy: proxy.URL}
+	raw, _ := json.Marshal(Credential{Format: CredentialFormat, ControlOrigin: cfg.ControlURL, AgentID: "11111111-1111-4111-8111-111111111111", Generation: 2, Secret: strings.Repeat("s", 43)})
 	if err := os.WriteFile(cfg.CredentialFile, raw, 0600); err != nil {
 		t.Fatal(err)
 	}

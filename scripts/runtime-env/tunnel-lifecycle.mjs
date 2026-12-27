@@ -1,3 +1,4 @@
+import {registrationCommand, startCommand} from './tunnel-registration.mjs'
 // Retained lifecycle of the existing finite topology; no bootstrap/DDL/seed.
 import * as fs from 'node:fs/promises'
 import {join} from 'node:path'
@@ -33,7 +34,7 @@ export async function credentialSeal(d,key){
  let s;try{s=await fs.lstat(path)}catch(e){if(e.code==='ENOENT')return null;throw e}
  if(!s.isFile()||s.isSymbolicLink()||s.nlink!==1||s.uid!==process.getuid()||(s.mode&0o777)!==0o600||s.size>4096)fail('retained credential owner/type/mode invalid')
  const raw=await readTunnelPrivate(path,4096),value=JSON.parse(raw)
- if(!exact(Object.keys(value).sort(),['agentId','generation','secret'])||!canonical(value.agentId)||!Number.isSafeInteger(value.generation)||value.generation<1||typeof value.secret!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(value.secret)||Buffer.from(value.secret,'base64url').toString('base64url')!==value.secret||Buffer.from(value.secret,'base64url').length!==32)fail('retained credential identity invalid')
+ if(!exact(Object.keys(value).sort(),['agentId','controlOrigin','format','generation','secret'])||value.format!=='starter-edge-credential/v1'||value.controlOrigin!==d.tunnel.origins.control||!canonical(value.agentId)||!Number.isSafeInteger(value.generation)||value.generation<1||typeof value.secret!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(value.secret)||Buffer.from(value.secret,'base64url').toString('base64url')!==value.secret||Buffer.from(value.secret,'base64url').length!==32)fail('retained credential identity invalid')
  return {agentId:value.agentId,generation:value.generation,sha256:hash(raw),credentialHash:hash('starter-tunnel/1\0device\0'+value.secret),device:s.dev,inode:s.ino}
 }
 export function assertTunnelCandidate(d,candidate){
@@ -134,10 +135,11 @@ async function acceptCredential(resources,d,credential){
 export async function noteTunnelAgentOperation(resources,ref,args,result){
  const {d}=resources,key=ref.key
  if(!/^agent-[ab]$/.test(key))return
- const registration=exact(args,['/release/starteredge','register','-config','/fixture/edge.json','-enrollment-file','/agent-state/enrollment.json']),start=exact(args,['touch','/tmp/start-agent'])
+ const registration=args[0]==='/release/starteredge'&&args[1]==='register',start=args[3]==='start-agent'
  if(!registration&&!start)return
  if(!d.tunnel.lifecycleSHA256||!d.tunnel.identityProof)fail('original lifecycle creation provenance required')
  const credential=await credentialSeal(d,key);if(!credential)fail('successful agent operation has no credential')
+ if(!exact(args,registration?registrationCommand(credential.agentId,d.tunnel.origins.control):startCommand(credential.agentId)))fail('agent command differs from selected instance or origin')
  await acceptCredential(resources,d,credential)
  if(registration){
   if(JSON.parse(result).status!=='registered')fail('original registration response unavailable')
@@ -206,7 +208,7 @@ export async function recoverTunnel(manager,d,buildId,expectedOperation){
   await waitForComponent(state.resources,browser,()=>state.resources.exec(browser,['test','-e','/tmp/nss-ready']))
   await state.resources.exec(browser,['touch','/tmp/start-browser'])
   for(const ref of d.tunnel.containers.filter(r=>r.key.startsWith('starter-')))await state.resources.exec(ref,['touch','/tmp/start-app'])
-  for(const ref of d.tunnel.containers.filter(r=>r.key.startsWith('agent-')))if(state.seal.agents[ref.key]?.started)await state.resources.exec(ref,['touch','/tmp/start-agent'])
+  for(const ref of d.tunnel.containers.filter(r=>r.key.startsWith('agent-')))if(state.seal.agents[ref.key]?.started)await state.resources.exec(ref,startCommand(state.seal.agents[ref.key].credential.agentId))
   const cdpProbe=await browserCDPProbeCommand(state.resources,d)
   await waitForComponent(state.resources,browser,()=>state.resources.exec(browser,cdpProbe))
   await state.resources.identity(browser,'ready');const {proveRealmBeforeRetirement}=await import('./tunnel-environment.mjs');await proveRealmBeforeRetirement(manager,d,await originalConfig(d));d.tunnel.executionBuildProofs=await probeExecutionSources(state.resources,d);await probeTunnelStatic(state.resources,d);d.state='ready';d.readiness.local='ready';d.tunnel.readiness.processes='ready';await manager.save(d);return d

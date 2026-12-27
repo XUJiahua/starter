@@ -5,6 +5,7 @@ package oidcauth
 import (
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -49,6 +50,7 @@ func TestRecoveryRegistrationDirectoryUnderPermissiveUmask(t *testing.T) {
 		t.Fatal("permissive-mask negative control did not produce0755")
 	}
 	private := restorePrivateDirectory(t)
+	const agentID = "11111111-1111-4111-8111-111111111111"
 	var calls atomic.Int32
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -56,17 +58,17 @@ func TestRecoveryRegistrationDirectoryUnderPermissiveUmask(t *testing.T) {
 			w.WriteHeader(400)
 			return
 		}
-		json.NewEncoder(w).Encode(edge.Credential{AgentID: "fixture-agent", Generation: 1, Secret: strings.Repeat("c", 43)})
+		json.NewEncoder(w).Encode(map[string]any{"agentId": agentID, "generation": 1, "secret": strings.Repeat("c", 43)})
 	}))
 	controlIdentity, _, _ := testutil.ProcessTrustedCertificate(t)
 	server.TLS = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{controlIdentity}}
 	server.StartTLS()
 	defer server.Close()
-	material := filepath.Join(private, "material.json")
-	raw, err := json.Marshal(edge.Registration{TenantID: "fixture-tenant", SiteID: "fixture-site", AgentID: "fixture-agent", Generation: 1, Token: strings.Repeat("r", 43), ExpiresAt: time.Now().Add(time.Minute)})
+
+	raw, err := json.Marshal(edge.Registration{TenantID: "fixture-tenant", ControlOrigin: server.URL, SiteID: "22222222-2222-4222-8222-222222222222", AgentID: agentID, Generation: 1, Version: 2, Token: strings.Repeat("A", 43), ExpiresAt: time.Now().Add(time.Minute)})
 	restoreRequire(t, err, "private registration encoding")
-	restoreRequire(t, os.WriteFile(material, raw, 0600), "private registration material")
-	cfg := edge.Config{ControlURL: server.URL, CredentialFile: filepath.Join(unsafe, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{8080}}}}
+	material := []byte("se1." + base64.RawURLEncoding.EncodeToString(raw))
+	cfg := edge.Config{AgentID: agentID, ControlURL: server.URL, CredentialFile: filepath.Join(unsafe, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{8080}}}}
 	observation, err := edge.RegisterObserved(context.Background(), cfg, material)
 	if !errors.Is(err, edge.ErrAgentConfig) || observation.Stage != "private_output" || observation.Code != "invalid_configuration" || observation.HTTPStatus != 0 || calls.Load() != 0 {
 		t.Fatal("unsafe TempDir leaf did not reject before HTTP")
@@ -79,12 +81,10 @@ func TestRecoveryRegistrationDirectoryUnderPermissiveUmask(t *testing.T) {
 	if err != nil || observation.Stage != "complete" || observation.Code != "registered" || calls.Load() != 1 {
 		t.Fatal("explicit private directory did not allow one normal TLS registration")
 	}
-	for _, path := range []string{material, cfg.CredentialFile} {
-		info, err = os.Lstat(path)
-		restoreRequire(t, err, "private material identity")
-		if !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
-			t.Fatal("material lost private permissions")
-		}
+	info, err = os.Lstat(cfg.CredentialFile)
+	restoreRequire(t, err, "private credential identity")
+	if !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+		t.Fatal("credential lost private permissions")
 	}
 	t.Log("private_directory_proof oldHTTP=0 newHTTP=1 oldMode=0755 newMode=0700")
 }

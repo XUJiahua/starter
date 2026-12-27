@@ -17,7 +17,7 @@ func TestConnectionProofCannotPublishAcrossDetachOrReconnect(t *testing.T) {
 	defer c.Close()
 	id := AgentIdentity{AgentID: "device", TenantID: "alpha", SiteID: "site", Generation: 3}
 	hello := testConnectionHello()
-	old, remove, err := c.attach(id, hello, func() {
+	old, remove, err := c.attachAtRevision(id, hello, 1, func() {
 		if !c.Ready() {
 			t.Error("unexpected drain")
 		}
@@ -33,7 +33,7 @@ func TestConnectionProofCannotPublishAcrossDetachOrReconnect(t *testing.T) {
 	// Model an approval transaction committed while this network result was
 	// in flight, then disconnect before its in-memory publication.
 	c.Revoke(id.AgentID, id.Generation)
-	newer, _, err := c.attach(id, hello, func() {})
+	newer, _, err := c.attachAtRevision(id, hello, 1, func() {})
 	if err != nil || old.Nonce == newer.Nonce || old.brokerKey() == newer.brokerKey() {
 		t.Fatal("reconnect reused binding")
 	}
@@ -59,7 +59,7 @@ func TestConnectionInvalidationFencesCommitPublicationAndKeepsManagement(t *test
 	defer c.Close()
 	id := AgentIdentity{AgentID: "device", Generation: 1}
 	hello := testConnectionHello()
-	_, _, err := c.attach(id, hello, func() {})
+	_, _, err := c.attachAtRevision(id, hello, 2, func() {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,6 +77,11 @@ func TestConnectionInvalidationFencesCommitPublicationAndKeepsManagement(t *test
 		t.Fatal("invalidation lost management connection or fence")
 	}
 	wrong := proof
+	wrong.SiteRevision++
+	if c.publish(now, wrong) {
+		t.Fatal("wrong target revision published")
+	}
+	wrong = proof
 	wrong.ConfigHash = strings.Repeat("e", 64)
 	if c.publish(now, wrong) {
 		t.Fatal("wrong config published")

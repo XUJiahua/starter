@@ -12,7 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
+	"syscall"
 	"time"
 
 	"github.com/XUJiahua/starter/server/internal/starter/egressproxy"
@@ -26,33 +26,55 @@ import (
 var testRootCAs *x509.CertPool
 
 var ErrAgentConfig = errors.New("invalid edge configuration")
-var ErrEnrollment = errors.New("edge enrollment failed; rotate registration material before retrying a lost response")
+var ErrEnrollment = errors.New("edge registration incomplete: check control registration and local credential before rotating")
 
 type Config struct {
+	AgentID        string `json:"agentId,omitempty"`
 	ControlURL     string `json:"controlURL"`
 	CredentialFile string `json:"credentialFile"`
 	Rules          []Rule `json:"rules"`
 	TunnelProxy    string `json:"tunnelProxy,omitempty"`
 }
 type Credential struct {
-	AgentID    string `json:"agentId"`
-	Generation int64  `json:"generation"`
-	Secret     string `json:"secret"`
+	Format        string `json:"format"`
+	ControlOrigin string `json:"controlOrigin"`
+	AgentID       string `json:"agentId"`
+	Generation    int64  `json:"generation"`
+	Secret        string `json:"secret"`
 }
 type Registration struct {
-	TenantID   string    `json:"tenantId"`
-	SiteID     string    `json:"siteId"`
-	AgentID    string    `json:"agentId"`
-	Generation int64     `json:"generation"`
-	Version    int64     `json:"version"`
-	Token      string    `json:"token"`
-	ExpiresAt  time.Time `json:"expiresAt"`
+	ControlOrigin string    `json:"controlOrigin"`
+	TenantID      string    `json:"tenantId"`
+	SiteID        string    `json:"siteId"`
+	AgentID       string    `json:"agentId"`
+	Generation    int64     `json:"generation"`
+	Version       int64     `json:"version"`
+	Token         string    `json:"token"`
+	ExpiresAt     time.Time `json:"expiresAt"`
 }
 
 func LoadConfig(path string) (Config, error) {
 	var cfg Config
-	b, e := readLimited(path, 32768)
-	if e != nil || len(b) > 32768 {
+	if !filepath.IsAbs(path) || path != filepath.Clean(path) {
+		return cfg, ErrAgentConfig
+	}
+	// Validate and read the very same descriptor. A FIFO cannot hold the
+	// registration command open and the last path component may not be a link.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return cfg, ErrAgentConfig
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0022 != 0 || st.Size() > 32768 {
+		return cfg, ErrAgentConfig
+	}
+	owner := st.Sys().(*syscall.Stat_t).Uid
+	if owner != 0 && owner != uint32(os.Geteuid()) {
+		return cfg, ErrAgentConfig
+	}
+	b, err := io.ReadAll(io.LimitReader(f, 32769))
+	if err != nil || int64(len(b)) != st.Size() {
 		return cfg, ErrAgentConfig
 	}
 	return ParseConfig(b)
@@ -81,8 +103,8 @@ func (cfg Config) validate() (*url.URL, *Policy, error) {
 	if _, e := egressproxy.Parse(cfg.TunnelProxy); e != nil {
 		return nil, nil, ErrAgentConfig
 	}
-	u, e := url.Parse(cfg.ControlURL)
-	if e != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(cfg.ControlURL, "#") || !filepath.IsAbs(cfg.CredentialFile) {
+	u, e := agentmeta.ConsoleOrigin(cfg.ControlURL)
+	if e != nil || u.Scheme != "https" || u.String() != cfg.ControlURL || cfg.AgentID != "" && !agentmeta.CanonicalUUID(cfg.AgentID) || !filepath.IsAbs(cfg.CredentialFile) || filepath.Clean(cfg.CredentialFile) != cfg.CredentialFile {
 		return nil, nil, ErrAgentConfig
 	}
 	policy, e := NewPolicy(cfg.Rules, nil)
@@ -91,33 +113,10 @@ func (cfg Config) validate() (*url.URL, *Policy, error) {
 	}
 	return u, policy, nil
 }
-func privateRead(path string, limit int) ([]byte, error) {
-	st, e := os.Lstat(path)
-	if e != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Size() > int64(limit) {
-		return nil, ErrAgentConfig
-	}
-	b, e := readLimited(path, limit)
-	if e != nil || len(b) > limit {
-		return nil, ErrAgentConfig
-	}
-	return b, nil
-}
-func validOpaque(s string) bool {
-	if len(s) != 43 {
-		return false
-	}
-	for _, c := range s {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
-			return false
-		}
-	}
-	return true
-}
 
-// Register never retries. Losing its one-time response requires human rotation.
-// The caller must provision a private directory; existing credentials are never overwritten.
-func Register(ctx context.Context, cfg Config, materialPath string) error {
-	return register(ctx, cfg, materialPath, nil)
+// Register accepts one code in memory and never replays a lost exchange.
+func Register(ctx context.Context, cfg Config, code []byte) error {
+	return register(ctx, cfg, code, nil)
 }
 
 // RegistrationObservation contains finite classifications only. It never retains
@@ -130,16 +129,16 @@ type RegistrationObservation struct {
 
 // RegisterObserved performs the same single attempt as Register. Observation
 // cannot cause a retry or change credential consumption/storage semantics.
-func RegisterObserved(ctx context.Context, cfg Config, materialPath string) (RegistrationObservation, error) {
+func RegisterObserved(ctx context.Context, cfg Config, code []byte) (RegistrationObservation, error) {
 	var observation RegistrationObservation
-	err := register(ctx, cfg, materialPath, &observation)
+	err := register(ctx, cfg, code, &observation)
 	if err == nil {
 		observation = RegistrationObservation{Stage: "complete", Code: "registered"}
 	}
 	return observation, err
 }
 
-func register(ctx context.Context, cfg Config, materialPath string, observation *RegistrationObservation) error {
+func register(ctx context.Context, cfg Config, code []byte, observation *RegistrationObservation) error {
 	note := func(stage, code string, status int) {
 		if status < 100 || status > 599 {
 			status = 0
@@ -154,31 +153,27 @@ func register(ctx context.Context, cfg Config, materialPath string, observation 
 		return e
 	}
 	note("registration_material", "invalid_configuration", 0)
-	b, e := privateRead(materialPath, 8192)
+	material, e := DecodeEnrollmentCode(code, cfg.AgentID, cfg.ControlURL)
 	if e != nil {
 		return e
 	}
-	var material Registration
-	if httpinput.Decode(b, &material) != nil || !validOpaque(material.Token) || material.TenantID == "" || material.SiteID == "" || material.AgentID == "" || material.Generation < 1 || !material.ExpiresAt.After(time.Now()) {
-		return ErrAgentConfig
-	}
-	// Reserve the output before consuming the enrollment. Failure before the
-	// HTTP request removes this empty reservation; failures after it require rotation.
 	note("private_output", "invalid_configuration", 0)
-	parent, e := os.Lstat(filepath.Dir(cfg.CredentialFile))
-	if e != nil || !parent.IsDir() || parent.Mode().Perm()&0077 != 0 {
-		return ErrAgentConfig
-	}
-	out, e := os.OpenFile(cfg.CredentialFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	store, e := openStore(cfg, true)
 	if e != nil {
+		return e
+	}
+	defer store.close()
+	old, before, e := store.read()
+	if e != nil || old.Generation >= material.Generation {
 		return ErrAgentConfig
 	}
-	keep := false
+	out, temp, e := store.reserve()
+	if e != nil {
+		return e
+	}
 	defer func() {
 		out.Close()
-		if !keep {
-			os.Remove(cfg.CredentialFile)
-		}
+		store.root.Remove(temp)
 	}()
 	note("request_encoding", "invalid_configuration", 0)
 	requestBody, e := json.Marshal(struct {
@@ -217,11 +212,15 @@ func register(ctx context.Context, cfg Config, materialPath string, observation 
 		return ErrEnrollment
 	}
 	note("credential_validation", "invalid_response", 0)
-	var credential Credential
-	if httpinput.Decode(raw, &credential) != nil || credential.AgentID != material.AgentID || credential.Generation != material.Generation || !validOpaque(credential.Secret) {
+	var device struct {
+		AgentID    string `json:"agentId"`
+		Generation int64  `json:"generation"`
+		Secret     string `json:"secret"`
+	}
+	if !exactFields(raw, &device, "agentId", "generation", "secret") || device.AgentID != material.AgentID || device.Generation != material.Generation || !validOpaque(device.Secret) {
 		return ErrEnrollment
 	}
-	encoded, e := json.Marshal(credential)
+	encoded, e := json.Marshal(Credential{Format: CredentialFormat, ControlOrigin: cfg.ControlURL, AgentID: device.AgentID, Generation: device.Generation, Secret: device.Secret})
 	if e != nil {
 		return ErrEnrollment
 	}
@@ -234,11 +233,15 @@ func register(ctx context.Context, cfg Config, materialPath string, observation 
 		return ErrEnrollment
 	}
 	note("credential_close", "private_storage", 0)
+	st, e := out.Stat()
+	if e != nil {
+		return ErrEnrollment
+	}
 	if e = out.Close(); e != nil {
 		return ErrEnrollment
 	}
-	keep = true
-	return nil
+	note("credential_publish", "private_storage", 0)
+	return store.publish(temp, st, old, before)
 }
 
 // Run opens only outbound WSS and approved local TCP targets. Logs are fixed
@@ -276,18 +279,19 @@ func RunObservedWithBuild(ctx context.Context, cfg Config, build agentmeta.Info,
 	if e != nil {
 		return e
 	}
-	b, e := privateRead(cfg.CredentialFile, 4096)
+	store, e := openStore(cfg, false)
 	if e != nil {
 		return e
 	}
-	var credential Credential
-	if httpinput.Decode(b, &credential) != nil || credential.AgentID == "" || credential.Generation < 1 || !validOpaque(credential.Secret) {
-		return ErrAgentConfig
+	defer store.close()
+	credential, e := store.required()
+	if e != nil {
+		return e
 	}
 	if event == nil {
 		event = func(StatusEvent) {}
 	}
-	u.Scheme = strings.Replace(u.Scheme, "http", "ws", 1) // https→wss, http→ws
+	u.Scheme = "wss"
 	u.Path = "/api/starter/tunnel/agent/connect"
 	dialer, e := tunnelDialer(cfg)
 	if e != nil {
@@ -308,9 +312,12 @@ func RunObservedWithBuild(ctx context.Context, cfg Config, build agentmeta.Info,
 		event(StatusEvent{At: time.Now().UTC(), Status: status, Code: code, Attempt: attempt, Generation: credential.Generation, CloseCode: closeCode, HTTPStatus: statusCode})
 	}
 	for ctx.Err() == nil {
+		if current, err := store.required(); err != nil || current != credential {
+			return ErrAgentConfig
+		}
 		attempt++
 		connected := false
-		e = connectTunnelWithHello(ctx, u.String(), http.Header{"Authorization": []string{"Bearer " + credential.Secret}}, dialer, policy.DialContext, func() { connected = true; emit("connected", nil) }, &hello)
+		e = connectTunnelWithHello(ctx, u.String(), http.Header{"Authorization": []string{"Bearer " + credential.Secret}}, dialer, policy.DialContext, func() { connected = true; emit("connected", nil) }, &handshake{hello, credential.AgentID, credential.Generation})
 		if ctx.Err() != nil {
 			emit("stopped", ctx.Err())
 			return nil
@@ -335,17 +342,4 @@ func RunObservedWithBuild(ctx context.Context, cfg Config, build agentmeta.Info,
 		}
 	}
 	return nil
-}
-
-func readLimited(path string, limit int) ([]byte, error) {
-	f, e := os.Open(path)
-	if e != nil {
-		return nil, ErrAgentConfig
-	}
-	defer f.Close()
-	b, e := io.ReadAll(io.LimitReader(f, int64(limit)+1))
-	if e != nil || len(b) > limit {
-		return nil, ErrAgentConfig
-	}
-	return b, nil
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/XUJiahua/starter/server/internal/starter/access"
 	"github.com/XUJiahua/starter/server/internal/starter/identity"
 	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -337,7 +338,7 @@ func (s *Service) CreateSetup(ctx context.Context, tenant string, input SetupInp
 		if e = tx.Model(&Application{}).Where("site_id = ? AND deleted = ?", site.ID, false).Count(&count).Error; e != nil {
 			return e
 		}
-		if count >= 32 {
+		if count >= agentmeta.MaxTargets {
 			return ErrCapacity
 		}
 		app := Application{Slug: slug, Shared: entry.Profile == sharedProfile, Record: newRecord(d, input.Title, true), SiteID: site.ID, PublicHost: entry.PublicHost, PublicHostname: target.public.Hostname(), TargetURL: input.TargetURL, EntryID: entryID}

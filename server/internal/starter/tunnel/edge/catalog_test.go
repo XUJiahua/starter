@@ -32,8 +32,8 @@ func catalogClientFixture(t *testing.T, handler http.HandlerFunc) (Config, Crede
 		t.Fatal("private directory preparation failed")
 	}
 	trustCertificates(t, server.Certificate())
-	cfg := Config{ControlURL: server.URL, CredentialFile: filepath.Join(dir, "credential.json"), Rules: []Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{8080}}}}
-	credential := Credential{AgentID: "33333333-3333-4333-8333-333333333333", Generation: 4, Secret: strings.Repeat("a", 43)}
+	cfg := Config{AgentID: "33333333-3333-4333-8333-333333333333", ControlURL: server.URL, CredentialFile: filepath.Join(dir, "credential.json"), Rules: []Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{8080}}}}
+	credential := Credential{Format: CredentialFormat, ControlOrigin: cfg.ControlURL, AgentID: "33333333-3333-4333-8333-333333333333", Generation: 4, Secret: strings.Repeat("A", 43)}
 	raw, _ := json.Marshal(credential)
 	if err := os.WriteFile(cfg.CredentialFile, raw, 0600); err != nil {
 		t.Fatal("credential preparation failed")
@@ -64,7 +64,7 @@ func TestReadCatalogFreshSingleTLSRequestAndReadOnlyBinding(t *testing.T) {
 	var raw []byte
 	cfg, c := catalogClientFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		if r.Method != "GET" || r.URL.Path != "/api/starter/tunnel/agent/catalog" || r.URL.RawQuery != "" || r.Header.Get("Authorization") != "Bearer "+strings.Repeat("a", 43) || r.Header.Get("Cookie") != "" || r.Header.Get("Origin") != "" || r.Header.Get("X-Token") != "" || r.Header.Get("Cache-Control") != "no-store" {
+		if r.Method != "GET" || r.URL.Path != "/api/starter/tunnel/agent/catalog" || r.URL.RawQuery != "" || r.Header.Get("Authorization") != "Bearer "+strings.Repeat("A", 43) || r.Header.Get("Cookie") != "" || r.Header.Get("Origin") != "" || r.Header.Get("X-Token") != "" || r.Header.Get("Cache-Control") != "no-store" {
 			t.Error("request boundary changed")
 		}
 		w.Header().Set("Cache-Control", "no-store")
@@ -166,11 +166,19 @@ func TestReadCatalogCancellationDeadlineAndTLSFailureRetainCauseWithoutDetails(t
 		t.Run(kind, func(t *testing.T) {
 			arrived := make(chan struct{})
 			done := make(chan struct{})
-			cfg, _ := catalogClientFixture(t, func(w http.ResponseWriter, r *http.Request) { close(arrived); <-r.Context().Done(); close(done) })
+			cfg, stored := catalogClientFixture(t, func(w http.ResponseWriter, r *http.Request) { close(arrived); <-r.Context().Done(); close(done) })
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			if kind == "hostname" {
 				cfg.ControlURL = strings.Replace(cfg.ControlURL, "127.0.0.1", "localhost", 1)
+				if _, err := ReadCatalog(ctx, cfg); !errors.Is(err, ErrAgentConfig) {
+					t.Fatal("changed origin accepted")
+				}
+				stored.ControlOrigin = cfg.ControlURL
+				b, _ := json.Marshal(stored)
+				if os.WriteFile(cfg.CredentialFile, b, 0600) != nil {
+					t.Fatal("could not prepare mismatched hostname fixture")
+				}
 				_, err := ReadCatalog(ctx, cfg)
 				var hostname x509.HostnameError
 				if !errors.Is(err, ErrCatalogRead) || !errors.As(err, &hostname) || err.Error() != ErrCatalogRead.Error() {

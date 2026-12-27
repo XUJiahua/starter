@@ -181,7 +181,7 @@ func inspectV2Locked(ctx context.Context, id string, h *upgradeJournalFiles) (Re
 	}
 	out.JournalVersion = j.Version
 	out.OperationID = j.OperationID
-	d, _, _, err := readDeploymentForJournal(id, j, true)
+	d, _, cfg, err := readDeploymentForJournal(id, j, true)
 	if err != nil {
 		out.Code = "layout_adoption_incomplete"
 		return out, err
@@ -202,6 +202,7 @@ func inspectV2Locked(ctx context.Context, id string, h *upgradeJournalFiles) (Re
 	out.NextAction = decision.NextAction
 	out.Running = decision.Running
 	out.MainPID = o.PID
+	out.showRegistration(cfg, d.UID, d.GID)
 	return out, nil
 }
 func cancelBinary(ctx context.Context, d deploymentV2, j upgradeJournal, h *upgradeJournalFiles, out Result) (Result, error) {

@@ -63,7 +63,10 @@ API 及查询契约见 [接口契约](starter-contract.md)，实现位置和测�
 不会创建机器连接、网关或健康任务。停用时应用和机器请求均不可用。
 
 完整启用后，`starterd` 同时承载隧道管理与应用网关。每个内网站点的独立
-`starteredge` 主动出站建立 WSS 通道，按本机批准的 CIDR/host/ports 访问目标。
+`starteredge` 用一次性注册码通过 HTTPS 登记，主动出站建立 WSS 通道。
+登记、凭据和连接均绑定设备及 `STARTER_PUBLIC_URL` 的规范 HTTPS origin。
+中控在每次握手时下发本站点启用应用的目标范围。Agent 先校验本次连接允许的
+host 和端口，再按本机批准的 CIDR/host/ports 限制访问。范围改变会断开旧连接。
 当前每个站点对应一个未删除 Agent，可有多个应用。目标是已有 HTTP/HTTPS 服务，
 无需运行另一套 Starter；验收中的边缘 Starter 只是验证独立业务身份的示例。
 

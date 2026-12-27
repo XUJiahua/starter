@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -563,17 +564,17 @@ func TestDedicatedPostgresWholeRestoreQuarantinesTrust(t *testing.T) {
 	fresh, e := restored.RotateAgent(human, "alpha", agent.ID, current.Version)
 	restoreRequire(t, e, "explicit fresh credential approval")
 	directory := restorePrivateDirectory(t)
-	materialPath := filepath.Join(directory, "enrollment.json")
+
 	b, e := json.Marshal(fresh)
 	restoreRequire(t, e, "fresh private material")
-	restoreRequire(t, os.WriteFile(materialPath, b, 0600), "fresh enrollment file")
+	code := []byte("se1." + base64.RawURLEncoding.EncodeToString(b))
 	address := strings.TrimPrefix(upstream.URL, "http://")
 	targetHost, targetPort, _ := net.SplitHostPort(address)
 	var targetNumeric int
 	_, e = fmt.Sscan(targetPort, &targetNumeric)
 	restoreRequire(t, e, "target port")
-	cfg := edge.Config{ControlURL: console, CredentialFile: filepath.Join(directory, "credential.json"), Rules: []edge.Rule{{CIDR: targetHost + "/32", Host: targetHost, Ports: []int{targetNumeric}}}}
-	registration, registerErr := edge.RegisterObserved(ctx, cfg, materialPath)
+	cfg := edge.Config{AgentID: agent.ID, ControlURL: console, CredentialFile: filepath.Join(directory, "credential.json"), Rules: []edge.Rule{{CIDR: targetHost + "/32", Host: targetHost, Ports: []int{targetNumeric}}}}
+	registration, registerErr := edge.RegisterObserved(ctx, cfg, code)
 	if registerErr != nil {
 		observation, marshalErr := json.Marshal(registration)
 		restoreRequire(t, marshalErr, "finite registration observation")

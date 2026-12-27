@@ -1,5 +1,8 @@
+import { tunnelEntries } from './tunnel.js'
+
 // Platform and identity governance copy, written as [key, zh-CN, en-US] so both languages stay in step.
 const entries = [
+  ...tunnelEntries,
   ['home.noMembership', '尚未加入任何租户', 'Not a member of any tenant'],
   ['home.noMembershipTitle', '尚未加入任何租户，请联系管理员', 'You are not in any tenant yet. Contact an administrator.'],
   ['home.noMembershipHint', '请将以下资料告知管理员，管理员可以搜索并将你加入租户。', 'Send these details to an administrator so they can find you and add you to a tenant.'],

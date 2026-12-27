@@ -3,6 +3,7 @@
 package tunnel
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -12,12 +13,14 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/XUJiahua/starter/server/internal/starter/testutil"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentartifact"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel/edge"
@@ -144,10 +147,24 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 	var operation string
 	known := map[string]nativeUpgradeExpectedSlot{}
 	binaryA, binaryB := filepath.Join(releaseA, "starteredge"), filepath.Join(releaseB, "starteredge")
+	var inputCode []byte
 	invoke := func(binary, verb string, args ...string) (edgeservice.Result, error) {
 		cmd := exec.CommandContext(opCtx, "/usr/bin/sudo", append([]string{"-n", "--", binary, verb, "-instance", id}, args...)...)
 		cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
-		raw, commandErr := cmd.Output()
+		var raw []byte
+		var commandErr error
+		if verb == "service-register" && !slices.Contains(args, "-code-stdin") {
+			// The first install uses the operator's sudo command and a real
+			// controlling terminal. Maintenance below covers the private pipe.
+			line := append(inputCode, '\n')
+			defer clear(line)
+			raw, commandErr = testutil.RunRegistrationTerminal(t, cmd, id, a.cfg.ControlURL, line)
+		} else {
+			if verb == "service-register" {
+				cmd.Stdin = bytes.NewReader(inputCode)
+			}
+			raw, commandErr = cmd.Output()
+		}
 		r, valid, err := readNativeServiceInvocation(raw, id, commandErr)
 		if !valid {
 			return edgeservice.Result{}, edgeservice.ErrService
@@ -260,13 +277,22 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 			var ok bool
 			tree, _, ok = nativeUpgradeCapture(cleanupCtx, id, version, journalVersion, operation, known)
 			owned = ok
+			if !owned {
+				stage("cleanup_layout_unconfirmed")
+			}
 		}
 		if owned && version > 0 {
 			_, err := invoke(binaryB, "service-uninstall", "-version", strconv.FormatInt(version, 10))
 			owned = err == nil
+			if !owned {
+				stage("cleanup_uninstall_unconfirmed")
+			}
 		}
 		if owned && v2 {
 			owned = nativeUpgradeCleanupTree(cleanupCtx, id, tree)
+			if !owned {
+				stage("cleanup_tree_unconfirmed")
+			}
 		}
 		if owned && !v2 {
 			for slot, s := range known {
@@ -291,7 +317,7 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 		save()
 	})
 	cfg := a.cfg
-	cfg.ControlURL = a.plainControl(t) // the released binaries trust only the OS store
+	nativeLoopbackTrust(t, id)
 	cfg.CredentialFile = "/var/lib/starteredge/" + id + "/credential.json"
 	prepared := filepath.Join(t.TempDir(), "edge.json")
 	raw, _ := json.Marshal(cfg)
@@ -314,17 +340,11 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 	if e != nil {
 		t.Fatal("native material unavailable")
 	}
-	private := filepath.Join(t.TempDir(), "enrollment.json")
-	raw, _ = json.Marshal(material)
-	if os.WriteFile(private, raw, 0600) != nil {
-		t.Fatal("native private enrollment unavailable")
+	inputCode = registrationCode(t, material)
+	if r, e := invoke(binaryA, "service-register", "-control-origin", a.cfg.ControlURL); e != nil || r.Code != "registered_credential_stored" || r.Generation != material.Generation || r.Registration != "stored" {
+		t.Fatal("native low UID registration failed")
 	}
-	if _, e = invoke(binaryA, "service-register", "-version", "1", "-enrollment-file", private); e != nil {
-		t.Fatal("native v1A registration failed")
-	}
-	if os.Remove(private) != nil {
-		t.Fatal("native enrollment exact removal failed")
-	}
+	clear(inputCode)
 	credentialPath := "/var/lib/starteredge/" + id + "/credential.json"
 	credentialHash, ok := nativeUpgradeHash(ctx, credentialPath)
 	if !ok {
@@ -376,6 +396,7 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 		t.Fatal("native v1A start failed")
 	}
 	captureConnection(r, infoA)
+	firstStarted := time.Now()
 	initialStatus, statusErr := a.m.agentStatus(a.f.alice, a.agent)
 	if statusErr != nil || !initialStatus.Online || initialStatus.State != "pending" {
 		t.Fatal("running v1A incorrectly implies control admission")
@@ -716,6 +737,103 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 	}
 	observeMaintenance("candidate-cancelled", "", "", 5, true, true)
 
+	// The retained A2 installation must also be usable after the upgrade
+	// workflow ends. Rotate once in place, then revoke and recover a lost file.
+	for _, lost := range []bool{false, true} {
+		inputCode = nil
+		if blocked, err := invoke(binaryB, "service-register", "-control-origin", a.cfg.ControlURL, "-code-stdin"); err == nil || blocked.Code != "registration_not_started" {
+			t.Fatal("active v2 service allowed registration input")
+		}
+		if stopped, err := invoke(binaryB, "service-stop", "-version", "5"); err != nil || stopped.Running {
+			t.Fatal("v2 stop before registration failed")
+		}
+		state, err := invoke(binaryB, "service-status")
+		if err != nil || state.Version != 5 || state.SlotID != a2 || state.Running || state.Registration != "stored" || state.Generation != generation {
+			t.Fatal("v2 stopped registration state unavailable")
+		}
+		agent, err := a.f.s.GetAgent(a.f.alice, "alpha", id)
+		if err != nil || agent.Generation != generation {
+			t.Fatal("registration generation changed before rotation")
+		}
+		if lost {
+			stage("v2_recovery_stopped")
+			if a.f.s.RevokeAgent(a.f.alice, "alpha", id, agent.Version) != nil {
+				t.Fatal("v2 revoke failed")
+			}
+			agent, err = a.f.s.GetAgent(a.f.alice, "alpha", id)
+			if err != nil || agent.Generation <= generation {
+				t.Fatal("v2 revocation not observed")
+			}
+			stage("v2_credential_revoked")
+			removeNativeTestCredential(t, ctx, id, credentialHash, evidence.NativeUID)
+			stage("v2_loss_injected")
+			state, err = invoke(binaryB, "service-status")
+			if err != nil || state.Running || state.Registration != "missing" || state.Generation != 0 {
+				t.Fatal("lost v2 credential not reported")
+			}
+			stage("v2_loss_observed")
+		}
+		next, err := a.f.s.RotateAgent(a.f.alice, "alpha", id, agent.Version)
+		if err != nil || next.Generation <= agent.Generation {
+			t.Fatal("v2 registration issuance failed")
+		}
+		if lost {
+			stage("v2_recovery_issued")
+		}
+		inputCode = registrationCode(t, next)
+		stored, err := invoke(binaryB, "service-register", "-control-origin", a.cfg.ControlURL, "-code-stdin")
+		clear(inputCode)
+		if err != nil || stored.Version != 5 || stored.SlotID != a2 || stored.JournalVersion != journalVersion || stored.OperationID != operation || stored.Registration != "stored" || stored.Generation != next.Generation {
+			t.Fatal("v2 service registration failed or altered deployment")
+		}
+		fresh, valid := nativeUpgradeHash(ctx, credentialPath)
+		if !valid || fresh == credentialHash {
+			t.Fatal("v2 credential not replaced")
+		}
+		credentialHash, generation = fresh, next.Generation
+		if lost {
+			stage("v2_recovery_stored")
+			// The exclusive Ubuntu 24.04 VM limits this unit to five starts
+			// in ten seconds. V1, A2, B, rollback and rotation already used
+			// all five. Pace the sixth *before* its single systemctl start,
+			// without resetting manager state or retrying a failed action.
+			if remaining := time.Until(firstStarted.Add(10 * time.Second)); remaining > 0 {
+				select {
+				case <-ctx.Done():
+					t.Fatal("native start interval exceeded the case budget")
+				case <-time.After(remaining):
+				}
+			}
+		}
+		started, err := invoke(binaryB, "service-start", "-version", "5")
+		if err != nil || !started.Running || started.MainPID < 1 {
+			// Classify a service manager refusal without collecting journal text.
+			raw, readErr := exec.CommandContext(ctx, "/usr/bin/systemctl", "show", "--property=Result", "--value", "--", "starteredge-"+id+".service").Output()
+			switch {
+			case readErr == nil && string(raw) == "start-limit-hit\n":
+				stage("v2_start_limit_hit")
+			case started.Code == "upgrade_catalog_unavailable":
+				stage("v2_start_catalog_unavailable")
+			default:
+				stage("v2_start_unconfirmed")
+			}
+			t.Fatal("v2 start after registration failed")
+		}
+		if lost {
+			stage("v2_recovery_started")
+		}
+		runtimeEventually(t, time.Now().Add(10*time.Second), func() bool {
+			c, ok := a.m.devices.snapshot(id)
+			return ok && c.Binding.Identity.Generation == generation && c.Binding.Hello.Info == infoA && a.m.broker.HasSession(c.Binding.brokerKey())
+		})
+		verifyAccess()
+		if !lost {
+			stage("v2_rotation_verified_access")
+		} else {
+			stage("v2_credential_recovery_verified_access")
+		}
+	}
+
 	evidence.Status = "passed"
 	save()
 }
@@ -724,4 +842,33 @@ func accountUID(u *user.User) string {
 		return ""
 	}
 	return u.Uid
+}
+
+// Exercise loss only on the exclusive test VM and only after checking the
+// exact file written in this run, its account, and the closed private tree.
+func removeNativeTestCredential(t *testing.T, ctx context.Context, id, expected string, uid uint32) {
+	t.Helper()
+	if !nativeExclusiveVM() || !agentmeta.CanonicalUUID(id) || uid == 0 {
+		t.Fatal("native loss fixture unowned")
+	}
+	account, err := user.Lookup("se-" + strings.ReplaceAll(id, "-", "")[:24])
+	if err != nil || account.Uid != strconv.FormatUint(uint64(uid), 10) {
+		t.Fatal("native loss account changed")
+	}
+	gid, valid := nativeCleanupUID(account.Gid)
+	dir := "/var/lib/starteredge/" + id
+	file := dir + "/credential.json"
+	parent := nativeCleanupStat(ctx, dir)
+	leaf := nativeCleanupStat(ctx, file)
+	if !valid || !nativeCleanupDirectory(parent, uid, gid) || !nativeCleanupFile(leaf, uid, gid, 4096) {
+		t.Fatal("native loss fixture owner changed")
+	}
+	digest, ok := nativeUpgradeHash(ctx, file)
+	entries, read := nativeCleanupList(ctx, dir)
+	if !ok || digest != expected || !read || entries != "credential.json\n" || !nativeCleanupSame(parent, nativeCleanupStat(ctx, dir)) || !nativeCleanupSame(leaf, nativeCleanupStat(ctx, file)) {
+		t.Fatal("native loss fixture changed")
+	}
+	if _, err := nativeCleanupCommand(ctx, "/usr/bin/rm", "--", file); err != nil {
+		t.Fatal("native loss fixture failed")
+	}
 }
