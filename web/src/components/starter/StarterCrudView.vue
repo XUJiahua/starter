@@ -22,7 +22,7 @@
           <StarterSortSelect class="starter-crud-narrow" :fields="sortFields" :label="sortLabel" :sort="crud.sortField.value" :direction="crud.direction.value" @sort="crud.sortBy" />
         </StarterListQuery>
         <EmptyState v-if="crud.listLoaded.value && !crud.listLoading.value && !crud.rows.value.length && !crud.error.value" :kind="crud.hasFilters.value ? 'no-results' : 'empty'">
-          <el-button v-if="crud.hasFilters.value" @click="crud.resetQuery">{{ t('common.reset') }}</el-button>
+          <el-button v-if="!searchable && crud.hasFilters.value" @click="crud.resetQuery">{{ t('common.reset') }}</el-button>
         </EmptyState>
         <StarterDataTable v-else :rows="crud.rows.value" :columns="columns" :label="t('crud.table', { module: moduleLabel })" :sort-field="crud.sortField.value" :direction="crud.direction.value" :active-id="crud.routeId.value" :loading="crud.listLoading.value" :to="crud.detailLocation" :linkable="row => validRecordId(row.id)" :row-link="crud.rowLink" @sort="crud.sortBy">
           <template v-for="column in slotColumns" :key="column.key" #[`cell-${column.key}`]="{ row }"><slot :name="`cell-${column.key}`" :row="row" /></template>

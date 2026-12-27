@@ -59,7 +59,7 @@ export function useCrudPage(options) {
   const conflict = ref(false), comparison = ref(null), saving = ref(false)
   const result = ref(null) // { kind: 'created'|'saved'|'deleted', name, row }
   const searchText = ref(''), sortField = ref(defaultSort.sort), direction = ref(defaultSort.direction), filterValues = ref(Object.fromEntries(Object.keys(filterOptions).map((field) => [field, ''])))
-  const detailHeading = ref(null), rowLinks = new Map()
+  const detailHeading = ref(null), rowLinks = { table: new Map(), card: new Map() }
   let listRequest = 0, detailRequest = 0, targetTenant = '', originalForm = '', searchTimer = 0, returnFocusId = '', focusedDetailId = ''
 
   const routeId = computed(() => typeof route.params.id === 'string' ? route.params.id : '')
@@ -104,7 +104,7 @@ export function useCrudPage(options) {
       rows.value = page.rows.map(recordValue); hasMore.value = page.hasMore; count.value = page.count; listLoaded.value = true
     } catch (err) { if (current === listRequest) { rows.value = []; hasMore.value = false; count.value = null; failure.value = { err, read: true } } }
     finally { if (current === listRequest) listLoading.value = false }
-    if (current === listRequest && returnFocusId && !isDetail.value) { const id = returnFocusId; returnFocusId = ''; await nextTick(); rowLinks.get(id)?.focus() }
+    if (current === listRequest && returnFocusId && !isDetail.value) { const id = returnFocusId; returnFocusId = ''; await nextTick(); focusRow(id) }
   }
   async function loadDetail() {
     const current = ++detailRequest
@@ -125,7 +125,7 @@ export function useCrudPage(options) {
   // Query changes reload the list; id changes reload the detail. A shared-view module keeps this
   // component mounted across both, so stale responses are discarded by request sequence above.
   watch(() => JSON.stringify([route.query, showList.value]), () => { if (showList.value) loadList() })
-  watch(routeId, (id, previous) => { if (!id && previous) returnFocusId = previous; loadDetail(); if (!id && previous && listLoaded.value && showList.value) nextTick(() => { if (returnFocusId === previous) { returnFocusId = ''; rowLinks.get(previous)?.focus() } }) })
+  watch(routeId, (id, previous) => { if (!id && previous) returnFocusId = previous; loadDetail(); if (!id && previous && listLoaded.value && showList.value) nextTick(() => { if (returnFocusId === previous) { returnFocusId = ''; focusRow(previous) } }) })
   // Only committed router changes reach this watcher. A cancelled dirty
   // navigation preserves the editor; an admitted one discards it even when
   // list and detail reuse this component. Keep uncertain-write locks intact.
@@ -183,7 +183,15 @@ export function useCrudPage(options) {
   const setResult = (kind, row) => { result.value = { kind, name: options.displayName(row), row: validRecordId(row?.id) ? row : null } }
   const setSearchText = (value) => { searchText.value = value }
   const setDetailHeading = (el) => { detailHeading.value = el }
-  const rowLink = (id) => (el) => { if (el) rowLinks.set(id, el.$el || el); else rowLinks.delete(id) }
+  const rowLink = (id, layout) => (el) => {
+    if (el) rowLinks[layout].set(id, el.$el || el)
+    else rowLinks[layout].delete(id)
+  }
+  // Both layouts are mounted. Let CSS choose the visible link at return time, even after a resize.
+  function focusRow(id) {
+    const links = [rowLinks.table.get(id), rowLinks.card.get(id)]
+    links.find(link => link?.getClientRects().length)?.focus()
+  }
 
   // List or detail loading does not block opening the editor (buttons stay disabled meanwhile);
   // pending saves and unknown outcomes do.
