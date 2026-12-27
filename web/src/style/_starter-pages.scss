@@ -72,12 +72,14 @@
     :is(.el-drawer__title, .el-dialog__title) { font-size: 1.2rem; line-height: 1.45; font-weight: 650; }
   }
   &.el-drawer .el-drawer__header { padding-block-start: .75rem; margin: 0; }
-  &.el-drawer .el-drawer__close-btn, &.el-dialog .el-dialog__headerbtn {
+  &.starter-record-editor .el-drawer__close-btn {
+    min-inline-size: 44px;
+    min-block-size: 44px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-inline-size: 44px;
-    min-block-size: 44px;
+  }
+  &.el-drawer .el-drawer__close-btn, &.el-dialog .el-dialog__headerbtn {
     color: var(--starter-muted);
     border-radius: var(--starter-control-radius);
     &:hover { background: var(--starter-tint); color: var(--starter-accent); }

@@ -262,6 +262,78 @@ async function createWorkspaceRows(page, module, records) {
   return { rows, headers, path }
 }
 
+test('E+ projects keep the current record through split, table drawer and keyboard return', async ({ page }) => {
+  await login(page)
+  const { rows } = await createWorkspaceRows(page, 'projects', [{ title: 'Site project A' }, { title: 'Site project B' }])
+  const query = '?tenant=alpha&q=Site%20project&sort=title&direction=asc'
+  await page.goto('/#/starter/projects' + query)
+  const second = page.getByRole('link', { name: rows[1].title, exact: true }).filter({ visible: true })
+  await expect(page.getByRole('complementary', { name: rows[0].title, exact: true })).toBeVisible()
+  await second.press('Enter')
+  const heading = page.getByRole('heading', { name: rows[1].title, exact: true })
+  await expect(heading).toBeFocused()
+  await page.getByRole('button', { name: '表格', exact: true }).click()
+  await expect(page.getByRole('columnheader', { name: /项目名称/ })).toHaveAttribute('aria-sort', 'ascending')
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+  await second.press('Enter')
+  await expect(page.getByRole('dialog').getByRole('heading', { name: rows[1].title })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(second).toBeFocused()
+  await page.getByRole('button', { name: '双栏', exact: true }).click()
+  await expect(page.getByRole('complementary', { name: rows[1].title, exact: true })).toBeVisible()
+  await expect(page.getByRole('searchbox')).toHaveValue('Site project')
+})
+
+test('E+ narrow audit filters retain local instants across resize and reset', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  await signIn(page, 'alice', '/starter/audit?tenant=alpha')
+  const from = page.getByLabel('开始时间', { exact: true })
+  const to = page.getByLabel('结束时间', { exact: true })
+  const start = '2026-01-10T09:30', end = '2026-06-11T17:45'
+  await from.fill(start)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await expect(from).toHaveValue(start)
+  await page.setViewportSize({ width: 320, height: 720 })
+  await to.fill(end)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await expect(from).toHaveCount(0)
+  await page.setViewportSize({ width: 320, height: 720 })
+  await expect(from).toHaveValue(start)
+  await expect(to).toHaveValue(end)
+  const waitForAudit = () => page.waitForResponse(r => new URL(r.url()).pathname === tenantBase + '/audit')
+  const response = waitForAudit()
+  await page.getByRole('button', { name: '查询', exact: true }).click()
+  const result = await response
+  expect(result.status()).toBe(200)
+  const params = new URL(result.url()).searchParams
+  const times = await page.evaluate(values => values.map(value => new Date(value).toISOString()), [start, end])
+  expect([params.get('from'), params.get('to')]).toEqual(times)
+  const reset = waitForAudit()
+  await page.getByRole('button', { name: '重置', exact: true }).click()
+  const cleared = new URL((await reset).url()).searchParams
+  expect(cleared.has('from') || cleared.has('to')).toBe(false)
+  await expect(from).toHaveValue('')
+  await expect(to).toHaveValue('')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('E+ narrow account page keeps the complete ID and copy action in reach', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  const headers = await signIn(page, 'alice', '/starter/account?tenant=alpha')
+  const { account } = await json(page.request, '/api/starter/me', headers)
+  const identifier = page.locator('.entity-id').filter({
+    has: page.getByRole('button', { name: '复制标识 ' + account.id, exact: true })
+  })
+  await identifier.locator('summary').press('Enter')
+  await expect(identifier.locator('code')).toHaveText(account.id)
+  await page.keyboard.press('Tab')
+  await expect(identifier.getByRole('button')).toBeFocused()
+  await expect(identifier.getByRole('button')).toBeInViewport()
+  expect(await page.locator('.starter-viewport, .identity-section, .identity-list, .entity-id').evaluateAll(
+    nodes => nodes.every(n => n.scrollWidth <= n.clientWidth + 1)
+  )).toBe(true)
+})
+
 test('E+ customer split steps across pages, edits in place and returns to the updated record', async ({ page }) => {
   await login(page)
   const { rows, headers, path } = await createWorkspaceRows(page, 'customers',

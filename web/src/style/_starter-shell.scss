@@ -26,6 +26,10 @@
     .starter-account { grid-area: 1 / 4; justify-self: end; }
   }
   /* Use the space available at the current font size, including text-only zoom. */
+  @container (max-width: 25rem) {
+    // The select retains its accessible name when room is limited.
+    .tenant-label > span { display: none; }
+  }
   @container (max-width: 19rem) {
     .application-header { padding: .375rem; }
     .application-header-main { grid-template-columns: auto minmax(0, 1fr) auto; }

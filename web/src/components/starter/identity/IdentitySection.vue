@@ -40,10 +40,10 @@ const headingId = useId(), detailId = useId(), more = ref(false)
 :deep(.identity-form) { display: grid; gap: 1rem; max-inline-size: 32rem; }
 :deep(.identity-form .starter-form-actions), :deep(.identity-buttons) { display: flex; flex-wrap: wrap; gap: .75rem; margin: 0; }
 :deep(.identity-buttons .el-button) { margin: 0; }
-:deep(.identity-hint) { margin: 0; color: var(--starter-muted); font-size: .875rem; line-height: 1.6; }
+:deep(.identity-hint) { margin: 0; color: var(--starter-muted); font-size: .875rem; line-height: 1.6; overflow-wrap: anywhere; }
 :deep(.identity-list) { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
 :deep(.identity-list + .identity-hint), :deep(.identity-list + .identity-hint + .identity-hint) { margin-block-start: .75rem; }
-:deep(.identity-list > li) { border: 1px solid var(--starter-border); border-radius: var(--starter-control-radius); padding: .875rem 1rem; display: grid; gap: .5rem; min-inline-size: 0; }
+:deep(.identity-list > li) { border: 1px solid var(--starter-border); border-radius: var(--starter-control-radius); padding: .875rem 1rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; min-inline-size: 0; overflow-wrap: anywhere; }
 @media (max-width: 30rem) {
   .identity-section { padding: 1rem; }
   :deep(.identity-fields) { grid-template-columns: 1fr; gap: .125rem; }

@@ -25,7 +25,10 @@ test('real role matrix, first member, explicit binding and immediate revocation 
   await page.setViewportSize({ width: 320, height: 720 })
   await read.scrollIntoViewIfNeeded()
   await expect(read).toHaveValue('own')
-  await expect(read.locator('option[value="tenant"]')).toBeDisabled()
+  // Inspect the option itself. The parent select is intentionally editable.
+  await expect(read.locator('option[value="tenant"]')).toHaveJSProperty('disabled', true)
+  await read.press('End')
+  await expect(read).toHaveValue('own')
   expect(await read.evaluate(field => {
     const rect = field.getBoundingClientRect()
     const matrix = field.closest('table')

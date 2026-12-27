@@ -212,7 +212,6 @@
     dt, dd { min-block-size: 3.25rem; font-size: .975rem; }
     dd { flex-wrap: wrap; }
     .starter-record-time { color: var(--starter-text); font-size: inherit; }
-    .entity-id summary { white-space: normal; }
     dt:last-of-type, dd:last-of-type { border: 0; }
   }
   @media (max-width: 50rem) {

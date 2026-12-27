@@ -6,7 +6,7 @@
       <div class="application-header-main">
       <IconAction id="application-navigation-trigger" ref="menuButton" :icon="MenuIcon" :label="drawer ? t('nav.close') : t('nav.open')" aria-controls="application-drawer" class="mobile-menu" :aria-expanded="drawer" @click="drawer = !drawer" />
       <div class="application-identity-group"><router-link to="/starter" class="application-brand" :aria-label="applicationName"><ApplicationBrand /></router-link><PreviewVersion compact :paused="modalOpen || application.dirty || authBusy" /></div>
-      <label class="starter-control-label is-inline tenant-label">{{ t('shell.space') }}<select class="starter-native-field tenant-select" :value="application.tenant" :aria-label="t('shell.space')" :disabled="!spaceOptions().length" @change="selectTenant($event.target.value, $event.target)"><option v-if="!spaceOptions().length" value="">我的账号</option><option v-else-if="!application.tenant && !application.context.capabilities.spaces.some(space => space.kind === 'platform')" value="" disabled>选择租户</option><option v-for="space in spaceOptions()" :key="space.value" :value="space.value">{{ space.label }}</option></select></label>
+      <label class="starter-control-label is-inline tenant-label"><span>{{ t('shell.space') }}</span><select class="starter-native-field tenant-select" :value="application.tenant" :aria-label="t('shell.space')" :disabled="!spaceOptions().length" @change="selectTenant($event.target.value, $event.target)"><option v-if="!spaceOptions().length" value="">{{ t('identity.account.title') }}</option><option v-else-if="!application.tenant && !application.context.capabilities.spaces.some(space => space.kind === 'platform')" value="" disabled>{{ t('shell.chooseTenant') }}</option><option v-for="space in spaceOptions()" :key="space.value" :value="space.value">{{ space.label }}</option></select></label>
       <div class="application-tools">
         <IconAction :icon="Refresh" :label="t('shell.refresh')" @click="refresh" />
         <IconAction :icon="appStore.isDark ? Sunny : Moon" :label="appStore.isDark ? t('shell.light') : t('shell.dark')" @click="appStore.toggleTheme(!appStore.isDark)" />
@@ -140,7 +140,8 @@ async function unifiedLogout() {
 watch(() => epochs.status, (status) => { if (status === 'expired') { cancelNavigationConfirmation(); clearContext(); router.replace('/login') } })
 watch(() => epochs.viewEpoch, () => {
   cancelNavigationConfirmation()
-  if (main.value) main.value.scrollTop = 0
+  main.value?.scrollTo(0, 0)
+  main.value?.closest('.starter-viewport')?.scrollTo(0, 0)
 })
 const refreshExistingSpace = () => { if (application.context?.capabilities.spaces.length) refresh() }
 useEventListener(window, 'storage', event => {
@@ -161,8 +162,7 @@ onUnmounted(() => { cancelNavigationConfirmation(); window.removeEventListener('
 .application-brand { display: flex; align-items: center; gap: .5rem; font-size: 1.125rem; font-weight: 700; color: inherit; text-decoration: none; min-inline-size: 0; max-inline-size: 100%; }
 .tenant-label { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-inline-size: 0; max-inline-size: 100%; }
 .tenant-select { inline-size: 9rem; max-inline-size: 100%; }
-.application-main { min-inline-size: 0; padding: 1.75rem; }
-.application-main .starter-projects { max-width: none; margin: 0; padding: 0; }
+.application-main { min-inline-size: 0; flex: 1; }
 .skip-navigation { position: fixed; inset-block-start: -100px; z-index: 3000; background: var(--starter-surface); padding: .75rem; }
 .skip-navigation:focus { inset-block-start: 0; }
 .application-header .starter-icon-action.mobile-menu { display: none; }
@@ -177,6 +177,5 @@ onUnmounted(() => { cancelNavigationConfirmation(); window.removeEventListener('
   .application-tools { gap: 0; }
   .application-header .starter-icon-action.mobile-menu { display: inline-flex; }
   .application-brand span { font-size: 1rem; }
-  .application-main { padding: 1rem .75rem; }
 }
 </style>

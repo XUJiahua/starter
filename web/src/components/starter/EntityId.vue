@@ -24,11 +24,12 @@ async function copy() {
 }
 </script>
 <style scoped>
-.entity-id { display: flex; flex-wrap: nowrap; align-items: center; gap: .5rem; min-inline-size: 0; }
+.entity-id { display: grid; grid-template-columns: minmax(0, auto) auto; justify-content: start; align-items: center; column-gap: var(--starter-space); min-inline-size: 0; max-inline-size: 100%; }
+.entity-name, [role="status"], .entity-copy-fallback { grid-column: 1 / -1; min-inline-size: 0; overflow-wrap: anywhere; }
 .entity-name, details, code { max-inline-size: 100%; overflow-wrap: anywhere; }
 .entity-name { font-weight: 600; }
-details { min-inline-size: 0; flex: 0 1 auto; }
-summary { white-space: nowrap; cursor: pointer; padding-block: .625rem; min-block-size: max(44px, 2.75rem); box-sizing: border-box; }
+details { min-inline-size: 0; }
+summary { white-space: normal; cursor: pointer; padding-block: .625rem; min-block-size: max(44px, 2.75rem); box-sizing: border-box; }
 summary:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
 .entity-copy-fallback { display: grid; gap: .25rem; inline-size: 100%; font-size: .875rem; }
 .entity-copy-fallback input { min-block-size: max(44px, 2.75rem); box-sizing: border-box; inline-size: 100%; min-inline-size: 0; border: 1px solid var(--starter-input-border, var(--el-border-color)); border-radius: .25rem; padding: .5rem; }

@@ -3,7 +3,20 @@
     <label class="starter-control-label">{{ t('identity.audit.eventType') }}<select v-model="filter.action" class="starter-native-field"><option value="">{{ t('identity.audit.allEvents') }}</option><optgroup v-for="group in groups" :key="group.id" :label="group.label"><option v-for="code in group.codes" :key="code" :value="code">{{ auditActionText(code) }}</option></optgroup></select></label>
     <label v-if="application.tenant && members.length" class="starter-control-label">{{ t('identity.audit.person') }}<select v-model="filter.actor" class="starter-native-field"><option value="">{{ t('identity.audit.allPeople') }}</option><option v-for="m in members" :key="m.accountId" :value="m.accountId">{{ m.displayName || m.email || t('identity.common.noDisplayName') }}</option></select></label>
     <div v-else-if="!application.tenant" class="starter-control-label identity-person"><span id="audit-person-label">{{ t('identity.audit.person') }}</span><div class="identity-person-control"><el-button aria-labelledby="audit-person-label audit-person-value" :aria-expanded="picking" aria-controls="audit-person-picker" @click="picking = !picking"><span id="audit-person-value">{{ actorChoice ? personText(actorChoice) : t('identity.audit.allPeople') }}</span></el-button><el-button v-if="filter.actor" :aria-label="t('identity.audit.clearPerson')" @click="clearActor">×</el-button></div></div>
-    <label class="starter-control-label identity-date">{{ t('identity.audit.timeRange') }}<el-date-picker v-model="filter.range" type="datetimerange" :format="dateFormat" :start-placeholder="t('identity.audit.from')" :end-placeholder="t('identity.audit.to')" :range-separator="t('identity.audit.rangeSeparator')" :clearable="true" /></label>
+    <label v-if="wide && !partialRange" class="starter-control-label identity-date">
+      {{ t('identity.audit.timeRange') }}
+      <el-date-picker v-model="filter.range" type="datetimerange" :format="dateFormat" :start-placeholder="t('identity.audit.from')" :end-placeholder="t('identity.audit.to')" :range-separator="t('identity.audit.rangeSeparator')" :clearable="true" />
+    </label>
+    <template v-else>
+      <label class="starter-control-label identity-instant">
+        {{ t('identity.audit.from') }}
+        <input class="starter-native-field" type="datetime-local" :value="localInput(0)" :max="localInput(1)" @input="setInstant(0, $event.target.value)">
+      </label>
+      <label class="starter-control-label identity-instant">
+        {{ t('identity.audit.to') }}
+        <input class="starter-native-field" type="datetime-local" :value="localInput(1)" :min="localInput(0)" @input="setInstant(1, $event.target.value)">
+      </label>
+    </template>
     <label class="starter-control-label identity-object">{{ t('identity.audit.objectId') }}<input v-model="filter.resource" class="starter-native-field" maxlength="200" :placeholder="t('identity.audit.optional')"></label>
     <div class="identity-filter-actions"><el-button native-type="submit" type="primary" :disabled="busy">{{ t('identity.audit.query') }}</el-button><el-button :disabled="busy" @click="reset">{{ t('common.reset') }}</el-button></div>
   </form>
@@ -56,12 +69,27 @@ import { namespaceCapability } from '@/starter/permissions'
 import { formatTimestamp } from '@/starter/format'
 import { locale, t } from '@/starter/locale'
 import { useModalPause } from '@/starter/presentation'
+import { useWideViewport } from '@/starter/viewport'
 const rows = ref([]), offset = ref(0), selected = ref(null), opened = ref(false), members = ref([]), actorPick = ref(null), actorChoice = ref(null), picking = ref(false)
 const blank = () => ({ action: '', actor: '', range: null, resource: '' })
 const groups = computed(() => auditActionGroups())
 // Element Plus formats the picker, so the displayed date follows the interface language, not the browser's.
 const dateFormat = computed(() => locale.value === 'en-US' ? 'MMM D, YYYY HH:mm' : 'YYYY-MM-DD HH:mm')
 const filter = reactive(blank()), applied = ref(blank())
+// The two-calendar popover is wider than a phone. Keep partial ranges editable
+// across resizes and translate wall time using the selected date's UTC offset.
+const wide = useWideViewport()
+const partialRange = computed(() => !!filter.range?.[0] !== !!filter.range?.[1])
+function localInput(index) {
+  const date = filter.range?.[index]
+  if (!date) return ''
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+}
+function setInstant(index, value) {
+  const range = [...(filter.range || [null, null])]
+  range[index] = value ? new Date(value) : null
+  filter.range = range.some(Boolean) ? range : null
+}
 const { error, busy, run } = useIdentityTask()
 useModalPause(opened)
 const sourceKeys = ['platform', 'tenant', 'business', 'local', 'oidc', 'operator'], methodKeys = ['local', 'oidc', 'operator']
@@ -102,6 +130,8 @@ onMounted(async () => {
 .identity-filter .starter-control-label { flex: 1 1 11rem; min-inline-size: 0; }
 .identity-filter .starter-native-field { inline-size: 100%; }
 .identity-filter .identity-date { flex: 1 1 22rem; }
+.identity-filter .identity-instant { flex: 1 1 17rem; }
+.identity-instant input { min-inline-size: 0; }
 .identity-filter .identity-object { flex-basis: 9rem; }
 .identity-filter .identity-person { flex: 1 1 11rem; }
 .identity-person-control { display: flex; gap: .25rem; }
