@@ -59,7 +59,7 @@ export async function applyStatus({ changes, tenant, current, allowed, update, r
     try {
       const result = await update(tenant, row, values)
       const saved = recordValue(result.data)
-      if (saved.id !== row.id || saved.tenantId !== tenant || saved.version !== row.version + 1 ||
+      if (saved.id !== row.id || saved.tenantId !== tenant || saved.ownerId !== row.ownerId || saved.version !== row.version + 1 ||
           Object.keys(values).some(key => saved[key] !== values[key])) throw invalidResponse()
     } catch (error) {
       const unknown = error.stale || isUnknownMutation(error)

@@ -275,6 +275,12 @@ test('E+ customer split steps across pages, edits in place and returns to the up
   expect(await grip.getAttribute('aria-valuenow')).toEqual(await grip.getAttribute('aria-valuemin'))
   await grip.press('Enter')
   const first = page.getByRole('link', { name: /^星港 / }).first()
+  await first.press('/')
+  await expect(page.getByRole('searchbox')).toBeFocused()
+  await first.press('ArrowDown')
+  await expect(page.getByRole('link', { name: /^星港 / }).nth(1)).toBeFocused()
+  await page.keyboard.press('ArrowUp')
+  await expect(first).toBeFocused()
   const previous = page.getByRole('button', { name: '上一条客户' })
   const next = page.getByRole('button', { name: '下一条客户' })
   await first.press('Enter')
@@ -311,6 +317,51 @@ test('E+ customer split steps across pages, edits in place and returns to the up
   await expect(first).toHaveText(name)
   await expect(link).toBeInViewport()
   await expect(page).not.toHaveURL(/offset=/)
+})
+
+test('E+ work order filters and version preflight never submit an obsolete selection', async ({ page }) => {
+  await login(page)
+  const { rows, headers, path } = await createWorkspaceRows(page, 'workorders', [
+    { title: 'Follow up A', status: 'open', priority: 1, urgent: true },
+    { title: 'Follow up B', status: 'open', priority: 2, urgent: false },
+    { title: 'Follow up C', status: 'closed', priority: 3, urgent: true }
+  ])
+  await page.goto('/#/starter/workorders?tenant=alpha&q=Follow%20up&sort=title&direction=asc')
+  const actions = page.getByRole('search')
+  await actions.getByRole('combobox', { name: '状态', exact: true }).selectOption('open')
+  await actions.getByRole('button', { name: '只看紧急' }).click()
+  const links = page.getByRole('link', { name: /^Follow up/ })
+  await expect(links).toHaveText(['Follow up A'])
+  await actions.getByRole('button', { name: '非紧急' }).click()
+  await expect(links).toHaveText(['Follow up B'])
+  await actions.getByRole('button', { name: '非紧急' }).click()
+  await expect(links).toHaveText(['Follow up A', 'Follow up B'])
+  await links.first().press('Enter')
+  const heading = name => page.getByRole('heading', { name, exact: true })
+  await expect(heading('Follow up A')).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(heading('Follow up B')).toBeFocused()
+  await page.keyboard.press('e')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('textbox', { name: '标题', exact: true })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await page.getByRole('button', { name: '表格', exact: true }).click()
+  await page.getByRole('checkbox', { name: '全选本页', exact: true }).check()
+  const result = await page.request.patch(path + '/' + rows[1].id, { headers, data: {
+    title: 'Follow up B revised', priority: 3, status: 'open', urgent: false, version: 1
+  } })
+  expect(result.status()).toBe(200)
+  const writes = []
+  page.on('request', req => { if (req.method() === 'PATCH') writes.push(req.url()) })
+  await page.getByRole('button', { name: '修改状态', exact: true }).click()
+  const alert = page.getByRole('alert').filter({ hasText: '选中的记录已变化' })
+  await expect(alert).toBeVisible()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0)
+  await alert.getByRole('button', { name: '刷新数据' }).click()
+  await expect(links).toHaveText(['Follow up A', 'Follow up B revised'])
+  expect(writes).toHaveLength(0)
 })
 
 test('E+ table selection survives pagination and drawer navigation, with safe copy and CSV', async ({ page, context }) => {

@@ -5,13 +5,13 @@
   <div role="search" class="starter-list-query" :aria-label="label">
     <div v-if="searchable" class="starter-list-query-main">
       <label class="starter-visually-hidden" :for="inputId">{{ label }}</label>
-      <el-input :id="inputId" class="starter-list-query-input" :model-value="modelValue" type="search" :placeholder="$slots.sort && narrow ? label : placeholder" :maxlength="100" :aria-describedby="helpId" :disabled="disabled" :prefix-icon="$slots.sort && !narrow ? Search : undefined" clearable
+      <el-input :id="inputId" class="starter-list-query-input" :model-value="modelValue" type="search" :placeholder="$slots.sort && narrow ? t('common.search') : placeholder" :maxlength="100" :aria-describedby="helpId" :disabled="disabled" :prefix-icon="$slots.sort && !narrow ? Search : undefined" clearable
         @update:model-value="onInput" @keydown.enter.prevent="emit('submit')" @clear="emit('submit')" />
       <!-- Rules stay linked to the input for assistive tech and can be opened in place by anyone. -->
       <button type="button" class="starter-list-query-help" :aria-label="t('crud.searchRules')" :aria-expanded="rulesOpen" :aria-controls="helpId" @click="rulesOpen = !rulesOpen">?</button>
       <slot name="sort" />
       <el-button v-if="active" :disabled="disabled" @click="emit('reset')">{{ t('common.reset') }}</el-button>
-      <p :id="helpId" :class="['starter-list-query-rules', { 'starter-visually-hidden': !rulesOpen }]">{{ help }}</p>
+      <p :id="helpId" :class="['starter-list-query-rules', { 'starter-visually-hidden': !rulesOpen }]">{{ help }}<template v-if="$slots.sort"> {{ t('workspace.shortcuts') }}</template></p>
     </div>
     <div v-if="$slots.default" class="starter-list-query-options"><slot /></div>
   </div>

@@ -3,7 +3,7 @@
      cell-<key> (list cells), query (extra filters), before-list (content above the list, e.g. upload), detail (business fields, own <dl>), detail-actions (extra buttons),
      editor (form fields), compare (conflict comparison of one record), unknown-row (unknown-write row). -->
 <template>
-  <PageContainer class="starter-crud" :class="{ 'starter-workspace': layout }" :title="title || t('crud.title', { module: moduleLabel })">
+  <PageContainer class="starter-crud" :class="{ 'starter-workspace': layout }" :title="title || t('crud.title', { module: moduleLabel })" @keydown="layout?.onKeydown($event)">
     <template v-if="layout?.total" #title-suffix><span class="starter-result-count">{{ layout.total }}</span></template>
     <template #actions>
       <IconAction :icon="Refresh" :label="t('common.refresh')" :disabled="!crud.available.value || crud.loading.value" @click="crud.load" />
@@ -24,11 +24,24 @@
           <template v-if="layout" #sort>
             <StarterSortSelect compact :fields="sortFields" :label="sortLabel" :sort="crud.sortField.value" :direction="crud.direction.value" :disabled="crud.workspace.selecting.value" @sort="crud.sortBy" />
           </template>
-          <slot name="query" />
+          <template v-if="layout && !layout.customers">
+            <select class="starter-native-field" :aria-label="sortLabel('status')" :value="crud.filterValues.value.status" :disabled="crud.busy.value" @change="crud.workspace.filter('status', $event.target.value)">
+              <option value="">{{ t('workspace.allStatuses') }}</option>
+              <option v-for="status in crud.workspace.options.filterOptions.status" :key="status" :value="status">{{ statusLabel({ status }) }}</option>
+            </select>
+            <div class="starter-urgency" role="group" :aria-label="sortLabel('urgent')">
+              <button type="button" v-for="value in crud.workspace.options.filterOptions.urgent" :key="value"
+                :aria-pressed="crud.filterValues.value.urgent === value" :disabled="crud.busy.value"
+                @click="crud.workspace.filter('urgent', crud.filterValues.value.urgent === value ? '' : value)">
+                {{ t(value === 'true' ? 'workspace.onlyUrgent' : 'workspace.notUrgent') }}
+              </button>
+            </div>
+          </template>
+          <slot v-else name="query" />
           <StarterSortSelect v-if="!layout" class="starter-crud-narrow" :fields="sortFields" :label="sortLabel" :sort="crud.sortField.value" :direction="crud.direction.value" @sort="crud.sortBy" />
         </StarterListQuery>
         <div v-if="crud.workspace?.heldPosition.value" class="starter-held"><span>{{ t('workspace.held') }}</span><el-button text :disabled="crud.busy.value" @click="crud.workspace.resort">{{ t('workspace.resort') }}</el-button></div>
-        <WorkspaceBatch v-if="layout && !layout.directory" :selection="selection" :crud="crud" :display-name="displayName" :status-label="columns.find(column => column.key === 'status')?.value" />
+        <WorkspaceBatch v-if="layout && !layout.directory" :selection="selection" :crud="crud" :display-name="displayName" :status-label="statusLabel" />
         <EmptyState v-if="crud.listLoaded.value && !crud.listLoading.value && !crud.rows.value.length && !crud.error.value" :kind="crud.hasFilters.value ? 'no-results' : 'empty'">
           <el-button v-if="!searchable && crud.hasFilters.value" @click="crud.resetQuery">{{ t('common.reset') }}</el-button>
         </EmptyState>
@@ -122,6 +135,7 @@ const layout = props.crud.workspace ? useWorkspaceLayout(props.crud) : undefined
 const selection = layout && useWorkspaceSelection(props.crud, () => props.columns)
 const listId = useId()
 const setList = element => { if (layout) layout.list = element }
+const statusLabel = computed(() => props.columns.find(column => column.key === 'status')?.value)
 const visibleColumns = computed(() => {
   if (!layout || layout.directory) return props.columns
   const columns = [...props.columns]

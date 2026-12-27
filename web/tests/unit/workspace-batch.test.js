@@ -77,7 +77,7 @@ test('a changed session, tenant, or row permission stops the sequence before the
 })
 
 test('one failure stops all subsequent writes and identifies the exact unconfirmed row', async () => {
-  for (const [kind, reason] of [[409, 'conflict'], [403, 'rejected'], [500, 'uncertain'], ['lost', 'uncertain'], ['malformed', 'uncertain']]) {
+  for (const [kind, reason] of [[409, 'conflict'], [403, 'rejected'], [500, 'uncertain'], ['lost', 'uncertain'], ['malformed', 'uncertain'], ['owner', 'uncertain']]) {
     const sent = []
     const result = await applyStatus({
       ...base, changes,
@@ -85,6 +85,7 @@ test('one failure stops all subsequent writes and identifies the exact unconfirm
         sent.push(row.id)
         if (sent.length === 1) return base.update(target, row, values)
         if (kind === 'malformed') return { data: row }
+        if (kind === 'owner') return { data: { ...row, ...values, version: row.version + 1, ownerId: 'different' } }
         if (kind === 'lost') throw new Error('lost response')
         throw Object.assign(new Error(), { response: { status: kind } })
       }

@@ -20,6 +20,17 @@
     .application-tools { grid-area: 2 / 3 / 3 / 5; justify-self: end; }
     .starter-account { grid-area: 1 / 4; justify-self: end; }
   }
+  /* Firefox text zoom also changes the number of rem that fit in the viewport. */
+  @media (max-width: 19rem) {
+    .application-header { padding: .375rem; }
+    .application-header-main { grid-template-columns: auto minmax(0, 1fr) auto; }
+    .application-identity-group { grid-area: 1 / 2; justify-content: center; }
+    .application-identity > :first-child { display: none; }
+    .starter-account { grid-area: 1 / 3; }
+    .tenant-label { grid-area: 2 / 1 / 3 / -1; }
+    .application-tools { grid-area: 3 / 1 / 4 / -1; justify-self: stretch; justify-content: space-evenly; }
+    .starter-icon-action, .account-trigger { padding: 4px; min-block-size: 44px; inline-size: 44px; min-inline-size: 44px; block-size: 44px; }
+  }
   @media (min-width: 50.0625rem) and (min-height: 38rem) {
     block-size: 100dvh;
     .starter-layout-body, .application-sidebar { min-block-size: 0; }
@@ -84,7 +95,13 @@
   .starter-list-query-help { border: 0; background: var(--starter-raised); border-radius: var(--starter-control-radius); }
   .starter-list-query-options { gap: .625rem; align-items: center; }
   .starter-list-query-options:not(:has(*)) { display: none; }
-  .starter-list-query-options label { display: flex; align-items: center; }
+  .starter-list-query-options select { max-inline-size: 100%; }
+  .starter-urgency {
+    display: flex; flex-wrap: wrap; gap: .125rem;
+    button { border: 1px solid transparent; padding-inline: .625rem; border-radius: var(--starter-control-radius); background: var(--starter-raised); color: var(--starter-muted); font-size: .94rem; }
+    button:enabled:hover { color: var(--starter-accent); }
+    button[aria-pressed="true"] { color: var(--starter-accent); background: var(--starter-tint); border-color: currentColor; font-weight: 600; }
+  }
   .starter-sort-select { gap: .25rem; }
   .starter-sort-select select { min-inline-size: 0; inline-size: 7.125rem; font-size: .94rem; padding-inline-start: .625rem; padding-inline-end: 1.6rem; }
   &:lang(en) .starter-sort-select select { inline-size: 10.25rem; }
@@ -115,6 +132,7 @@
   .starter-record-menu { color: var(--starter-muted); padding-inline: .5rem; }
   .starter-data-table tr.is-selected, .starter-data-cards .is-selected { background: var(--starter-tint); }
   .starter-data-cards li:has(.starter-check) { padding-inline: .125rem; gap: .125rem; }
+  .starter-data-card-actions { display: flex; flex-direction: column; }
   .is-active .starter-data-name { color: var(--starter-accent); font-weight: 650; }
 }
 
@@ -131,7 +149,7 @@
     .starter-data-table tbody { display: grid; gap: .125rem; }
     .starter-data-table tbody tr {
       display: grid; position: relative; min-inline-size: 0; align-items: center;
-      grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+      grid-template-columns: auto auto 1fr auto auto;
       grid-template-rows: auto auto; gap: .125rem .625rem;
       padding: .625rem .25rem .625rem .875rem; min-block-size: 4.5rem; box-sizing: border-box;
       border-radius: var(--starter-radius);
@@ -153,10 +171,13 @@
     @container (max-width: 24rem) {
       .starter-data-table tr:has([data-column="title"]) [data-column="updatedAt"] { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
     }
+    @container (max-width: 36rem) {
+      &:lang(en) .starter-data-table [data-column="updatedAt"] { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+    }
     .starter-data-table .starter-data-actions { grid-area: 1 / 5 / 3; inline-size: auto; padding: 0; }
     .starter-data-table [data-column="status"] { grid-area: 2 / 1; }
     .starter-data-table [data-column="priority"] { grid-area: 2 / 2; color: var(--starter-muted); font-size: .9rem; }
-    .starter-data-table [data-column="urgent"] { grid-area: 2 / 3; }
+    .starter-data-table [data-column="urgent"] { grid-area: 2 / 3; min-inline-size: max-content; }
     .starter-urgent { white-space: nowrap; }
     .starter-data-table .is-active a.starter-data-name { font-weight: 650; }
     .starter-record-time { white-space: normal; font-size: .82rem; }
@@ -217,6 +238,9 @@
     &[open] summary time { display: none; }
     dl { padding: .5rem .875rem; background: var(--starter-raised); border-radius: var(--starter-radius); }
     dt, dd { min-block-size: 3.25rem; font-size: .975rem; }
+    dd { flex-wrap: wrap; }
+    .starter-record-time { color: var(--starter-text); font-size: inherit; }
+    .entity-id summary { white-space: normal; }
     dt:last-of-type, dd:last-of-type { border: 0; }
   }
   @media (max-width: 50rem) {
@@ -229,7 +253,6 @@
     .starter-crud-list, .is-directory .starter-crud-list { padding: .875rem; }
     .starter-list-query-input { flex-basis: 7rem; }
     .starter-list-query-options { flex-wrap: wrap; }
-    .starter-list-query-options label { flex-wrap: wrap; }
     .starter-pager { margin-block-start: .5rem; }
     .starter-detail-page { padding: .75rem; }
     .starter-detail-navigation { font-size: .94rem; }
@@ -248,6 +271,20 @@
     .starter-detail-fields { grid-template-columns: minmax(0,1fr); }
     .starter-detail-fields dt { align-items: end; min-block-size: 2.5rem; padding-block-end: 0; border: 0; }
     .starter-detail-fields dd { padding-block-start: .25rem; min-block-size: 2.875rem; }
+  }
+  @media (max-width: 19rem) {
+    .starter-page-header, .starter-crud-list, .is-directory .starter-crud-list { padding-inline: .5rem; }
+    .starter-page-actions, .starter-mode { flex-wrap: wrap; }
+    .starter-page-actions { gap: .125rem; }
+    .starter-mode button { padding-inline: .375rem; }
+    .starter-data-cards li:has(.starter-check) {
+      flex-wrap: wrap; justify-content: space-between;
+      .starter-data-card-actions { flex-direction: row; }
+      .starter-data-card-main { flex-basis: 100%; order: 1; }
+    }
+    .starter-data-cards .starter-record-time { white-space: normal; }
+    .starter-detail-info dl { padding: .25rem; }
+    .starter-detail-steps, .starter-detail-info summary { flex-wrap: wrap; }
   }
   @media (pointer: coarse) {
     .is-split .starter-crud-list { padding-inline-end: 1.625rem; }

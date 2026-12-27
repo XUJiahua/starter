@@ -22,7 +22,7 @@
            is not repeated in the field list. -->
       <RecordMark v-if="layout && record" :id="record.id" :ticket="!layout.customers" />
       <h2 :id="headingId" :ref="crud.setDetailHeading" tabindex="-1">{{ record ? displayName(record) : crud.error.value ? t('workspace.detail', { module: moduleLabel }) : loadingLabel }}</h2>
-      <el-button v-if="layout && record && crud.canWrite(record)" class="starter-detail-edit" :icon="EditPen" :disabled="crud.busy.value" @click="crud.openEditor(record)">{{ t('common.edit') }}</el-button>
+      <el-button v-if="layout && record && crud.canWrite(record)" class="starter-detail-edit" aria-keyshortcuts="e" :icon="EditPen" :disabled="crud.busy.value" @click="crud.openEditor(record)">{{ t('common.edit') }}</el-button>
       <IconAction v-if="split && !layout" :icon="Close" :label="t('crud.closeDetail')" @click="crud.closeDetail" />
     </div>
     <div v-if="!record && !crud.error.value" class="starter-data-skeleton" aria-hidden="true"><span v-for="n in 4" :key="n" /></div>
@@ -34,11 +34,12 @@
       <details class="starter-detail-info" :open="layout?.customers && split">
         <summary>{{ t('crud.recordInfo') }}<RecordTime v-if="layout" list :value="record.updatedAt" /></summary>
         <dl class="starter-detail-fields">
-          <dt>{{ t('common.owner') }}</dt><dd><OwnerName v-if="!layout" :owner="record.owner" /><EntityId :value="record.ownerId" /></dd>
-          <dt>{{ t('common.updatedAt') }}</dt><dd><RecordTime :value="record.updatedAt" /></dd>
-          <dt>{{ t('common.createdAt') }}</dt><dd><RecordTime :value="record.createdAt" /></dd>
-          <dt>{{ t('common.version') }}</dt><dd>{{ formatNumber(record.version, locale) }}</dd>
+          <template v-if="!layout"><dt>{{ t('common.owner') }}</dt><dd><OwnerName :owner="record.owner" /><EntityId :value="record.ownerId" /></dd></template>
+          <dt><el-icon v-if="layout" aria-hidden="true"><Clock /></el-icon>{{ t('common.updatedAt') }}</dt><dd><RecordTime :value="record.updatedAt" /></dd>
+          <dt><el-icon v-if="layout" aria-hidden="true"><Calendar /></el-icon>{{ t('common.createdAt') }}</dt><dd><RecordTime :value="record.createdAt" /></dd>
+          <dt><el-icon v-if="layout" aria-hidden="true"><CollectionTag /></el-icon>{{ t('common.version') }}</dt><dd>{{ formatNumber(record.version, locale) }}</dd>
           <dt>{{ t('common.id') }}</dt><dd><EntityId :value="record.id" /></dd>
+          <template v-if="layout"><dt>{{ t('common.owner') }}</dt><dd><EntityId :value="record.ownerId" /></dd></template>
         </dl>
       </details>
       <FormActions v-if="$slots.actions"><slot name="actions" :record="record" /></FormActions>
@@ -48,7 +49,7 @@
 </template>
 <script setup>
 import { computed, useId } from 'vue'
-import { ArrowLeft, ArrowRight, Close, EditPen, User } from '@element-plus/icons-vue'
+import { ArrowLeft, ArrowRight, Calendar, Clock, Close, CollectionTag, EditPen, User } from '@element-plus/icons-vue'
 import { locale, t } from '@/starter/locale'
 import { formatNumber } from '@/starter/format'
 import IconAction from './IconAction.vue'

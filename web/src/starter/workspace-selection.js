@@ -56,7 +56,9 @@ export function useWorkspaceSelection(crud, getColumns) {
     Object.entries(route.query).filter(([key]) => key !== 'offset').sort()]))
   watch(scope, () => {
     selected.clear()
-    if (!crud.outcomeUnknown.value) report.value = null
+    // An unresolved write may follow a filter change, but its name and link must
+    // never survive a change in identity, permissions or tenant.
+    if (!crud.outcomeUnknown.value || !report.value?.inScope?.()) report.value = null
   }, { flush: 'sync' })
   watch([scope, () => route.fullPath, crud.available], () => {
     if (!phase.value) return
@@ -72,7 +74,8 @@ export function useWorkspaceSelection(crud, getColumns) {
   async function prepare(action) {
     if (crud.busy.value || crud.editorOpen.value || !selected.size || (action === 'change' && !canChange.value)) return
     const id = ++sequence, stamp = session.capture(), tenant = crud.tenant.value
-    const current = () => mounted && sequence === id && crud.available.value && session.current(stamp) && crud.tenant.value === tenant
+    const inScope = () => mounted && session.current(stamp) && crud.tenant.value === tenant
+    const current = () => inScope() && sequence === id && crud.available.value
     const entries = [...selected]
     phase.value = 'checking'; selecting.value = true; report.value = null; crud.dismissResult()
     try {
@@ -82,7 +85,7 @@ export function useWorkspaceSelection(crud, getColumns) {
       })
       if (!current()) return
       if (action === 'change') {
-        prepared.value = { rows, current, tenant }
+        prepared.value = { rows, current, inScope, tenant }
         phase.value = 'confirm'
         return
       }
@@ -96,6 +99,9 @@ export function useWorkspaceSelection(crud, getColumns) {
     } catch (error) {
       if (!current()) return
       const reason = phase.value === 'checking' ? error.reason || 'readFailed' : 'transferFailed'
+      // A stale page can no longer represent what was checked. Require an explicit
+      // new selection, even if the same IDs still appear in the refreshed list.
+      if (phase.value === 'checking') selected.clear()
       report.value = { kind: reason, failed: true }
     } finally {
       if (sequence === id && !prepared.value) finish()
@@ -105,10 +111,11 @@ export function useWorkspaceSelection(crud, getColumns) {
   async function commit() {
     const proposal = prepared.value
     if (phase.value !== 'confirm' || !proposal?.current() || !canChange.value || !status.value) return
-    const { rows, current, tenant } = proposal
+    const { rows, current, inScope, tenant } = proposal
     let changes
     try { changes = planStatus(rows, status.value, options) }
     catch {
+      selected.clear()
       report.value = { kind: 'changed', failed: true }
       finish()
       return
@@ -119,11 +126,13 @@ export function useWorkspaceSelection(crud, getColumns) {
         changes, tenant, current, allowed: writable, update: options.api.update, recordValue,
         progress: n => { progress.value = n }
       })
-      if (!mounted || tenant !== crud.tenant.value) return
+      // A network failure can mark the page unavailable without changing the
+      // session. Keep its unknown outcome, but discard a departed view's data.
+      if (!inScope()) return
       const uncertain = reason === 'uncertain'
       if (uncertain) crud.outcomeUnknown.value = true
       report.value = {
-        kind: reason || 'completed', failed: !!reason, done, skipped: rows.length - changes.length,
+        kind: reason || 'completed', failed: !!reason, inScope, done, skipped: rows.length - changes.length,
         remaining: changes.length - done - Number(!!row), name: row && options.displayName(row), id: row?.id
       }
       selected.clear()

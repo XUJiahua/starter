@@ -206,6 +206,10 @@ export function useCrudPage(options) {
     if (applied && JSON.stringify(next) === JSON.stringify(applied)) return
     return pushQuery(next, { replace })
   }
+  function filter(field, value) {
+    filterValues.value[field] = value
+    return submitSearch()
+  }
   function sortBy(field, nextDirection) {
     clearTimeout(searchTimer)
     const dir = nextDirection || (sortField.value === field && direction.value === 'asc' ? 'desc' : 'asc')
@@ -278,7 +282,7 @@ export function useCrudPage(options) {
     const key = pageKey.value
     const applyUpdate = workspace && row ? (saved) => {
       recordValue(saved)
-      if (saved.tenantId !== target || saved.id !== row.id || saved.version !== row.version + 1) throw invalidResponse()
+      if (saved.tenantId !== target || saved.id !== row.id || saved.ownerId !== row.ownerId || saved.version !== row.version + 1) throw invalidResponse()
       return key === pageKey.value && replaceVisibleRow(saved)
     } : null
     const saved = await mutate(() => row ? options.api.update(target, row, values) : options.api.create(target, values), target, { applyUpdate })
@@ -339,7 +343,12 @@ export function useCrudPage(options) {
   async function compareCurrent() {
     if (!editing.value || !available.value || loading.value) return
     saving.value = true
-    try { comparison.value = recordValue((await options.api.get(targetTenant, editing.value.id)).data) } catch (err) { failure.value = { err, read: true } } finally { saving.value = false }
+    const row = editing.value
+    try {
+      const current = recordValue((await options.api.get(targetTenant, row.id)).data)
+      if (workspace && (current.id !== row.id || current.tenantId !== targetTenant || current.ownerId !== row.ownerId)) throw invalidResponse()
+      comparison.value = current
+    } catch (err) { failure.value = { err, read: true } } finally { saving.value = false }
   }
   // Keep my input and adopt the current version; the write is never replayed automatically.
   function keepMine() { if (!comparison.value) return; editing.value = { ...comparison.value }; comparison.value = null; conflict.value = false; failure.value = null }
@@ -375,7 +384,7 @@ export function useCrudPage(options) {
   async function beforeEditorClose(done) { if (await closeEditor()) done() }
 
   return {
-    workspace: workspace ? { options, recordValue, heldPosition, resort, step, selecting, batchWriting } : null,
+    workspace: workspace ? { options, recordValue, heldPosition, resort, step, filter, selecting, batchWriting } : null,
     // context
     hasTenant, tenant, available, contextError, capabilities, split,
     // list and detail

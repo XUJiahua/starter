@@ -3,6 +3,7 @@ import { useRoute } from 'vue-router'
 import { validRecordId } from './records'
 import { formatNumber } from './format'
 import { locale } from './locale'
+import { modalOpen } from './presentation'
 
 const key = 'starter.records.layout'
 export function useWorkspaceLayout(crud) {
@@ -30,6 +31,35 @@ export function useWorkspaceLayout(crud) {
     const row = crud.rows.value[index.value + delta]
     if (row) return validRecordId(row.id)
     return delta < 0 ? crud.offset.value > 0 : crud.hasMore.value && crud.offset.value + 20 <= 100000
+  }
+  // Single-key shortcuts are local to the focused workspace, never to a form,
+  // menu, confirmation or another mounted list.
+  function onKeydown(event) {
+    const { key, target } = event
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
+        target.closest('input, textarea, select, [contenteditable], [role="menu"]') ||
+        crud.editorOpen.value || (modalOpen.value && !inDrawer.value)) return
+    if (key === '/' && !inDrawer.value) {
+      const search = list.value?.querySelector('input[type="search"]:enabled')
+      if (search) { event.preventDefault(); search.focus() }
+      return
+    }
+    if (target.matches('a.starter-data-name') && (key === 'ArrowDown' || key === 'ArrowUp')) {
+      const row = target.closest('[data-record]')
+      const next = key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling
+      event.preventDefault()
+      next?.querySelector('a.starter-data-name')?.focus()
+      return
+    }
+    if (!target.closest('.starter-detail-panel, .starter-detail-page') || crud.busy.value || !record.value) return
+    if (key === 'e' && crud.canWrite(record.value)) {
+      event.preventDefault()
+      crud.openEditor(record.value)
+    } else if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      const direction = key === 'ArrowLeft' ? -1 : 1
+      event.preventDefault()
+      if (canStep(direction)) crud.workspace.step(record.value, direction)
+    }
   }
   function visibleId() {
     const region = list.value?.querySelector('.starter-data')
@@ -89,7 +119,7 @@ export function useWorkspaceLayout(crud) {
     reveal(result.row.id)
   })
   return reactive({
-    list, directory, inDrawer, sideBySide, record, activeId, total, position, canStep, switchMode,
+    list, directory, inDrawer, sideBySide, record, activeId, total, position, canStep, switchMode, onKeydown,
     customers: crud.workspace.options.module === 'customers'
   })
 }

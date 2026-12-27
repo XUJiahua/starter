@@ -47,7 +47,8 @@ export const workspaceMessages = {
     'workspace.priority': '优先级',
     'workspace.urgent': '紧急',
     'workspace.allStatuses': '全部状态',
-    'workspace.recent': '最近更新',
+    'workspace.shortcuts': '列表中按 / 查找，上下键移动到相邻记录。详情中按左右键切换记录，有编辑权限时按 E 编辑。',
+    'workspace.notUrgent': '非紧急',
     'workspace.onlyUrgent': '只看紧急'
   },
   'en-US': {
@@ -98,7 +99,8 @@ export const workspaceMessages = {
     'workspace.priority': 'Priority',
     'workspace.urgent': 'Urgent',
     'workspace.allStatuses': 'All statuses',
-    'workspace.recent': 'Last updated',
+    'workspace.shortcuts': 'In the list, press / to search or use Up and Down on a record link. In the details, press Left or Right to change records, or E to edit if permitted.',
+    'workspace.notUrgent': 'Not urgent',
     'workspace.onlyUrgent': 'Urgent only'
   }
 }

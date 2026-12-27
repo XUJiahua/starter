@@ -4,6 +4,7 @@ import { pages } from './modules'
 export function pageTitle(page) {
   if (!page) return ''
   if (page.name === 'StarterHome') return t('nav.home')
+  if (page.name === 'StarterAccess') return t('nav.access')
   if (page.name === 'StarterCustomerDetail') return t('customers.detail')
   if (page.titles?.[locale.value]) return page.titles[locale.value]
   if (page.module && Object.hasOwn(messages[locale.value], `nav.${page.module}`)) return t(`nav.${page.module}`)
