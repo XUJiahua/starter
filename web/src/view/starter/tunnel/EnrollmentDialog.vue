@@ -42,7 +42,7 @@ import { locale, t } from '@/starter/locale'
 import { usePageContext } from '@/starter/page'
 import { useModalPause } from '@/starter/presentation'
 import { epochs } from '@/starter/session'
-import { enrollmentCode, registerAgentCommand } from '@/starter/tunnel-install'
+import { enrollmentCode, registerAgentCommand, registrationBlock } from '@/starter/tunnel-install'
 
 const emit = defineEmits(['cleared', 'checked'])
 const id = useId()
@@ -163,6 +163,9 @@ async function checkCode(copy) {
     const { data } = await registrationStatus(tenant.value, current.agentId, request.signal)
     if (material.value !== current) return
     emit('checked', data, current.agentId)
+    if (data.agentEnabled !== true || data.siteEnabled !== true) {
+      return finish(registrationBlock({ record: data }) || 'tunnel.enroll.invalid')
+    }
     if (data.generation !== current.generation || data.controlOrigin !== current.controlOrigin) return finish('tunnel.enroll.stale')
     if (data.state === 'registered') return finish('tunnel.enroll.registered')
     if (data.state === 'expired' || Date.parse(current.expiresAt) <= Date.now()) return finish('tunnel.enroll.expired')

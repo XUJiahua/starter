@@ -28,6 +28,8 @@ export const tunnelEntries = [
   ['tunnel.enroll.revokeTitle', '撤销设备凭据', 'Revoke device credential'],
   ['tunnel.enroll.revokeWarning', '撤销会断开设备连接，并使当前凭据和待用注册码失效。', 'Revocation disconnects this Agent and invalidates its current credential and unused code.'],
   ['tunnel.enroll.revoked', '凭据已撤销。', 'Credential revoked.'],
+  ['tunnel.enroll.siteDisabled', '站点已停用。请由有权限的人员在站点详情重新启用站点，再刷新配置并核对登记。已登记的凭据可保留。', 'Site disabled. Ask an authorized operator to enable it in site details. Reload the configuration and check registration. Existing credentials can be kept.'],
+  ['tunnel.enroll.agentDisabled', '设备已停用，旧凭据已撤销。请由有权限的人员在站点详情启用设备，再刷新配置并重新注册。', 'Device disabled. Its credential was revoked. Ask an authorized operator to enable it in site details, then reload the configuration and register again.'],
   ['tunnel.enroll.unknown', '签发结果待核对。请先核对注册记录，再决定是否重新签发。', 'Issuance is unconfirmed. Check registration before deciding whether to issue another code.'],
   ['tunnel.enroll.prepare', '完成主机准备后生成两分钟内有效的一次性注册码。', 'Prepare the host, then generate a single-use code valid for two minutes.'],
   ['tunnel.enroll.restart', '主机确认已存储凭据后，启动 Agent 并刷新连接状态。若结果不明，请先核对注册记录和本机凭据代次。', 'Once the host confirms storage, start the Agent and refresh its status. If the result is unclear, compare the registration record and local credential generation.'],

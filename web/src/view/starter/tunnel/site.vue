@@ -23,6 +23,7 @@
               <template v-else><dt>{{ domain.managementOnly ? t('tunnel.site.reserved') : t('tunnel.site.entry') }}</dt><dd>{{ row.publicHost }}</dd><dt>{{ t('tunnel.site.target') }}</dt><dd>{{ row.targetURL }}</dd><template v-if="!domain.managementOnly"><dt>{{ t('tunnel.site.lastProbe') }}</dt><dd>{{ probeText(probes[row.id]) }}</dd></template><template v-if="probes[row.id]?.requestId"><dt>{{ t('tunnel.setup.reference') }}</dt><dd>{{ probes[row.id].requestId }}</dd></template></template>
             </dl>
             <p v-if="kind.key === 'agents' && registrationUnknown[row.id]" role="status">{{ t(registrationUnknown[row.id]) }}</p>
+            <p v-else-if="kind.key === 'agents' && !domain.managementOnly && blockedReason(row)" class="tunnel-help">{{ t(blockedReason(row)) }}</p>
             <p v-else-if="kind.key === 'agents' && statuses[row.id]?.state === 'offline'" class="tunnel-help">{{ t('tunnel.setup.offlineAction') }}</p>
             <p v-else-if="kind.key === 'agents' && statuses[row.id]?.state === 'pending' && !admissionUnknown[row.id]" class="tunnel-help">{{ t(can('agents', 'verify', row) ? 'tunnel.setup.verifyNext' : 'tunnel.setup.verifyHandoff') }}</p>
             <p v-if="kind.key === 'agents' && admissionUnknown[row.id]" role="status">{{ t('tunnel.setup.unconfirmedVerification') }}</p>
@@ -32,7 +33,7 @@
                 <el-button :disabled="!available || !snapshotReady || loading || busy" @click="checkStatus(row)">{{ t('tunnel.setup.checkStatus') }}</el-button>
                 <el-button v-if="can('agents', 'verify', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor || !statuses[row.id]?.online || admissionUnknown[row.id]" @click="verify(row)">{{ t('tunnel.setup.verify') }}</el-button>
                 <el-button v-if="can('agents', 'unapprove', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor || !statuses[row.id]?.approvalVersion || admissionUnknown[row.id]" @click="unapprove(row)">{{ t('tunnel.setup.withdraw') }}</el-button>
-                <el-button v-if="can('agents', 'credential', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor || !site.enabled || !row.enabled || registrationUnknown[row.id]" @click="rotate(row, $event)">{{ issueLabel(row) }}</el-button>
+                <el-button v-if="can('agents', 'credential', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor || !!blockedReason(row) || !site.enabled || !row.enabled || registrationUnknown[row.id]" @click="rotate(row, $event)">{{ issueLabel(row) }}</el-button>
                 <el-button v-if="can('agents', 'credential', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor" @click="checkRegistration(row)">{{ t('tunnel.enroll.check') }}</el-button>
                 <el-button v-if="can('agents', 'credential', row)" type="danger" plain :disabled="!available || !snapshotReady || loading || busy || !!editor || registrationUnknown[row.id]" @click="revoke(row)">{{ t('tunnel.enroll.revoke') }}</el-button>
               </template>
@@ -61,7 +62,7 @@ import { canAct } from '@/starter/permissions'
 import { session } from '@/starter/session'
 import { confirmAction, errorText, usePageContext, usePageLoader } from '@/starter/page'
 import { t } from '@/starter/locale'
-import { matchesIssuance } from '@/starter/tunnel-install'
+import { matchesIssuance, registrationBlock } from '@/starter/tunnel-install'
 import { slugError } from '@/starter/tunnel-domain'
 import { getTunnelDomain, agentStatus, registrationStatus, createRecord, deleteRecord, getSite, launchApplication, listChildren, probeApplication, revokeAgent, rotateAgent, updateRecord, verifyAgent, unapproveAgent, diagnoseApplication } from '@/api/starter/tunnel'
 import RecordEditor from './RecordEditor.vue'
@@ -99,7 +100,7 @@ async function load() {
     if (mounted && seq === sequence) {
       for (const [agentId, status] of Object.entries(statuses)) {
         const row = records.agents.find(item => item.id === agentId)
-        if (!row || !row.enabled || !site.value.enabled || row.version !== status.agentVersion) delete statuses[agentId]
+        if (!row || !row.enabled || !site.value.enabled || row.version !== status.agentVersion || registrationBlock({ status })) delete statuses[agentId]
       }
       snapshotReady.value = kinds.value.every(({ key }) => !sectionErrors[key])
     }
@@ -147,6 +148,7 @@ async function remove(kind, row) {
   try { await confirmAction(t('tunnel.site.confirmDelete', { kind: kind.label, name: row.title, impact }), t('tunnel.site.delete', { kind: kind.label }), confirmOptions()); await operation(() => deleteRecord(tenant.value, kind.key, row), async () => { notice.value = t('tunnel.site.deleted'); await load() }) } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
 }
 async function checkStatus(row) { await operation(() => agentStatus(tenant.value, row.id), (response) => { statuses[row.id] = response.data; delete admissionUnknown[row.id] }) }
+const blockedReason = agent => registrationBlock({ site: site.value, agent, status: statuses[agent.id] })
 const issueLabel = row => t(row.generation === 1 ? 'tunnel.enroll.issue' : 'tunnel.enroll.rotate')
 function requireRegistrationCheck(agentId, reason) {
   registrationUnknown[agentId] = reason
@@ -155,7 +157,8 @@ function requireRegistrationCheck(agentId, reason) {
 async function registrationChecked(data, agentId) {
   const row = records.agents.find(item => item.id === agentId)
   if (!row || !can('agents', 'credential', row)) return
-  const matches = item => item?.version === data.agentVersion && item?.generation === data.generation
+  const matches = item => item && item.version === data.agentVersion && item.generation === data.generation &&
+    item.enabled === data.agentEnabled && site.value?.enabled === data.siteEnabled
   // Consuming a code advances the device version, but preserves the generation.
   // Reconcile the row read with this explicit check before allowing other writes.
   if (!matches(row)) {
@@ -172,18 +175,18 @@ async function registrationChecked(data, agentId) {
   delete registrationUnknown[agentId]
   if (statuses[agentId]?.agentVersion !== data.agentVersion) delete statuses[agentId]
   notice.value = t('tunnel.enroll.record', { state: t(`tunnel.enroll.status.${data.state}`) }) + ' · ' + t('tunnel.enroll.generation', { generation: data.generation })
-  if (data.state === 'registered') notice.value += ' · ' + t('tunnel.setup.serviceStored')
+  if (data.state === 'registered' && !blockedReason(latest)) notice.value += ' · ' + t('tunnel.setup.serviceStored')
 }
 async function checkRegistration(row) {
   if (!can('agents', 'credential', row)) return
   await operation(() => registrationStatus(tenant.value, row.id), ({ data }) => registrationChecked(data, row.id))
 }
 async function rotate(row, event) {
-  if (!available.value || !snapshotReady.value || loading.value || busy.value || registrationUnknown[row.id] || !can('agents', 'credential', row)) return
+  if (blockedReason(row) || !available.value || !snapshotReady.value || loading.value || busy.value || registrationUnknown[row.id] || !can('agents', 'credential', row)) return
   const invoker = event.currentTarget, stamp = session.capture()
   try {
     await confirmAction(t('tunnel.enroll.confirm'), issueLabel(row), confirmOptions())
-    if (!mounted || !session.current(stamp) || registrationUnknown[row.id] || !can('agents', 'credential', row) || !records.agents.includes(row) || !site.value.enabled || !row.enabled || domain.value.managementOnly) return
+    if (!mounted || !session.current(stamp) || registrationUnknown[row.id] || !can('agents', 'credential', row) || !records.agents.includes(row) || blockedReason(row) || !site.value.enabled || !row.enabled || domain.value.managementOnly) return
     let material
     const saved = await operation(() => rotateAgent(tenant.value, row), async ({ data }) => {
       if (!matchesIssuance(data, {

@@ -85,7 +85,8 @@ managementOnly。泛域名下两个创建入口均允许可选 slug，服务端�
 `POST /revoke` 都只接受 `{version}`。签发、撤销与 `GET /registration` 需要
 `tunnel.agents.credential` 及读取依赖。签发只返回一次
 `{tenantId,siteId,agentId,version,generation,controlOrigin,expiresAt,token}`。
-核对只返回 `{state,agentVersion,generation,controlOrigin,expiresAt?}`。
+核对只返回 `{state,agentVersion,generation,controlOrigin,agentEnabled,siteEnabled,expiresAt?}`。
+登记结果与站点、设备启用状态取自同一快照。任一停用时停止复制并隐藏启动指引。
 浏览器将签发响应编码为 `se1.<base64url>`，按设备单独复制命令与两分钟有效的码。
 核对和复制前读取登记状态，结果未知时先核对，不重放写入。关闭、过期或权限边界变化时清空码。
 

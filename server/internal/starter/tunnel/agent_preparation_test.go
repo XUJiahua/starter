@@ -48,6 +48,54 @@ func TestAgentPreparationIsNonSecretAndDoesNotExpandLocalHostnameACL(t *testing.
 	}
 }
 
+func TestRegistrationSeparatesRetainedCredentialsFromDisabledResources(t *testing.T) {
+	f := setupService(t)
+	site := createSite(t, f, f.alice, "alpha")
+	agent := createAgent(t, f, f.alice, site)
+	check := func(state string, siteEnabled, agentEnabled bool) {
+		t.Helper()
+		got, err := f.s.RegistrationStatus(f.alice, "alpha", agent.ID)
+		if err != nil || got.State != state || got.SiteEnabled != siteEnabled || got.AgentEnabled != agentEnabled {
+			t.Fatalf("registration and availability disagree for %s: %v", state, err)
+		}
+	}
+	setSite := func(enabled bool) {
+		t.Helper()
+		var err error
+		site, err = f.s.UpdateSite(f.alice, "alpha", site.ID, SiteInput{Title: site.Title, Enabled: enabled}, site.Version)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	material, err := f.s.RotateAgent(f.alice, "alpha", agent.ID, agent.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("issued", true, true)
+	setSite(false)
+	check("issued", false, true)
+	m := &Module{service: f.s}
+	if status, err := m.agentStatus(f.alice, agent); err != nil || status.State != "site_disabled" || status.Online {
+		t.Fatal("disabled site masked by unregistered device")
+	}
+	if _, err = f.s.RegisterAgent(context.Background(), "alpha", site.ID, agent.ID, material.Token); !errors.Is(err, ErrDeviceAuthentication) {
+		t.Fatal("registration accepted at a disabled site")
+	}
+	setSite(true)
+	if _, err = f.s.RegisterAgent(context.Background(), "alpha", site.ID, agent.ID, material.Token); err != nil {
+		t.Fatal(err)
+	}
+	check("registered", true, true)
+	setSite(false)
+	check("registered", false, true)
+	setSite(true)
+	check("registered", true, true)
+	if _, err = f.s.UpdateAgent(f.alice, "alpha", agent.ID, AgentInput{Title: agent.Title, Enabled: false}, material.Version+1); err != nil {
+		t.Fatal(err)
+	}
+	check("not_issued", true, false)
+}
+
 func TestRegistrationConfirmationNeverReissuesOneTimeMaterial(t *testing.T) {
 	f := setupService(t)
 	site := createSite(t, f, f.alice, "alpha")

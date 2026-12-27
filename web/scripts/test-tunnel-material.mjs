@@ -32,7 +32,7 @@ test('actual material component clears owned state and native DOM before dismiss
   server = await chromium.launchServer({ headless: true, host: '127.0.0.1', timeout: 10000, ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) })
   browserIdentity = await identity(server.process().pid); assert.ok(browserIdentity)
   browser = await chromium.connect(server.wsEndpoint(), { timeout: 10000 }); report.browserVersion = browser.version()
-  for (const mode of ['button', 'exposed', 'cancel', 'escape', 'unmount', 'tenant', 'unavailable', 'session', 'permissions', 'reopen', 'command', 'late-copy', 'rotated', 'checked', 'registered', 'expired', 'read-error', 'manual', 'english', 'narrow']) {
+  for (const mode of ['button', 'exposed', 'cancel', 'escape', 'unmount', 'tenant', 'unavailable', 'session', 'permissions', 'reopen', 'command', 'late-copy', 'rotated', 'site-off', 'agent-off', 'checked', 'registered', 'expired', 'read-error', 'manual', 'english', 'narrow']) {
     await t.test(mode, async () => {
       const context = await browser.newContext(); const page = await context.newPage(); page.setDefaultTimeout(5000)
       const check = { mode, status: 'running' }; report.checks.push(check)
@@ -41,7 +41,7 @@ test('actual material component clears owned state and native DOM before dismiss
         await page.route('**/agents/*/registration', route => mode === 'read-error'
           ? route.fulfill({ status: 502, json: { code: 502 } })
           : route.fulfill({ json: {
-          code: 0, data: { generation: mode === 'rotated' ? 3 : 2, state: mode === 'registered' ? 'registered' : 'issued', controlOrigin: 'https://console.example.test' }
+          code: 0, data: { siteEnabled: mode !== 'site-off', agentEnabled: mode !== 'agent-off', generation: mode === 'rotated' ? 3 : 2, state: mode === 'registered' ? 'registered' : 'issued', controlOrigin: 'https://console.example.test' }
         } }))
         await page.goto(`http://127.0.0.1:${address.port}/tests/fixtures/tunnel-material.html`)
         await page.getByRole('button', { name: '打开合成材料', exact: true }).click()
@@ -98,13 +98,13 @@ test('actual material component clears owned state and native DOM before dismiss
           }
           await page.keyboard.press('Escape')
           result = await page.evaluate(() => window.tunnelMaterialFixture.snapshot())
-        } else if (['rotated', 'checked', 'registered', 'late-copy'].includes(mode)) {
+        } else if (['rotated', 'site-off', 'agent-off', 'checked', 'registered', 'late-copy'].includes(mode)) {
           await page.getByRole('button', { name: mode === 'checked' ? '核对注册记录' : '复制注册码' }).click()
           if (mode === 'late-copy') {
             await page.waitForFunction(() => window.tunnelMaterialFixture.snapshot().copies === 1)
             await page.evaluate(async () => { const f = window.tunnelMaterialFixture; f.close(); await f.resolveCopy() })
           } else {
-            await page.getByRole('status').filter({ hasText: /已失效|仍然有效|已登记/ }).waitFor()
+            await page.getByRole('status').filter({ hasText: /已失效|仍然有效|已登记|站点已停用|设备已停用/ }).waitFor()
             const snapshot = await page.evaluate(() => window.tunnelMaterialFixture.snapshot())
             assert.equal(snapshot.copies, 0)
             assert.equal(snapshot.blank, mode !== 'checked')

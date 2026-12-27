@@ -1138,15 +1138,15 @@ func (m *Module) agentStatus(ctx context.Context, agent Agent) (AgentStatus, err
 	if !agent.Enabled {
 		return state("disabled")
 	}
-	if agent.CredentialHash == "" {
-		return state("unregistered")
-	}
 	var enabled int64
 	if err = m.service.db.WithContext(ctx).Model(&Site{}).Where("id = ? AND tenant_id = ? AND enabled = ? AND deleted = ?", agent.SiteID, agent.TenantID, true, false).Count(&enabled).Error; err != nil {
 		return result, err
 	}
 	if enabled != 1 {
 		return state("site_disabled")
+	}
+	if agent.CredentialHash == "" {
+		return state("unregistered")
 	}
 	id := AgentIdentity{TenantID: agent.TenantID, SiteID: agent.SiteID, AgentID: agent.ID, Generation: agent.Generation}
 	binding, present := m.devices.snapshot(agent.ID)

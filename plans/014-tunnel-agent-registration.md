@@ -25,6 +25,7 @@
 | 已签发 | 显示一次性注册码和准确过期时间，以服务器判定为准。命令和注册码分开复制，码默认遮蔽 |
 | 关闭、过期、发现其他会话轮换 | 关闭或到期时清空注册码。复制或点击「核对」前读取登记状态，发现代次变化或当前码失效即清空；核对请求失败时暂缓复制 |
 | 登记结果不明 | 使用「核对注册记录」和本机状态核对。保持人工显式恢复 |
+| 站点或设备停用 | 停止复制，隐藏启动指引。由有权限者在站点详情恢复，停用设备会撤销凭据，需要重新登记 |
 | 已登记、离线 | 核对主机是否已落盘并启动；凭据丢失时按轮换流程恢复 |
 | 已上线、待验证／恢复中 | 显示当前连接状态。待验证引导具备权限者执行指定连接验证 |
 | 已准入 | 有访问权限时提供「打开应用」。应用健康单独展示 |
@@ -38,7 +39,7 @@
 
 | 操作 | 契约 |
 | --- | --- |
-| 核对登记 | `GET /api/starter/tenants/:tenantID/tunnel/agents/:id/registration`。现有 `state: string`、`agentVersion: int64`、`generation: int64`、`expiresAt?: timestamp`。追加 `controlOrigin: string`，由当前 HTTPS runtime 注入 |
+| 核对登记 | `GET /api/starter/tenants/:tenantID/tunnel/agents/:id/registration`。现有 `state: string`、`agentVersion: int64`、`generation: int64`、`expiresAt?: timestamp`。追加由当前 HTTPS runtime 注入的 `controlOrigin: string`，以及同一快照的 `siteEnabled: bool`、`agentEnabled: bool` |
 | 签发／轮换 | `POST /api/starter/tenants/:tenantID/tunnel/agents/:id/rotate`，严格 DTO `{version: int64}`。一次性响应包含八个字段 `tenantId, siteId, agentId, generation, version, expiresAt, controlOrigin, token`。浏览器只在当前视图内用材料编码注册码。展示前校验记录、最新视图和预期 origin 一致 |
 | 撤销 | 同路径的 `POST .../revoke` 保留 `{version: int64}`，废止材料和已有运行凭据，断开对应旧代次 |
 | 下载制品与准备配置 | 复用 `GET .../agents/:id/artifact`、`GET .../setups/:id/preparation`，继续分别检查其动作范围。来源、CPU 架构、摘要和本机确认沿用已批准的制品流程 |
@@ -165,3 +166,4 @@ PG 命令须显式使用独占测试库的 `STARTER_TEST_POSTGRES_DSN` 并检查
 - 开发构建 `0bf1d9b9` 的真实浏览器案例通过全部 40 项，含两个站点、弹窗保持打开后核对、撤销丢响应、英文 390px 注册、角色交接及应用访问，清理通过。现场看到已登记离线时仍突出轮换操作，已调整为核对、启动与验证指引。向导遇到签发结果不明时，登记记录与连接状态必须是同一设备版本才解除限制。
 - [原生交互专项 7cb30011](https://github.com/XUJiahua/starter/actions/runs/52076089909) 的发布和原生作业均通过。两种 Ubuntu 架构首次安装后，真实 sudo 控制终端分别核对设备和地址、粘贴前禁止回显、退出后恢复。后续停机轮换、撤销和丢失恢复继续验证私有管道。诊断轮仅作开发证据。
 - 在 `7cb30011` 的独立本地预览上另走真实英文首次接入。浏览器下载并校验构建，使用已批准的单条本机 ACL、私有前台配置与自有 CA，逐字执行剪贴板前台命令，等终端提示后粘贴。目录 0700、配置和凭据 0600，登记核对和待准入状态正确，验证后访问返回 200、边缘 A、1024 字节。退出前台并按实例与分配标识销毁预览成功。原生服务与前台分别验证。
+- [候选 05ee049b](https://github.com/XUJiahua/starter/actions/runs/52076961311) 的独立评审发现停用站点或设备仍提示启动，已停止本地及远程验收，未作为通过证据。显式区分登记状态和启用条件，核对时任一停用就清码，优先提示恢复权限。新增 SQLite、PostgreSQL、组件和向导回归，并用真实页面检查持有凭据的站点停用、恢复与设备停用。

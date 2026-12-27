@@ -32,6 +32,14 @@ export function registerAgentCommand({ agentId, controlOrigin }, service) {
   return `${command} -instance ${agentId} -control-origin '${controlOrigin}'`
 }
 
+// Disabling a site preserves credentials. Disabling an Agent revokes them.
+// Keep a known block in place until the saved setup and live reads agree.
+export function registrationBlock({ site, agent, status, record }) {
+  if (site?.enabled === false || record?.siteEnabled === false || status?.state === 'site_disabled') return 'tunnel.enroll.siteDisabled'
+  if (agent?.enabled === false || record?.agentEnabled === false || status?.state === 'disabled') return 'tunnel.enroll.agentDisabled'
+  return ''
+}
+
 export function matchesIssuance(material, { tenantId, siteId, agentId, version, controlOrigin }) {
   return !!material && material.tenantId === tenantId && material.siteId === siteId &&
     material.agentId === agentId && material.version === version + 1 &&

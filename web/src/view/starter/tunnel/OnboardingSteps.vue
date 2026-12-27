@@ -7,9 +7,13 @@
       <p v-if="message" role="status" class="tunnel-notice">{{ message }}</p>
       <p v-if="error" ref="errorSummary" class="tunnel-notice is-error" role="alert" tabindex="-1">{{ error }}</p>
       <div v-if="unknown" class="tunnel-notice"><h3>{{ t('tunnel.setup.unknown') }}</h3><p>{{ unknown === 'material' ? t('tunnel.enroll.unknown') : t('tunnel.setup.unknownHelp') }}</p><el-button native-type="button" :disabled="busy || reading || !available" @click="recover">{{ t('tunnel.setup.checkPrevious') }}</el-button></div>
+      <div v-if="blockedReason" role="status" class="tunnel-notice">
+        <p>{{ t(blockedReason) }}</p>
+        <RouterLink :to="{ name: 'StarterTunnelSite', params: { id: setup.site.id }, query: { tenant } }">{{ t('tunnel.site.viewSite') }}</RouterLink>
+      </div>
       <section v-if="panel === 'overview'" class="tunnel-card tunnel-overview" :aria-labelledby="`${id}-overview`">
-        <div class="tunnel-overview-intro"><span class="tunnel-overview-icon"><el-icon><CircleCheck v-if="admitted" /><Clock v-else /></el-icon></span><div><h2 :id="`${id}-overview`" ref="overviewHeading" tabindex="-1">{{ summary.label }}</h2><p class="tunnel-help">{{ admitted ? t('tunnel.setup.connected') : status ? t('tunnel.setup.continueHelp') : t('tunnel.setup.checking') }}</p></div></div>
-        <div class="tunnel-actions tunnel-main-actions"><el-button v-if="admitted && can('applications', 'connect', setup.application)" type="primary" native-type="button" :disabled="!usable || busy || reading || !!unknown" @click="launch">{{ t('tunnel.setup.open') }} <el-icon><ArrowRight /></el-icon></el-button><el-button :type="admitted && can('applications', 'connect', setup.application) ? undefined : 'primary'" native-type="button" :disabled="busy || !available" @click="changeStep(suggestedStep)">{{ admitted ? t('tunnel.setup.manage') : t('tunnel.setup.continue') }}</el-button></div>
+        <div class="tunnel-overview-intro"><span class="tunnel-overview-icon"><el-icon><CircleCheck v-if="admitted" /><Clock v-else /></el-icon></span><div><h2 :id="`${id}-overview`" ref="overviewHeading" tabindex="-1">{{ summary.label }}</h2><p v-if="!blockedReason" class="tunnel-help">{{ admitted ? t('tunnel.setup.connected') : status ? t('tunnel.setup.continueHelp') : t('tunnel.setup.checking') }}</p></div></div>
+        <div v-if="!blockedReason" class="tunnel-actions tunnel-main-actions"><el-button v-if="admitted && can('applications', 'connect', setup.application)" type="primary" native-type="button" :disabled="!usable || busy || reading || !!unknown" @click="launch">{{ t('tunnel.setup.open') }} <el-icon><ArrowRight /></el-icon></el-button><el-button :type="admitted && can('applications', 'connect', setup.application) ? undefined : 'primary'" native-type="button" :disabled="busy || !available" @click="changeStep(suggestedStep)">{{ admitted ? t('tunnel.setup.manage') : t('tunnel.setup.continue') }}</el-button></div>
         <p v-if="admitted && !can('applications', 'connect', setup.application)" class="tunnel-help">{{ t('tunnel.setup.askConnect') }}</p>
         <dl class="tunnel-connection-facts"><div><dt>{{ t('tunnel.setup.connection') }}</dt><dd><StatusBadge :label="currentStatus ? status.online ? t('tunnel.setup.online') : stateText(status.state) : t('tunnel.setup.unchecked')" :tone="currentStatus && status.online ? 'success' : 'neutral'" /></dd></div><div><dt>{{ t('tunnel.setup.admission') }}</dt><dd><StatusBadge :label="admitted ? t('tunnel.setup.admitted') : currentStatus && status.state === 'recovering' ? t('tunnel.setup.recovering') : unknown || setupUnknown || !statusReady ? t('tunnel.setup.unknownState') : t('tunnel.setup.notAdmitted')" :tone="admitted ? 'success' : 'neutral'" /></dd></div><div><dt>{{ t('tunnel.setup.reachability') }}</dt><dd><StatusBadge :label="targetFact.label" :tone="targetFact.tone" /></dd></div></dl>
         <p class="tunnel-help tunnel-health-note">{{ t('tunnel.setup.explainHealth') }}</p>
@@ -66,19 +70,19 @@
     </article>
     <article v-if="step === 2">
       <h2 ref="stepHeading" tabindex="-1">{{ t('tunnel.setup.register') }}</h2>
-      <p v-if="!hasCredential && !can('agents', 'credential', setup.agent)">{{ t('tunnel.enroll.noPermission') }} <EntityId :value="setup.agent.id" /></p>
+      <p v-if="!blockedReason && !hasCredential && !can('agents', 'credential', setup.agent)">{{ t('tunnel.enroll.noPermission') }} <EntityId :value="setup.agent.id" /></p>
       <template v-if="can('agents', 'credential', setup.agent)">
         <p v-if="firstRegistration">{{ t('tunnel.enroll.prepare') }}</p>
         <p v-if="registration">{{ t('tunnel.enroll.record', { state: t(`tunnel.enroll.status.${registration.state}`) }) }} · {{ t('tunnel.enroll.generation', { generation: registration.generation }) }}</p>
         <div class="tunnel-actions">
-          <el-button :type="firstRegistration ? 'primary' : 'default'" native-type="button" :disabled="!usable || busy || reading || !!unknown || !localPrepared || !currentStatus || !setup.site.enabled || !setup.agent.enabled" @click="issueMaterial">{{ issueLabel }}</el-button>
+          <el-button v-if="!blockedReason" :type="firstRegistration ? 'primary' : 'default'" native-type="button" :disabled="!usable || busy || reading || !!unknown || !localPrepared || !currentStatus || !setup.site.enabled || !setup.agent.enabled" @click="issueMaterial">{{ issueLabel }}</el-button>
           <el-button native-type="button" :disabled="!usable || busy || reading || !!unknown" @click="checkRegistration">{{ t('tunnel.enroll.check') }}</el-button>
         </div>
-        <p v-if="!localPrepared" class="tunnel-help">{{ t(hasCredential ? 'tunnel.enroll.rotationPreparation' : 'tunnel.enroll.needsPreparation') }}</p>
+        <p v-if="!blockedReason && !localPrepared" class="tunnel-help">{{ t(hasCredential ? 'tunnel.enroll.rotationPreparation' : 'tunnel.enroll.needsPreparation') }}</p>
       </template>
-      <p v-if="currentStatus && status.state === 'pending'">{{ t(can('agents', 'verify', setup.agent) ? 'tunnel.setup.verifyNext' : 'tunnel.setup.verifyHandoff') }}</p>
-      <p v-else-if="hasCredential && (!currentStatus || !status.online)">{{ t('tunnel.setup.offlineAction') }}</p>
-      <p v-else-if="!currentStatus || !status.online">{{ t('tunnel.enroll.restart') }}</p>
+      <p v-if="!blockedReason && currentStatus && status.state === 'pending'">{{ t(can('agents', 'verify', setup.agent) ? 'tunnel.setup.verifyNext' : 'tunnel.setup.verifyHandoff') }}</p>
+      <p v-else-if="!blockedReason && hasCredential && (!currentStatus || !status.online)">{{ t('tunnel.setup.offlineAction') }}</p>
+      <p v-else-if="!blockedReason && (!currentStatus || !status.online)">{{ t('tunnel.enroll.restart') }}</p>
       <details v-if="startCommands">
         <summary>{{ t('tunnel.enroll.start') }}</summary>
         <p>{{ t('tunnel.enroll.beforeStart') }}</p>
@@ -94,7 +98,7 @@
       <p v-if="verification && verification.state !== 'admitted'">{{ t('tunnel.setup.verifyAdvice') }}</p>
       <div v-if="verification?.failureApplicationId" class="tunnel-failure" role="group" :aria-label="t('tunnel.setup.failedApp')"><p>{{ t('tunnel.setup.failureTarget') }} <EntityId :value="verification.failureApplicationId" /><span v-if="failureApplication"> · {{ failureApplication.title }}</span> {{ t('tunnel.setup.failureExplain') }}</p><p v-if="!diagnosticTarget || !can('applications', 'diagnostics', diagnosticTarget)">{{ t('tunnel.setup.failureRole') }}</p></div>
       <DiagnosisResult v-if="diagnosis" :key="diagnosis.requestId" :result="diagnosis" />
-      <div class="tunnel-actions"><el-button v-if="diagnosticTarget && can('applications', 'diagnostics', diagnosticTarget)" native-type="button" :disabled="!usable || busy || reading || !!unknown" @click="diagnose">{{ verification?.failureApplicationId ? t('tunnel.setup.diagnoseFailure') : t('tunnel.setup.diagnose') }}</el-button><el-button v-if="can('agents', 'verify', setup.agent)" native-type="button" :disabled="!usable || busy || reading || !!unknown || !statusReady || !status?.online" @click="verify">{{ t('tunnel.setup.verify') }}</el-button><el-button v-if="can('applications', 'connect', setup.application)" native-type="button" type="primary" :disabled="!usable || busy || reading || !!unknown || !admitted" @click="launch">{{ t('tunnel.setup.open') }}</el-button></div>
+      <div class="tunnel-actions"><el-button v-if="diagnosticTarget && can('applications', 'diagnostics', diagnosticTarget)" native-type="button" :disabled="!usable || busy || reading || !!unknown" @click="diagnose">{{ verification?.failureApplicationId ? t('tunnel.setup.diagnoseFailure') : t('tunnel.setup.diagnose') }}</el-button><el-button v-if="!blockedReason && can('agents', 'verify', setup.agent)" native-type="button" :disabled="!usable || busy || reading || !!unknown || !statusReady || !status?.online" @click="verify">{{ t('tunnel.setup.verify') }}</el-button><el-button v-if="can('applications', 'connect', setup.application)" native-type="button" type="primary" :disabled="!usable || busy || reading || !!unknown || !admitted" @click="launch">{{ t('tunnel.setup.open') }}</el-button></div>
       <p>{{ t('tunnel.setup.reconnect') }}</p>
       <div class="tunnel-step-footer"><el-button native-type="button" :disabled="busy" @click="changeStep(2)">{{ t('tunnel.setup.backRegister') }}</el-button><el-button native-type="button" :disabled="busy" @click="showOverview">{{ t('tunnel.setup.backOverview') }}</el-button></div>
     </article>
@@ -116,7 +120,7 @@ import HealthPanel from './HealthPanel.vue'
 import { discardOptions, useModalPause } from '@/starter/presentation'
 import EntityId from '@/components/starter/EntityId.vue'
 import { canAct } from '@/starter/permissions'
-import { installAgentCommands, matchesIssuance, validAgentId } from '@/starter/tunnel-install'
+import { installAgentCommands, matchesIssuance, registrationBlock, validAgentId } from '@/starter/tunnel-install'
 import { t } from '@/starter/locale'
 import { epochs, session } from '@/starter/session'
 import { confirmAction, errorText, usePageContext, usePageLoader } from '@/starter/page'
@@ -137,12 +141,15 @@ const targetObservation = ref(null), statusReady = ref(false)
 const copyDialog = ref(null), copyInput = ref(null), copyValue = ref(''), copyLabel = ref(''), copyFallback = ref(false), copyOpen = ref(false)
 useModalPause(copyOpen)
 const currentStatus = computed(() => !unknown.value && !props.setupUnknown && statusReady.value && !!status.value)
+const blockedReason = computed(() => registrationBlock({
+  site: props.setup.site, agent: props.setup.agent, status: status.value, record: registration.value
+}))
 const hasCredential = computed(() => currentStatus.value
   ? status.value.online || status.value.state === 'offline'
   : registration.value?.state === 'registered')
-const firstRegistration = computed(() => currentStatus.value && status.value.state === 'unregistered' &&
+const firstRegistration = computed(() => !blockedReason.value && currentStatus.value && status.value.state === 'unregistered' &&
   (registration.value?.generation ?? props.setup.agent.generation) === 1)
-const admitted = computed(() => currentStatus.value && status.value.state === 'admitted')
+const admitted = computed(() => !blockedReason.value && currentStatus.value && status.value.state === 'admitted')
 const suggestedStep = computed(() => !status.value || status.value.state === 'unregistered' ? 1 : !status.value.online ? 2 : 3)
 const summary = computed(() => ({ label: unknown.value || props.setupUnknown ? t('tunnel.setup.unknownState') : !statusReady.value ? t('tunnel.setup.stateUnknown') : admitted.value ? t('tunnel.setup.ready') : ({ disabled: t('tunnel.setup.disabled'), site_disabled: t('tunnel.setup.siteDisabled'), recovering: t('tunnel.setup.rechecking') })[status.value.state] || t('tunnel.setup.incomplete'), tone: admitted.value ? 'success' : unknown.value || props.setupUnknown ? 'warning' : 'neutral', busy: busy.value || healthBusy.value || confirmingMaintenance.value }))
 const targetStamp = () => JSON.stringify([props.setup.application.id, props.setup.application.routingRevision, status.value?.agentVersion, status.value?.approvalVersion, status.value?.state, statusReady.value, unknown.value, props.setupUnknown])
@@ -192,7 +199,8 @@ async function refresh() {
     try {
       const result = await agentStatus(tenant.value, props.setup.agent.id)
       if (current()) {
-        if (registration.value && registration.value.agentVersion !== result.data.agentVersion) registration.value = null
+        if (registration.value && (registration.value.agentVersion !== result.data.agentVersion ||
+          (registration.value.siteEnabled === false && result.data.state !== 'site_disabled'))) registration.value = null
         status.value = result.data; statusReady.value = true; statusCheckedAt.value = new Date().toISOString()
       }
     } catch (err) { if (current()) { statusReady.value = false; error.value = errorText(err) } }
@@ -293,14 +301,14 @@ async function checkRegistration() {
 }
 async function issueMaterial(event) {
   if (!can('agents', 'credential', props.setup.agent) || !localPrepared.value || !currentStatus.value ||
-      !usable.value || busy.value || reading.value || !props.setup.site.enabled || !props.setup.agent.enabled) return
+      !usable.value || busy.value || reading.value || blockedReason.value || !props.setup.site.enabled || !props.setup.agent.enabled) return
   const invoker = event.currentTarget, stamp = session.capture()
   try {
     const agent = props.setup.agent
     const version = status.value.agentVersion
     await confirmAction(t('tunnel.enroll.confirm'), issueLabel.value, { type: 'warning', confirmButtonText: t('tunnel.site.ok'), cancelButtonText: t('tunnel.site.cancel') })
     if (!mounted || !session.current(stamp) || !currentStatus.value || agent.id !== props.setup.agent.id ||
-        !props.setup.site.enabled || !props.setup.agent.enabled ||
+        blockedReason.value || !props.setup.site.enabled || !props.setup.agent.enabled ||
         !can('agents', 'credential', agent) || status.value.agentVersion !== version || !localPrepared.value) return
     let material
     await action(signal => rotateAgent(tenant.value, { id: agent.id, version }, signal), result => {
@@ -323,7 +331,7 @@ async function issueMaterial(event) {
   } catch (err) { if (mounted && session.current(stamp) && err !== 'cancel' && err !== 'close') error.value = errorText(err) }
 }
 async function verify() {
-  if (!can('agents', 'verify', props.setup.agent) || !statusReady.value || !status.value?.online) return
+  if (blockedReason.value || !can('agents', 'verify', props.setup.agent) || !statusReady.value || !status.value?.online) return
   const input = { agentVersion: status.value.agentVersion, approvalVersion: status.value.approvalVersion }
   await action(signal => {
     targetObservation.value = null; verification.value = null; failureApplication.value = null; diagnosis.value = null
@@ -362,7 +370,7 @@ async function diagnose() {
 const installCommands = computed(() => installAgentCommands(props.setup.agent.id, preparation.value))
 const startCommands = computed(() => {
   const agent = props.setup.agent.id
-  if (!validAgentId(agent)) return ''
+  if (blockedReason.value || !validAgentId(agent)) return ''
   return `sudo ./starteredge service-status -instance ${agent}
 sudo ./starteredge service-start -instance ${agent} -version N
 

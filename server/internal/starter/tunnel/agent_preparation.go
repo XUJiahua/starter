@@ -87,6 +87,8 @@ func (m *Module) prepareAgent(ctx context.Context, tenant, id string) (AgentPrep
 type RegistrationStatus struct {
 	ControlOrigin string     `json:"controlOrigin"`
 	State         string     `json:"state"`
+	SiteEnabled   bool       `json:"siteEnabled"`
+	AgentEnabled  bool       `json:"agentEnabled"`
 	AgentVersion  int64      `json:"agentVersion"`
 	Generation    int64      `json:"generation"`
 	ExpiresAt     *time.Time `json:"expiresAt,omitempty"`
@@ -103,21 +105,25 @@ func (s *Service) RegistrationStatus(ctx context.Context, tenant, id string) (Re
 	// A registration or rotation can commit while the operator checks a code.
 	db := s.db.WithContext(ctx)
 	visible := scopedResource(db, d, "agents").Where("id = ?", id).
-		Select("id, tenant_id, site_id, version, generation, credential_hash <> '' AS registered")
+		Select("id, tenant_id, site_id, enabled, version, generation, credential_hash <> '' AS registered")
 	var row struct {
-		Version, Generation int64
-		Registered          bool
-		Consumed            *bool
-		ExpiresAt           *time.Time
+		Version, Generation                   int64
+		Registered, AgentEnabled, SiteEnabled bool
+		Consumed                              *bool
+		ExpiresAt                             *time.Time
 	}
 	err = db.Table("(?) AS device", visible).
-		Select("device.version, device.generation, device.registered, en.consumed, en.expires_at").
+		Select("device.version, device.generation, device.registered, device.enabled AS agent_enabled, site.enabled AS site_enabled, en.consumed, en.expires_at").
+		Joins("JOIN starter_tunnel_sites site ON site.id = device.site_id AND site.tenant_id = device.tenant_id AND site.deleted = FALSE").
 		Joins("LEFT JOIN starter_tunnel_enrollments en ON en.agent_id = device.id AND en.tenant_id = device.tenant_id AND en.site_id = device.site_id AND en.generation = device.generation").
 		Order("en.created_at DESC").Take(&row).Error
 	if err != nil {
 		return RegistrationStatus{}, notFound(err)
 	}
-	out := RegistrationStatus{ControlOrigin: s.options.ConsoleURL, State: "not_issued", AgentVersion: row.Version, Generation: row.Generation}
+	out := RegistrationStatus{
+		ControlOrigin: s.options.ConsoleURL, State: "not_issued", AgentVersion: row.Version, Generation: row.Generation,
+		SiteEnabled: row.SiteEnabled, AgentEnabled: row.AgentEnabled,
+	}
 	if row.Registered {
 		out.State = "registered"
 		return out, nil
