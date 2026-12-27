@@ -13,8 +13,9 @@ import { modalOpen } from '../../src/starter/presentation'
 
 setLocale('zh-CN')
 application.tenant = 'component-fixture'
-application.context = { principal: { subject: 'synthetic-component-only' }, capabilities: { format: 'starter-capabilities/v4', spaces: [] } }
-application.status = 'ready'; session.confirm()
+application.context = { authentication: 'local', principal: { subject: 'synthetic-component-only' }, capabilities: { format: 'starter-capabilities/v4', spaces: [] } }
+application.status = 'ready'
+session.confirm(application.context)
 const mounted = ref(true), component = ref(null)
 let cleared = 0, copies = 0, retainedInput, cancelCleared = false, resolveCopy
 const blobURLs = new Set(), createURL = URL.createObjectURL.bind(URL), revokeURL = URL.revokeObjectURL.bind(URL)
