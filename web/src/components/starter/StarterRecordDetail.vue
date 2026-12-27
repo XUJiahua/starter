@@ -17,9 +17,8 @@
     </div>
     <RouterLink v-else-if="!split" class="starter-detail-back" :to="crud.listLocation.value"><span aria-hidden="true">← </span>{{ backLabel }}</RouterLink>
     <slot name="feedback" />
-    <div class="starter-detail-head">
-      <!-- The page h1 stays the module title; the record name is the panel or page section heading and
-           is not repeated in the field list. -->
+    <div class="starter-detail-head" :class="{ 'has-long-title': layout && record && displayName(record).length > 18 }">
+      <!-- Preserve the full record name as a single heading, including on small screens. -->
       <RecordMark v-if="layout && record" :id="record.id" :ticket="!layout.customers" />
       <h2 :id="headingId" :ref="crud.setDetailHeading" tabindex="-1">{{ record ? displayName(record) : crud.error.value ? detailTitle : loadingLabel }}</h2>
       <el-button v-if="layout && record && crud.canWrite(record)" class="starter-detail-edit" aria-keyshortcuts="e" :icon="EditPen" :disabled="crud.busy.value" @click="crud.openEditor(record)">{{ t('common.edit') }}</el-button>
@@ -80,7 +79,6 @@ function onEscape(event) { if (props.crud.isDetail.value && (props.layout || spl
 .starter-detail-panel { position: sticky; inset-block-start: 1rem; max-block-size: calc(100dvh - 2rem); overflow: auto; }
 .starter-detail-back { display: inline-flex; align-items: center; min-block-size: 44px; margin-block-end: .5rem; }
 .starter-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; margin-block-end: 1rem; }
-/* Long names are clamped here; the full value stays in the field list below. */
 .starter-detail-head h2 { margin: 0; overflow-wrap: anywhere; }
 .starter-detail-page .starter-detail-head h2 { font-size: 1.5rem; line-height: 1.35; }
 .starter-detail-head h2 { font-size: 1.25rem; line-height: 1.4; font-weight: 650; }

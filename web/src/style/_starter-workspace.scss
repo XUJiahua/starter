@@ -270,6 +270,14 @@
     .starter-list-query-main { gap: .25rem; }
     .starter-list-query-input { flex-basis: 6.5rem; }
     .starter-sort-select select { inline-size: 6.625rem; }
+    // Give a long title the full width. The navigation and edit controls
+    // stay in sight even when focusing a 200-character customer name.
+    .starter-detail-head.has-long-title {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      h2 { grid-row: 2; grid-column: 1 / -1; font-size: 1.125rem; }
+      .starter-detail-edit { grid-column: 2; grid-row: 1; justify-self: end; }
+    }
     .starter-detail-fields { grid-template-columns: minmax(0,1fr); }
     .starter-detail-fields dt { align-items: end; min-block-size: 2.5rem; padding-block-end: 0; border: 0; }
     .starter-detail-fields dd { padding-block-start: .25rem; min-block-size: 2.875rem; }

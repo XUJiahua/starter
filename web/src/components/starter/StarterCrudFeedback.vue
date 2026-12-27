@@ -29,7 +29,14 @@ import Feedback from './Feedback.vue'
 const props = defineProps({ crud: { type: Object, required: true }, singular: { type: String, required: true }, selection: Object })
 const selection = props.selection
 const copyError = computed(() => selection && ['copyFailed', 'contactFailed'].includes(props.crud.result.value?.kind))
-const notice = computed(() => props.crud.result.value ? t(`crud.${props.crud.result.value.kind}`, { module: props.singular, name: props.crud.result.value.name }) : '')
+const notice = computed(() => {
+  const crud = props.crud, result = crud.result.value
+  if (!result) return ''
+  const text = t(`crud.${result.kind}`, { module: props.singular, name: result.name })
+  if (crud.workspace && result.kind === 'saved' && result.row && crud.listLoaded.value && !crud.error.value &&
+      !crud.listLoading.value && !crud.rows.value.some(row => row.id === result.row.id)) return text + ' ' + t('workspace.outsidePage')
+  return text
+})
 const batchUnknown = computed(() => selection?.report?.kind === 'uncertain' && props.crud.outcomeUnknown.value)
 async function resolveBatch() {
   if (await props.crud.finishUnknown()) selection.dismiss()
