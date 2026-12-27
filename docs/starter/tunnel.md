@@ -603,7 +603,7 @@ PR #80 已补齐标准HTTPS合作示例的共享原生OIDC与同入口SSO；必�
 
 | 项 / 组合 | 已支持与验证边界 | 未支持/禁止替代 |
 | --- | --- | --- |
-| 控制面 + `starteredge` 构建 | Linux AMD64、ARM64 分别原生构建、重放，并在各自的 Ubuntu 24.04 原生 CI 验证 Agent 服务安装和升级。下载按所在发布包核对 Source/Build、架构、协议、能力、大小和 SHA，可信目录可登记当前版本和已审上一版。见[原生发布包](production-delivery.md#原生发布包) | macOS、Windows 的原生 Agent 服务与跨架构原地升级仍待验证。制品与发布包的身份须完整匹配 |
+| 控制面 + `starteredge` 构建 | Linux AMD64、ARM64 分别原生构建、重放，并在各自的 Ubuntu 24.04 原生 CI 验证 Agent 服务安装和升级。下载按所在发布包核对 Source/Build、架构、协议、能力、大小和 SHA，可信目录可登记当前版本和已审上一版。见[原生发布包](production-delivery.md#原生发布包) | macOS、Windows 原生 Agent 服务待实机验收。原地升级仅支持同架构，切换架构须准备独立环境。制品与发布包的身份须完整匹配 |
 | Schema / 升级 | 新库离线 install，已有当前库追加迁移到 `0028_tunnel_catalog_reapproval.sql`，校验 ledger/checksum，重授同批 `runtime-grants.sql` | 历史 SQL 字节不改，无自动 down、删表或 HTTP 建表及 seed |
 | 本地核心身份 | 主线本地账号/opaque 会话、实时授权与租约；核心不启动 Keycloak、无需 issuer/IdP secret | 远端 IdP 撤权时效不能等同本地 10 秒；OIDC 提供方必须按其 introspection/refresh 能力核对 |
 | 标准 HTTPS OIDC | 独立client、精确issuer/sub、逐请求introspection（有端点时）、refresh/CAS、换密/签名键轮换与恢复；PR #72显式RP-Initiated退出，PR #80标准共享原生SSO及独立本地权限已合入。原生必要动作仅作回调接入冒烟 | P6受限前通道独立后续；不承诺front/backchannel推送、全局≤10s退出、需id_token_hint的provider或任意主题/策略；固定KC26.8.3接入基线 |
