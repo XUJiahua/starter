@@ -1,31 +1,34 @@
 # 租户客户与显式旧数据导入
 
-`starter.customers`默认false，启用须projects=true并先完成0008业务migration。
-业务入口`/#/starter/customers`，项目页根据受认证capabilities最终动作显示链接。
-生产旧`/customer/*`始终不注册；新模块不继承旧角色的数据范围。
+[starterdev](../../server/cmd/starterdev/main.go) 与 [starterd](../../server/cmd/starterd/config.go)
+均已启用客户模块。先完成[离线安装或迁移](schema-lineage.md)，再切换到有权限的租户空间，
+从“客户管理”进入 `/#/starter/customers`。旧 `/customer/*` 路由不再注册。
 
-| scope | 客户能力 |
-| --- | --- |
-| read own / tenant | 本人 / 本租户列表与详情，SQL先过滤再分页 |
-| write own / tenant | 创建始终归当前Principal；只改本人 / 可改本租户记录 |
-| none | 拒绝相应读或写；platform/manager身份没有隐式绕过 |
+| 操作 | 所需权限 | 有效范围 |
+| --- | --- | --- |
+| 列表和详情 | `customers.read` | own 仅本人，tenant 为本租户。先过滤再分页。 |
+| 新建 | `customers.create` | 仅 own，服务端指定当前账号为负责人。 |
+| 修改 | `customers.read` 与 `customers.update` | 两键范围的交集。 |
+| 删除 | `customers.read` 与 `customers.delete` | 两键范围的交集。 |
 
 API为`/starter/tenants/:tenantID/customers`：GET列表（limit1..100、offset0..100000）、POST创建；
 `/:id`提供GET详情、PATCH修改、DELETE软删除。POST仅name/phone；PATCH加version；DELETE仅version。
+列表支持 `q` 按名称区分大小写做字面子串搜索，`sort` 可选 id、name、createdAt、updatedAt，`direction` 可选 asc、desc。按顶层 `meta.hasMore` 翻页，详见[查询契约](../../aiDoc/frontend-backend/starter-contract.md#当前产品查询与详情)。
+
 未知/重复/大小写别名字段、无效UTF-8、空名称、控制字符与超限内容拒绝；name1..200字符，phone0..64字符。
 两字段均不默默trim，UI编辑框提交时明确trim。phone是可选联系方式文本，不声称验证真实手机号。
 服务端赋UUID/tenant/owner与版本；修改/删除当前version不匹配409，不覆盖较新记录。
 
 每次服务调用检查Principal、唯一启用未删除账号、启用租户/成员及本地角色。AuthorizeAll在单一SQL快照内逐键取允许范围并集，再按requiredKeys取交集；成员关系不含数据范围上限。范围外ID返回404，未授权tenant403，认证无效401。
 写操作要求显式 `x-token` header 或通过 Origin 验证的 OIDC 会话。业务变更及actor审计同事务，审计故障全部回滚。
-姓名/电话不进入审计、URL或SQL参数日志；HTTP仅向授权范围返回它们。表格与确认框按文本展示。
+写入使用请求体。名称搜索词会进入 URL 查询串，部署时避免记录原始查询串。表格与确认框按文本展示。
 删除保留tombstone和原字段，不是物理擦除；没有恢复入口。备份和历史页的保留/销毁仍由部署策略决定。
 
 ## 从exa_customers导入
 
 旧sys_user_id/sys_user_authority_id只作为人工审阅提示，不能推断tenant。离线导入采用一条旧行到一条新客户的显式计划，
 不会改写旧表，也不自动创建账号、授权或把一个旧ID重复分配到多租户。
-先停旧客户写入、备份并在隔离副本演练；先准备目标账号及目标租户读取membership。
+先停旧客户写入、备份并在隔离副本演练；先准备目标账号及启用的目标租户成员关系及 `customers.read` 权限。
 
 ```bash
 cd server
@@ -54,9 +57,9 @@ invalid行不返回可用hash，需另行审阅修复/排除，不能猜测修�
 }
 ```
 
-sourceId为字母开头的小写字母/数字/下划线/连字符，最多100字符；owner必须规范非nilUUID。
+sourceId为字母开头的小写字母/数字/下划线/连字符，最多100字符；ownerId 必须为 `gva:<uuid>`，其中 UUID 为规范的非零账号 ID。
 计划不携带姓名/电话，也不允许编辑源内容；目标复制经过源hash验证的值。
-check再次验证源和目标owner的有效账号/读取membership，只输出ID、状态与计划hash，不写库：
+check再次验证源和目标owner的启用账号、成员关系和读取权限，只输出ID、状态与计划hash，不写库：
 
 ```bash
 go run ./cmd/starterctl customer-import-check -driver pgsql -plan /secure/customer-plan.json
@@ -76,10 +79,10 @@ apply精确绑定原始计划（空白变动需重新审阅），在PG事务部�
 
 ## 验收
 
-20项真实路由矩阵验证身份、tenant/owner、只读、无平台/manager绕过、DTO、版本、分页、Cookie、禁用/撤权、审计回滚与边界。
+20项真实路由矩阵验证身份、tenant/owner、只读、无平台或成员管理权限绕过、DTO、版本、分页、Cookie、禁用/撤权、审计回滚与边界。
 导入测试验证只读scan/check、不输出联系资料、源各字段漂移、整批失败、幂等、保留业务修改及删除、计划/缺目标异常。
 SQLite和PG16均验证。客户浏览器套件使用真实计划导入的初始记录，验证ownerCRUD/切租户/只读/无平台数据权限/版本冲突；
 真实Keycloak额外验证客户Cookie操作和Origin拒绝。原套件、生成重放与全部Go/lint/build继续进入starter-gate。
 
-当前业务角色/动作依赖与数据硬上限见 [角色](roles.md)。update/delete 均要求read，最终范围同快照取交集，不能通过返回旧记录泄露phone/metadata。
+当前业务角色与动作依赖见 [角色](roles.md)。update/delete 均要求read，最终范围同快照取交集，不能通过返回旧记录泄露phone/metadata。
 离线导入是operator显式数据映射；它不创建成员或授予业务角色，成员与分配须另行在线治理，不恢复旧管理产品。

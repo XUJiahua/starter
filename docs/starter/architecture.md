@@ -15,11 +15,15 @@ identitystore 持久化和统一锁；identityadmin 实现授权/生命周期保
 
 租户参数仅选资源；数据库实时验证启用账号、租户、成员、启用角色和分配，平台不隐式绕过。每键多角色取并集，再与动作 requiredKeys 的范围取交集。AuthorizeAll 一条 SQL 读取全部依赖，同一 Decision 约束前读、写入和返回。无成员上限、Manager、profile、generation 或 active-role。
 
-| 范围 | 读取 | 写入 |
+项目、工单、客户和附件使用相同的 [CRUD 权限定义](../../server/internal/starter/access/catalog.go)。
+下表以项目为例。每个动作独立授权，缺任一依赖键即拒绝。
+
+| 操作 | 必需权限 | 允许的范围 |
 | --- | --- | --- |
-| 无 | 拒绝 | 拒绝 |
-| own | 当前 subject 所有记录 | 新建自己的，更新/删除自己的 |
-| tenant | 当前租户所有记录 | 新建自己的，更新/删除当前租户记录 |
+| 列表、详情 | `projects.read` | own 仅本人，tenant 为本租户 |
+| 新建 | `projects.create` | 只有 own，记录归当前账号。创建权限不授予列表读取权 |
+| 更新 | `projects.read` 和 `projects.update` | 两者均为 tenant 才能改他人记录，否则仅本人 |
+| 删除 | `projects.read` 和 `projects.delete` | 两者均为 tenant 才能删他人记录，否则仅本人 |
 
 tenant/owner 条件在分页前生效，无权限 403，范围外单条 404，列表空数据为 []。DTO 拒绝未知/重复字段及尾随 JSON；owner/tenant/ID 由服务赋值，更新/删除检查 version。记录写前统一 UTC 微秒精度，owner 展示与后续读取一致。业务写入和审计同事务，审计故障回滚，不存 token 或正文。
 

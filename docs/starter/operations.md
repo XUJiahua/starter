@@ -26,19 +26,19 @@ Apple Silicon 开发用 `bash scripts/dev-linux.sh` 启动原生 Linux ARM64，A
 不支持旧产品schema接管、双lineage互通或授权回填，不自动drop。历史文件仅保留字节证明；一次性旧fixture明确重建。
 完整备份恢复到独立目标验证后才审阅切换，无自动down迁移。详见 [schema](schema-lineage.md)。
 
-1. `starterctl init` only initializes the first platform administrator in an empty identity store; temporary passwords expire in 24 hours and require first-login rotation.
-2. Create local accounts and tenants online. OIDC personnel belong to the IdP; exact issuer/sub JIT creates bare accounts, never email/username association.
-3. Platform governance and tenant ownership/custom roles are separate. Full old/new changed-role matrices must fit the actor's own ranges; own assignments cannot change.
-4. A paused member retains paused assignments; enabling rechecks and restores them. Removal deletes assignments. No Manager/profile/generation or membership scope ceiling.
-5. Provider records are online only. Introspection is required per protected request when available; otherwise verified ID token, short session and refresh. All SDK traffic uses the protected HTTP client.
+1. 新空库使用 `starterctl init` 初始化首位平台管理员。临时密码 24 小时有效，首次登录强制改密并重新登录。详见[账号初始化](account-provision.md)。
+2. 通过平台页面创建账号和租户、选择首位所有者。首次外部登录只按精确 issuer/sub 创建裸账号，不按邮箱或用户名自动关联。
+3. 平台权限与租户权限分开。授予或撤销角色前检查完整角色矩阵，不能修改自己的分配。详见[角色与授权](roles.md)。
+4. 停用成员会暂停分配，重新启用时复核并恢复。移除成员会删除分配，重新加入时需重新授权。
+5. 在平台页面配置[身份提供方](oidc.md)。有 introspection 时逐请求检查，否则使用已验证的 ID token、短会话及 refresh 续期。
 
-Migration 0012 replaces old identity tables only when all existing application data is empty; otherwise it refuses. Rebuild old disposable development databases. Historical migration bytes remain unchanged. Business imports still require explicit tenant/owner and hash proofs.
+迁移 0012 拒绝替换含旧账号、授权、业务或导入数据的库。旧开发库使用新的临时库重建。
+客户和附件的[显式导入](legacy-data-inventory.md)仍须审阅 tenant、owner 和哈希证明。
 
 ## 可选边缘隧道的启用与使用
 
 隧道默认关闭。全新部署沿用常规 `starterctl install` 与 `runtime-grants.sql`，
-已有当前库按校验和清单追加迁移至 0028 并重授同一文件。旧版已启用的隧道和入口
-会停用，须按[升级复核步骤](production-delivery.md#旧版隧道入口复核)核对实际范围。普通启用只需要控制台的
+已有当前库按校验和清单追加迁移至 0028 并重授同一文件。迁移会停用已启用的目录入口以及未配置泛域名后缀的已启用隧道模块，须按[升级复核步骤](production-delivery.md#旧版隧道入口复核)核对实际范围。普通启用只需要控制台的
 `STARTER_PUBLIC_URL`，保留其余常规数据库、身份和观测配置。发布镜像已带同批 Agent。
 在受信源码目录执行 `node scripts/verify-artifact.mjs --source "$(git rev-parse HEAD)" /absolute/release/manifest.json`
 核对发布包。可再执行 `starterctl advanced-check -manifest /absolute/release/tunnel.json`
@@ -67,7 +67,9 @@ Migration 0012 replaces old identity tables only when all existing application d
 
 ## 人工预览架构与旧环境退役（2026-12-21）
 
-当前交付状态见[PR81主线收口](#当前主线与共享原生sso交付收口2026-12-22)。本节较早
+> 以下至“原生预检与依赖预热”为历史运行记录。核对新环境请使用[当前预览流程](preview.md)或[持续演示部署](tunnel-http-demo.md)。
+
+当时的交付状态见[PR81主线收口](#当前主线与共享原生sso交付收口2026-12-22)。本节较早
 source385/9容器、FAA与HTTP18290记载均保留其当时语境，不代表现行运行版本或待续期服务。
 
 按用户本轮决定，后续人工预览统一采用[HTTP 内网应用架构](tunnel-http-demo.md)：
@@ -339,7 +341,7 @@ descriptor、私有 operator config、lifecycle seal 以及 `routes`/`status` �
 **7天是固定证书有效期，不是自动续期**：到期后不会隐式换 CA/材料；需另行明确审阅续留/新 allocation 决策。
 平台→身份提供方的标准 HTTPS OIDC 连接如需“统一退出”（RP-Initiated Logout），除连接测试/save
 取得 discovery `end_session_endpoint` 外，operator 还必须在 IdP client 显式登记固定 post logout
-redirect URI `<STARTER_PUBLIC_BASE_URL>/api/starter/auth/logout/callback`（Keycloak 属性
+redirect URI `<STARTER_PUBLIC_URL>/api/starter/auth/logout/callback`（Keycloak 属性
 `post.logout.redirect.uris`，逐端精确 origin，无通配/跨端）；Starter 不调用 IdP 管理 API 自动登记。
 旧 provider 缺该端点时统一退出明确 unsupported、保留本地退出；需要 `id_token_hint` 的 provider 不在当前
 支持承诺内，不存 ID token 绕过。统一退出只清当前 RP 本地会话并导航 IdP 原生页面，不提供

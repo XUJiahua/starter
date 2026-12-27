@@ -71,9 +71,9 @@ CRUD 页面采用“组合式共享组件 + 生成器输出的显式薄页面”
 UI 阶段 3–6 已实现：
 
 - 控件：`--starter-control-height`（2.75rem）、`--starter-control-radius`、`--starter-control-padding-inline` 与 `--starter-control-font` 统一输入、原生下拉与按钮；原生 select 隐藏系统箭头、绘制同一箭头，高对比模式回退系统外观。
-- 顶栏只留租户选择与刷新、主题、关于；语言在账号菜单。侧栏分“业务”“管理”；面包屑不恢复（详情已有返回链接与分栏面板）。
+- 登录后的顶栏提供当前空间选择、刷新、主题、关于和账号菜单，语言在账号菜单中切换。侧栏分“业务”“管理”；面包屑不恢复（详情已有返回链接与分栏面板）。
 - “已打开页面”标签栏默认关闭，`web/application.json` 的 `navigation.openPageTabs` 开启；权限变化清理失效标签。
-- 工作台卡片由模块注册表生成：名称、`descriptions` 一句说明、数据模块“新建”入口；不显示数量。
+- 工作台卡片由模块注册表生成：名称、`descriptions` 一句说明、有创建权限且未关闭快捷创建的模块显示“新建”入口；不显示数量。
 - 记录负责人显示本租户显示名，已撤销成员显示“前成员”，从不显示用户名或邮箱；成员页显示名称并标注“（你）”，自我撤销前端隐藏、后端拒绝。
 - 授权矩阵为模块×动作网格，用户角色分配显示三步位置。
 - 附件拖拽、多选、逐个上传与进度；仅图片与 PDF 预览，由服务端按文件头判定。
@@ -113,4 +113,4 @@ node scripts/verify-native-default.mjs --artifact PRIVATE_MANIFEST --repo DOWNST
 
 module-quality保留真实CRUD/ID、chrome/About与剪贴板拒绝/异常展示任务，新增008-B生产品牌和实际404回退任务；安全业务分母独立。旧版权存在/预留区/强制原文断言的新要求映射见plans/008-B-TEST-MAPPING.md。下游qualitytasks继续使用原样生成文件与独立安全验证，不手补页面。原生Firefox实际textZoom=2、fullZoom=1与14→28等几何另记；CSS字体放大与DSF不能替代。Orca先原生HTML校准，再核实际SPEECH OUTPUT和非静音monitor录音，正常结束后读取已刷新的完整日志。读屏使用本任务私有Orca配置，显式选择实际可用的Mandarin（latin as English）语音并核实际输出中的cmn，不能把默认英文音频或非静音本身当作中文朗读通过。mock/fault/live/strict/native/人工review分开，不以截图存在或ARIA树代替任务。
 
-008共享语言层使用zh-CN/en-US有限文本资源；LanguagePicker不改变session/viewEpoch、tenant或输入值。组件库locale/document.lang同步，字段错误/公共反馈不依赖服务器原始msg。ToolsDisclosure在窄屏集中低频工具，账号/tenant/品牌/preview仍可见，展开暂停预览提示轮询；桌面工具保持原位。关于文本及可选链接来自当前应用的有限双语声明。完整逐模块迁移与native/Orca证据仍按008账本单列，不以此文档声称验收完成。
+008共享语言层使用zh-CN/en-US有限文本资源；LanguagePicker不改变session/viewEpoch、tenant或输入值。组件库locale/document.lang同步，字段错误/公共反馈不依赖服务器原始msg。登录页使用 ToolsDisclosure 收纳窄屏工具。应用顶栏保留独立操作按钮。关于文本及可选链接来自当前应用的有限双语声明。完整逐模块迁移与native/Orca证据仍按008账本单列，不以此文档声称验收完成。

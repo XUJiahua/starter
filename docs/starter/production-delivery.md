@@ -1,8 +1,8 @@
-# 生产交付（P4）
+# 生产交付
 
-本项目生产入口统一为内嵌真实 Vue dist 的 Go `starterd` 与单一 scratch 镜像。
+主服务 `starterd` 内嵌 Vue dist，使用 scratch 镜像。可选的内网 Agent 另有 [Dockerfile.edge](../../deploy/starter/Dockerfile.edge)。
 不发布独立前端/Nginx镜像；CentOS7二合一、旧server镜像及其Compose/Kubernetes模板已退役。
-`make build` 生成发布包，`make image`/`make images` 构建同一个Starter镜像，不创建外部部署。
+`make build` 生成发布包。`make image` 和 `make images` 都会先执行 build 再构建中控镜像，须使用新的或空的输出目录。
 开发使用 Vite 代理 Go API，无需 Nginx。生产 HTTPS 由部署平台的网关/负载均衡等入口终结，
 不要求安装 Nginx；可信代理规则仍需按实际入口配置。详见 [部署入口](../../deploy/README.md)。
 
@@ -45,8 +45,8 @@ HTTP 目标的 Agent 到应用这一段仍是明文。目标自身登录方式�
 ## 旧版隧道入口复核
 
 升级前备份数据库，记录旧部署真正生效的入口和目录版本，停用模块并停止 HTTP 进程。
-旧版由部署清单与数据库目录共同约束。迁移 0028 无法从库内推断原范围，会停用旧模块和
-目录入口，失效旧隧道票据及网关会话。保留应用、站点、设备、原入口 ID 和绑定，
+旧版由部署清单与数据库目录共同约束。迁移 0028 无法从库内推断原范围，会停用未配置泛域名后缀的已启用模块及所有已启用目录入口，
+清除空 slug 应用的票据和网关会话。保留应用、站点、设备、原入口 ID 和绑定，
 不会替租户分配新地址。旧配置文件及其环境变量应从部署中移除。
 
 - 继续保留原地址时，采用升级前实际放行的交集，不能直接照搬全部数据库入口。
@@ -80,6 +80,10 @@ HTTP 目标的 Agent 到应用这一段仍是明文。目标自身登录方式�
 
 ## 构建与运行
 
+下面的运行命令采用本地密码模式。执行 `docker run` 前先完成[数据库与升级](#数据库与升级)中的安装或迁移、初始化及授权。
+使用 mixed 或 oidc 时，还须显式传入认证模式和两把密钥对应的环境变量。使用配置文件时只读挂载该文件，
+并把 `STARTER_OIDC_CONFIG` 指向容器内路径。详见[认证配置](oidc.md#部署与在线配置)。
+
 ```bash
 set -eu
 (cd web && corepack pnpm install --frozen-lockfile)
@@ -93,7 +97,6 @@ test "$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')" = "$target"
 # 用secret manager注入下列环境变量，不写入镜像、仓库、命令行或日志。
 # STARTER_DATABASE_DSN: PostgreSQL URL，运行账号，sslmode由部署选择；不接受sslrootcert/sslcert/sslkey。
 # STARTER_OBSERVE_TOKEN: 独立随机32..256字节。
-# OIDC/mixed 另设置 STARTER_AUTH_MODE、只含部署设置的 STARTER_OIDC_CONFIG 及独立加密密钥环境变量。
 # STARTER_PUBLIC_URL: https://实际域名，无尾斜杠；STARTER_LISTEN: 0.0.0.0:8080。
 docker run --read-only --cap-drop=ALL --security-opt=no-new-privileges \
   --env STARTER_DATABASE_DSN --env STARTER_OBSERVE_TOKEN \
@@ -108,7 +111,7 @@ TLS反向代理须覆盖全站，保持Host/Origin。默认不信任转发IP；�
 完整字段和轮换要求见 [OIDC](oidc.md)。TLS 验证使用镜像内系统信任库，不需要可写 uploads 或数据库目录。
 `STARTER_LOOPBACK_TEST=1` 仅容许 listen/public/DB 都是 loopback、HTTP+sslmode=disable 的隔离测试。
 本地会话最长 1 小时，首次改密受限会话 5 分钟；OIDC 无 introspection 时默认 15 分钟再续期、绝对上限 8 小时。
-退出、停用账号/provider 撤销数据库会话，各实例实时生效；有 introspection 的提供方逐请求验证，无此端点的停用最多延迟一个短会话周期。
+本地退出撤销当前会话。在 Starter 停用账号或提供方后，各实例在后续请求中检查撤销状态。IdP 侧的变更另按提供方能力处理，有 introspection 时逐请求验证，否则在短会话到期续期时检查。详见[失效边界](oidc.md#登录与生命周期)。
 登录验证码与限流计数保存在单实例内存；公网入口还需部署侧限流，容量/DoS与高可用不在本阶段承诺内。
 
 ## 数据库与升级
@@ -123,7 +126,7 @@ host、port、service、重复参数或 TLS 选项混用。该连接不经过 TC
 
 使用独立owner与app角色，app必须NOSUPERUSER/NOCREATEDB/NOCREATEROLE/NOINHERIT/NOBYPASSRLS，
 且不拥有数据库/schema/表、不属于owner角色。专用库public schema归owner，PUBLIC无CREATE。
-新空库用owner执行 `starterctl install`；已有当前库仅追加migrate，不接管历史产品schema。执行必要的开户与授权后，再执行：
+新空库用owner执行 `starterctl install`；已有当前库仅追加migrate，不接管历史产品schema。新库按[初始化说明](account-provision.md)用 `-driver pgsql` 创建首位平台管理员。用 owner 执行授权脚本后再启动 HTTP 服务，其他账号和租户在线管理。
 
 ```bash
 psql "$OWNER_DSN" -v ON_ERROR_STOP=1 -v app_role=your_app_role -f deploy/starter/runtime-grants.sql

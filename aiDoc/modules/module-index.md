@@ -1,7 +1,19 @@
-# Starter 工程索引
+# 模块索引
 
-遵循 [AGENT.MD](../../AGENT.MD) 与 [AGENTS.md](../../AGENTS.md)。
-当前可执行入口与验证命令见 [README](../../README.md) 和 [操作手册](../../docs/starter/operations.md)。
-业务范例为 server/internal/starter/projects 与 web/src/view/starter；HTTP装配在 internal/starter/runtime，认证在 localauth/externalauth。
-服务通过context Principal与实时数据库授权，DTO显式字段，写入与审计同事务。前端使用Vue3/Element Plus和代码声明模块导航。
-历史平台教程已退役；不可从旧平台角色推断租户或manager权限。历史schema与显式导入证明仍保留。
+下表的后端路径相对 [server/internal/starter](../../server/internal/starter)，页面相对
+[web/src/view/starter](../../web/src/view/starter)，浏览器测试相对 [web/tests](../../web/tests)。
+
+| 功能 | Go 包 | Vue 页面或目录 | 浏览器测试入口 |
+| --- | --- | --- | --- |
+| 项目 | `projects` | `projects.vue` | `starter.spec.js` |
+| 工单 | `modules/workorders` | `generated/workorders.vue` | `generated.spec.js` |
+| [客户](../../docs/starter/customers.md) | `customers`、`customerimport` | `customers.vue` | `customers.spec.js` |
+| [私有附件](../../docs/starter/attachments.md) | `attachments`、`attachmentimport` | `attachments.vue` | `attachments.spec.js` |
+| [成员](../../docs/starter/members.md)与[角色](../../docs/starter/roles.md) | `identityadmin`、`identityhttp`、`access` | `members.vue`、`access/` | `members.spec.js`、`roles.spec.js` |
+| [账号与租户](../../docs/starter/account-provision.md) | `identityadmin`、`identitystore`、`passwordauth` | `identity/` | `provisioning.spec.js`、`identity-journey.mjs` |
+| [外部身份](../../docs/starter/oidc.md) | `providers`、`oidcauth`、`oidcclient`、`oidchttp` | `identity/providers.vue` | `oidc.spec.js` |
+| [边缘隧道](../../docs/starter/tunnel.md) | `tunnel`、`tunneldomain`、`runtime` | `identity/modules.vue`、`tunnel/` | `tunnel.spec.js`、`tunnel-oidc.spec.js` |
+
+[基础权限目录](../../server/internal/starter/access/catalog.go)与[模块注册表](../../server/internal/starter/modules/registry.go)
+共同定义服务端权限。[前端声明](../../web/src/starter/modules/index.js)决定页面组织。
+新增表还需核对[迁移目录](../../server/internal/starter/migrate/sql)和[运行账号授权](../../deploy/starter/runtime-grants.sql)。

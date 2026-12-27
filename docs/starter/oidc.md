@@ -4,6 +4,13 @@
 
 ## 部署与在线配置
 
+| 进程 | 地址变量 | 统一退出回调 |
+| --- | --- | --- |
+| [starterdev](../../server/cmd/starterdev/main.go) | `STARTER_PUBLIC_BASE_URL=http://127.0.0.1:28187/api`，端口跟随 Vite | `http://127.0.0.1:28187/api/starter/auth/logout/callback` |
+| [starterd](../../server/cmd/starterd/config.go) | `STARTER_PUBLIC_URL=https://console.example.com`，只填公网 origin | `https://console.example.com/api/starter/auth/logout/callback` |
+
+生产进程自行追加 `/api`。在 IdP 端登记完整回调，避免重复拼接路径。
+
 部署可在 `STARTER_OIDC_CONFIG` 的 `ssrf` 中显式设置
 `"egressProxy":"http://192.168.1.10:7890"`（替换为受信的同机代理地址）。缺省仍直连，
 不自动使用 `HTTP_PROXY` / `HTTPS_PROXY`；浏览器代理也不会自动改变此设置。
@@ -17,9 +24,9 @@
 代理看不到 TLS 内的 IdP client secret / token。提供方管理和 HTTP 请求不能选择代理；
 本机管理请求仍须明确禁用环境代理。修改该部署策略会改变连接测试回执绑定的策略哈希。
 
-部署 `starter.auth.mode` 为 local/oidc/mixed，`allow-local-password-login` 默认为 true，作为本地应急开关，页面不能关闭。oidc 不提供开户/重置密码；mixed 支持从本地账号添加外部登录。先 local 初始化首位平台管理员并改密，在线配置 IdP、验证替代登录路径后切模式。在线防锁死不能拦截错误的部署配置或 IdP 远程停用，部署切换须验证应急账号。
+部署 `starter.auth.mode` 为 local/oidc/mixed，`allow-local-password-login` 默认为 true，作为本地应急开关，页面不能关闭。oidc 不提供开户/重置密码；mixed 支持从本地账号添加外部登录。先初始化首位平台管理员，在 local 下改密。准备两把独立密钥后切到 mixed，保留本地登录，在线配置 IdP 并验证替代登录路径，再决定是否切为 oidc。在线防锁死不能拦截错误的部署配置或 IdP 远程停用，部署切换须验证应急账号。
 
-生产环境变量 STARTER_AUTH_MODE、STARTER_ALLOW_LOCAL_PASSWORD_LOGIN 控制模式/开关。STARTER_OIDC_CONFIG 的严格 JSON 只包含部署级 `provider-secret-key-env`、`session-key-env`、`session-ttl-seconds`、`max-session-seconds`、`ssrf` 等；public-base 从 STARTER_PUBLIC_URL 派生，不再声明 providers，未知字段启动拒绝。默认 STARTER_PROVIDER_SECRET_KEY 与 STARTER_SESSION_KEY 分别注入 base64 编码的随机 32 字节密钥，两者必须不同。secret/外部 token 加密存 DB，密钥不进 DB、日志、镜像或前端。密钥轮换按设计受控重加密，不能直接改环境变量使已有数据不可读。
+生产环境变量 STARTER_AUTH_MODE、STARTER_ALLOW_LOCAL_PASSWORD_LOGIN 控制模式/开关。`STARTER_OIDC_CONFIG` 指向不超过 32 KiB 的文件，其严格 JSON 只包含部署级 `provider-secret-key-env`、`session-key-env`、`session-ttl-seconds`、`max-session-seconds`、`ssrf` 等；public-base 从 STARTER_PUBLIC_URL 派生，不再声明 providers，未知字段启动拒绝。默认 STARTER_PROVIDER_SECRET_KEY 与 STARTER_SESSION_KEY 分别注入 base64 编码的随机 32 字节密钥，两者必须不同。secret/外部 token 加密存 DB，密钥不进 DB、日志、镜像或前端。密钥轮换按设计受控重加密，不能直接改环境变量使已有数据不可读。
 
 平台 → 身份提供方新增/编辑/启停，issuer 创建后不可改、全库唯一，不可删除。新增、连接字段修改、重新启用须 discovery + JWKS 测试；测试只证明连接/公钥，不证明 client secret 或人员能登录。5 分钟一次性回执绑定操作者、provider/version、连接配置、密钥和 SSRF 策略。名称、声明字段等非连接字段不重测。secret 只写不读，返回“已设置”，测试/保存后清空输入。运行时读 DB，无需重启。停用立即撤全部会话/flow，保留绑定；重新启用不复活旧会话；撤掉最后可登录平台管理员路径则 409。
 

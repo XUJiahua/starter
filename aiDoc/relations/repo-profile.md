@@ -1,7 +1,15 @@
-# Starter 工程索引
+# 仓库概况
 
-遵循 [AGENT.MD](../../AGENT.MD) 与 [AGENTS.md](../../AGENTS.md)。
-当前可执行入口与验证命令见 [README](../../README.md) 和 [操作手册](../../docs/starter/operations.md)。
-业务范例为 server/internal/starter/projects 与 web/src/view/starter；HTTP装配在 internal/starter/runtime，认证在 localauth/externalauth。
-服务通过context Principal与实时数据库授权，DTO显式字段，写入与审计同事务。前端使用Vue3/Element Plus和代码声明模块导航。
-历史平台教程已退役；不可从旧平台角色推断租户或manager权限。历史schema与显式导入证明仍保留。
+Go 模块为 `github.com/XUJiahua/starter/server`。Go 版本见 [go.mod](../../server/go.mod)，
+前端脚本和 pnpm 版本见 [package.json](../../web/package.json)。当前要求 Go 1.27.2+、Node 24、pnpm 10.34.8 和 Python 3。
+
+| 用途 | 入口 | 数据和运行环境 |
+| --- | --- | --- |
+| 本地开发 | [dev-linux.sh](../../scripts/dev-linux.sh) 或 [双终端启动](../../README.md#本地启动) | starterdev 与 Vite，临时 SQLite |
+| 独立预览 | [preview.mjs](../../scripts/preview.mjs) | 嵌入 Vue 的 starterd，独立 PostgreSQL 数据集 |
+| 发布 | [构建脚本](../../scripts/build-starter-release.sh) | 原生 Linux AMD64 或 ARM64，分别构建和验证 |
+| 离线运维 | [starterctl](../../server/cmd/starterctl) | 安装、迁移、检查、初始化及受审导入，使用独立凭据 |
+| 内网站点 | [starteredge](../../server/cmd/starteredge) | 向中控发起出站连接，按本机策略访问目标 |
+
+[服务端](../../server/README.md)和[前端](../../web/README.md)分别列出源码入口。
+发布前核对[生产交付](../../docs/starter/production-delivery.md)中的最小授权、制品身份和恢复流程。

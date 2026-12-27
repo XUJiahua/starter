@@ -9,6 +9,8 @@
 核心功能无需 Keycloak。模块默认关闭。部署人员配置泛域名和 TLS 后，平台管理员可在线自检并启用。租户创建应用时自动分配地址。
 公网控制台和应用入口使用 HTTPS，Agent 到内网目标可使用 HTTP 或 HTTPS。
 
+[文档总览](docs/starter/README.md) · [服务端](server/README.md) · [前端](web/README.md) · [部署](deploy/README.md) · [English](README-en.md)
+
 ## 本地启动
 
 **使用本机 Docker**。在仓库根目录运行 `bash scripts/dev-linux.sh`，按提示输入临时密码。
@@ -16,7 +18,11 @@
 端口已占用时可用 `STARTER_WEB_PORT=28189 bash scripts/dev-linux.sh`。
 Apple Silicon 使用原生 Linux ARM64，Intel Mac 和 Linux x86-64 使用原生 Linux AMD64。
 保留当前终端，修改 `web/src` 可热更新。按 Ctrl+C 会删除本次的临时数据库。
+
+只检查启动和首次登录可运行 `bash scripts/dev-linux.sh --check`，成功时应看到 `Native development environment passed`，随后自动清理。
 [开发环境说明](docs/starter/preview.md#本机-linux-开发环境)包含其他架构、启动检查和排障。
+
+本地两种启动方式都使用 `starterdev`。可体验隧道记录管理，注册设备、探测目标和打开应用需要[正式访问环境](docs/starter/tunnel.md#由平台管理员启用)。
 
 **直接使用本机工具链**。
 
@@ -40,16 +46,23 @@ unset STARTER_INIT_PASSWORD
 (cd server && go run ./cmd/starterdev)
 ```
 
-保留后端终端，另一个终端从同一仓库启动前端（端口须与前述一致）：
+保留后端终端，另开终端从同一仓库启动前端。若改过端口，在新终端设置相同的 `STARTER_WEB_PORT`，并把 `STARTER_BACKEND_PORT` 设为前面 `STARTER_LISTEN` 的端口号。
 
 ```bash
 cd web
 VITE_BASE_API=/api VITE_BASE_PATH=http://127.0.0.1 VITE_SERVER_PORT="${STARTER_BACKEND_PORT:-18891}" VITE_CLI_PORT="${STARTER_WEB_PORT:-28187}" corepack pnpm exec vite --host 127.0.0.1 --strictPort
 ```
 
-打开 http://127.0.0.1:28187/，firstuser 使用临时密码登录，强制改密后重新登录。平台 → 账号可新建账号；平台 → 租户可开租户并选择首位所有者。租户 ID 由系统按显示名生成可读 slug（中文转拼音，重名时追加短随机后缀），不可编辑，创建后锁定。新建或重置本地账号时临时密码由系统随机生成，只显示一次。平台租户列表每行只保留详情；需要进入业务时在详情显式将自己加入或指派为所有者，操作有审计和来源标记。
+## 首次进入租户
 
-在顶栏“当前空间”切换平台或租户，租户所有者可管理成员、角色与分配。停用成员暂停分配，启用重新检查后恢复；移除删除分配。无需 Manager/profile/成员上限/generation 或第二管理员审批。仅空库首位平台管理员离线 init，其余在线完成；旧非空开发库不能原地升级替换身份表，请重建一次性数据库。不要把此开发配置用于生产。
+1. 打开[本地应用](http://127.0.0.1:28187/)（自定义端口时替换 28187）。用 `firstuser` 和临时密码登录，修改密码后重新登录。
+2. 在“平台 → 租户”创建租户。要试用业务页面，可选自己为首位所有者。系统按显示名生成只读 ID，中文转为拼音，重名时追加随机后缀。
+3. 在顶栏“当前空间”选择该租户，进入“项目管理”，新建一条记录并从列表打开详情。
+4. 如需邀请同事，在“平台 → 账号”创建账号。系统生成的临时密码只显示一次。切回租户后，在“成员管理”添加成员并分配角色。
+
+平台管理员进入已有租户需要显式成员关系。可在租户详情中将自己加入或指派为所有者，操作会记录来源和审计。
+[停用成员](docs/starter/members.md)会暂停分配，重新启用时复核并恢复，移除成员则删除分配。
+仅空库首位管理员离线初始化。旧非空开发库不能直接替换身份表，请新建一次性数据库。不要把开发配置用于生产。
 
 OIDC/mixed 开发另设 STARTER_AUTH_MODE、两个独立 base64 32 字节 STARTER_PROVIDER_SECRET_KEY / STARTER_SESSION_KEY，再在线配置 provider；见 [OIDC](docs/starter/oidc.md)。密码/密钥不写入仓库或命令行。
 
@@ -57,23 +70,19 @@ OIDC/mixed 开发另设 STARTER_AUTH_MODE、两个独立 base64 32 字节 STARTE
 
 - [操作手册](docs/starter/operations.md)：迁移、在线治理和验收。
 - [架构](docs/starter/architecture.md)、[OIDC](docs/starter/oidc.md)：会话、租户和 IdP 边界。
-- [离线生成](docs/starter/generator.md)：manifest、精确重放、固定 28 项与独立 14 项角色断言。
+- [离线生成](docs/starter/generator.md)：manifest、精确重放、固定 28 项 CRUD、14 项角色与 12 项查询断言。
 - [生产交付](docs/starter/production-delivery.md)、[底座演进](docs/starter/evolution.md)。
 - [边缘隧道使用与运维](docs/starter/tunnel.md)：建站点、注册 Agent、访问应用、HTTPS 边界和目标登录适配。
 - [贡献规则](CONTRIBUTING.md)与[Agent 规则](AGENTS.md)。
 
-验证：`bash scripts/verify.sh`；使用已安装的 Playwright Chromium，不在探测时下载安装。PostgreSQL、Keycloak、无 introspection OP、下游安装、delivery/evolution 另跑适用专项。最终固定候选 SHA 的完整 CI/starter-gate 与独立源码评审仍必需。
+先运行 `bash scripts/verify.sh --plan`，开发中用 `--quick`。提交后按[验收矩阵](docs/starter/operations.md#验证时机)选择 `--local` 或完整的 `bash scripts/verify.sh`。浏览器检查使用已安装的 Playwright Chromium，不在探测时下载安装。PostgreSQL、Keycloak、无 introspection OP、下游安装、delivery/evolution 另跑适用专项。最终固定候选 SHA 的完整 CI/starter-gate 与独立源码评审仍必需。
 
-## 许可
-
-项目许可文本见 [LICENSE](LICENSE)。
-许可证、署名、授权提示、名称/Logo/链接及界面浮条按用户明确任务维护，不设项目级不可修改或必须展示保护；见[维护规则](aiDoc/relations/licensing-and-branding.md)。
-
-### 独立预览与验证环境
+## 独立预览与验证环境
 
 预览管理器使用真实嵌入 Vue 的 starterd、独立 PostgreSQL Dataset 与既有本地角色。
 在同架构的 Linux ARM64 或 AMD64 独占环境中验证。每种架构有独立的
 [发布包](docs/starter/production-delivery.md#原生发布包)和原生 CI。
+本地可按[预览手册](docs/starter/preview.md)选择 disk 模式。以下为专用 tmpfs 方式。
 先创建持久私有 state 目录（registry、最终制品、Dataset），再由有 `CAP_SYS_ADMIN`
 的 operator（或 CI 的 sudo setup 步骤）在源码外预置专属构建 tmpfs。构建目录不超过
 8GiB；普通 manager 不提权、不 mount、不改宿主信任或 DNS。示例构建路径必须是
@@ -107,3 +116,8 @@ setup 检查不安装软件、修改 registry 或提权；缺挂载、剩余空�
 
 CI 不导出原始日志、trace 或截图，它们只留在 runner 上并随 runner 销毁；公开的只有脱敏的
 失败摘要和结构化结果，见[预览手册](docs/starter/preview.md)。需要深入排查时在新的任务自有环境中复现。
+
+## 许可
+
+项目许可文本见 [LICENSE](LICENSE)。
+许可证、署名、授权提示、名称/Logo/链接及界面浮条按用户明确任务维护，不设项目级不可修改或必须展示保护；见[维护规则](aiDoc/relations/licensing-and-branding.md)。

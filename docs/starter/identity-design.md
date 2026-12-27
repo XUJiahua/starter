@@ -1,6 +1,8 @@
 # Starter 账号、租户、角色与 OIDC 设计记录
 
 状态：**身份重设计已进入当前主线；本文保留已确认决定及实施前事实，不再是待实施提案。** 当前行为从 [架构](architecture.md)、[账号初始化](account-provision.md)、[成员](members.md)、[角色](roles.md) 和 [OIDC](oidc.md) 接手。
+在线创建租户、临时密码与审计呈现以[第 16 节修订](#16-身份体验修订2026-12-11identity-ux-polish)为准。当前平台模块和租户创建请求见[接口契约](../../aiDoc/frontend-backend/starter-contract.md)。
+
 原设计日期：2026-12-10。原设计基线：`eff01b57f6d4a77cf9a967d0da818e11fb1e15d5`；实施前复核：`e18f6afb`（upstream/main），合并提交 `bb9634a9`，分支 `feat/identity-tenancy-redesign`。C1–C8、通用OIDC G1、在线provider管理及P1/P2、交互I1–I8（含slug/抽屉修订）是当时已确认的设计决定。
 
 下文的“当前”“拟新增”“尚未实现”、旧源码路径及库/工具链版本均须按所在设计日期或基线理解，不能覆盖当前维护文档。实际schema以追加迁移及当前catalog为准；[SQL 草案](identity-schema-draft.sql) 不在迁移目录，不能作为安装脚本执行。[需求与阶段记录](../../aiDoc/memory/business/active/starter-identity-tenancy-redesign.md) 保留实施过程。后续隧道认证/共享入口的新增边界另见 [隧道手册](tunnel.md)。

@@ -6,6 +6,12 @@
 开始前确认 `uname -sm`、`node -p process.arch`、`go env GOHOSTOS GOHOSTARCH` 和
 `docker version --format '{{.Server.Os}}/{{.Server.Arch}}'` 对应同一目标。
 x86_64 对应 Node x64、Go 和 Docker amd64。aarch64 对应三者的 arm64。
+在仓库根目录执行 `GOTOOLCHAIN=local go version`，确认 PATH 中的 Go 本身满足
+[go.mod](../../server/go.mod) 的最低版本。仅在 `server/` 中执行 `go version` 可能看到自动选用的版本。
+[发布测试夹具](../../scripts/tests/release-fixture.mjs)和[环境探测](../../scripts/preview-setup.mjs)
+固定使用本机工具链。若两处版本不同，在当前终端将已安装的目标 Go 的 `bin` 放在 PATH 最前，再复核版本。
+用 `(cd web && corepack pnpm --version)` 核实仓库指定的 pnpm。
+
 执行[原生预检与依赖预热](operations.md#原生预检与依赖预热)。按[影响矩阵](operations.md#验证时机)
 选本地验收。需要完整路径时保留 `bash scripts/verify.sh` 和 PostgreSQL、OIDC、生成下游、交付等适用专项。
 

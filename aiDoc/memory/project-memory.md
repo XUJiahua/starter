@@ -11,7 +11,7 @@
 
 - `AGENT.MD` 是项目级 AI 规则的唯一真源
 - `aiDoc/` 是结构化 AI 文档层
-- `aiDoc/examples/` 是讲解型示例层
+- 业务示例现见[模块索引](../modules/module-index.md)，原 `aiDoc/examples/` 目录已移除
 - `aiDoc/memory/` 正式拆分为“长期记忆”和“业务记忆”
 - 用户提出业务需求时，AI 必须同步更新 `memory/business/`
 

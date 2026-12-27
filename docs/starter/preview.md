@@ -8,7 +8,7 @@ BuildKit 的 Docker Engine，首次构建需要联网下载已固定的基础镜
 `demo` 阶段，继续使用嵌入式 UI 和 `starterd`。两者共享固定摘要的 Go、Node 和锁文件。
 输入 12 到 72 个 UTF-8 字节的临时密码，访问 http://127.0.0.1:28187/。
 账号为 `firstuser`，改密并重新登录后，在平台的租户页创建空间并为自己分配所有者。
-按下方的泛域名流程配置入口，再切到该空间。输入的密码通过标准输入交给初始化进程。
+切到该空间即可使用项目等业务页面。需要体验隧道管理时，再按下方的泛域名流程配置入口。输入的密码通过标准输入交给初始化进程。
 
 | 本机 | Docker Server 与开发容器 | Agent 主机的内核与软件包架构 |
 | --- | --- | --- |
@@ -46,28 +46,30 @@ Ctrl+C 会停止本次容器、移除网络并丢弃数据，保留 Docker 构�
 固定入口目录须通过正式镜像和 HTTPS 控制台启用。本地 HTTP 不提供该开关。
 原有的受管测试拓扑使用受审入口目录，有独立的证书、资源和清理流程。
 
+## 独立预览管理器
+
 Preview runs the real embedded Vue/starterd release with an exclusive PostgreSQL
 Dataset and the existing application roles. It never deploys or changes public DNS.
 The manager requires Linux, Node24, Go1.27.2+, pnpm10.34.8, Docker, flock,
 Python3, tar, OpenSSL, curl and the normal frontend/build toolchain.
 
-Use an isolated linked Git worktree. Create an owned0700 persistent state directory
+Use an isolated linked Git worktree. Create an owned 0700 persistent state directory
 outside source and set `STARTER_PREVIEW_HOME` to it. Registry, exact source bytes,
 final artifacts, Dataset data and evidence persist there. Separately provision an
-owned0700 dedicated tmpfs (at most8GiB, at least5GiB free) and set
+owned 0700 dedicated tmpfs (at most 8 GiB, at least 5 GiB free) and set
 `STARTER_PREVIEW_BUILD_HOME`. Build dependencies/dist/embed live only in that scratch.
 An operator with CAP_SYS_ADMIN or explicit sudo rights mounts it; the CLI never
 mounts or elevates. The root README includes exact commands. Run
 `node scripts/preview-setup.mjs --json` before allocation: missing paths/mount,
 low free space, wrong owner/mode and toolchain mismatch fail without installing,
 mounting, writing registry, or changing trust. Ordinary state-disk space must also
-remain at least5GiB free. A lost scratch mount does not reset or rebootstrap data.
+remain at least 5 GiB free. A lost scratch mount does not reset or rebootstrap data.
 
 For explicitly authorized local disk builds, set `STARTER_PREVIEW_BUILD_MODE=disk`
-and point `STARTER_PREVIEW_BUILD_HOME` at a new dedicated owned0700 disk directory,
+and point `STARTER_PREVIEW_BUILD_HOME` at a new dedicated owned 0700 disk directory,
 separate from `STARTER_PREVIEW_HOME`. Disk mode rejects memory filesystems and
-symlinks, checks the task scratch against an8GiB software budget and requires
-at least5GiB available at command/stage boundaries. It is not a filesystem quota:
+symlinks, checks the task scratch against an 8 GiB software budget and requires
+at least 5 GiB available at command/stage boundaries. It is not a filesystem quota:
 transient usage between checks can grow. Stop on a capacity failure; never prune
 shared caches or another task's resources. The default CI tmpfs mode is unchanged.
 Use the same mode/configuration for both sides of a local timing comparison.

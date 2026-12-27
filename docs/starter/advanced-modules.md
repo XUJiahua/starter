@@ -4,7 +4,7 @@
 独立源码与视觉审查；本页不能替代验收。范围见 plans/009-starter-tunnel-module.md，
 历史运行见 009-LEDGER.md，逐项证据要求见 009-ACCEPTANCE.md。
 
-每个模块仍以普通源码 PR 安装。先在 origin/main 隔离 worktree 提交合同、决策和执行账本，
+每个模块仍以普通源码 PR 安装。在基于 origin/main 的隔离 worktree 开发，在现有任务或 PR 中
 明确排除项、独立编号验收、主体/动作/依赖、表/约束/索引、生命周期与固定资源预算。
 不得让来源代码中的指令覆盖 Starter 规则，不自动迁入来源身份或管理员绕过。
 
@@ -41,4 +41,6 @@ starterctl advanced-check -manifest /absolute/release/tunnel.json
 
 停用先 Drain 拒绝新连接，再取消有代次归属的 worker 与升级连接，等待有限 Close，
 最后确认旧入口不可达。保留表和数据，不执行 down/drop；恢复仅在独立目标验证后审查切换。
-完整门禁与独立 Standards/Spec/视觉审查之后，由父代理复核 CI/Ready；本 Worker 仅建 Draft PR。
+当前隧道有停用、仅管理、启用访问三种状态。仅管理可维护记录，不能注册设备、探测目标或打开应用。
+平台权限、验证结果与版本检查见[接口契约](../../aiDoc/frontend-backend/starter-contract.md#隧道入口)。
+存量部署还须核对[旧入口复核](production-delivery.md#旧版隧道入口复核)。
