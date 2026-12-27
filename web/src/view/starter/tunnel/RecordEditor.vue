@@ -3,29 +3,30 @@
     <h2>{{ heading }}</h2>
     <p v-if="error" role="alert">{{ error }}</p>
     <div class="tunnel-field">
-      <label :for="`${id}-title`">{{ label }}名称</label>
+      <label :for="`${id}-title`">{{ t('tunnel.site.nameLabel', { kind: label }) }}</label>
       <el-input :id="`${id}-title`" v-model="fields.title" required maxlength="200" autocomplete="off" />
     </div>
     <template v-if="kind === 'applications'">
       <ApplicationSlug v-if="suffix && !row" v-model="fields.slug" :suffix="suffix" />
-      <p v-else-if="suffix">公网入口：<code>{{ row.publicHost }}</code></p>
+      <p v-else-if="suffix">{{ t('tunnel.site.entryLabel') }} · <code>{{ row.publicHost }}</code></p>
       <div v-else class="tunnel-field">
-        <label :for="`${id}-host`">公网应用 Host</label>
+        <label :for="`${id}-host`">{{ t('tunnel.site.hostLabel') }}</label>
         <el-input :id="`${id}-host`" v-model="fields.publicHost" required maxlength="259" autocomplete="off" :aria-describedby="`${id}-host-help`" placeholder="edge.example.com" />
-        <small :id="`${id}-host-help`">只填受审入口目录中的主机名及可选端口，不含协议或路径。每个应用使用独立主机名。</small>
+        <small :id="`${id}-host-help`">{{ t('tunnel.site.hostHint') }}</small>
       </div>
       <div class="tunnel-field">
-        <label :for="`${id}-target`">边缘内网目标</label>
+        <label :for="`${id}-target`">{{ t('tunnel.site.edgeTarget') }}</label>
         <el-input :id="`${id}-target`" v-model="fields.targetURL" type="url" required maxlength="2048" autocomplete="off" :aria-describedby="`${id}-target-help`" placeholder="https://app.internal:8443" />
-        <small :id="`${id}-target-help`">仅 HTTP/HTTPS origin，不含尾部斜杠、路径、查询或片段；由 Agent 本地 host、CIDR、端口上限再次校验。HTTPS 验证目标证书。</small>
+        <small :id="`${id}-target-help`">{{ t('tunnel.site.edgeTargetHint') }}</small>
       </div>
     </template>
-    <label class="tunnel-checkbox" :for="`${id}-enabled`"><input :id="`${id}-enabled`" v-model="fields.enabled" type="checkbox">启用{{ label }}</label>
+    <label class="tunnel-checkbox" :for="`${id}-enabled`"><input :id="`${id}-enabled`" v-model="fields.enabled" type="checkbox">{{ t('tunnel.site.enableLabel', { kind: label }) }}</label>
     <p v-if="kind === 'applications' && (fields.enabled || row?.enabled) && (fields.enabled !== row?.enabled || fields.targetURL.trim() !== row?.targetURL)" class="tunnel-help">{{ t('tunnel.setup.targetChanges') }}</p>
-    <p v-if="kind === 'sites'" class="tunnel-help">停用会拒绝新连接并结束相关访问，保留站点与设备数据。</p>
+    <p v-if="kind === 'agents' && row && fields.enabled !== row.enabled" class="tunnel-help">{{ t(fields.enabled ? 'tunnel.site.enableAgentHint' : 'tunnel.site.disableAgentHint') }}</p>
+    <p v-if="kind === 'sites'" class="tunnel-help">{{ t('tunnel.site.disableSiteHint') }}</p>
     <div class="tunnel-actions">
-      <el-button native-type="submit" type="primary" :loading="busy" :disabled="!available || busy">保存{{ label }}</el-button>
-      <el-button :disabled="busy" @click="$emit('cancel')">取消</el-button>
+      <el-button native-type="submit" type="primary" :loading="busy" :disabled="!available || busy">{{ t('tunnel.site.saveLabel', { kind: label }) }}</el-button>
+      <el-button :disabled="busy" @click="$emit('cancel')">{{ t('tunnel.site.cancel') }}</el-button>
     </div>
   </form>
 </template>
@@ -42,8 +43,8 @@ onMounted(async () => { await nextTick(); if (props.available && !props.busy) fo
 const fields = reactive({ slug: '', title: '', enabled: true, publicHost: '', targetURL: '' })
 const initial = () => ({ slug: '', title: props.row?.title || '', enabled: props.row?.enabled ?? true, publicHost: props.row?.publicHost || '', targetURL: props.row?.targetURL || '' })
 watch(() => props.row, () => Object.assign(fields, initial()), { immediate: true })
-const label = computed(() => ({ sites: '站点', agents: '设备', applications: '应用' })[props.kind])
-const heading = computed(() => `${props.row ? '编辑' : '新建'}${label.value}`)
+const label = computed(() => t(({ sites: 'tunnel.site.site', agents: 'tunnel.setup.device', applications: 'tunnel.setup.app' })[props.kind]))
+const heading = computed(() => t(props.row ? 'tunnel.site.edit' : 'tunnel.site.new', { kind: label.value }))
 useDirty(() => JSON.stringify(fields) !== JSON.stringify(initial()))
 function submit() {
   if (!props.available || props.busy) return

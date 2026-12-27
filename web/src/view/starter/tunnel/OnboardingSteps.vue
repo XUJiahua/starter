@@ -9,7 +9,8 @@
       <div v-if="unknown" class="tunnel-notice"><h3>{{ t('tunnel.setup.unknown') }}</h3><p>{{ unknown === 'material' ? t('tunnel.enroll.unknown') : t('tunnel.setup.unknownHelp') }}</p><el-button native-type="button" :disabled="busy || reading || !available" @click="recover">{{ t('tunnel.setup.checkPrevious') }}</el-button></div>
       <div v-if="blockedReason" role="status" class="tunnel-notice">
         <p>{{ t(blockedReason) }}</p>
-        <RouterLink :to="{ name: 'StarterTunnelSite', params: { id: setup.site.id }, query: { tenant } }">{{ t('tunnel.site.viewSite') }}</RouterLink>
+        <RouterLink v-if="blockedReason === 'tunnel.enroll.siteDisabled'" :to="{ name: 'StarterTunnel', query: { tenant } }">{{ t('tunnel.site.manage') }}</RouterLink>
+        <RouterLink v-else :to="{ name: 'StarterTunnelSite', params: { id: setup.site.id }, query: { tenant } }">{{ t('tunnel.site.viewSite') }}</RouterLink>
       </div>
       <section v-if="panel === 'overview'" class="tunnel-card tunnel-overview" :aria-labelledby="`${id}-overview`">
         <div class="tunnel-overview-intro"><span class="tunnel-overview-icon"><el-icon><CircleCheck v-if="admitted" /><Clock v-else /></el-icon></span><div><h2 :id="`${id}-overview`" ref="overviewHeading" tabindex="-1">{{ summary.label }}</h2><p v-if="!blockedReason" class="tunnel-help">{{ admitted ? t('tunnel.setup.connected') : status ? t('tunnel.setup.continueHelp') : t('tunnel.setup.checking') }}</p></div></div>

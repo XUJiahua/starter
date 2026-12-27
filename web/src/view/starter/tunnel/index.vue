@@ -1,32 +1,32 @@
 <template>
-  <PageContainer class="tunnel-page" title="边缘隧道" description="管理经批准的边缘设备与应用。访问经中控转发，边缘业务仍使用独立登录与权限。" :notice="notice">
+  <PageContainer class="tunnel-page" :title="t('tunnel.site.listTitle')" :description="t('tunnel.site.listHelp')" :notice="notice">
     <template #actions>
-      <RouterLink class="tunnel-back" :to="{ name: 'StarterTunnelOnboarding', query: { tenant } }">接入内网应用</RouterLink>
-      <el-button ref="refreshButton" :disabled="!available || loading || busy" @click="load">刷新站点</el-button>
-      <el-button v-if="allowed('create')" type="primary" :disabled="!available || !snapshotReady || loading || busy || !!editor" @click="edit(null, $event)">新建站点</el-button>
+      <RouterLink class="tunnel-back" :to="{ name: 'StarterTunnelOnboarding', query: { tenant } }">{{ t('tunnel.onboard.title') }}</RouterLink>
+      <el-button ref="refreshButton" :disabled="!available || loading || busy" @click="load">{{ t('tunnel.site.refreshSites') }}</el-button>
+      <el-button v-if="allowed('create')" type="primary" :disabled="!available || !snapshotReady || loading || busy || !!editor" @click="edit(null, $event)">{{ t('tunnel.site.newSite') }}</el-button>
     </template>
     <p v-if="domain.managementOnly" class="tunnel-notice" role="status">{{ t('tunnel.management') }}</p>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <RecordEditor v-if="editor" kind="sites" :row="editor.row" :available="available && snapshotReady && !loading && allowed(editor.row ? 'update' : 'create', editor.row)" :busy="busy" :error="editError" @save="save" @cancel="cancelEdit" />
-    <p v-if="!hasTenant">你还没有租户访问权限，请联系管理员。</p>
-    <p v-else-if="!allowed('read')">当前授权不允许读取站点。</p>
-    <p v-else-if="loading && !rows.length" role="status">正在加载站点…</p>
-    <p v-else-if="!rows.length && !error">暂无可访问的站点。</p>
-    <ul v-if="rows.length" class="tunnel-list" role="list" aria-label="可访问的站点">
+    <p v-if="!hasTenant">{{ t('tunnel.site.noTenant') }}</p>
+    <p v-else-if="!allowed('read')">{{ t('tunnel.site.noSiteRead') }}</p>
+    <p v-else-if="loading && !rows.length" role="status">{{ t('tunnel.site.refreshed') }}</p>
+    <p v-else-if="!rows.length && !error">{{ t('tunnel.site.emptyList') }}</p>
+    <ul v-if="rows.length" class="tunnel-list" role="list" :aria-label="t('tunnel.site.allowedSites')">
       <li v-for="row in rows" :key="row.id" class="tunnel-card">
-        <header><h2><RouterLink :to="detailLocation(row)">{{ row.title }}</RouterLink></h2><el-tag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? '已启用' : '已停用' }}</el-tag></header>
-        <dl><dt>完整标识</dt><dd><EntityId :value="row.id" /></dd><dt>更新时间</dt><dd>{{ row.updatedAt }}</dd><dt>版本</dt><dd>{{ row.version }}</dd></dl>
+        <header><h2><RouterLink :to="detailLocation(row)">{{ row.title }}</RouterLink></h2><el-tag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? t('tunnel.setup.enabled') : t('tunnel.setup.unavailable') }}</el-tag></header>
+        <dl><dt>{{ t('tunnel.setup.identifier') }}</dt><dd><EntityId :value="row.id" /></dd><dt>{{ t('tunnel.site.updated') }}</dt><dd>{{ row.updatedAt }}</dd><dt>{{ t('tunnel.setup.version') }}</dt><dd>{{ row.version }}</dd></dl>
         <div class="tunnel-actions">
-          <RouterLink class="tunnel-back" :to="detailLocation(row)" :aria-label="`查看详情：${row.title}`">查看详情</RouterLink>
-          <el-button v-if="allowed('update', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor" @click="edit(row, $event)">编辑站点</el-button>
-          <el-button v-if="allowed('delete', row)" type="danger" plain :disabled="!available || !snapshotReady || loading || busy || !!editor" @click="remove(row)">删除站点</el-button>
+          <RouterLink class="tunnel-back" :to="detailLocation(row)" :aria-label="t('tunnel.site.viewName', { name: row.title })">{{ t('tunnel.site.view') }}</RouterLink>
+          <el-button v-if="allowed('update', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor" @click="edit(row, $event)">{{ t('tunnel.site.editSite') }}</el-button>
+          <el-button v-if="allowed('delete', row)" type="danger" plain :disabled="!available || !snapshotReady || loading || busy || !!editor" @click="remove(row)">{{ t('tunnel.site.deleteSite') }}</el-button>
         </div>
       </li>
     </ul>
-    <div v-if="allowed('read')" class="tunnel-actions tunnel-pagination" aria-label="站点分页">
-      <el-button :disabled="!available || !snapshotReady || loading || busy || !!editor || offset === 0" @click="page(-20)">上一页</el-button><span>第 {{ offset / 20 + 1 }} 页</span><el-button :disabled="!available || !snapshotReady || loading || busy || !!editor || rows.length < 20 || offset >= 100000" @click="page(20)">下一页</el-button>
+    <div v-if="allowed('read')" class="tunnel-actions tunnel-pagination" :aria-label="t('tunnel.site.sitePages')">
+      <el-button :disabled="!available || !snapshotReady || loading || busy || !!editor || offset === 0" @click="page(-20)">{{ t('tunnel.site.previous') }}</el-button><span>{{ t('tunnel.site.page', { n: offset / 20 + 1 }) }}</span><el-button :disabled="!available || !snapshotReady || loading || busy || !!editor || rows.length < 20 || offset >= 100000" @click="page(20)">{{ t('tunnel.site.next') }}</el-button>
     </div>
-    <p v-if="!domain.managementOnly" class="tunnel-help">在线状态与目标可达性分别显示在站点详情。只读权限不会授予注册、探测或应用访问权限。目前此模块提供中文界面。</p>
+    <p v-if="!domain.managementOnly" class="tunnel-help">{{ t('tunnel.site.listNote') }}</p>
   </PageContainer>
 </template>
 <script setup>
@@ -78,16 +78,16 @@ async function save(fields) {
   try {
     if (row) await updateRecord(target, 'sites', row, fields)
     else await createRecord(target, 'sites', fields)
-    if (mounted && session.current(stamp)) { editor.value = null; notice.value = '站点已保存。'; await load() }
+    if (mounted && session.current(stamp)) { editor.value = null; notice.value = t('tunnel.site.siteSaved'); await load() }
   } catch (err) { if (mounted && session.current(stamp)) editError.value = errorText(err) } finally { if (mounted) busy.value = false }
 }
 async function remove(row) {
   if (busy.value || loading.value || !snapshotReady.value || !available.value || !allowed('delete', row)) return
   try {
-    await confirmAction(`删除站点“${row.title}”？请先删除该站点下的应用和设备。`, '删除站点', { type: 'warning' })
+    await confirmAction(t('tunnel.site.confirmSiteDelete', { name: row.title }), t('tunnel.site.deleteSite'), { type: 'warning', confirmButtonText: t('tunnel.site.ok'), cancelButtonText: t('tunnel.site.cancel') })
     const stamp = session.capture(); busy.value = true
     await deleteRecord(tenant.value, 'sites', row)
-    if (mounted && session.current(stamp)) { notice.value = '站点已删除。'; await load() }
+    if (mounted && session.current(stamp)) { notice.value = t('tunnel.site.siteDeleted'); await load() }
   } catch (err) { if (mounted && err !== 'cancel' && err !== 'close') error.value = errorText(err) } finally { if (mounted) busy.value = false }
 }
 watch(tenant, () => { sequence++; rows.value = []; offset.value = 0; editor.value = null; error.value = ''; notice.value = ''; load() })
