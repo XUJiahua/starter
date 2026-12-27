@@ -265,13 +265,22 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 			var ok bool
 			tree, _, ok = nativeUpgradeCapture(cleanupCtx, id, version, journalVersion, operation, known)
 			owned = ok
+			if !owned {
+				stage("cleanup_layout_unconfirmed")
+			}
 		}
 		if owned && version > 0 {
 			_, err := invoke(binaryB, "service-uninstall", "-version", strconv.FormatInt(version, 10))
 			owned = err == nil
+			if !owned {
+				stage("cleanup_uninstall_unconfirmed")
+			}
 		}
 		if owned && v2 {
 			owned = nativeUpgradeCleanupTree(cleanupCtx, id, tree)
+			if !owned {
+				stage("cleanup_tree_unconfirmed")
+			}
 		}
 		if owned && !v2 {
 			for slot, s := range known {
@@ -734,6 +743,7 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 			t.Fatal("registration generation changed before rotation")
 		}
 		if lost {
+			stage("v2_recovery_stopped")
 			if a.f.s.RevokeAgent(a.f.alice, "alpha", id, agent.Version) != nil {
 				t.Fatal("v2 revoke failed")
 			}
@@ -741,15 +751,21 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 			if err != nil || agent.Generation <= generation {
 				t.Fatal("v2 revocation not observed")
 			}
+			stage("v2_credential_revoked")
 			removeNativeTestCredential(t, ctx, id, credentialHash, evidence.NativeUID)
+			stage("v2_loss_injected")
 			state, err = invoke(binaryB, "service-status")
 			if err != nil || state.Running || state.Registration != "missing" || state.Generation != 0 {
 				t.Fatal("lost v2 credential not reported")
 			}
+			stage("v2_loss_observed")
 		}
 		next, err := a.f.s.RotateAgent(a.f.alice, "alpha", id, agent.Version)
 		if err != nil || next.Generation <= agent.Generation {
 			t.Fatal("v2 registration issuance failed")
+		}
+		if lost {
+			stage("v2_recovery_issued")
 		}
 		inputCode = registrationCode(t, next)
 		stored, err := invoke(binaryB, "service-register", "-control-origin", a.cfg.ControlURL, "-code-stdin")
@@ -762,9 +778,25 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 			t.Fatal("v2 credential not replaced")
 		}
 		credentialHash, generation = fresh, next.Generation
+		if lost {
+			stage("v2_recovery_stored")
+		}
 		started, err := invoke(binaryB, "service-start", "-version", "5")
 		if err != nil || !started.Running || started.MainPID < 1 {
+			// Classify a service manager refusal without collecting journal text.
+			raw, readErr := exec.CommandContext(ctx, "/usr/bin/systemctl", "show", "--property=Result", "--value", "--", "starteredge-"+id+".service").Output()
+			switch {
+			case readErr == nil && string(raw) == "start-limit-hit\n":
+				stage("v2_start_limit_hit")
+			case started.Code == "upgrade_catalog_unavailable":
+				stage("v2_start_catalog_unavailable")
+			default:
+				stage("v2_start_unconfirmed")
+			}
 			t.Fatal("v2 start after registration failed")
+		}
+		if lost {
+			stage("v2_recovery_started")
 		}
 		runtimeEventually(t, time.Now().Add(10*time.Second), func() bool {
 			c, ok := a.m.devices.snapshot(id)

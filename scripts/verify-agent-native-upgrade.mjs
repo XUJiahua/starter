@@ -8,7 +8,8 @@ import {run,write,json,hash} from './runtime-env/core.mjs'
 import {secureEvidence} from './runtime-env/evidence.mjs'
 import {releaseBuildEvidence} from './runtime-env/release-evidence.mjs'
 export const upgradeTestName='TestNativeUbuntuSystemdBinaryUpgradeRollback'
-export const upgradeStages=Object.freeze(['intent','v1_a_running_then_stopped','same_binary_a2_adopted','fresh_a2_started','b_staged','b_switched_verified_access','a2_rollback_verified_access','v2_rotation_verified_access','v2_credential_recovery_verified_access'])
+export const upgradeStages=Object.freeze(['intent','v1_a_running_then_stopped','same_binary_a2_adopted','fresh_a2_started','b_staged','b_switched_verified_access','a2_rollback_verified_access','v2_rotation_verified_access',
+ 'v2_recovery_stopped','v2_credential_revoked','v2_loss_injected','v2_loss_observed','v2_recovery_issued','v2_recovery_stored','v2_recovery_started','v2_credential_recovery_verified_access'])
 export const previousBuildStages=Object.freeze(['produce','load','bind','write-intent'])
 const previousBuildErrorClassCodes=new Map([['ENOENT','missing'],['EACCES','permission'],['EPERM','permission'],['EEXIST','exists'],['ENOSPC','storage'],['EIO','io'],['ERR_INVALID_ARG_TYPE','invalid'],['ERR_INVALID_STATE','invalid']])
 export function previousBuildErrorClass(error){
