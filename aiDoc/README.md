@@ -1,7 +1,15 @@
-# Starter 工程索引
+# Starter 工程导航
 
-遵循 [AGENT.MD](../AGENT.MD) 与 [AGENTS.md](../AGENTS.md)。
-当前可执行入口与验证命令见 [README](../README.md) 和 [操作手册](../docs/starter/operations.md)。
-业务范例为 server/internal/starter/projects 与 web/src/view/starter；HTTP装配在 internal/starter/runtime，认证在 localauth/externalauth。
-服务通过context Principal与实时数据库授权，DTO显式字段，写入与审计同事务。前端使用Vue3/Element Plus和代码声明模块导航。
-历史平台教程已退役；不可从旧平台角色推断租户或manager权限。历史schema与显式导入证明仍保留。
+先读 [AGENT.MD](../AGENT.MD) 和 [AGENTS.md](../AGENTS.md)。从[快速启动](../README.md#本地启动)进入项目，
+[维护手册](../docs/starter/README.md)汇总当前操作与支持范围。
+
+| 要解决的问题 | 入口 |
+| --- | --- |
+| 进程怎么启动、请求经过哪些包 | [仓库概况](relations/repo-profile.md)、[调用路径](relations/system-map.md) |
+| 在哪里改业务、权限或生成模板 | [模块索引](modules/module-index.md)、[依赖方向](modules/starter-boundary.md) |
+| API 如何传参、页面如何处理会话和失败 | [接口契约](frontend-backend/starter-contract.md)、[前端规则](frontend-backend/frontend-rules.md) |
+| 如何选验证命令、提交和评审 | [开发流程](relations/development-workflow.md) |
+| 如何维护名称、图标、许可和署名 | [品牌与许可](relations/licensing-and-branding.md) |
+| 如何追溯需求与历史决定 | [项目记忆](memory/project-memory.md)、[需求索引](memory/business/demand-index.md)、[计划归档](../plans/README.md) |
+
+历史记录中的命令、版本和运行结果只对应当时的提交。操作前核对当前入口和目标环境。

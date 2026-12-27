@@ -1,7 +1,8 @@
-# Starter 工程索引
+# 前后端协作
 
-遵循 [AGENT.MD](../../AGENT.MD) 与 [AGENTS.md](../../AGENTS.md)。
-当前可执行入口与验证命令见 [README](../../README.md) 和 [操作手册](../../docs/starter/operations.md)。
-业务范例为 server/internal/starter/projects 与 web/src/view/starter；HTTP装配在 internal/starter/runtime，认证在 localauth/externalauth。
-服务通过context Principal与实时数据库授权，DTO显式字段，写入与审计同事务。前端使用Vue3/Element Plus和代码声明模块导航。
-历史平台教程已退役；不可从旧平台角色推断租户或manager权限。历史schema与显式导入证明仍保留。
+| 任务 | 先核对 |
+| --- | --- |
+| 新增路由、区分认证与授权 | [请求边界](boundary.md) |
+| 修改参数、返回值、查询或错误处理 | [接口契约与测试](starter-contract.md) |
+| 新增页面、处理切换空间与未保存表单 | [前端规则](frontend-rules.md) |
+| 对照已有模块 | [实现与浏览器测试索引](../modules/module-index.md) |

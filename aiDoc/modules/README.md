@@ -1,7 +1,7 @@
-# Starter 工程索引
+# 模块开发入口
 
-遵循 [AGENT.MD](../../AGENT.MD) 与 [AGENTS.md](../../AGENTS.md)。
-当前可执行入口与验证命令见 [README](../../README.md) 和 [操作手册](../../docs/starter/operations.md)。
-业务范例为 server/internal/starter/projects 与 web/src/view/starter；HTTP装配在 internal/starter/runtime，认证在 localauth/externalauth。
-服务通过context Principal与实时数据库授权，DTO显式字段，写入与审计同事务。前端使用Vue3/Element Plus和代码声明模块导航。
-历史平台教程已退役；不可从旧平台角色推断租户或manager权限。历史schema与显式导入证明仍保留。
+先用[模块索引](module-index.md)找到实现和测试，再读[模块边界](starter-boundary.md)与[接口契约](../frontend-backend/starter-contract.md)。
+
+- 手写业务参考[项目服务](../../server/internal/starter/projects)和[项目页面](../../web/src/view/starter/projects.vue)。
+- 有限 CRUD 参考[工单声明](../../contracts/modules/workorders.json)与[离线生成](../../docs/starter/generator.md)。
+- 含机器身份、独立进程或网关的模块参考[高级模块接入](../../docs/starter/advanced-modules.md)。

@@ -9,7 +9,7 @@
 新库安装也经过历史链和这一前置检查。旧开发库应重建；没有历史升级互通、adopt 或自动 owner 映射。
 
 账号 UUID 与租户可读 ID 是不同字段。租户 ID 沿用现有字符约束，创建后不可修改；账号只有本地密码凭据可有 username。
-完整表、索引、CHECK 与复合外键见真实迁移及 [设计](identity-design.md)；[SQL 草案](identity-schema-draft.sql) 保留设计依据，不参与运行。
+完整表、索引、CHECK 与复合外键见[实际迁移](../../server/internal/starter/migrate/sql)，设计背景见[身份设计](identity-design.md)；[SQL 草案](identity-schema-draft.sql) 保留设计依据，不参与运行。
 身份认证与角色只有当前本地数据库为授权来源，外部角色、邮箱、用户名和旧 authority 均不能推导分配。
 
 SQLite 每个连接启用 foreign_keys；连接回收、事务孤儿拒绝、独立 catalog 与关键约束有测试。
@@ -91,5 +91,5 @@ SELECT。没有新表或新增 grants。原 reset 清 ticket、gateway session �
 泛域名验证的记录设为仅管理。重启读取这个独立决定，停用和备份恢复的信任重置会清除它。
 
 `0028_tunnel_catalog_reapproval.sql` 停用旧目录的启用行及无泛域名的旧模块，
-清除旧应用的临时票据和会话，保留绑定。旧部署实际放行范围无法从数据库推断，
+清除 `slug` 为空的应用的临时票据和会话，保留绑定。旧部署实际放行范围无法从数据库推断，
 按[旧入口复核](production-delivery.md#旧版隧道入口复核)完成显式重审。

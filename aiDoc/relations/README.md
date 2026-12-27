@@ -1,7 +1,8 @@
-# Starter 工程索引
+# 工程关系
 
-遵循 [AGENT.MD](../../AGENT.MD) 与 [AGENTS.md](../../AGENTS.md)。
-当前可执行入口与验证命令见 [README](../../README.md) 和 [操作手册](../../docs/starter/operations.md)。
-业务范例为 server/internal/starter/projects 与 web/src/view/starter；HTTP装配在 internal/starter/runtime，认证在 localauth/externalauth。
-服务通过context Principal与实时数据库授权，DTO显式字段，写入与审计同事务。前端使用Vue3/Element Plus和代码声明模块导航。
-历史平台教程已退役；不可从旧平台角色推断租户或manager权限。历史schema与显式导入证明仍保留。
+- [仓库概况](repo-profile.md)列出工具版本来源、构建与部署入口。
+- [调用路径](system-map.md)从登录、访问业务到提交审计，说明各包负责的检查。
+- [开发流程](development-workflow.md)说明如何在隔离分支完成验证和交付。
+- [许可与品牌](licensing-and-branding.md)说明相关文件和变更范围。
+
+定位具体功能见[模块索引](../modules/module-index.md)。

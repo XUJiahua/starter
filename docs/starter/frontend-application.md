@@ -11,7 +11,8 @@ gzip 表示，按 `Accept-Encoding` 协商并返回 `Vary: Accept-Encoding`；�
 JS 闭包至多4个，为有界网关的CSS与bootstrap API保留余量；分包不改变实时鉴权、
 准入时限或slot数量。构建保留源执行顺序，浏览器另验匿名加载无提前业务请求。
 
-入口 `/#/starter`，业务、成员、角色与平台治理入口在同一Vue共享布局；角色页为 `/#/starter/access`，平台账号/租户/provider页面位于 `/#/starter/platform/*`。
+入口 `/#/starter`，业务、成员、角色与平台治理入口在同一Vue共享布局；角色页为 `/#/starter/access`，平台账号、租户、身份提供方、模块与平台审计页面位于 `/#/starter/platform/*`。
+平台管理员在 `/#/starter/platform/modules` 配置入口。租户用户从 `/#/starter/tunnel` 进入边缘隧道，接入向导与站点详情归属该入口。仅管理模式的限制见[预览手册](preview.md#应用泛域名预览)。
 `web/src/starter/modules/index.js` 显式导入本地descriptor，一份声明派生路由、导航、工作台与标题。
 代码声明不是授权：`starter-capabilities/v4` 给出 `spaces`、`enabledModules` 和 `fingerprint`；每个 space 包含平台/租户身份、最终逐键 permissions 与依赖交集 actions。
 entry只投影该空间的最终动作，不从成员关系、外部角色、旧authority或角色名字猜权限。
@@ -36,7 +37,7 @@ session/controller是唯一凭据写入口；业务client独立于旧Axios singl
 许可证、署名、上游品牌与固定版权浮条不再是项目级不可改保护项，web/openDocument.js也不因此永久锁定；后续按用户任务维护。历史签收哈希保留，不为调整这些内容重连旧产品。
 真实浏览器覆盖主题、320/390/1280/1440响应式、键盘、200%文本、迟到响应/unknown-auth和角色/成员/Keycloak。
 
-隐藏详情页可声明 `hidden: true, navOwner: 'StarterExampleList'`。owner必须是同模块存在的可见无参数静态入口，不能指自身、隐藏页或另一条归属链；重复name/path和跨模块引用拒绝。详情保留自己的entry检查，owner无权时不显示其面包屑链接。侧栏owner使用aria-current=location，真正当前入口使用page；面包屑当前项是非链接文本。导航、title和标签沿静态页面源，原有tenant/dirty/session guard不变。
+隐藏详情页可声明 `hidden: true, navOwner: 'StarterExampleList'`。owner必须是同模块存在的可见无参数静态入口，不能指自身、隐藏页或另一条归属链；重复name/path和跨模块引用拒绝。详情保留自己的entry检查，侧栏标识归属入口，详情通过页面内返回链接回到列表。导航、title和标签沿静态页面源，原有tenant/dirty/session guard不变。
 
 生成页面与项目、客户、附件页面共用 `useCrudPage` 与 `StarterCrudView`（见[视觉系统维护](visual-system.md)的组件目录），编辑容器为ElementPlus公开top label的模态抽屉。EntityId可用键盘展开完整ID并复制原字节，以status文本反馈；缺失显示明确回退，不调用跨租户用户目录。
 
@@ -47,6 +48,6 @@ session/controller是唯一凭据写入口；业务client独立于旧Axios singl
 
 页面声明 `sharedView: true`（仅可见入口页，覆盖其 navOwner 隐藏详情）后，路由 meta.view 为入口名：同一视图内的查询变化和列表↔详情移动不重挂载组件，旧响应由页面内请求序号丢弃；视图或 tenant 变化仍开启新 view epoch，权限 fingerprint 变化仍清除保护视图，dirty 草稿离开前仍确认。只对自身监听路由变化的页面开启；members、access、home 不声明。成员与角色页继续专用管理流程，两语言文本不改变提交值/账号/角色/权限。
 
-传送到 body 的表单弹窗在公开根 class 上按动态视口限制高度并内部滚动；008-B不接入常驻版权浮条，也没有专属品牌留白。语言只在账号菜单中切换，编辑容器内不放语言选择；顶栏保留租户选择（≤10 个时为原生下拉，否则为可搜索下拉）与刷新、主题、关于；侧栏按模块 `group` 分为“业务”“管理”；“已打开页面”标签栏默认关闭（`web/application.json` 的 `navigation.openPageTabs`）；工作台由模块注册表生成卡片，数据模块提供“新建”入口（`?create=1` 打开编辑器）；时间保持完整ISO/timezone可获取。
+传送到 body 的表单弹窗在公开根 class 上按动态视口限制高度并内部滚动；008-B不接入常驻版权浮条，也没有专属品牌留白。登录页可切换语言，登录后从账号菜单切换，编辑容器内不放语言选择；顶栏保留“当前空间”原生下拉框与刷新、主题、关于；侧栏按模块 `group` 分为“业务”“管理”；“已打开页面”标签栏默认关闭（`web/application.json` 的 `navigation.openPageTabs`）；工作台由模块注册表生成卡片，支持快捷创建且有创建权限的模块提供“新建”入口（`?create=1` 打开编辑器）；时间保持完整ISO/timezone可获取。
 
 应用品牌为普通源码 `web/application.json`，同时提供初始HTML与Vue当前名称/副标题/两主题Logo/About，详见[品牌维护](application-branding.md)。不存在运行时品牌API或管理后台。

@@ -21,9 +21,11 @@ and checks whitespace. Its gate reports business verification as not executed.
 
 Full DAG: backend, PostgreSQL, frontend, Keycloak, generator, access boundaries,
 members, attachments, provisioning, customers, evolution and dependencies retain
-their original checks. Release builds the root embedded artifact once (plus its
-existing reproducibility replay); manager, root quality and production
-restore consume that exact validated source/build/binary. Default generated shape
+their original checks. The [workflow](../../.github/workflows/ci.yaml) builds and replays the release
+separately on native Linux AMD64 and ARM64. Preview, delivery, tunnel, tunnel OIDC
+and native Agent jobs consume the matching architecture's artifact. Root module
+quality uses the AMD64 artifact. See [native checks](testing.md#双架构原生验证)
+for the other matrix jobs. Default generated shape
 and fresh preparation run independently. Fresh preparation generates/independently
 verifies/installs/tests/builds stocktasks once. Runtime+module, complete verify.sh,
 PostgreSQL, OIDC, dependencies and expected-failure retention consume the preparation
@@ -39,7 +41,7 @@ mismatch fail closed. Go dependency caches retain the setup-go OS/architecture/
 actual Go version/go.sum key. pnpm caches are currently disabled; no mutable app
 state is cached. Browser dependencies are installed per runner.
 
-`ci-inventory.json` declares exact full/docs job lists. Starter-gate depends on every
+[The CI inventory](../../scripts/ci-inventory.json) declares exact full/docs job lists. Starter-gate depends on every
 job and requires classification success/report plus every active job success.
 Missing/failure/cancelled/skipped active jobs fail. Inactive jobs must be skipped
 because their verified lane does not apply and appear as not executed. Adding a
@@ -57,7 +59,7 @@ Compare first feedback, preparation, execution, cleanup and waits separately.
 Use elapsed wall time for overlapping runs. See [timing](testing.md#诊断与反馈效率).
 
 No test denominator is replaced by job count. Original69,
-fixed28+role14, live/mock/fault, root/generated and retention's expected inner
+fixed CRUD 28, role 14 and query 12, live/mock/fault, root/generated and retention's expected inner
 failure remain separate. Native text/Orca are separate manual evidence, as before.
 
 CI stage output for split delivery stays in an owned private oracles family.
@@ -68,8 +70,8 @@ failed; a later repair uses a new source/run. For incident recovery retain the
 run/head/event/artifact ID and inspect exact cleanup receipts before rerunning. Never restore a live
 Dataset or CA into a different consumer.
 
-010-BASELINE/DECISIONS/LEDGER preserve baseline identity, command/case mapping,
+[The throughput plan](../../plans/010-ci-throughput.md), [decisions](../../plans/010-DECISIONS.md) and [ledger](../../plans/010-LEDGER.md) preserve baseline identity, command/case mapping,
 measured execution and queue separately, control PRs and final source/proof links.
 Performance targets (full >=20% improvement, reference20–25min; docs1–3min execution)
 are measured goals rather than SLA or p95 claims. A green gate still requires
-independent human/parent review before merge; delivery remains Draft.
+independent review before merge.

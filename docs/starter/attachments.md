@@ -1,35 +1,23 @@
 # 私有业务附件与 legacy 显式导入
 
-P3-B2a 增加独立业务附件；旧 `/fileUploadAndDownload` 和静态文件仍受管理域门禁保护，
-不会自动变为租户业务附件。此阶段不迁移全部 legacy DDL，也不推断任意旧业务数据的归属。
+[starterdev](../../server/cmd/starterdev/main.go) 与 [starterd](../../server/cmd/starterd/config.go)
+均已启用附件模块。完成[离线安装或迁移](schema-lineage.md)后，在租户空间选择“业务附件”
+进入 `/#/starter/attachments`。旧 `/fileUploadAndDownload` 路由不再注册，旧文件须显式导入。
 
 ## 启用及权限
 
-先使用 `starterctl migrate` / `check` 更新 Starter schema，再设置完整配置中的：
+每次请求重新检查账号、租户、成员及有效角色。平台管理员和成员管理者也须取得对应业务权限。
 
-```yaml
-starter:
-  projects: true
-  attachments: true
-```
-
-默认 `attachments: false`。启用后从项目页进入 `/#/starter/attachments`。
-入口使用静态路由、`/starter/me` 和 `/starter/capabilities`，不依赖 legacy 管理菜单。
-每次服务调用重新检查唯一、启用且未删除的账号及目标 tenant 的有效membership、角色key与read/mutation依赖交集。
-
-| 共享 membership | 行为 |
-| --- | --- |
-| read=own | 列表、详情、下载仅本人附件 |
-| read=tenant | 读取本租户附件 |
-| read=none | 不可读取 |
-| write=own | 上传归属本人；仅本人可改名/撤销 |
-| write=tenant | 上传仍归属本人；可改名/撤销本租户附件 |
-| write=none | 不可写入 |
-| platform admin / member manager | 必须另有上述数据授权，无隐式绕过 |
+| 操作 | 所需权限 | 有效范围 |
+| --- | --- | --- |
+| 列表、详情、下载和预览 | `attachments.read` | own 仅本人，tenant 为本租户。 |
+| 上传 | `attachments.create` | 仅 own，服务端指定当前账号为负责人。 |
+| 改名 | `attachments.read` 与 `attachments.update` | 两键范围的交集。 |
+| 撤销 | `attachments.read` 与 `attachments.delete` | 两键范围的交集。 |
 
 | 方法 | `/starter/tenants/:tenantID/attachments` 路径 | 请求 |
 | --- | --- | --- |
-| GET | 空 | limit=1..100，默认20；offset=0..100000；先 scope 后分页 |
+| GET | 空 | limit=1..100，默认20；offset=0..100000；q 搜索名称，sort 可选 id/name/createdAt/updatedAt，direction 可选 asc/desc。先授权过滤再分页，按 meta.hasMore 翻页 |
 | POST | 空 | multipart，仅一个名为 file 的文件 part |
 | GET | /:id | 仅 metadata，无内容及公开 URL |
 | GET | /:id/content | 逐次授权、SHA/size 校验、访问审计后返回字节 |
@@ -40,16 +28,16 @@ starter:
 写入要求显式 `x-token` 或已验证 Origin 的 OIDC 会话；环境旧平台 Cookie 不能写入。
 服务端赋 UUID、tenant、owner、size 与 SHA-256，未知/重复 JSON 字段或额外 multipart 字段拒绝。
 名称为1..200 Unicode字符，禁止首尾空白、路径分隔符、点路径、控制字符。
-跨租户或跨 owner 的已存在 ID 也返回404；版本冲突409；审计失败500且内容/metadata变更回滚。
+无权限返回 403，有权限但记录超出范围返回 404；版本冲突409；审计失败500且内容/metadata变更回滚。
 
 内容与 metadata 分表、同库事务保存，单文件 **1 byte–5 MiB**，内存有界读取。
 下载固定 `Content-Disposition: attachment`、`application/octet-stream`、`nosniff`、
-`private, no-store`、CSP sandbox；不提供预览或签名公开链接。Range/条件请求也先重新授权并审计。
+`private, no-store`、CSP sandbox；预览另走受保护的 `/:id/preview`，不提供公开链接。Range/条件请求也先重新授权并审计。
 原始响应记录的是成功授权的下载请求，不证明客户端已收完文件。
 
 这是小附件方案：没有对象存储、大文件、病毒扫描、租户总量配额或并发上传限流。
 容量规划需同时计入 DB/WAL/备份、每请求最多约5 MiB内容和导入批次最多25 MiB。
-互联网部署仍需配置网关请求/并发/总量限制；含文件名的审计和元数据按业务隐私策略留存。
+互联网部署仍需配置网关请求/并发/总量限制；元数据按业务隐私策略留存，附件审计记录动作和资源 ID，不写入文件名或内容。
 撤销清除在线 blob，不擦除数据库历史页、WAL或备份。
 
 ## 旧附件导入：只接受人工审阅的显式映射
@@ -60,7 +48,7 @@ starter:
 
 1. 备份数据库及本地文件，停止源附件写入，在隔离环境演练。使用操作员控制的只读不可变文件快照。
    `os.OpenRoot` 限定目录并拒绝符号链接/非普通文件；工具不提供对恶意并发替换快照的沙箱保证。
-2. 已有唯一启用的本地账号，在目标租户已有 own/tenant 读取 membership；工具不自动开户或授权。
+2. 目标账号和租户成员关系均启用，且有 `attachments.read` 权限；工具不自动开户或授权。
 3. 逐行制作计划，key 必须与源行完全一致；name 是审阅后名称。size/SHA 对实际快照字节计算。
    计划格式如下，**示意值必须全部替换**：
 
@@ -108,7 +96,7 @@ metadata/blob/import ledger/audit 整批同一事务；PG用事务 advisory lock
 若映射错误，停止导入并单独审阅修复流程，禁止手工篡改 ledger 后重新执行。
 
 备份/恢复须把 metadata、blob、import ledger、audit 和 migration ledger 作为一致性集合。
-回退应用前关闭 attachments，保留新增表；没有自动删表/down migration。
+回退前停止写入，按[备份恢复流程](production-delivery.md#数据库与升级)核对版本与数据；没有自动删表/down migration。
 本次实现仅对 disposable fixture 执行导入，没有导入实际用户附件。
 
 ## 验收证据
@@ -120,7 +108,7 @@ metadata/blob/import ledger/audit 整批同一事务；PG用事务 advisory lock
 `attachments`浏览器job覆盖导入字节、上传下载、改名撤销、tenant切换、只读、平台账号无数据权限及旧版本冲突；
 `keycloak`job额外验证Cookie上传下载和Origin拒绝。所有业务附件验证纳入 `starter-gate`。
 
-当前业务角色/动作依赖与数据硬上限见 [角色](roles.md)。update/delete 均要求read，最终范围同快照取交集，不能通过返回旧记录泄露phone/metadata。
+动作依赖见[角色](roles.md)。改名、撤销时，前读和写入共用同一次授权的范围。
 离线导入是operator显式数据映射；它不创建成员或授予业务角色，成员与分配须另行在线治理，不恢复旧管理产品。
 
 页面支持拖拽与多选上传：文件按顺序逐个上传，每个显示进度与结果；空文件、超过 5 MiB 与不合规文件名在发送前拒绝，上传中切换租户则停止剩余文件。图片在页面内弹窗预览，PDF 在新标签页由浏览器查看器打开；预览字节经带令牌的请求取得后以 blob URL 显示，不暴露公开地址。

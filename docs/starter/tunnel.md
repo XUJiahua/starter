@@ -402,7 +402,9 @@ ID/tenant/owner/目标/启停，推进版本并清理相关旧入口/网关会�
 ### 旧入口审批
 
 旧版本升级先按[部署手册](production-delivery.md#旧版隧道入口复核)核对原范围。
-迁移 0028 停用旧入口，并在有启用的旧模块、启用的入口或存量应用时写入 `module.catalog_reset` 平台审计。
+[迁移 0028](../../server/internal/starter/migrate/sql/0028_tunnel_catalog_reapproval.sql) 停用已启用的目录入口和无泛域名后缀的已启用隧道模块。
+存在这两类记录之一，或存在未删除且 slug 为空的应用时，写入一次 `module.catalog_reset` 平台审计。
+清理票据和网关会话按应用的空 slug 匹配，包含已软删除的应用。
 只有重新审批的精确 Host 才会参与恢复。私有目录文件示例如下，UUID 替换成实际值。
 
 ```json

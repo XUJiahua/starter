@@ -1,8 +1,9 @@
 # 身份与租户交互原型说明（已合并）
 
-状态：2026-12-10，用户已确认 I1–I8，并修订 slug、抽屉与一次性密码呈现。**最终交互规则已合并到 [identity-design.md](identity-design.md) 第7.1节**；该节与第2/5/6/8节的概念、OIDC、API、SQL为后续实施依据。本文件保留原型来源、验证方式与限制，不再维护第二套待确认清单。
-
-预览：<http://127.0.0.1:28186/>。Paseo 终端 `Identity prototype · 28186`（`73d42b6e-79ab-4365-b66c-177c072ea3ec`）保持运行，严格loopback/strictPort。禁止占用18888–18890、28180–28185。仍为一次性假数据原型：不接后端、不改server/web/src生产代码/路由/测试，不新增依赖，不进入最终PR。本地commit以prototype标记，后续只挑选设计文档提交。
+这是 2026-12-10 的假数据原型记录。原型未随产品交付，旧端口与下方命令仅供追溯。
+当前体验见[账号创建](account-provision.md)和[身份设计修订](identity-design.md#16-身份体验修订2026-12-11identity-ux-polish)。
+原型曾允许手改租户 ID，现在由服务端生成。在线新建本地账号和重置密码也由服务端生成临时密码。
+实际登录和治理流程见[浏览器用例](../../web/tests/identity-journey.mjs)。
 
 ## 已确认结果与来源
 
@@ -29,9 +30,9 @@
 
 成员抽屉409故障注入只用于检查保留草稿与交接提示，不声称该假数据能证明真实并发计数。真实服务的同快照授权、版本、锁与事务审计仍须实施后独立验收。可选显示声明调整不代表信任外部角色，slug不代表成员授权。
 
-## 启动与完整验证
+## 历史原型的启动与验证
 
-原型源码：[web/prototype/identity](../../web/prototype/identity/)。依赖复用已安装`web/node_modules`，本worktree使用被忽略的symlink，未安装包或改锁文件。独立Vite配置通过realpath自动识别依赖路径，没有硬编码主checkout。缓存/dist位于原型目录并忽略；生产入口/构建未接入原型。
+原型源码：`web/prototype/identity/`（原型工作树）。依赖复用已安装`web/node_modules`，本worktree使用被忽略的symlink，未安装包或改锁文件。独立Vite配置通过realpath自动识别依赖路径，没有硬编码主checkout。缓存/dist位于原型目录并忽略；生产入口/构建未接入原型。
 
 从web目录的Paseo终端启动：
 
@@ -39,7 +40,7 @@
 node node_modules/vite/bin/vite.js --config prototype/identity/vite.config.mjs
 ```
 
-全部点击、错误、空状态和截图集中于[verify.mjs](../../web/prototype/identity/verify.mjs)，整体每次仅启动一个浏览器。只用已有Chromium1248，不下载安装，不改浏览器缓存或本机配置。脚本固定选择已存在的headless shell；可用PROTOTYPE_CHROMIUM覆盖，避免当前Playwright元数据/默认查找1228与已缓存1248的差异。
+全部点击、错误、空状态和截图集中于原型的 `verify.mjs`，整体每次仅启动一个浏览器。只用已有Chromium1248，不下载安装，不改浏览器缓存或本机配置。脚本固定选择已存在的headless shell；可用PROTOTYPE_CHROMIUM覆盖，避免当前Playwright元数据/默认查找1228与已缓存1248的差异。
 
 ```bash
 cd web

@@ -78,3 +78,15 @@ managementOnly。两项写入要求 platform.modules.read 和 platform.modules.m
 managementOnly。泛域名下两个创建入口均允许可选 slug，服务端分配完整 publicHost。
 同请求重放保持同一地址。创建冲突从 tunnelCode 区分 slug_taken 和 slug_cooling，
 不自动重发。修改显示名称不改变地址。详见[隧道手册](../../docs/starter/tunnel.md)。
+
+## 租户创建
+
+以下路径包含生产前缀。字段定义见[租户服务](../../server/internal/starter/identityadmin/tenants.go)，
+路由见[身份 HTTP 适配器](../../server/internal/starter/identityhttp/http.go)。
+
+- `GET /api/starter/platform/tenant-id-preview?displayName=...` 需要 `platform.tenants.read`
+  和 `platform.tenants.create`。返回的 `data.id` 是基础名称，`data.suffixed` 表示该名称已占用。预览不保留名称。
+- `POST /api/starter/platform/tenants` 还需要 `platform.accounts.read`。请求只接受字符串
+  `displayName`、`initialOwnerAccountId` 和 `reason`。显示名 1–100 字符，首位所有者须为启用账号的 UUID。
+  提交 `id` 会被拒绝。服务端持锁生成唯一 ID，必要时追加随机后缀，创建租户、内置所有者角色、
+  首位成员及分配并写入审计。使用响应中的实际 ID，后续改名不改变 ID。
