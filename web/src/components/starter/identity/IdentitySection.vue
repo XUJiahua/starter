@@ -23,7 +23,7 @@ defineProps({ title: { type: String, required: true }, description: { type: Stri
 const headingId = useId(), detailId = useId(), more = ref(false)
 </script>
 <style scoped>
-.identity-section { background: var(--starter-surface); border: 1px solid var(--starter-border); border-radius: var(--starter-radius); padding: 1.25rem 1.5rem; min-inline-size: 0; }
+.identity-section { background: var(--starter-surface); border: 1px solid var(--starter-border); border-radius: var(--starter-radius); padding: 1.25rem 1.5rem; box-shadow: var(--starter-shadow); min-inline-size: 0; }
 .identity-section + .identity-section { margin-block-start: 1rem; }
 .identity-section-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .75rem 1rem; margin-block-end: 1rem; }
 .identity-section-head h2 { margin: 0; font-size: 1.0625rem; line-height: 1.5; font-weight: 650; color: var(--starter-text); }

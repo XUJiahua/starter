@@ -8,10 +8,10 @@
 .tunnel-page .el-button + .el-button { margin-inline-start: 0; }
 .tunnel-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 .tunnel-list { list-style: none; padding: 0; margin-block: 1rem; display: grid; gap: 1rem; }
-.tunnel-card, .tunnel-editor { min-inline-size: 0; padding: clamp(.85rem, 3vw, 1.4rem); border: 1px solid var(--starter-border, var(--el-border-color)); border-radius: 12px; background: var(--starter-surface, var(--el-bg-color)); }
+.tunnel-card, .tunnel-editor { min-inline-size: 0; padding: clamp(.85rem, 3vw, 1.4rem); border: 1px solid var(--starter-border); border-radius: var(--starter-radius); background: var(--starter-surface); box-shadow: var(--starter-shadow); }
 .tunnel-card > header, .tunnel-section-heading { display: flex; gap: 1rem; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; margin-block-end: 1rem; }
 .tunnel-card dl, .tunnel-summary { display: grid; grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr); gap: .6rem 1rem; margin-block: 1rem; }
-.tunnel-card dt, .tunnel-summary dt { color: var(--starter-muted); }
+.tunnel-card dt, .tunnel-summary dt { color: var(--starter-muted); font-size: .875rem; }
 .tunnel-card dd, .tunnel-summary dd { margin: 0; min-inline-size: 0; }
 .tunnel-editor { display: grid; gap: 1rem; margin-block: 1rem; max-inline-size: 46rem; }
 .tunnel-field { display: grid; gap: .4rem; min-inline-size: 0; }

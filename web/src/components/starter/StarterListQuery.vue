@@ -13,6 +13,7 @@
       <el-button v-if="active" :disabled="disabled" @click="emit('reset')">{{ t('common.reset') }}</el-button>
       <p :id="helpId" :class="['starter-list-query-rules', { 'starter-visually-hidden': !rulesOpen }]">{{ help }}<template v-if="$slots.sort"> {{ t('workspace.shortcuts') }}</template></p>
     </div>
+    <slot v-else name="sort" />
     <div v-if="$slots.default" class="starter-list-query-options"><slot /></div>
   </div>
 </template>

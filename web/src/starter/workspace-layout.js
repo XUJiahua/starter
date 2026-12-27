@@ -5,14 +5,21 @@ import { formatNumber } from './format'
 import { locale } from './locale'
 import { modalOpen } from './presentation'
 
-const key = 'starter.records.layout'
 export function useWorkspaceLayout(crud) {
   const route = useRoute()
-  const mode = ref('split'), anchor = ref(''), list = ref(null)
-  try { if (localStorage.getItem(key) === 'table') mode.value = 'table' } catch { /* Optional preference. */ }
+  const module = crud.workspace.options.module
+  const installed = ['customers', 'workorders', 'projects', 'attachments'].includes(module)
+  // Generated lists start with their declared columns and non-modal detail panel.
+  // A layout preference never enables new bulk operations or changes query semantics.
+  const key = installed ? 'starter.records.layout' : 'starter.records.layout.' + module
+  const mode = ref(installed ? 'split' : 'table'), anchor = ref(''), list = ref(null)
+  try {
+    const preference = localStorage.getItem(key)
+    if (['split', 'table'].includes(preference)) mode.value = preference
+  } catch { /* Optional preference. */ }
   const directory = computed(() => mode.value === 'split')
-  const inDrawer = computed(() => !directory.value && crud.isDetail.value && crud.split.value)
-  const sideBySide = computed(() => directory.value && crud.split.value)
+  const inDrawer = computed(() => installed && !directory.value && crud.isDetail.value && crud.split.value)
+  const sideBySide = computed(() => crud.split.value && (directory.value || (!installed && crud.isDetail.value)))
   const record = computed(() => {
     if (crud.isDetail.value) return crud.detail.value
     if (!sideBySide.value || crud.listLoading.value) return null
@@ -115,6 +122,6 @@ export function useWorkspaceLayout(crud) {
   })
   return reactive({
     list, directory, inDrawer, sideBySide, record, activeId, total, position, canStep, switchMode, onKeydown,
-    customers: crud.workspace.options.module === 'customers'
+    module, customers: module === 'customers', workorders: module === 'workorders'
   })
 }

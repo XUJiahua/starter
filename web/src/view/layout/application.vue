@@ -25,11 +25,19 @@
       <p v-if="application.context?.externalSession?.checkMode === 'refresh' && !application.context.externalSession.renewalAvailable" role="status">本次外部登录未收到 refresh token，无法自动续期；会话于 {{ application.context.externalSession.expiresAt }} 到期后须重新登录。请联系管理员按身份提供方要求配置额外 scope 或离线访问参数。</p>
       <div v-if="application.notice" role="status"><Feedback kind="info" :message="application.notice" dismissible @dismiss="dismissNotice" /></div>
       <el-alert v-if="application.error || error" :title="error ? t(error) : application.error?.key ? t(application.error.key) : ''" type="error" :closable="false" />
-      <template v-if="!application.context">
-        <h1>{{ t('nav.home') }}</h1><p>{{ application.status === 'loading' ? t('shell.loading') : t('shell.unavailable') }}</p>
-        <el-button @click="refresh">{{ t('common.retry') }}</el-button><router-link to="/login">{{ t('common.signIn') }}</router-link>
-      </template>
-      <template v-else-if="blocked"><h1>{{ routeTitle(route) }}</h1><el-result :title="blocked"><template #extra><router-link to="/starter">{{ t('shell.return') }}</router-link></template></el-result></template>
+      <section v-if="!application.context" class="starter-shell-state">
+        <el-icon aria-hidden="true"><Refresh /></el-icon>
+        <h1>{{ t('nav.home') }}</h1>
+        <p role="status">{{ application.status === 'loading' ? t('shell.loading') : t('shell.unavailable') }}</p>
+        <el-button type="primary" @click="refresh">{{ t('common.retry') }}</el-button>
+        <router-link to="/login">{{ t('common.signIn') }}</router-link>
+      </section>
+      <section v-else-if="blocked" class="starter-shell-state">
+        <el-icon aria-hidden="true"><Lock /></el-icon>
+        <h1>{{ routeTitle(route) }}</h1>
+        <p role="status">{{ blocked }}</p>
+        <router-link to="/starter">{{ t('shell.return') }}</router-link>
+      </section>
       <div v-else :inert="contentInert"><router-view v-slot="{ Component }"><component :is="Component" :key="epochs.viewEpoch" /></router-view></div>
 
     </main>
@@ -51,7 +59,7 @@ import HeaderFrame from './header/frame.vue'
 import PreviewVersion from '@/components/starter/PreviewVersion.vue'
 import IconAction from '@/components/starter/IconAction.vue'
 import AboutLicense from '@/components/starter/AboutLicense.vue'
-import { Refresh, Sunny, Moon, Expand, Fold } from '@element-plus/icons-vue'
+import { Lock, Refresh, Sunny, Moon, Expand, Fold } from '@element-plus/icons-vue'
 import MenuIcon from '@/components/starter/MenuIcon.vue'
 import { modalOpen, useModalPause } from '@/starter/presentation'
 import ApplicationTabs from './tabs/applicationTabs.vue'
@@ -83,7 +91,7 @@ watch(() => application.context, () => {
 const compact = useMediaQuery('(min-width: 50.0625rem) and (max-width: 73rem)')
 const manualCollapse = ref(null)
 const collapsed = computed({
-  get: () => manualCollapse.value ?? (compact.value && ['customers', 'workorders'].includes(location.value.current?.module)),
+  get: () => manualCollapse.value ?? compact.value,
   set: value => { manualCollapse.value = value }
 })
 const blocked = computed(() => pageStatus(route))
@@ -130,7 +138,10 @@ async function unifiedLogout() {
   }
 }
 watch(() => epochs.status, (status) => { if (status === 'expired') { cancelNavigationConfirmation(); clearContext(); router.replace('/login') } })
-watch(() => epochs.viewEpoch, cancelNavigationConfirmation)
+watch(() => epochs.viewEpoch, () => {
+  cancelNavigationConfirmation()
+  if (main.value) main.value.scrollTop = 0
+})
 const refreshExistingSpace = () => { if (application.context?.capabilities.spaces.length) refresh() }
 useEventListener(window, 'storage', event => {
   if ((event.key === 'token' || event.key === null) && !session.credentialsCurrent() && !authBusy.value && session.allowsRequests()) refresh()

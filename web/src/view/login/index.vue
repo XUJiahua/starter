@@ -1,108 +1,93 @@
 <template>
-  <StarterViewport><div id="userLayout" class="starter-application starter-login">
-    <header class="starter-login-header">
-      <div class="starter-login-brand"><ApplicationBrand /></div>
-      <ToolsDisclosure :label="t('shell.tools')"><div class="starter-login-tools"><LanguagePicker /><IconAction :icon="appStore.isDark ? Sunny : Moon" :label="appStore.isDark ? t('shell.light') : t('shell.dark')" @click="appStore.toggleTheme(!appStore.isDark)" /><AboutLicense /></div></ToolsDisclosure>
-    </header>
-    <main class="starter-login-main"><section class="starter-login-panel">
-      <h1>{{ t('common.signIn') }}</h1><p v-if="applicationSubtitle" class="starter-login-description">{{ applicationSubtitle }}</p>
-            <p v-if="epochs.accountChanged" role="alert" class="mb-6">{{ t('login.accountChanged') }}</p>
-            <div v-if="epochs.status === 'auth-unknown' || recoveryBusy" role="alert" class="mb-6">
-              <p id="login-auth-recovery-hint" class="mb-3">{{ t('login.recovery') }}</p>
-              <el-button native-type="button" :loading="recoveryBusy" :disabled="recoveryBusy" aria-describedby="login-auth-recovery-hint" @click="retryEndSession">{{ t('login.endSession') }}</el-button>
-            </div>
-            <p v-if="recoveryMessage" role="status" class="mb-6">{{ recoveryMessage }}</p>
-            <p v-if="logoutMessage" role="status" class="mb-6">{{ logoutMessage }}</p>
-            <el-form
-              v-if="allowLocal" ref="loginForm"
-              label-position="top"
-              :model="loginFormData"
-              :rules="rules"
-              :validate-on-rule-change="false"
-              @keyup.enter="submitForm"
-            >
-              <el-form-item prop="username" :label="t('login.username')" class="mb-6">
-                <el-input class="starter-control"
-                  v-model="loginFormData.username"
-                  autocomplete="username" autocapitalize="none" autocorrect="off" :spellcheck="false"
-                  size="large"
-                  :placeholder="t('login.usernameHint')"
-                  suffix-icon="user"
-                />
-              </el-form-item>
-              <el-form-item prop="password" :label="t('login.password')" class="mb-6">
-                <el-input class="starter-control"
-                  v-model="loginFormData.password"
-                  autocomplete="current-password"
-                  show-password
-                  size="large"
-                  type="password"
-                  :placeholder="t('login.passwordHint')"
-                />
-              </el-form-item>
-              <el-form-item
-                v-if="loginFormData.openCaptcha"
-                prop="captcha"
-                class="mb-6"
-              >
-                <div class="flex w-full justify-between">
-                  <el-input
-                    v-model="loginFormData.captcha"
-                    :placeholder="t('login.captcha')"
-                    size="large"
-                    class="starter-control flex-1 mr-5"
-                  />
-                  <div class="w-1/3 h-11 bg-[#c3d4f2] rounded">
-                    <img
-                      v-if="picPath"
-                      class="w-full h-full"
-                      :src="picPath"
-                      :alt="t('login.captcha')"
-                      @click="loginVerify()"
-                    />
-                  </div>
-                </div>
-              </el-form-item>
-              <el-form-item class="mb-6">
-                <!-- One message for the whole attempt, next to the action that produced it. -->
-                <p v-if="loginError" id="login-error" role="alert" class="starter-login-error">{{ loginError }}</p>
-                <el-button
-                  class="shadow shadow-active h-11 w-full"
-                  type="primary"
-                  size="large"
-                  :disabled="loginLocked"
-                  @click="submitForm"
-                  >{{ t('login.submit') }}</el-button
-                >
-              </el-form-item>
-
-            </el-form>
-            <div v-if="starterProviders.length" class="flex flex-col gap-3 mb-4">
-              <el-divider>{{ t('login.sso') }}</el-divider>
-              <el-button v-for="provider in starterProviders" :key="provider.id" :disabled="loginLocked" @click="startSSO(provider)">
-                {{ t('login.provider', { provider: provider.name }) }}
-              </el-button>
-            </div>
-    </section></main>
-  </div></StarterViewport>
+  <StarterEntry id="userLayout" class="starter-login" :title="t('common.signIn')" :description="applicationSubtitle">
+    <p v-if="epochs.accountChanged" role="alert" class="starter-entry-notice">{{ t('login.accountChanged') }}</p>
+    <div v-if="epochs.status === 'auth-unknown' || recoveryBusy" role="alert" class="starter-entry-notice">
+      <p id="login-auth-recovery-hint" class="mb-3">{{ t('login.recovery') }}</p>
+      <el-button native-type="button" :loading="recoveryBusy" :disabled="recoveryBusy" aria-describedby="login-auth-recovery-hint" @click="retryEndSession">{{ t('login.endSession') }}</el-button>
+    </div>
+    <p v-if="recoveryMessage" role="status" class="starter-entry-notice">{{ recoveryMessage }}</p>
+    <p v-if="logoutMessage" role="status" class="starter-entry-notice">{{ logoutMessage }}</p>
+    <p v-if="loadingProviders" role="status">{{ t('shell.loading') }}</p>
+    <div v-else-if="!allowLocal && !starterProviders.length" class="starter-entry-notice">
+      <p role="alert">{{ t('login.unavailable') }}</p>
+      <el-button @click="loadProviders">{{ t('common.retry') }}</el-button>
+    </div>
+    <p v-if="!allowLocal && loginError" role="alert" class="starter-login-error">{{ loginError }}</p>
+    <el-form
+      v-if="allowLocal" ref="loginForm"
+      label-position="top"
+      :model="loginFormData"
+      :rules="rules"
+      :validate-on-rule-change="false"
+      @submit.prevent="submitForm"
+    >
+      <el-form-item prop="username" :label="t('login.username')" class="mb-6">
+        <el-input class="starter-control"
+          v-model="loginFormData.username"
+          autocomplete="username" autocapitalize="none" autocorrect="off" :spellcheck="false"
+          size="large"
+          :placeholder="t('login.usernameHint')"
+          :prefix-icon="User"
+        />
+      </el-form-item>
+      <el-form-item prop="password" :label="t('login.password')" class="mb-6">
+        <el-input class="starter-control"
+          v-model="loginFormData.password"
+          autocomplete="current-password"
+          :prefix-icon="Lock"
+          show-password
+          size="large"
+          type="password"
+          :placeholder="t('login.passwordHint')"
+        />
+      </el-form-item>
+      <el-form-item
+        v-if="loginFormData.openCaptcha"
+        prop="captcha"
+        class="mb-6"
+      >
+        <div class="starter-captcha">
+          <el-input
+            v-model="loginFormData.captcha"
+            :placeholder="t('login.captcha')"
+            size="large"
+            class="starter-control"
+          />
+          <button type="button" :aria-label="t('login.refreshCaptcha')" @click="loginVerify">
+            <img v-if="picPath" :src="picPath" :alt="t('login.captcha')">
+            <span v-else>{{ t('common.retry') }}</span>
+          </button>
+        </div>
+      </el-form-item>
+      <el-form-item class="mb-6">
+        <!-- One message for the whole attempt, next to the action that produced it. -->
+        <p v-if="loginError" id="login-error" role="alert" class="starter-login-error">{{ loginError }}</p>
+        <el-button
+          class="starter-login-submit"
+          type="primary"
+          size="large"
+          :disabled="loginLocked"
+          native-type="submit"
+        >{{ t('login.submit') }}</el-button>
+      </el-form-item>
+    </el-form>
+    <div v-if="starterProviders.length" class="starter-login-providers">
+      <el-divider>{{ t('login.sso') }}</el-divider>
+      <el-button v-for="provider in starterProviders" :key="provider.id" :disabled="loginLocked" @click="startSSO(provider)">
+        {{ t('login.provider', { provider: provider.name }) }}
+      </el-button>
+    </div>
+  </StarterEntry>
 </template>
 <script setup>
-import { locale, t } from '@/starter/locale'
-import { applicationSubtitle } from '@/starter/branding'
-import ApplicationBrand from '@/components/starter/ApplicationBrand.vue'
-import { errorText } from '@/starter/page'
-import ToolsDisclosure from '@/components/starter/ToolsDisclosure.vue'
-import LanguagePicker from '@/components/starter/LanguagePicker.vue'
-import StarterViewport from '@/components/starter/StarterViewport.vue'
+  import { Lock, User } from '@element-plus/icons-vue'
+  import { locale, t } from '@/starter/locale'
+  import { applicationSubtitle } from '@/starter/branding'
+  import { errorText } from '@/starter/page'
+  import StarterEntry from '@/components/starter/StarterEntry.vue'
   import request from '@/api/starter/client'
   import { epochs, session } from '@/starter/session'
   import { clearContext } from '@/starter/context'
-  const captcha = () => request({ url: '/base/captcha', method: 'post', publicRequest: true, sessionOnly: true })
-  import AboutLicense from '@/components/starter/AboutLicense.vue'
-  import IconAction from '@/components/starter/IconAction.vue'
-  import { Sunny, Moon } from '@element-plus/icons-vue'
-  import { useAppStore } from '@/pinia'
-  const appStore = useAppStore()
   import { computed, reactive, ref, onMounted, watch } from 'vue'
   import { getStarterProviders, passwordLogin, endStarterSession } from '@/api/starter/auth'
   import { useRouter } from 'vue-router'
@@ -112,6 +97,7 @@ import StarterViewport from '@/components/starter/StarterViewport.vue'
   })
 
   const router = useRouter()
+  const captcha = () => request({ url: '/base/captcha', method: 'post', publicRequest: true, sessionOnly: true })
   const starterProviders = ref([])
   const allowLocal = ref(false)
   const recoveryBusy = ref(false)
@@ -129,10 +115,14 @@ import StarterViewport from '@/components/starter/StarterViewport.vue'
     } catch (err) { loginError.value = err.response?.status === 401 ? credentialsMessage() : errorText(err) }
     finally { recoveryBusy.value = false }
   }
-  onMounted(async () => {
+  const loadingProviders = ref(true)
+  async function loadProviders() {
+    loadingProviders.value = true
     try { const result = await getStarterProviders(); starterProviders.value = result.data.providers || []; allowLocal.value = result.data.allowLocalPasswordLogin === true }
-    catch { starterProviders.value = [] }
-  })
+    catch { starterProviders.value = []; allowLocal.value = false }
+    finally { loadingProviders.value = false }
+  }
+  onMounted(loadProviders)
   const startSSO = async (provider) => {
     if (loginLocked.value) return
     recoveryMessage.value = ''
@@ -189,12 +179,12 @@ import StarterViewport from '@/components/starter/StarterViewport.vue'
   const loginVerify = async () => {
     const current = ++captchaSeq
     try {
-    const ele = await captcha()
-    if (current !== captchaSeq) return
-    captchaRequiredLength.value = Number(ele.data?.captchaLength) || 0
-    picPath.value = ele.data?.picPath
-    loginFormData.captchaId = ele.data?.captchaId
-    loginFormData.openCaptcha = ele.data?.openCaptcha
+      const ele = await captcha()
+      if (current !== captchaSeq) return
+      captchaRequiredLength.value = Number(ele.data?.captchaLength) || 0
+      picPath.value = ele.data?.picPath
+      loginFormData.captchaId = ele.data?.captchaId
+      loginFormData.openCaptcha = ele.data?.openCaptcha
     } catch (err) { if (!err.stale && current === captchaSeq) loginError.value = errorText(err) }
   }
   loginVerify()
@@ -257,13 +247,13 @@ import StarterViewport from '@/components/starter/StarterViewport.vue'
 
 </script>
 <style scoped>
-.starter-login { min-block-size: 100%; }
-.starter-login-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding: 1rem 1.5rem; border-block-end: 1px solid var(--starter-border); background: var(--starter-surface); }
-.starter-login-brand, .starter-login-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; max-inline-size: 100%; }
-.starter-login-brand { font-weight: 700; font-size: 1.125rem; min-inline-size: 0; }
-.starter-login-main { display: grid; justify-items: center; padding: clamp(1rem, 5vw, 4rem) .75rem; }
-.starter-login-panel { inline-size: min(100%, 28rem); box-sizing: border-box; padding: clamp(1rem, 4vw, 2rem); border: 1px solid var(--starter-border); border-radius: var(--starter-radius); background: var(--starter-surface); }
-h1 { font-size: 1.75rem; font-weight: 700; margin-block: 0 .5rem; }
-.starter-login-description { color: var(--starter-muted); margin-block-end: 1.5rem; }
-.starter-login-error { flex-basis: 100%; margin: 0 0 .75rem; padding: .5rem .75rem; border-inline-start: .25rem solid var(--starter-danger); background: var(--starter-surface); color: var(--starter-danger); line-height: 1.5; }
+.starter-captcha { display: flex; align-items: center; gap: .75rem; inline-size: 100%; flex-wrap: wrap; }
+.starter-captcha .starter-control { flex: 1 1 9rem; }
+.starter-captcha button { border: 1px solid var(--starter-input-border); background: var(--starter-raised); border-radius: var(--starter-control-radius); overflow: hidden; cursor: pointer; }
+.starter-captcha img { display: block; max-inline-size: 100%; }
+.starter-login-submit { inline-size: 100%; min-block-size: var(--el-component-size-large); margin-block-start: .5rem; }
+.starter-login-providers { display: grid; gap: .75rem; }
+.starter-entry-notice, .starter-login-error { flex-basis: 100%; margin-block-end: 1rem; padding: .75rem; border-radius: var(--starter-control-radius); line-height: 1.5; background: var(--starter-raised); }
+.starter-login-error, [role=alert] { color: var(--starter-danger); }
+.el-form-item:last-child { margin-block-end: 0; }
 </style>

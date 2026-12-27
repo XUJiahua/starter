@@ -2,12 +2,28 @@
   <template #actions><el-button @click="refresh">{{ t('identity.common.refresh') }}</el-button><el-button v-if="canCreate" type="primary" @click="creating = true">{{ t('identity.accounts.newLocal') }}</el-button></template>
   <form class="identity-search" role="search" @submit.prevent="search"><label class="starter-control-label">{{ t('identity.accounts.searchLabel') }}<input v-model="query" class="starter-native-field" :placeholder="t('identity.accounts.searchPlaceholder')" maxlength="100"></label><el-button native-type="submit">{{ t('identity.common.search') }}</el-button></form>
   <p v-if="error && !opened" role="alert">{{ error }}</p>
-  <el-table :data="rows" v-loading="busy" :empty-text="t('identity.accounts.empty')" row-class-name="identity-row-click" @row-click="rowClick">
-    <el-table-column :label="t('identity.accounts.account')" min-width="200"><template #default="{ row }"><button type="button" class="identity-cell-title identity-link" @click.stop="open(row)">{{ row.displayName || t('identity.common.noDisplayName') }}</button><StatusBadge v-if="!wide && !row.enabled" :label="t('identity.common.disabled')" tone="danger" /><span class="identity-cell-sub">{{ row.username || row.email || t('identity.accounts.noUsernameEmail') }}<template v-if="!row.username && row.email && row.emailUnverified"> {{ t('identity.common.unverifiedParen') }}</template></span></template></el-table-column>
-    <el-table-column v-if="wide" :label="t('identity.common.email')" min-width="180"><template #default="{ row }">{{ row.email || '—' }}<span v-if="row.email && row.emailUnverified"> {{ t('identity.common.unverifiedParen') }}</span></template></el-table-column>
-    <el-table-column v-if="wide" :label="t('identity.common.status')" min-width="140"><template #default="{ row }"><StatusBadge :label="t(row.enabled ? 'identity.common.enabled' : 'identity.common.disabled')" :tone="row.enabled ? 'success' : 'danger'" /> <StatusBadge v-if="row.bare" :label="t('identity.accounts.bare')" /></template></el-table-column>
-    <el-table-column :label="t('common.actions')" width="140" fixed="right"><template #default="{ row }"><el-button @click.stop="open(row)">{{ t('identity.accounts.detail') }}</el-button></template></el-table-column>
-  </el-table>
+  <IdentityTable
+    :rows="rows"
+    :busy="busy"
+    :label="t('identity.accounts.title')"
+    :empty="t('identity.accounts.empty')"
+    interactive
+    @row-click="rowClick"
+    :headings="{ account: t('identity.accounts.account'), email: t('identity.common.email'), state: t('identity.common.status') }"
+  >
+    <template #account="{ row }">
+      <button type="button" class="identity-cell-title identity-link" @click.stop="open(row)">{{ row.displayName || t('identity.common.noDisplayName') }}</button>
+      <span v-if="row.username && row.username !== row.displayName" class="identity-cell-sub">{{ row.username }}</span>
+      <span v-else-if="!row.username && !row.email" class="identity-cell-sub">{{ t('identity.accounts.noUsernameEmail') }}</span>
+    </template>
+    <template #email="{ row }">
+      {{ row.email || '—' }}<span v-if="row.email && row.emailUnverified"> {{ t('identity.common.unverifiedParen') }}</span>
+    </template>
+    <template #state="{ row }">
+      <StatusBadge :label="t(row.enabled ? 'identity.common.enabled' : 'identity.common.disabled')" :tone="row.enabled ? 'success' : 'danger'" /> <StatusBadge v-if="row.bare" :label="t('identity.accounts.bare')" />
+    </template>
+    <template #actions="{ row }"><el-button @click.stop="open(row)">{{ t('identity.accounts.detail') }}</el-button></template>
+  </IdentityTable>
   <div class="identity-pager"><el-button :disabled="busy || !offset" @click="page(-25)">{{ t('common.previous') }}</el-button><el-button :disabled="busy || rows.length < 25" @click="page(25)">{{ t('common.next') }}</el-button></div>
 
   <el-drawer v-model="opened" :title="t('identity.accounts.detail')" size="min(760px, 100vw)" class="starter-application identity-drawer" :close-on-click-modal="false">
@@ -57,6 +73,7 @@
   <CreateLocalAccount v-model="creating" @created="created" />
 </PageContainer></template>
 <script setup>
+import IdentityTable from '@/components/starter/identity/IdentityTable.vue'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import PageContainer from '@/components/starter/PageContainer.vue'
 import StatusBadge from '@/components/starter/StatusBadge.vue'
@@ -71,9 +88,8 @@ import { namespaceCapability } from '@/starter/permissions'
 import { getStarterProviders } from '@/api/starter/auth'
 import { confirmAction, useDirty } from '@/starter/page'
 import { useModalPause } from '@/starter/presentation'
-import { useWideViewport } from '@/starter/viewport'
 const rows = ref([]), query = ref(''), offset = ref(0), creating = ref(false), opened = ref(false), selected = ref(null), identities = ref([]), joinedTenants = ref([]), providers = ref([]), reason = ref(''), oncePassword = ref(''), showPassword = ref(false), tenants = ref([]), tenantId = ref(''), platformRoles = ref([]), platformRoleIds = ref([]), assignmentVersion = ref(0), profileName = ref(''), profileEmail = ref('')
-const { error, busy, notice, detail, run } = useIdentityTask(), wide = useWideViewport()
+const { error, busy, notice, detail, run } = useIdentityTask()
 const isSelf = computed(() => selected.value?.id === ownAccountId()), selfDisable = computed(() => isSelf.value && !!selected.value?.enabled)
 const platformPermission = key => !!namespaceCapability('')?.permissions[key]
 const canCreate = computed(() => localProvision() && platformPermission('platform.accounts.create'))
@@ -85,7 +101,7 @@ const providerName = id => providers.value.find(p => p.id === id)?.name || t('id
 async function load() { rows.value = (await identityAPI(`/platform/accounts?limit=25&offset=${offset.value}&q=${encodeURIComponent(query.value)}`)).data }
 const refresh = () => run(load)
 function search() { if (query.value && [...query.value].length < 2) { error.value = t('identity.accounts.queryShort'); return } offset.value = 0; refresh() }
-function rowClick(row, _column, event) { if (event?.target?.closest?.('button, a, input, select, label')) return; if (window.getSelection?.().toString()) return; open(row) }
+function rowClick(row, event) { if (event?.target?.closest?.('button, a, input, select, label')) return; if (window.getSelection?.().toString()) return; open(row) }
 function page(delta) { offset.value += delta; refresh() }
 const created = () => { notice.value = t('identity.accounts.noticeCreated'); refresh() }
 async function loadSelected() {
@@ -112,19 +128,11 @@ onUnmounted(() => { oncePassword.value = '' })
 onMounted(refresh)
 </script>
 <style scoped>
-.identity-search { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin-block-end: 1rem; }
-.identity-search .el-button { margin: 0; }
 .identity-cell-title { display: block; font-weight: 600; }
 .identity-link { padding: 0; border: 0; background: none; color: var(--starter-accent); font: inherit; font-weight: 600; text-align: start; cursor: pointer; min-block-size: 24px; overflow-wrap: anywhere; }
 .identity-link:focus-visible { outline: 2px solid var(--starter-focus); outline-offset: 2px; }
 .identity-self-note { margin: 0; }
-:deep(.identity-row-click) { cursor: pointer; }
 .identity-cell-sub { display: block; color: var(--starter-muted); font-size: .875rem; overflow-wrap: anywhere; }
-.identity-pager { display: flex; gap: .75rem; margin-block-start: 1rem; }
-.identity-pager .el-button { margin: 0; }
-.identity-hero { display: grid; gap: .5rem; margin-block-end: 1rem; }
-.identity-hero h2 { margin: 0; font-size: 1.5rem; line-height: 1.35; font-weight: 650; overflow-wrap: anywhere; }
-.identity-badges { display: flex; flex-wrap: wrap; gap: .5rem; }
 .identity-alert { margin-block-end: 1rem; color: var(--starter-danger); }
 .identity-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
 .identity-mono { font-family: monospace; font-size: .875rem; }

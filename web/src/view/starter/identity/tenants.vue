@@ -2,13 +2,21 @@
   <PageContainer :title="t('identity.tenants.title')" :notice="notice">
     <template #actions><el-button @click="refresh">{{ t('identity.common.refresh') }}</el-button><el-button type="primary" @click="openCreate">{{ t('identity.tenants.new') }}</el-button></template>
     <p v-if="error && !creating" role="alert">{{ error }}</p>
-    <el-empty v-if="!rows.length && !busy" :description="t('identity.tenants.empty')"><el-button type="primary" @click="openCreate">{{ t('identity.tenants.createFirst') }}</el-button></el-empty>
-    <el-table v-else :data="rows" v-loading="busy">
-      <el-table-column prop="displayName" :label="t('identity.tenants.name')" min-width="160" />
-      <el-table-column prop="memberCount" :label="t('identity.tenants.members')" width="100" />
-      <el-table-column :label="t('identity.common.status')" width="120"><template #default="{ row }"><StatusBadge :label="t(row.enabled ? 'identity.common.enabled' : 'identity.common.disabled')" :tone="row.enabled ? 'success' : 'danger'" /></template></el-table-column>
-      <el-table-column :label="t('common.actions')" width="140" fixed="right"><template #default="{ row }"><el-button @click="openDetail(row)">{{ t('identity.tenants.detail') }}</el-button></template></el-table-column>
-    </el-table>
+    <IdentityTable
+      :rows="rows"
+      :busy="busy"
+      :label="t('identity.tenants.title')"
+      :empty="t('identity.tenants.empty')"
+      :headings="{ name: t('identity.tenants.name'), members: t('identity.tenants.members'), state: t('identity.common.status') }"
+    >
+      <template #empty><el-button type="primary" @click="openCreate">{{ t('identity.tenants.createFirst') }}</el-button></template>
+      <template #name="{ row }">{{ row.displayName }}</template>
+      <template #members="{ row }">{{ row.memberCount }}</template>
+      <template #state="{ row }">
+        <StatusBadge :label="t(row.enabled ? 'identity.common.enabled' : 'identity.common.disabled')" :tone="row.enabled ? 'success' : 'danger'" />
+      </template>
+      <template #actions="{ row }"><el-button @click="openDetail(row)">{{ t('identity.tenants.detail') }}</el-button></template>
+    </IdentityTable>
     <div class="identity-actions identity-pager"><el-button :disabled="busy || !offset" @click="changePage(-25)">{{ t('common.previous') }}</el-button><el-button :disabled="busy || rows.length < 25" @click="changePage(25)">{{ t('common.next') }}</el-button></div>
 
     <el-dialog v-model="creating" :title="t('identity.tenants.new')" width="min(42rem, calc(100vw - 1rem))" class="starter-application" :close-on-click-modal="false">
@@ -71,6 +79,7 @@
 let pendingCreate = false
 </script>
 <script setup>
+import IdentityTable from '@/components/starter/identity/IdentityTable.vue'
 import { ref, reactive, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageContainer from '@/components/starter/PageContainer.vue'
@@ -151,7 +160,6 @@ form, .identity-created { display: grid; gap: .9rem; margin-block-end: 1.5rem; }
 .identity-generated-value { min-block-size: var(--starter-control-height); display: flex; align-items: center; padding: 0 var(--starter-control-padding-inline); border: 1px dashed var(--starter-border); border-radius: var(--starter-control-radius); background: var(--starter-raised); font-family: monospace; overflow-wrap: anywhere; }
 .identity-hint { margin: 0; color: var(--starter-muted); font-size: .875rem; line-height: 1.6; }
 .identity-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .75rem; }
-.identity-pager { justify-content: flex-start; margin-block-start: 1rem; }
 .identity-actions .el-button { margin: 0; }
 h2 { margin-block-start: 1.5rem; }
 .identity-break { overflow-wrap: anywhere; }

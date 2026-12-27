@@ -32,6 +32,10 @@ test('mapped legacy bytes stay private; owner uploads, downloads, renames, revok
   await expect(row(page, 'Imported private.txt')).toBeVisible()
   await expect(row(page, 'Bob attachment.txt')).toHaveCount(0)
   await expect(row(page, 'Beta attachment.txt')).toHaveCount(0)
+  const preview = page.getByRole('complementary', { name: 'Imported private.txt', exact: true })
+  await expect(preview.getByRole('button', { name: '重命名', exact: true })).toBeVisible()
+  await expect(preview.getByRole('button', { name: '下载', exact: true })).toBeVisible()
+  await expect(preview.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0)
   expect(await downloadedBytes(page, row(page, 'Imported private.txt'), 'Imported private.txt')).toBe('Reviewed legacy attachment bytes\n')
   // Uploads report progress while in flight, then their result.
   let release

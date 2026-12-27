@@ -64,9 +64,6 @@ onUnmounted(clear)
 </script>
 <style scoped>
 .identity-alert { color: var(--starter-danger); }
-.identity-hero { display: grid; gap: .5rem; margin-block-end: 1rem; }
-.identity-hero h2 { margin: 0; font-size: 1.5rem; line-height: 1.35; font-weight: 650; overflow-wrap: anywhere; }
-.identity-badges { display: flex; flex-wrap: wrap; gap: .5rem; }
 .identity-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr)); gap: 1rem; align-items: start; }
 .identity-layout > .identity-section + .identity-section { margin-block-start: 0; }
 .identity-layout > :last-child { grid-column: 1 / -1; }

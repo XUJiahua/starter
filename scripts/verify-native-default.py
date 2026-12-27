@@ -219,8 +219,23 @@ socket.onmessage=event=>{
  js('document.querySelector("a.starter-data-name").click()')
  wait('return !!document.querySelector("article.starter-detail-page")')
  wait('return document.activeElement.matches("article.starter-detail-page h2")')
+ # Check the read-only badge separately from the form hint. A long enum key
+ # can extend past its own container even if the document itself still fits.
+ wait('return document.querySelector(".starter-detail-page .starter-status")?.textContent.includes("unexpected_native_key")')
+ js('document.querySelector(".starter-detail-page .starter-status").scrollIntoView({block:"center"})')
+ detail_bounds=js(r"""
+ const article=document.querySelector('.starter-detail-page'), badge=article.querySelector('.starter-status'), box=badge.getBoundingClientRect()
+ return {left:box.left,right:box.right,width:badge.clientWidth,scrollWidth:badge.scrollWidth,
+         articleFits:article.scrollWidth<=article.clientWidth,documentFits:document.documentElement.scrollWidth<=innerWidth}
+ """)
+ (root/'unknown-detail-native200-320.png').write_bytes(base64.b64decode(call('GET',prefix+'/screenshot')))
+ assert 0<=detail_bounds['left']<detail_bounds['right']<=320 and 0<detail_bounds['width']==detail_bounds['scrollWidth'], detail_bounds
+ assert detail_bounds['articleFits'] and detail_bounds['documentFits'], detail_bounds
  click_text('编辑')
  wait('return [...document.querySelectorAll("p")].some(p=>p.textContent.includes("unexpected_native_key"))')
+ wait('return document.querySelector("[role=dialog] .enum-hint")?.textContent.includes("unexpected_native_key")')
+ wait('return document.querySelector("[role=dialog]").getAnimations({subtree:true}).every(a=>a.playState!=="running" || !Number.isFinite(a.effect.getTiming().iterations))')
+ js('document.querySelector("[role=dialog] .enum-hint").scrollIntoView({block:"center"})')
  (root/'unknown-native200-320.png').write_bytes(base64.b64decode(call('GET',prefix+'/screenshot')))
  click_text('保存')
  wait('return [...document.querySelectorAll("[role=alert]")].some(n=>n.textContent.includes("当前任务的处理状态与异常说明"))')
@@ -235,6 +250,7 @@ socket.onmessage=event=>{
          unknownHint:hint.textContent,viewport:innerWidth,
          hintBounds:{left:box.left,right:box.right,width:hint.clientWidth,scrollWidth:hint.scrollWidth}}
  """)
+ fault_result['detailBounds']=detail_bounds
  (root/'fault-result.json').write_text(json.dumps(fault_result,ensure_ascii=False,indent=2)+'\n')
  bounds=fault_result['hintBounds']
  assert 'unexpected_native_key' in fault_result['unknownHint'] and fault_result['viewport']==320, fault_result

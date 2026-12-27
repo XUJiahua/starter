@@ -1,5 +1,17 @@
-<template><main class="starter-application identity-first-password"><h1>{{ t('identity.first.title') }}</h1><p>{{ t('identity.first.hint') }}</p><form @submit.prevent="submit"><label class="starter-control-label">{{ t('identity.first.current') }}<PasswordField v-model="currentPassword" :label="t('identity.first.current')" autocomplete="current-password" required /></label><label class="starter-control-label">{{ t('identity.account.newPassword') }}<PasswordField v-model="newPassword" :label="t('identity.account.newPassword')" required rules /></label><label class="starter-control-label">{{ t('identity.first.confirm') }}<PasswordField v-model="confirmation" :label="t('identity.first.confirm')" required /></label><p v-if="error" role="alert">{{ error }}</p><el-button native-type="submit" type="primary" :loading="busy" :disabled="unknown">{{ t('identity.account.changeSubmit') }}</el-button><el-button :disabled="busy" @click="logout">{{ t('identity.first.logout') }}</el-button></form></main></template>
+<template>
+  <StarterEntry class="identity-first-password" :title="t('identity.first.title')" :description="t('identity.first.hint')">
+    <form @submit.prevent="submit">
+      <label class="starter-control-label">{{ t('identity.first.current') }}<PasswordField v-model="currentPassword" :label="t('identity.first.current')" autocomplete="current-password" required /></label>
+      <label class="starter-control-label">{{ t('identity.account.newPassword') }}<PasswordField v-model="newPassword" :label="t('identity.account.newPassword')" required rules /></label>
+      <label class="starter-control-label">{{ t('identity.first.confirm') }}<PasswordField v-model="confirmation" :label="t('identity.first.confirm')" required /></label>
+      <p v-if="error" role="alert">{{ error }}</p>
+      <el-button native-type="submit" type="primary" :loading="busy" :disabled="unknown">{{ t('identity.account.changeSubmit') }}</el-button>
+      <el-button :disabled="busy" @click="logout">{{ t('identity.first.logout') }}</el-button>
+    </form>
+  </StarterEntry>
+</template>
 <script setup>
+import StarterEntry from '@/components/starter/StarterEntry.vue'
 import { ref, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import request from '@/api/starter/client'
@@ -24,4 +36,7 @@ async function submit() {
 }
 onUnmounted(clear)
 </script>
-<style scoped>.identity-first-password { max-inline-size: 32rem; margin: 3rem auto; padding: 1.5rem; }form { display: grid; gap: 1rem; }</style>
+<style scoped>
+form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+[role=alert] { color: var(--starter-danger); }
+</style>

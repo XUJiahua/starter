@@ -2,7 +2,7 @@
      outcomes: error summary linked to fields, 409 comparison with explicit choices, unknown-write
      recovery and the unsaved-changes guard. Fields are page-supplied in the default slot. -->
 <template>
-  <el-drawer :model-value="crud.editorOpen.value" append-to-body class="starter-application starter-record-editor" :size="size" :title="title" :close-on-click-modal="false" :show-close="!crud.saving.value" :before-close="crud.beforeEditorClose" @opened="focusFirst" @closed="crud.workspace?.restoreEditorFocus()">
+  <el-drawer :model-value="crud.editorOpen.value" append-to-body class="starter-application starter-record-editor" :size="size" :title="title" :close-on-click-modal="false" :show-close="!crud.saving.value" :before-close="crud.beforeEditorClose" @opened="focusFirst" @closed="crud.workspace.restoreEditorFocus()">
     <div v-if="summary.length" ref="summaryEl" class="starter-error-summary" role="alert" tabindex="-1" :aria-labelledby="summaryId">
       <h3 :id="summaryId">{{ t('crud.errorSummary') }}</h3>
       <ul><li v-for="field in summary" :key="field"><a :href="`#${fieldId(field)}`" @click.prevent="focusField(field)">{{ fieldError(field) }}</a></li></ul>
@@ -64,7 +64,7 @@ function focusFirst() {
   const form = formEl.value?.$el
   // A user may already be editing during the enter animation; do not close their select.
   if (!form || form.contains(document.activeElement)) return
-  if (props.crud.editing.value && props.crud.workspace?.options.module === 'customers') {
+  if (props.crud.editing.value && props.crud.workspace.options.module === 'customers') {
     document.getElementById(props.fieldId('phone'))?.focus()
     return
   }

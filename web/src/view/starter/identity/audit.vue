@@ -9,13 +9,24 @@
   </form>
   <div v-if="!application.tenant && picking" id="audit-person-picker" class="identity-person-filter"><AccountPicker v-model="actorPick" platform /></div>
   <p v-if="error" role="alert">{{ error }}</p>
-  <el-table class="identity-audit-table" size="small" :data="rows" v-loading="busy" :empty-text="t('identity.audit.empty')">
-    <el-table-column :label="t('identity.audit.time')" :min-width="wide ? 150 : 110"><template #default="{ row }"><time :datetime="row.createdAt" :title="`UTC ${row.createdAt}`">{{ localTime(row.createdAt) }}</time></template></el-table-column>
-    <el-table-column :label="t('identity.audit.event')" min-width="200"><template #default="{ row }"><span class="identity-cell-title">{{ auditActionText(row.action) }}</span><span class="identity-cell-sub" :title="eventSub(row)">{{ eventSub(row) }}</span></template></el-table-column>
-    <el-table-column v-if="wide" :label="t('identity.audit.actor')" min-width="170"><template #default="{ row }"><span class="identity-cell-line" :title="actorText(row)">{{ actorText(row) }}</span></template></el-table-column>
-    <el-table-column v-if="wide" :label="t('identity.audit.object')" min-width="170"><template #default="{ row }"><span class="identity-cell-line" :title="resourceText(row)">{{ resourceText(row) }}</span></template></el-table-column>
-    <el-table-column :label="t('common.actions')" width="96" fixed="right"><template #default="{ row }"><el-button size="small" @click="selected = row; opened = true">{{ t('identity.audit.detail') }}</el-button></template></el-table-column>
-  </el-table>
+  <IdentityTable
+    :rows="rows"
+    :busy="busy"
+    :label="t(application.tenant ? 'identity.audit.tenantTitle' : 'identity.audit.platformTitle')"
+    :empty="t('identity.audit.empty')"
+    :headings="{ time: t('identity.audit.time'), event: t('identity.audit.event'), actor: t('identity.audit.actor'), target: t('identity.audit.object') }"
+  >
+    <template #time="{ row }">
+      <time :datetime="row.createdAt" :title="`UTC ${row.createdAt}`">{{ localTime(row.createdAt) }}</time>
+    </template>
+    <template #event="{ row }">
+      <span class="identity-cell-title">{{ auditActionText(row.action) }}</span>
+      <span class="identity-cell-sub" :title="eventSub(row)">{{ eventSub(row) }}</span>
+    </template>
+    <template #actor="{ row }"><span class="identity-cell-line" :title="actorText(row)">{{ actorText(row) }}</span></template>
+    <template #target="{ row }"><span class="identity-cell-line" :title="resourceText(row)">{{ resourceText(row) }}</span></template>
+    <template #actions="{ row }"><el-button @click="selected = row; opened = true">{{ t('identity.audit.detail') }}</el-button></template>
+  </IdentityTable>
   <div class="identity-pager"><el-button :disabled="busy || !offset" @click="page(-25)">{{ t('common.previous') }}</el-button><el-button :disabled="busy || rows.length < 25" @click="page(25)">{{ t('common.next') }}</el-button></div>
   <el-drawer v-model="opened" :title="t('identity.audit.detailTitle')" size="min(700px, 100vw)" class="starter-application">
     <dl v-if="selected" class="identity-audit-fields">
@@ -34,6 +45,7 @@
   </el-drawer>
 </PageContainer></template>
 <script setup>
+import IdentityTable from '@/components/starter/identity/IdentityTable.vue'
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import PageContainer from '@/components/starter/PageContainer.vue'
 import EntityId from '@/components/starter/EntityId.vue'
@@ -44,8 +56,7 @@ import { namespaceCapability } from '@/starter/permissions'
 import { formatTimestamp } from '@/starter/format'
 import { locale, t } from '@/starter/locale'
 import { useModalPause } from '@/starter/presentation'
-import { useWideViewport } from '@/starter/viewport'
-const rows = ref([]), offset = ref(0), selected = ref(null), opened = ref(false), members = ref([]), actorPick = ref(null), actorChoice = ref(null), picking = ref(false), wide = useWideViewport()
+const rows = ref([]), offset = ref(0), selected = ref(null), opened = ref(false), members = ref([]), actorPick = ref(null), actorChoice = ref(null), picking = ref(false)
 const blank = () => ({ action: '', actor: '', range: null, resource: '' })
 const groups = computed(() => auditActionGroups())
 // Element Plus formats the picker, so the displayed date follows the interface language, not the browser's.
@@ -63,7 +74,7 @@ const kindKeys = ['account', 'member', 'role', 'tenant', 'provider', 'identity',
 const kindText = kind => kindKeys.includes(kind) ? t(`identity.audit.kind.${kind}`) : ''
 // The column heading already says "Object", so accounts show only the person; other kinds keep a short type prefix.
 function resourceText(row) { const l = row.resourceLabel; if (!l) return row.resourceId || '—'; if (l.name || l.detail) return l.kind === 'account' || !kindText(l.kind) ? personText(l) : t('identity.audit.kindName', { kind: kindText(l.kind), name: personText(l) }); return kindText(l.kind) || t('identity.audit.objectFallback') }
-const eventSub = row => [wide.value ? sourceText(row.source) : actorText(row), row.reason].filter(Boolean).join(' · ')
+const eventSub = row => [sourceText(row.source), row.reason].filter(Boolean).join(' · ')
 function pretty(raw) { if (!raw || raw === 'null') return t('identity.common.none'); try { return JSON.stringify(JSON.parse(raw), null, 2) } catch { return raw } }
 function query() {
   const f = applied.value, params = new URLSearchParams({ limit: '25', offset: String(offset.value) })
@@ -88,7 +99,6 @@ onMounted(async () => {
 })
 </script>
 <style scoped>
-.identity-filter { display: flex; align-items: end; gap: .75rem 1rem; flex-wrap: wrap; margin-block-end: .75rem; }
 .identity-filter .starter-control-label { flex: 1 1 11rem; min-inline-size: 0; }
 .identity-filter .starter-native-field { inline-size: 100%; }
 .identity-filter .identity-date { flex: 1 1 22rem; }
@@ -98,15 +108,12 @@ onMounted(async () => {
 .identity-person-control .el-button { margin: 0; max-inline-size: 100%; }
 .identity-filter :deep(.el-date-editor) { inline-size: 100%; }
 .identity-filter-actions { display: flex; gap: .75rem; }
-.identity-filter-actions .el-button, .identity-person-filter .el-button, .identity-pager .el-button { margin: 0; }
+.identity-filter-actions .el-button, .identity-person-filter .el-button { margin: 0; }
 .identity-person-filter { margin-block-end: .75rem; padding: .75rem 1rem; border: 1px solid var(--starter-border); border-radius: var(--starter-radius); }
 .identity-person-filter summary { min-block-size: 44px; display: flex; align-items: center; cursor: pointer; color: var(--starter-accent); font-weight: 600; }
 .identity-cell-title { display: block; line-height: 1.3; }
-.identity-cell-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.identity-audit-table :deep(.el-table__cell) { padding-block: 3px; }
-.identity-audit-table :deep(.cell) { line-height: 1.3; }
-.identity-cell-sub { display: block; color: var(--starter-muted); font-size: .8125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
-.identity-pager { display: flex; gap: .75rem; margin-block-start: 1rem; }
+.identity-cell-line { display: block; overflow-wrap: anywhere; }
+.identity-cell-sub { display: block; color: var(--starter-muted); font-size: .8125rem; overflow-wrap: anywhere; line-height: 1.3; }
 .identity-audit-fields { display: grid; grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr); gap: .75rem 1rem; margin: 0; }
 .identity-audit-fields dt { color: var(--starter-muted); font-size: .875rem; }
 .identity-audit-fields dd { margin: 0; overflow-wrap: anywhere; min-inline-size: 0; }

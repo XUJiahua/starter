@@ -1,6 +1,6 @@
 <template>
   <nav :aria-label="t('nav.business')" :class="{ collapsed }" class="application-nav">
-    <router-link :to="{ path: '/starter', query: { tenant } }" :aria-label="t('nav.home')" :title="collapsed ? t('nav.home') : undefined" @click="emit('navigate')"><el-icon v-if="collapsed" aria-hidden="true"><House /></el-icon><template v-else>{{ t('nav.home') }}</template></router-link>
+    <router-link :to="{ path: '/starter', query: { tenant } }" :aria-label="t('nav.home')" :title="collapsed ? t('nav.home') : undefined" @click="emit('navigate')"><el-icon aria-hidden="true"><House /></el-icon><span v-if="!collapsed">{{ t('nav.home') }}</span></router-link>
     <!-- Business and administration groups; a group heading names the list for assistive tech. -->
     <template v-for="group in groups" :key="group.id">
       <h2 :id="`${navId}-${group.id}`" class="application-nav-group">{{ t(`nav.group.${group.id}`) }}</h2>

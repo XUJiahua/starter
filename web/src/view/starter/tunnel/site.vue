@@ -16,7 +16,7 @@
         <p v-else-if="!loading && !records[kind.key].length">{{ t('tunnel.site.empty', { kind: kind.label }) }}</p>
         <ul v-if="can(kind.key, 'read') && records[kind.key].length" class="tunnel-list" role="list" :aria-label="kind.title">
           <li v-for="row in records[kind.key]" :key="row.id" class="tunnel-card">
-            <header><h3>{{ row.title }}</h3><el-tag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? (domain.managementOnly ? t('tunnel.site.enabledOnFile') : t('tunnel.setup.enabled')) : t('tunnel.setup.unavailable') }}</el-tag></header>
+            <header><h3>{{ row.title }}</h3><StatusBadge :tone="row.enabled ? 'success' : 'neutral'" :label="row.enabled ? (domain.managementOnly ? t('tunnel.site.enabledOnFile') : t('tunnel.setup.enabled')) : t('tunnel.setup.unavailable')" /></header>
             <dl>
               <dt>{{ t('tunnel.setup.identifier') }}</dt><dd><EntityId :value="row.id" /></dd><dt>{{ t('tunnel.setup.version') }}</dt><dd>{{ row.version }}</dd>
               <template v-if="kind.key === 'agents'"><dt>{{ t('tunnel.setup.generation') }}</dt><dd>{{ row.generation }}</dd><template v-if="!domain.managementOnly"><dt>{{ t('tunnel.setup.deviceStatus') }}</dt><dd>{{ statusText(statuses[row.id]?.state) }}</dd></template></template>
@@ -54,6 +54,7 @@
   </PageContainer>
 </template>
 <script setup>
+import StatusBadge from '@/components/starter/StatusBadge.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageContainer from '@/components/starter/PageContainer.vue'

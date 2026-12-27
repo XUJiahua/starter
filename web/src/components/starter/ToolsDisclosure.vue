@@ -33,7 +33,7 @@ summary { cursor: pointer; min-block-size: max(44px, 2.75rem); box-sizing: borde
 .starter-tools-content { position: absolute; inset-inline-end: 0; inset-block-start: calc(100% + .5rem); inline-size: min(20rem, calc(100vw - 2rem)); box-sizing: border-box; padding: .75rem; background: var(--starter-surface); border: 1px solid var(--starter-border); border-radius: .75rem; box-shadow: 0 .5rem 1.5rem #09142626; z-index: 2005; }
 @media (min-width: 50rem) {
   summary { display: none; }
-  .starter-tools-content { position: static; inline-size: auto; padding: 0; border: 0; box-shadow: none; }
+  .starter-tools-content { position: static; inline-size: auto; padding: 0; border: 0; box-shadow: none; background: transparent; }
 }
 @media (forced-colors: active) { .starter-tools-content { border-color: CanvasText; } }
 </style>
