@@ -6,7 +6,7 @@
 ## 按任务开始
 
 - **试用应用**　[启动本地环境](../../README.md#本地启动) → [首次进入租户](../../README.md#首次进入租户) → [分配角色](roles.md)。
-- **开发业务**　[模块与测试索引](../../aiDoc/modules/module-index.md) → [接口契约](../../aiDoc/frontend-backend/starter-contract.md) → [前端](../../web/README.md)与[后端](../../server/README.md)。
+- **开发业务**　[开发与交付工作流](development-workflow.md) → [模块与测试索引](../../aiDoc/modules/module-index.md) → [接口契约](../../aiDoc/frontend-backend/starter-contract.md) → [前端](../../web/README.md)与[后端](../../server/README.md)。
 - **验证变更**　[独立预览](preview.md) → [本地验收矩阵](operations.md#验证时机) → [测试分层](testing.md) → [CI 分流](ci-throughput.md)。
 - **准备发布**　[部署入口](../../deploy/README.md) → [原生发布包](production-delivery.md#原生发布包) → [数据库与升级](production-delivery.md#数据库与升级)。
 
@@ -18,6 +18,7 @@
 
 | 能力 | 维护文档 |
 | --- | --- |
+| 任务生命周期、Agent 职责、并行开发与交付 | [开发与交付工作流](development-workflow.md) |
 | 原生环境、按影响验收与分层反馈 | [预检与预热](operations.md#原生预检与依赖预热)、[验收矩阵](operations.md#验证时机)、[诊断与计时](testing.md#诊断与反馈效率) |
 | 认证、租户/owner与事务审计 | [架构](architecture.md)、[OIDC](oidc.md) |
 | 身份与页面规则 | [已确认设计](identity-design.md) |

@@ -4,12 +4,11 @@
 `github.com/XUJiahua/starter/server`。
 许可证、署名、品牌及固定版权浮条按用户任务维护，不是项目级不可变保护项。
 
-先读 `AGENTS.md`、`docs/starter/README.md`、`architecture.md`、`operations.md`。
+先读 `AGENTS.md`、`docs/starter/README.md`、`architecture.md`、`operations.md`，并遵循
+[开发与交付工作流](docs/starter/development-workflow.md)。
 认证变更还须读 `docs/starter/oidc.md`。业务参考实现是
 `server/internal/starter/projects` 与 `web/src/view/starter`，生成使用离线 startergen。
 
-- 在从 origin/main 创建的独立 worktree 开发，使用一次性数据库；禁止直接推 main。
-- 实施前记录 scope、排除项、编号 AC、权限矩阵、schema 影响与验证命令。
 - 业务服务接受 context，使用 identity.FromContext；只通过构造注入访问数据库。
 - HTTP 适配器与 runtime 负责认证装配。禁止业务服务依赖 HTTP claims、global 或工具包。
 - 身份必须经签名/会话验证和实时启用账号查询；租户选择不等于成员授权。
@@ -25,10 +24,8 @@
 - 响应遵循 `aiDoc/frontend-backend/starter-contract.md`；业务列表为 data 数组，使用 limit/offset。
 - 不直接读取 node_modules 实现；查官方文档、锁文件或项目调用。
 - 项目规则保持简短稳定；业务需求与决策按主题写入 aiDoc/memory 并更新索引。
-- 按 `AGENTS.md` 和 `docs/starter/operations.md` 选择本地验收。开发先看 `bash scripts/verify.sh --plan`，用 `--quick` 和最小复现反馈，必要时用 PR 的 `ci-lanes:` 诊断。集中修复后冻结干净提交。
-- 优先本机原生 Linux 架构。复用 `preview-setup.mjs` 和已校验依赖，隔离业务数据和会话。按资源安排并行，记录准备、执行、清理和等待耗时，超预算先定位。
-- 最终按完整分支和实际语义选择 `--local`。仅纯文档、未改变执行或安全行为的有限接线与说明、明确列出的独立单测或纯呈现改动可缩小范围。业务逻辑、auth、schema、运行时、依赖、构建身份、资源隔离清理、安全断言、runner 执行变化以及混合或不确定影响仍须完整 `bash scripts/verify.sh` 及适用专项。
-- 在现有任务/PR 记录理由、命令、结果和未覆盖项。保留最终 HEAD 完整 CI、starter-gate、独立源码审查与适用体验验收。部分 CI 不能作为合并证据。
+- 开发、隔离、验收、CI 分层及合并流程以 [开发与交付工作流](docs/starter/development-workflow.md)
+  及其引用的专题规则为准，不在本文件另维护流程或验收矩阵。
 - 许可证、署名与品牌维护见 `aiDoc/relations/licensing-and-branding.md`；不设原样保留或必须展示的默认保护。
 
 旧动态管理产品、Casbin/active-role 切换和在线生成链已退役。当前 access 模块提供本地动态角色；密码/OIDC 同一本地 Principal 同权，不信任外部角色。只支持当前新安装和后续追加迁移；历史 SQL/contract 仅保留字节证明，不能伪造 ledger 或自动 drop 数据。
