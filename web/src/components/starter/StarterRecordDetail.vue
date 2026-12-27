@@ -3,6 +3,7 @@
      record opens; Escape in the panel returns to the list and focus goes back to the record's row link.
      Business fields are the default slot; system information is a collapsible group. -->
 <template>
+  <WorkspaceDetailHost :drawer="layout?.inDrawer" :title="t('workspace.detail', { module: moduleLabel })" :close="crud.closeDetail" @opened="focusInDrawer">
   <component :is="split ? 'aside' : 'article'" :class="split ? 'starter-detail-panel' : 'starter-detail-page'" :aria-labelledby="headingId" @keydown.esc="onEscape">
     <div v-if="layout" class="starter-detail-navigation">
       <span v-if="split">{{ t('workspace.detail', { module: moduleLabel }) }}</span>
@@ -15,16 +16,17 @@
       </div>
     </div>
     <RouterLink v-else-if="!split" class="starter-detail-back" :to="crud.listLocation.value"><span aria-hidden="true">← </span>{{ backLabel }}</RouterLink>
+    <slot name="feedback" />
     <div class="starter-detail-head">
       <!-- The page h1 stays the module title; the record name is the panel or page section heading and
            is not repeated in the field list. -->
       <RecordMark v-if="layout && record" :id="record.id" :ticket="!layout.customers" />
-      <h2 :id="headingId" :ref="crud.setDetailHeading" tabindex="-1">{{ record ? displayName(record) : loadingLabel }}</h2>
+      <h2 :id="headingId" :ref="crud.setDetailHeading" tabindex="-1">{{ record ? displayName(record) : crud.error.value ? t('workspace.detail', { module: moduleLabel }) : loadingLabel }}</h2>
       <el-button v-if="layout && record && crud.canWrite(record)" class="starter-detail-edit" :icon="EditPen" :disabled="crud.busy.value" @click="crud.openEditor(record)">{{ t('common.edit') }}</el-button>
       <IconAction v-if="split && !layout" :icon="Close" :label="t('crud.closeDetail')" @click="crud.closeDetail" />
     </div>
-    <div v-if="!record" class="starter-data-skeleton" aria-hidden="true"><span v-for="n in 4" :key="n" /></div>
-    <template v-else>
+    <div v-if="!record && !crud.error.value" class="starter-data-skeleton" aria-hidden="true"><span v-for="n in 4" :key="n" /></div>
+    <template v-else-if="record">
       <slot :record="record" />
       <dl v-if="layout" class="starter-detail-fields starter-detail-owner">
         <dt><el-icon aria-hidden="true"><User /></el-icon>{{ t('workspace.owner') }}</dt><dd><OwnerName :owner="record.owner" avatar /></dd>
@@ -42,6 +44,7 @@
       <FormActions v-if="$slots.actions"><slot name="actions" :record="record" /></FormActions>
     </template>
   </component>
+  </WorkspaceDetailHost>
 </template>
 <script setup>
 import { computed, useId } from 'vue'
@@ -53,12 +56,17 @@ import EntityId from './EntityId.vue'
 import RecordTime from './RecordTime.vue'
 import OwnerName from './OwnerName.vue'
 import RecordMark from './RecordMark.vue'
+import WorkspaceDetailHost from './WorkspaceDetailHost.vue'
 import FormActions from './FormActions.vue'
 
 const props = defineProps({ crud: { type: Object, required: true }, layout: Object, moduleLabel: String, displayName: { type: Function, required: true }, backLabel: { type: String, required: true }, loadingLabel: { type: String, required: true } })
 const headingId = useId()
 const split = computed(() => props.crud.split.value)
 const record = computed(() => props.layout ? props.layout.record : props.crud.detail.value)
+function focusInDrawer() {
+  const heading = document.getElementById(headingId)
+  if (!heading?.closest('aside')?.contains(document.activeElement)) heading?.focus()
+}
 // Escape closes only the panel, and never while a menu, popover or dialog inside it handles the key.
 function onEscape(event) { if (props.crud.isDetail.value && (props.layout || split.value) && !event.defaultPrevented && !document.querySelector('.el-overlay:not([style*="display: none"])')) props.crud.closeDetail() }
 </script>

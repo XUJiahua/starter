@@ -1,13 +1,13 @@
 <template>
   <nav :aria-label="t('nav.business')" :class="{ collapsed }" class="application-nav">
-    <router-link :to="{ path: '/starter', query: { tenant } }" @click="emit('navigate')">{{ t('nav.home') }}</router-link>
+    <router-link :to="{ path: '/starter', query: { tenant } }" :aria-label="t('nav.home')" :title="collapsed ? t('nav.home') : undefined" @click="emit('navigate')"><el-icon v-if="collapsed" aria-hidden="true"><House /></el-icon><template v-else>{{ t('nav.home') }}</template></router-link>
     <!-- Business and administration groups; a group heading names the list for assistive tech. -->
     <template v-for="group in groups" :key="group.id">
       <h2 :id="`${navId}-${group.id}`" class="application-nav-group">{{ t(`nav.group.${group.id}`) }}</h2>
       <ul :aria-labelledby="`${navId}-${group.id}`">
         <li v-for="page in group.pages" :key="page.name">
           <router-link :to="{ name: page.name, query: { tenant } }" custom v-slot="{ href, navigate }">
-            <a :href="href" :aria-label="pageTitle(page)" :aria-current="activeName === page.name ? (route.name === page.name ? 'page' : 'location') : undefined" @click="(event) => { navigate(event); emit('navigate') }">
+            <a :href="href" :aria-label="pageTitle(page)" :title="collapsed ? pageTitle(page) : undefined" :aria-current="activeName === page.name ? (route.name === page.name ? 'page' : 'location') : undefined" @click="(event) => { navigate(event); emit('navigate') }">
               <el-icon aria-hidden="true"><component :is="page.icon" /></el-icon><span>{{ pageTitle(page) }}</span></a>
           </router-link>
         </li>
@@ -16,6 +16,7 @@
   </nav>
 </template>
 <script setup>
+import { House } from '@element-plus/icons-vue'
 import { t } from '@/starter/locale'
 import { pageTitle } from '@/starter/page-title'
 import { computed, useId } from 'vue'

@@ -249,3 +249,158 @@ test('PX03 PX14 desktop actions and compact identifiers leave room for mobile cu
     await expect(card.getByRole('button')).toBeFocused()
   }
 })
+
+async function createWorkspaceRows(page, module, records) {
+  const headers = { 'x-token': await page.evaluate(() => localStorage.getItem('token')) }
+  const path = '/api/starter/tenants/alpha/' + module
+  const rows = []
+  for (const data of records) {
+    const result = await page.request.post(path, { headers, data })
+    expect(result.status()).toBe(200)
+    rows.push((await result.json()).data)
+  }
+  return { rows, headers, path }
+}
+
+test('E+ customer split steps across pages, edits in place and returns to the updated record', async ({ page }) => {
+  await login(page)
+  const { rows, headers, path } = await createWorkspaceRows(page, 'customers',
+    Array.from({ length: 30 }, (_, index) => ({ name: '星港 ' + String(index + 1).padStart(2, '0'), phone: '' })))
+  await page.goto('/#/starter/customers?tenant=alpha&q=星港&offset=20')
+  const grip = page.getByRole('separator', { name: '调整列表宽度' })
+  await expect(grip).toBeVisible()
+  await grip.press('End')
+  expect(await grip.getAttribute('aria-valuenow')).toEqual(await grip.getAttribute('aria-valuemax'))
+  await grip.press('Home')
+  expect(await grip.getAttribute('aria-valuenow')).toEqual(await grip.getAttribute('aria-valuemin'))
+  await grip.press('Enter')
+  const first = page.getByRole('link', { name: /^星港 / }).first()
+  const previous = page.getByRole('button', { name: '上一条客户' })
+  const next = page.getByRole('button', { name: '下一条客户' })
+  await first.press('Enter')
+  await previous.click()
+  await expect(page).not.toHaveURL(/offset=/)
+  await expect(previous).toBeFocused()
+  await next.click()
+  await expect(page).toHaveURL(/offset=20/)
+  await expect(next).toBeFocused()
+  const last = page.getByRole('link', { name: /^星港 / }).last()
+  await last.press('Enter')
+  const name = await last.innerText()
+  await expect(page.getByRole('heading', { name, exact: true })).toBeFocused()
+  await expect(next).toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: '编辑', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog')
+  const phone = dialog.getByRole('textbox', { name: /联系方式/ })
+  await expect(phone).toBeFocused()
+  await phone.fill('分机 221')
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  const record = rows.find(row => row.name === name)
+  const saved = await page.request.get(path + '/' + record.id, { headers })
+  expect((await saved.json()).data).toMatchObject({ phone: '分机 221', version: 2 })
+  const link = page.getByRole('link', { name, exact: true })
+  await expect(link).toBeInViewport()
+  await expect(page.getByText('已保留原位置')).toBeVisible()
+  await expect(page).toHaveURL(/offset=20/)
+  await page.getByRole('heading', { name, exact: true }).press('Escape')
+  await expect(link).toBeFocused()
+  await page.getByRole('button', { name: '重新排序' }).click()
+  await expect(first).toHaveText(name)
+  await expect(link).toBeInViewport()
+  await expect(page).not.toHaveURL(/offset=/)
+})
+
+test('E+ table selection survives pagination and drawer navigation, with safe copy and CSV', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await login(page)
+  await createWorkspaceRows(page, 'customers', Array.from({ length: 21 }, (_, index) => ({
+    name: 'Transfer ' + String(index).padStart(2, '0'), phone: index === 20 ? '=SUM(2,3)' : '+1 "123"'
+  })))
+  await page.goto('/#/starter/customers?tenant=alpha&q=Transfer&sort=name&direction=asc')
+  await page.getByRole('button', { name: '表格', exact: true }).click()
+  const all = page.getByRole('checkbox', { name: '全选本页', exact: true })
+  await page.getByRole('checkbox', { name: '选择“Transfer 00”' }).check()
+  await expect(all).toHaveJSProperty('indeterminate', true)
+  await page.getByRole('button', { name: '下一页' }).click()
+  await expect(page.getByRole('link', { name: 'Transfer 20' })).toBeVisible()
+  await all.check()
+  await expect(page.getByText('已选 2 条')).toBeVisible()
+  const link = page.getByRole('link', { name: 'Transfer 20' })
+  await link.press('Enter')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('heading', { name: 'Transfer 20' })).toBeFocused()
+  await dialog.getByRole('button', { name: '关闭详情' }).click()
+  await expect(link).toBeFocused()
+  await page.getByRole('button', { name: '复制', exact: true }).click()
+  await expect(page.getByText('已复制 2 条记录。')).toBeVisible()
+  const text = await page.evaluate(() => navigator.clipboard.readText())
+  expect(text.split('\n')).toHaveLength(3)
+  expect(text).toContain("Transfer 20\t'=SUM(2,3)")
+  expect(text).toContain("Transfer 00\t'+1")
+  const file = page.waitForEvent('download')
+  await page.getByRole('button', { name: '导出 CSV' }).click()
+  const stream = await (await file).createReadStream()
+  const chunks = []
+  for await (const chunk of stream) chunks.push(chunk)
+  const csv = Buffer.concat(chunks).toString('utf8')
+  expect(csv).toContain(`"Transfer 00","'+1 ""123"""`)
+  expect(csv).toContain(`"Transfer 20","'=SUM(2,3)"`)
+  expect(csv).not.toContain('gva:')
+  await page.getByRole('button', { name: /排序方向/ }).click()
+  await expect(page.getByText('已选 2 条')).toHaveCount(0)
+})
+
+for (const uncertain of [false, true]) test(`E+ ${uncertain ? 'fault-injected-live committed 500' : 'live concurrent conflict'} stops the work order batch without replay`, async ({ page }) => {
+  await login(page)
+  const { rows, headers, path } = await createWorkspaceRows(page, 'workorders',
+    ['A', 'B', 'C', 'D'].map((letter, i) => ({ title: 'Batch ' + letter, priority: i + 1, urgent: !!(i % 2), status: i === 3 ? 'closed' : 'open' })))
+  if (uncertain) await page.setViewportSize({ width: 320, height: 900 })
+  await page.goto('/#/starter/workorders?tenant=alpha&q=Batch&sort=title&direction=asc')
+  await page.getByRole('button', { name: '表格', exact: true }).click()
+  await page.getByRole('checkbox', { name: '全选本页', exact: true }).check()
+  await expect(page.getByText('已选 4 条')).toBeVisible()
+  const writes = []
+  page.on('request', req => {
+    if (req.method() === 'PATCH' && req.url().includes(path + '/')) writes.push(req.postDataJSON())
+  })
+  const change = page.getByRole('button', { name: '修改状态', exact: true })
+  await change.click()
+  const dialog = page.getByRole('dialog', { name: '修改状态' })
+  await dialog.getByRole('combobox').selectOption('closed')
+  await expect(dialog).toContainText('将修改 3 条，跳过状态相同的 1 条。')
+  expect(writes).toHaveLength(0)
+  const second = path + '/' + rows[1].id
+  if (uncertain) {
+    await page.route('**' + second, async route => {
+      if (route.request().method() !== 'PATCH') return route.continue()
+      const committed = await route.fetch()
+      expect(committed.status()).toBe(200)
+      await route.fulfill({ status: 500, json: { code: 500 } })
+    })
+  } else {
+    const result = await page.request.patch(second, { headers, data: { title: 'Batch B updated elsewhere', priority: 5, urgent: true, status: 'open', version: rows[1].version } })
+    expect(result.status()).toBe(200)
+  }
+  await dialog.getByRole('button', { name: '确认修改' }).click()
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('已修改 1 条，跳过 1 条，未执行 1 条。')
+  await expect(alert).toContainText(uncertain ? '保存结果未知' : '已被修改')
+  const read = async row => (await (await page.request.get(path + '/' + row.id, { headers })).json()).data
+  expect(await read(rows[0])).toMatchObject({ status: 'closed', version: 2, priority: 1 })
+  expect(await read(rows[1])).toMatchObject(uncertain ? { status: 'closed', version: 2 } : { title: 'Batch B updated elsewhere', priority: 5, status: 'open', version: 2 })
+  expect(await read(rows[2])).toMatchObject({ status: 'open', version: 1 })
+  expect(await read(rows[3])).toMatchObject({ status: 'closed', version: 1 })
+  if (uncertain) {
+    const create = page.getByRole('button', { name: '新建工单' })
+    await expect(create).toBeDisabled()
+    await page.getByRole('button', { name: '刷新数据', exact: true }).click()
+    await expect(create).toBeDisabled()
+    await alert.getByRole('link', { name: '查看' }).click()
+    await expect(page.getByRole('heading', { name: 'Batch B', exact: true })).toBeVisible()
+    await expect(create).toBeDisabled()
+  }
+  expect(writes.map(value => value.title)).toEqual(['Batch A', 'Batch B'])
+})

@@ -9,7 +9,8 @@ export function useWorkspaceLayout(crud) {
   const route = useRoute()
   const mode = ref('split'), anchor = ref(''), list = ref(null)
   try { if (localStorage.getItem(key) === 'table') mode.value = 'table' } catch { /* Optional preference. */ }
-  const directory = computed(() => mode.value === 'split' || crud.isDetail.value)
+  const directory = computed(() => mode.value === 'split')
+  const inDrawer = computed(() => !directory.value && crud.isDetail.value && crud.split.value)
   const sideBySide = computed(() => directory.value && crud.split.value)
   const record = computed(() => {
     if (crud.isDetail.value) return crud.detail.value
@@ -33,11 +34,12 @@ export function useWorkspaceLayout(crud) {
   function visibleId() {
     const region = list.value?.querySelector('.starter-data')
     if (!region) return ''
-    const top = Math.max(region.getBoundingClientRect().top, 0)
+    const bounds = region.getBoundingClientRect()
+    const top = Math.max(bounds.top, 0) + (region.querySelector('thead:not(.starter-visually-hidden)')?.offsetHeight || 0)
     let first
     for (const row of region.querySelectorAll('[data-record]')) {
       const rect = row.getBoundingClientRect()
-      if (!rect.height || rect.bottom <= top || rect.top >= Math.min(innerHeight, region.getBoundingClientRect().bottom)) continue
+      if (!rect.height || rect.bottom <= top + 4 || rect.top >= Math.min(innerHeight, bounds.bottom)) continue
       if (row.dataset.record === activeId.value) return activeId.value
       first ||= row.dataset.record
     }
@@ -79,8 +81,15 @@ export function useWorkspaceLayout(crud) {
     await nextTick()
     if (crud.isDetail.value) reveal(crud.routeId.value)
   })
+  // Feedback and the re-sort control can shrink the scroller after the drawer closes.
+  watch(crud.result, async result => {
+    if (result?.kind !== 'saved' || !result.row) return
+    anchor.value = result.row.id
+    await nextTick()
+    reveal(result.row.id)
+  })
   return reactive({
-    list, directory, sideBySide, record, activeId, total, position, canStep, switchMode,
+    list, directory, inDrawer, sideBySide, record, activeId, total, position, canStep, switchMode,
     customers: crud.workspace.options.module === 'customers'
   })
 }

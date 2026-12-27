@@ -51,7 +51,7 @@ export function useCrudPage(options) {
   const split = useSplitViewport()
   // Only these two installed modules opt in. Other generated pages keep the standard CRUD view.
   const workspace = ['customers', 'workorders'].includes(options.module)
-  const heldPosition = ref(false), selecting = ref(false)
+  const heldPosition = ref(false), selecting = ref(false), batchWriting = ref(false)
   const defaultSort = options.defaultSort || { sort: 'updatedAt', direction: 'desc' }
   const filterOptions = options.filterOptions || {}
 
@@ -89,7 +89,7 @@ export function useCrudPage(options) {
   // Fields whose saved value differs from my input, for the side-by-side conflict comparison.
   const conflictFields = computed(() => comparison.value ? Object.keys(form.value).filter((key) => JSON.stringify(form.value[key]) !== JSON.stringify(comparison.value[key])) : [])
   useModalPause(editorOpen)
-  useDirty(() => dirty.value)
+  useDirty(() => dirty.value || batchWriting.value)
 
   function readQuery() {
     const state = readListQuery(route.query, options.sortFields, filterOptions, defaultSort)
@@ -126,10 +126,10 @@ export function useCrudPage(options) {
     const current = ++detailRequest
     const target = stepTarget
     stepTarget = null
+    if (workspace && failure.value?.detail) failure.value = null
     if (!isDetail.value) { detail.value = null; detailLoading.value = false; focusedDetailId = ''; return }
     if (!available.value || !tenant.value || !canRead.value) return
     const known = rows.value.find((row) => row.id === routeId.value)
-    if (workspace && failure.value?.detail) failure.value = null
     if (known) detail.value = known; else { detail.value = null; detailLoading.value = true }
     try {
       const value = recordValue((await options.api.get(tenant.value, routeId.value)).data)
@@ -152,7 +152,11 @@ export function useCrudPage(options) {
   // Query changes reload the list; id changes reload the detail. A shared-view module keeps this
   // component mounted across both, so stale responses are discarded by request sequence above.
   const pageKey = computed(() => JSON.stringify([route.query, workspace || showList.value]))
-  watch(pageKey, () => { if (workspace || showList.value) loadList() })
+  watch(pageKey, () => {
+    // Never make old rows actionable with the new query or page number, even for one render.
+    if (workspace) { rows.value = []; count.value = null; hasMore.value = false; listLoaded.value = false }
+    if (workspace || showList.value) loadList()
+  })
   watch(routeId, (id, previous) => {
     if (!id && previous && (!workspace || !listLoading.value)) returnFocusId = previous
     loadDetail()
@@ -260,7 +264,7 @@ export function useCrudPage(options) {
   // List or detail loading does not block opening the editor (buttons stay disabled meanwhile);
   // pending saves and unknown outcomes do.
   function openEditor(row = null) {
-    if (!available.value || saving.value || outcomeUnknown.value) return
+    if (!available.value || saving.value || selecting.value || outcomeUnknown.value) return
     editing.value = row ? { ...row } : null; targetTenant = tenant.value
     form.value = options.toForm(row); originalForm = JSON.stringify(form.value)
     failure.value = null; fieldErrors.value = []; conflict.value = false; comparison.value = null; unknownRows.value = null; editorOpen.value = true
@@ -353,7 +357,14 @@ export function useCrudPage(options) {
     try { unknownRows.value = readPage(await options.api.list(targetTenant, 0, { q, sort: options.sortFields.includes('createdAt') ? 'createdAt' : 'id', direction: 'desc' })).rows.map(recordValue) }
     catch (err) { failure.value = { err, read: true } } finally { saving.value = false }
   }
-  async function finishUnknown() { try { await confirmAction(t('crud.closeUnknown'), t('crud.finishUnknown')); outcomeUnknown.value = false; unknownRows.value = null; return true } catch { return false } }
+  async function finishUnknown() {
+    try {
+      const message = workspace && !editorOpen.value ? 'workspace.checkUnknown' : 'crud.closeUnknown'
+      await confirmAction(t(message), t('crud.finishUnknown'))
+      outcomeUnknown.value = false; unknownRows.value = null
+      return true
+    } catch { return false }
+  }
   // Closing the editor never silently drops input: unknown outcomes and unsaved changes are confirmed first.
   async function closeEditor() {
     if (outcomeUnknown.value && !await finishUnknown()) return false
@@ -364,7 +375,7 @@ export function useCrudPage(options) {
   async function beforeEditorClose(done) { if (await closeEditor()) done() }
 
   return {
-    workspace: workspace ? { options, recordValue, heldPosition, resort, step, selecting } : null,
+    workspace: workspace ? { options, recordValue, heldPosition, resort, step, selecting, batchWriting } : null,
     // context
     hasTenant, tenant, available, contextError, capabilities, split,
     // list and detail

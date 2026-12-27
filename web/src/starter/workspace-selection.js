@@ -1,0 +1,135 @@
+import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { epochs, session } from './session'
+import { canAct } from './permissions'
+import { validRecordId } from './records'
+import { t } from './locale'
+import { applyStatus, planStatus, readSelection, transferText } from './workspace-batch'
+
+function downloadCSV(text, module) {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob(['\uFEFF', text], { type: 'text/csv;charset=utf-8' }))
+  link.download = module + '.csv'
+  try { link.click() } finally { setTimeout(() => URL.revokeObjectURL(link.href), 1000) }
+}
+
+export function useWorkspaceSelection(crud, getColumns) {
+  const route = useRoute()
+  const { options, recordValue, selecting, batchWriting } = crud.workspace
+  const selected = reactive(new Map())
+  const phase = ref(''), progress = ref(0), report = shallowRef(null)
+  const prepared = shallowRef(null), status = ref('')
+  const dismiss = () => { report.value = null }
+  const setStatus = value => { status.value = value }
+  const workorders = options.module === 'workorders'
+  const readable = row => validRecordId(row.id) && canAct(options.module, 'read', row)
+  const writable = row => workorders && readable(row) && crud.canWrite(row)
+  const canChange = computed(() => workorders && canAct(options.module, 'update') && [...selected.values()].every(item => item.writable))
+  const page = computed(() => crud.rows.value.filter(readable))
+  const count = computed(() => page.value.filter(row => selected.has(row.id)).length)
+  const all = computed(() => page.value.length > 0 && page.value.length === count.value)
+  const partial = computed(() => count.value > 0 && !all.value)
+  function toggle(row, checked) {
+    if (crud.busy.value) return
+    report.value = null
+    for (const item of row ? [row] : page.value) {
+      if (!checked) selected.delete(item.id)
+      else if (readable(item)) selected.set(item.id, { version: item.version, writable: writable(item) })
+    }
+  }
+  let sequence = 0, mounted = true
+  function finish() {
+    sequence++
+    if (phase.value) selecting.value = false
+    phase.value = ''; prepared.value = null; status.value = ''; progress.value = 0
+    batchWriting.value = false
+  }
+  function clear() {
+    if (!phase.value) selected.clear()
+  }
+  function cancel() {
+    if (!batchWriting.value) finish()
+  }
+  // A component survives pagination and detail navigation. Invalidate pending work even
+  // when the shared router view does not remount. Keep only IDs and versions across pages.
+  const scope = computed(() => JSON.stringify([crud.tenant.value, epochs.viewEpoch, epochs.sessionEpoch,
+    Object.entries(route.query).filter(([key]) => key !== 'offset').sort()]))
+  watch(scope, () => {
+    selected.clear()
+    if (!crud.outcomeUnknown.value) report.value = null
+  }, { flush: 'sync' })
+  watch([scope, () => route.fullPath, crud.available], () => {
+    if (!phase.value) return
+    sequence++
+    if (!batchWriting.value) cancel()
+  }, { flush: 'sync' })
+  watch(crud.result, result => {
+    if (result?.kind === 'deleted') clear()
+    if (result?.kind === 'saved') selected.delete(result.row?.id)
+  })
+  onBeforeUnmount(() => { mounted = false; sequence++ })
+
+  async function prepare(action) {
+    if (crud.busy.value || crud.editorOpen.value || !selected.size || (action === 'change' && !canChange.value)) return
+    const id = ++sequence, stamp = session.capture(), tenant = crud.tenant.value
+    const current = () => mounted && sequence === id && crud.available.value && session.current(stamp) && crud.tenant.value === tenant
+    const entries = [...selected]
+    phase.value = 'checking'; selecting.value = true; report.value = null; crud.dismissResult()
+    try {
+      const rows = await readSelection({
+        entries, tenant, current, get: options.api.get, recordValue,
+        allowed: action === 'change' ? writable : readable, progress: n => { progress.value = n }
+      })
+      if (!current()) return
+      if (action === 'change') {
+        prepared.value = { rows, current, tenant }
+        phase.value = 'confirm'
+        return
+      }
+      const ownerText = owner => !owner ? t('common.notProvided') : owner.former ? t('owner.former') : owner.name || t('owner.unnamed')
+      const text = transferText(rows, getColumns(), ownerText, t('workspace.owner'), action === 'export')
+      if (!current()) return
+      phase.value = action
+      if (action === 'export') downloadCSV(text, options.module)
+      else await navigator.clipboard.writeText(text)
+      if (current()) report.value = { kind: action === 'export' ? 'exported' : 'copied', count: rows.length }
+    } catch (error) {
+      if (!current()) return
+      const reason = phase.value === 'checking' ? error.reason || 'readFailed' : 'transferFailed'
+      report.value = { kind: reason, failed: true }
+    } finally {
+      if (sequence === id && !prepared.value) finish()
+    }
+  }
+
+  async function commit() {
+    const proposal = prepared.value
+    if (phase.value !== 'confirm' || !proposal?.current() || !canChange.value || !status.value) return
+    const { rows, current, tenant } = proposal
+    let changes
+    try { changes = planStatus(rows, status.value, options) }
+    catch {
+      report.value = { kind: 'changed', failed: true }
+      finish()
+      return
+    }
+    phase.value = 'writing'; progress.value = 0; batchWriting.value = true
+    try {
+      const { done, reason, row } = await applyStatus({
+        changes, tenant, current, allowed: writable, update: options.api.update, recordValue,
+        progress: n => { progress.value = n }
+      })
+      if (!mounted || tenant !== crud.tenant.value) return
+      const uncertain = reason === 'uncertain'
+      if (uncertain) crud.outcomeUnknown.value = true
+      report.value = {
+        kind: reason || 'completed', failed: !!reason, done, skipped: rows.length - changes.length,
+        remaining: changes.length - done - Number(!!row), name: row && options.displayName(row), id: row?.id
+      }
+      selected.clear()
+      // Only read back the authorized page. No result, including an unknown one, is retried.
+      if (crud.available.value && (done || reason)) await crud.load()
+    } finally { finish() }
+  }
+  return reactive({ selected, readable, toggle, canChange, all, partial, page, clear, prepare, cancel, commit, prepared, status, setStatus, dismiss, phase, progress, report })
+}

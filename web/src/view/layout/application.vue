@@ -44,6 +44,7 @@ import AccountMenu from '@/components/starter/AccountMenu.vue'
 import LanguagePicker from '@/components/starter/LanguagePicker.vue'
 import { useAppStore } from '@/pinia'
 import { computed, onMounted, onUnmounted, nextTick, ref, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import LayoutFrame from './frame.vue'
 import HeaderFrame from './header/frame.vue'
@@ -65,12 +66,17 @@ import { endStarterSession, beginUnifiedLogout } from '@/api/starter/auth'
 import { confirmAction } from '@/starter/page'
 const appStore = useAppStore()
 const route = useRoute(); const router = useRouter()
-const collapsed = ref(false)
 const drawer = ref(false); const menuButton = ref(); const main = ref(); const error = ref(''); const authBusy = ref(false)
 useModalPause(drawer)
 const accountName = computed(() => application.context?.account?.displayName || application.context?.account?.id || '')
 const visiblePages = computed(() => navigationPages(pages, application.context, application.tenant))
 const location = computed(() => navigationLocation(pages, route.name, application.context, application.tenant))
+const compact = useMediaQuery('(min-width: 50.0625rem) and (max-width: 73rem)')
+const manualCollapse = ref(null)
+const collapsed = computed({
+  get: () => manualCollapse.value ?? (compact.value && ['customers', 'workorders'].includes(location.value.current?.module)),
+  set: value => { manualCollapse.value = value }
+})
 const blocked = computed(() => pageStatus(route))
 // Tunnel editors preserve focus during background refresh; their own guards lock writes.
 const contentInert = computed(() => epochs.status !== 'ready' || authBusy.value || (application.status !== 'ready' && !(application.status === 'refreshing' && location.value.current?.module === 'tunnel')))

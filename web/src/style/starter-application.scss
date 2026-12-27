@@ -172,7 +172,7 @@ html.dark:has(.starter-application) { color-scheme: dark; }
 /* The customer and work order workspaces share the same chrome and semantic palette.
    Keep editor and confirmation colors consistent when Element Plus teleports them. */
 .starter-application.starter-layout:has(.starter-workspace),
-body:has(.starter-workspace) .starter-application:is(.starter-record-editor, .starter-confirmation, .application-drawer) {
+body:has(.starter-workspace) .starter-application:is(.starter-record-editor, .starter-confirmation, .starter-batch-dialog, .application-drawer) {
   --starter-page: #f7f8fc;
   --starter-raised: #f7f8fc;
   --starter-text: #1c2543;
