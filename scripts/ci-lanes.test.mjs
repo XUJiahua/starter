@@ -1,4 +1,5 @@
 import './tests/local-plan.mjs'
+import './integration-candidate.test.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {mkdtempSync,writeFileSync,mkdirSync,symlinkSync,readFileSync,rmSync,chmodSync} from 'node:fs'
@@ -65,7 +66,7 @@ test('event identity uses current base and never dispatch override',()=>{
  assert.equal(eventRefs('workflow_dispatch',p,'head').base,null)
 })
 test('every active inventory rejects failed cancelled skipped missing and absent report',()=>{
- const all=['changes',...inventory.docs,...inventory.full]
+ const all=['changes',...inventory.docs,...inventory.draft,...inventory.full]
  for(const lane of ['docs','full']){
   const active=['changes',...inventory[lane]],needs=Object.fromEntries(all.map(id=>[id,{result:active.includes(id)?'success':'skipped',...(id==='changes'?{outputs:{lane}}:{})}]))
   assert.deepEqual(requireAllNeeds(needs,lane),active)
@@ -76,7 +77,7 @@ test('every active inventory rejects failed cancelled skipped missing and absent
  }
 })
 test('real YAML graph and exact gate inventory agree; original acceptance commands retained',()=>{
- const wf=readFileSync('.github/workflows/ci.yaml','utf8'),jobs=wf.split('\njobs:\n')[1],names=[...jobs.matchAll(/^  ([\w-]+):$/gm)].map(m=>m[1]),expected=['changes',...inventory.docs,...inventory.full]
+ const wf=readFileSync('.github/workflows/ci.yaml','utf8'),jobs=wf.split('\njobs:\n')[1],names=[...jobs.matchAll(/^  ([\w-]+):$/gm)].map(m=>m[1]),expected=['changes',...inventory.docs,...inventory.draft,...inventory.full]
  assert.deepEqual(names.filter(n=>n!=='starter-gate').sort(),[...expected].sort())
  const gate=jobs.split('\n  starter-gate:')[1];assert.deepEqual(gate.match(/needs: \[([^\]]+)\]/)[1].split(',').map(x=>x.trim()).sort(),[...expected].sort())
  for(const id of inventory.full){const chunk=jobs.split(`  ${id}:\n`)[1].split(/^  [\w-]+:/m)[0];assert.match(chunk,/needs: .*changes/);assert.ok(chunk.includes(`\n    if: needs.changes.outputs.lane == 'full' || contains(needs.changes.outputs.jobs, ',${id},')\n`),id)}
@@ -93,10 +94,10 @@ test('real YAML graph and exact gate inventory agree; original acceptance comman
  const retired=new Set(['strict-tls'])
  for(const id of frozen.jobs.filter(id=>id!=='starter-gate'&&!retired.has(id)))assert.ok(inventory.full.includes(id),'original job retained: '+id)
  for(const id of retired)assert.ok(!inventory.full.includes(id)&&!names.includes(id),'retired job removed: '+id)
- // Pin the entire trigger block: Draft opened already runs CI; Ready at the same SHA must not rerun it.
+ // Pin event transitions, including same-SHA Draft to Ready and Ready to Draft.
  assert.equal(wf.match(/^on:\n([\s\S]*?)(?=^\S)/m)[1].trimEnd(),[
   '  pull_request:',
-  '    types: [opened, synchronize, reopened]',
+  '    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]',
   '  push:',
   '    branches: [main]',
   '  workflow_dispatch:',
@@ -175,13 +176,14 @@ test('without a directive classification is unchanged; only pull_request honours
  // Evaluate each job's real `if` for both outputs: full runs every job, partial exactly the closure.
  const jobs=readFileSync('.github/workflows/ci.yaml','utf8').split('\njobs:\n')[1]
  const runs=(id,lane,selected)=>{const m=jobs.split(`  ${id}:\n`)[1].match(/^    if: needs\.changes\.outputs\.lane == '(\w+)'(?: \|\| contains\(needs\.changes\.outputs\.jobs, '([\w,-]+)'\))?$/m);return lane===m[1]||(!!m[2]&&selected.includes(m[2]))}
- for(const id of [...inventory.full,'docs'])assert.equal(runs(id,'full',''),id!=='docs',id)
+ for(const id of [...inventory.full,'docs','draft-fast'])assert.equal(runs(id,'full',''),inventory.full.includes(id),id)
+ for(const id of [...inventory.full,'docs','draft-fast'])assert.equal(runs(id,'draft',''),id==='draft-fast',id)
  const selected=','+partial.jobs.join(',')+','
- for(const id of [...inventory.full,'docs'])assert.equal(runs(id,'partial',selected),partial.jobs.includes(id),id)
+ for(const id of [...inventory.full,'docs','draft-fast'])assert.equal(runs(id,'partial',selected),partial.jobs.includes(id),id)
  assert.match(readFileSync('.github/workflows/ci.yaml','utf8'),/\n      jobs: \$\{\{ steps\.classify\.outputs\.jobs \}\}\n/)
 })
 test('a partial run never passes starter-gate, even when every selected job succeeded',()=>{
- const all=['changes',...inventory.docs,...inventory.full],jobs=resolveJobs(['preview-manager','frontend'])
+ const all=['changes',...inventory.docs,...inventory.draft,...inventory.full],jobs=resolveJobs(['preview-manager','frontend'])
  const needs=Object.fromEntries(all.map(id=>[id,{result:id==='changes'||jobs.includes(id)?'success':'skipped',...(id==='changes'?{outputs:{lane:'partial',jobs:','+jobs.join(',')+','}}:{})}]))
  assert.throws(()=>requireAllNeeds(needs,'partial'),/PARTIAL RUN.*never be used as merge evidence/)
  assert.throws(()=>requireAllNeeds(needs,'full'))

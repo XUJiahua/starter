@@ -1,9 +1,24 @@
 # Starter CI lanes and independent verification
 
-PR opened/synchronize/reopened events and main push run Starter CI. Draft opened
-already runs CI; marking the same SHA Ready does not rerun it. Editing
-PR text does not start verification. Feature pushes rely on their PR check; manual
-runs always require full verification. There is no paths-ignore required-check gap.
+PR opened/synchronize/reopened/ready_for_review/converted_to_draft events and main
+push run Starter CI. Draft runs only classification, `draft-fast` (local plan and
+quick checks), and the gate; an explicit `ci-lanes:` directive instead runs the
+requested diagnostic jobs. Neither can pass starter-gate. Marking the same SHA
+Ready starts formal verification; converting back to Draft cancels the superseded
+PR run. Editing PR text alone does not start verification. Feature pushes rely on
+their PR check; manual runs always require full verification. Main pushes and
+manual runs do not cancel one another.
+
+Formal PR verification tests the exact head that contains freshly fetched
+`origin/main`, not an older branch or an untested synthetic merge. The changes
+job pins the candidate commit/tree and latest base, validates the migration
+history against that base, and emits a candidate receipt. The final gate fetches
+main again and independently reproduces the receipt. A stale candidate or
+changed baseline fails closed: update from main, resolve conflicts and rerun.
+Main push uses its event's before/head pair; manual full runs must include the
+current main. Draft/partial use the common ancestor for diagnostic checks only.
+These checks do not install branch protection or merge queues; the reviewer
+must still confirm the final green candidate is current immediately before merge.
 
 The `changes` job validates event base/head and classifies their real Git diff.
 Only added/modified ordinary UTF8 files in this finite list can select docs:
@@ -41,11 +56,13 @@ mismatch fail closed. Go dependency caches retain the setup-go OS/architecture/
 actual Go version/go.sum key. pnpm caches are currently disabled; no mutable app
 state is cached. Browser dependencies are installed per runner.
 
-[The CI inventory](../../scripts/ci-inventory.json) declares exact full/docs job lists. Starter-gate depends on every
+[The CI inventory](../../scripts/ci-inventory.json) declares exact full/docs/draft job lists. Starter-gate depends on every
 job and requires classification success/report plus every active job success.
 Missing/failure/cancelled/skipped active jobs fail. Inactive jobs must be skipped
 because their verified lane does not apply and appear as not executed. Adding a
 job requires updating inventory, workflow needs and graph regression tests.
+A successful draft-fast appears as `draftPassed=true` in the report, but the
+aggregate gate intentionally fails; it is not a merge authorization.
 Its `requires` mirrors workflow needs for diagnostic `ci-lanes:` partial runs, which
 always fail starter-gate; see [testing](testing.md#诊断用部分-cici-lanes).
 
@@ -67,7 +84,7 @@ Existing cleanup runs with always(). Raw logs/traces, account files and dump dat
 stay on the runner and are never exported; only sanitized failure summaries and
 structured results are published (see preview.md). A failed attempt remains
 failed; a later repair uses a new source/run. For incident recovery retain the
-run/head/event/artifact ID and inspect exact cleanup receipts before rerunning. Never restore a live
+run/head/event/artifact ID and inspect exact cleanup receipts before rerunning. Preview chaos reports the failed phase as well as cleanup status, without exporting private Docker logs. Never restore a live
 Dataset or CA into a different consumer.
 
 [The throughput plan](../../plans/010-ci-throughput.md), [decisions](../../plans/010-DECISIONS.md) and [ledger](../../plans/010-LEDGER.md) preserve baseline identity, command/case mapping,

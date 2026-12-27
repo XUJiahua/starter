@@ -3,6 +3,13 @@
 新空库由 `starterctl install` 离线安装完整 manifest；启动和 HTTP 只检查 schema，不创建表、迁移或 seed。
 物理 ledger `starter_v2_schema_migrations` 及历史 v2 文件路径只是保留的历史名称，不代表兼容运行模式。
 迁移追加且带 checksum，历史 SQL/contract 字节不改写。
+CI 在提交的 Git tree 上比较正式候选与目标基线：
+`server/internal/starter/migrate/sql/` 中既有文件不得删除、改名、修改内容或 mode；
+根目录迁移必须是四位数字前缀加描述的 SQL，同一序号只能出现一次，
+新增序号必须大于基线最大值（历史 v2 方言文件冻结）。
+并行 PR 如分配同一序号，后合入者更新 main 后须重新编号自己的未合并迁移，
+禁止改写已经进入基线的 SQL。此静态检查不替代 SQLite/PostgreSQL 实际迁移、
+checksum 和离线备份恢复验收。
 
 `0012_identity_tenancy.sql` 是经确认的替换迁移：删除旧账号、membership、Manager、profile、namespace、generation 与绑定体系，建立账号、本地凭据、租户、成员、角色、分配、外部身份、会话、提供方与身份审计表。
 迁移器在执行前拒绝任何旧账号、旧授权、业务或导入数据非空的库，不能用于生产数据清空或自动回填。

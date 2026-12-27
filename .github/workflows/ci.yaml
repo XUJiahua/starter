@@ -2,7 +2,7 @@ name: Starter CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches: [main]
   workflow_dispatch:
@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: starter-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: starter-${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
@@ -20,6 +20,7 @@ jobs:
     outputs:
       lane: ${{ steps.classify.outputs.lane }}
       jobs: ${{ steps.classify.outputs.jobs }}
+      candidate: ${{ steps.classify.outputs.candidate }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,6 +29,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Refresh main for candidate verification
+        if: github.event_name != 'push'
+        run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
       - id: classify
         run: node scripts/ci-lanes.mjs
       - run: node --test scripts/ci-lanes.test.mjs scripts/ci-suite-evidence.test.mjs
@@ -44,8 +48,37 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Refresh main for candidate verification
+        if: github.event_name != 'push'
+        run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
       - name: Independently revalidate documentation diff and whitespace
         run: node scripts/ci-lanes.mjs --docs-check
+
+  draft-fast:
+    needs: changes
+    if: needs.changes.outputs.lane == 'draft'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Refresh main for local impact plan
+        run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - name: Diagnostic quick feedback (not merge evidence)
+        run: |
+          bash scripts/verify.sh --plan
+          bash scripts/verify.sh --quick
 
   release:
     needs: changes
@@ -1765,15 +1798,19 @@ jobs:
 
   starter-gate:
     if: always()
-    needs: [changes, docs, release, preview-manager, tunnel, tunnel-oidc, agent-native, backend, postgres, frontend, keycloak, generated, admin-boundary, members, attachments, provisioning, customers, delivery, evolution, dependencies, module-quality, default-shape, fresh-prepare, fresh-runtime, fresh-verify, fresh-postgres, fresh-dependencies, fresh-oidc, fresh-retention]
+    needs: [changes, docs, draft-fast, release, preview-manager, tunnel, tunnel-oidc, agent-native, backend, postgres, frontend, keycloak, generated, admin-boundary, members, attachments, provisioning, customers, delivery, evolution, dependencies, module-quality, default-shape, fresh-prepare, fresh-runtime, fresh-verify, fresh-postgres, fresh-dependencies, fresh-oidc, fresh-retention]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Refresh main before formal gate
+        if: github.event_name != 'push' && (needs.changes.outputs.lane == 'full' || needs.changes.outputs.lane == 'docs')
+        run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
       - name: Require all declared jobs including release
         env:
           STARTER_GATE_LANE: ${{ needs.changes.outputs.lane }}

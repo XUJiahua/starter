@@ -29,6 +29,9 @@
     "fresh-oidc",
     "fresh-retention"
   ],
+  "draft": [
+    "draft-fast"
+  ],
   "docs": [
     "docs"
   ],
