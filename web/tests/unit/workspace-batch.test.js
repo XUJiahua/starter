@@ -15,7 +15,7 @@ const options = {
 }
 const base = {
   entries: rows.map(row => [row.id, { version: row.version }]), tenant,
-  current: () => true, allowed: () => true, progress() {}, recordValue: row => row,
+  current: () => true, verifyAccount: async () => true, allowed: () => true, progress() {}, recordValue: row => row,
   get: async (target, id) => ({ data: rows.find(row => row.id === id && row.tenantId === target) }),
   update: async (target, row, values) => ({ data: { ...row, ...values, version: row.version + 1 } })
 }
@@ -92,6 +92,21 @@ test('a status plan skips no-ops and rejects invalid enums or implicit edits to 
 })
 
 const changes = planStatus(rows, 'closed', options)
+test('a failed live account probe stops before the next read or write, without a false unknown mutation', async () => {
+  let checks = 0, calls = 0
+  const verifyAccount = async () => ++checks === 1
+  await assert.rejects(readSelection({
+    ...base, verifyAccount, get: (...args) => { calls++; return base.get(...args) }
+  }), { reason: 'stopped' })
+  assert.equal(calls, 1)
+  checks = 0
+  const result = await applyStatus({
+    ...base, changes, verifyAccount, update: (...args) => { calls++; return base.update(...args) }
+  })
+  assert.equal(calls, 2)
+  assert.deepEqual(result, { done: 1, reason: 'stopped' })
+})
+
 test('a changed session, tenant, or row permission stops the sequence before the next write', async () => {
   for (const invalid of ['context', 'tenant', 'permission']) {
     let writes = 0

@@ -21,10 +21,10 @@ const stop = reason => { throw Object.assign(new Error(reason), { reason }) }
 
 // Selection is a set of references. An old page is never a data source for a subsequent
 // download or mutation. The GETs use the same service's read scope and response contract.
-export async function readSelection({ entries, tenant, current, get, recordValue, allowed, progress }) {
+export async function readSelection({ entries, tenant, current, verifyAccount, get, recordValue, allowed, progress }) {
   const rows = []
   for (const [id, { version }] of entries) {
-    if (!current()) stop('stopped')
+    if (!current() || !await verifyAccount() || !current()) stop('stopped')
     if (!validRecordId(id)) throw invalidResponse()
     const response = await get(tenant, id)
     if (!current()) stop('stopped')
@@ -52,10 +52,12 @@ export function planStatus(rows, status, options) {
 
 // Each row is independently versioned and audited by the server. Never replay, roll back
 // a confirmed write, or continue past the first refusal or indeterminate result.
-export async function applyStatus({ changes, tenant, current, allowed, update, recordValue, progress }) {
+export async function applyStatus({ changes, tenant, current, verifyAccount, allowed, update, recordValue, progress }) {
   let done = 0
   for (const { row, values } of changes) {
     if (!current() || !allowed(row) || row.tenantId !== tenant) return { done, reason: 'stopped' }
+    // An inconclusive identity read is a stop *before* sending this mutation.
+    if (!await verifyAccount() || !current()) return { done, reason: 'stopped' }
     try {
       const result = await update(tenant, row, values)
       const saved = recordValue(result.data)

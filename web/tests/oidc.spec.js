@@ -233,3 +233,50 @@ test('password and Keycloak share local role management; external roles grant no
   } finally { await accountState(process.env.STARTER_E2E_ACCESS_STATE, before.account.id, 1) }
   await context.close()
 })
+
+test('E+ fault-injected-live Keycloak cookie replacement stops a confirmed batch before the next order', async ({ page, request, browser }) => {
+  test.setTimeout(90000)
+  const admin = await administrator(request)
+  await oidcSignIn(page, 'oidc-alice')
+  await joinBare(page, request, admin, business())
+  const origin = new URL(page.url()).origin
+  const orders = tenantBase + '/workorders'
+  const records = []
+  for (const title of ['Cookie A', 'Cookie B']) {
+    records.push(await json(page.request, orders, { Origin: origin }, 'post', { title, status: 'open', priority: 1, urgent: false }))
+  }
+  const peerContext = await browser.newContext({ locale: 'zh-CN', baseURL: origin })
+  try {
+    const peer = await peerContext.newPage()
+    await oidcSignIn(peer, 'oidc-bob')
+    await joinBare(peer, request, admin, { ...business(), 'workorders.read': 'tenant', 'workorders.update': 'tenant' })
+    const replacement = (await peerContext.cookies()).find(cookie => cookie.name === cookieName)
+    expect(replacement?.httpOnly).toBe(true)
+    const capabilities = await json(peer.request, '/api/starter/capabilities', {})
+    const space = capabilities.spaces.find(item => item.tenantId === 'alpha')
+    expect(space.actions.workorders.update).toBe('tenant')
+    await page.bringToFront()
+    await page.goto('/#/starter/workorders?tenant=alpha&q=Cookie&sort=title&direction=asc')
+    await page.getByRole('button', { name: '表格', exact: true }).click()
+    await page.getByRole('checkbox', { name: '全选本页', exact: true }).check()
+    await expect(page.getByText('已选 2 条')).toBeVisible()
+    await page.getByRole('button', { name: '修改状态', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '修改状态' })
+    await dialog.getByRole('combobox').selectOption('closed')
+    const writes = []
+    await page.route('**' + orders + '/*', async route => {
+      if (route.request().method() !== 'PATCH') return route.continue()
+      const response = await route.fetch()
+      writes.push(response.status())
+      // Both accounts are real authorized members. Change only the HttpOnly
+      // cookie, with no storage event and no focus refresh on the active tab.
+      if (writes.length === 1) await page.context().addCookies([replacement])
+      await route.fulfill({ response })
+    })
+    await dialog.getByRole('button', { name: '确认修改' }).click()
+    await expect(page).toHaveURL(/#\/login/)
+    expect(writes).toEqual([200])
+    const fresh = await Promise.all(records.map(row => json(peer.request, orders + '/' + row.id, {})))
+    expect(fresh.map(row => row.status)).toEqual(['closed', 'open'])
+  } finally { await peerContext.close() }
+})

@@ -112,7 +112,7 @@ async function logout() {
     session.retryAuthentication()
     await session.authenticate(() => endStarterSession())
     clearContext(); await router.replace('/login')
-  } catch { error.value = 'shell.logoutUnknown' }
+  } catch (err) { error.value = err.code === 'account_changed' ? 'shell.accountChanged' : 'shell.logoutUnknown' }
   finally { authBusy.value = false }
 }
 async function unifiedLogout() {
@@ -133,7 +133,7 @@ watch(() => epochs.status, (status) => { if (status === 'expired') { cancelNavig
 watch(() => epochs.viewEpoch, cancelNavigationConfirmation)
 const refreshExistingSpace = () => { if (application.context?.capabilities.spaces.length) refresh() }
 useEventListener(window, 'storage', event => {
-  if ((event.key === 'token' || event.key === null) && !session.credentialsCurrent() && !authBusy.value) refresh()
+  if ((event.key === 'token' || event.key === null) && !session.credentialsCurrent() && !authBusy.value && session.allowsRequests()) refresh()
 })
 const beforeUnload = (event) => { if (application.dirty) { event.preventDefault(); event.returnValue = '' } }
 onMounted(() => { window.addEventListener('focus', refreshExistingSpace); window.addEventListener('beforeunload', beforeUnload) })

@@ -1,7 +1,9 @@
 import { computed, inject, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useEventListener } from '@vueuse/core'
+import { getMemberships } from '@/api/starter/projects'
 import { epochs, session } from './session'
-import { refreshContext } from './context'
+import { application, refreshContext } from './context'
 import { canAct } from './permissions'
 import { validRecordId } from './records'
 import { t } from './locale'
@@ -56,6 +58,16 @@ export function useWorkspaceSelection(crud, getColumns) {
   function cancel() {
     if (!batchWriting.value) finish()
   }
+  function suspend() {
+    if (!phase.value) return
+    sequence++
+    if (batchWriting.value) return // account for an already sent PATCH before closing
+    selected.clear()
+    report.value = { kind: 'stopped', failed: true }
+    cancel()
+  }
+  useEventListener(document, 'visibilitychange', () => { if (document.hidden) suspend() })
+  useEventListener(window, 'pagehide', suspend)
   // A component survives pagination and detail navigation. Invalidate pending work even
   // when the shared router view does not remount. Keep only IDs and versions across pages.
   const scope = computed(() => JSON.stringify([crud.tenant.value, epochs.viewEpoch, epochs.sessionEpoch]))
@@ -85,23 +97,39 @@ export function useWorkspaceSelection(crud, getColumns) {
   onBeforeUnmount(() => { mounted = false; sequence++ })
 
   async function prepare(action) {
-    if (crud.busy.value || crud.editorOpen.value || !selected.size || (action === 'change' && !canChange.value)) return
+    if (document.hidden || crud.busy.value || crud.editorOpen.value || !selected.size || (action === 'change' && !canChange.value)) return
     const id = ++sequence, stamp = session.capture(), tenant = crud.tenant.value, path = route.fullPath
+    const subject = application.context.principal.subject, authentication = application.context.authentication
     const inScope = () => {
       if (!session.credentialsCurrent()) { refreshContext().catch(() => {}); return false }
       return mounted && session.current(stamp) && crud.tenant.value === tenant
     }
     const current = () => inScope() && sequence === id && crud.available.value
+    // An HttpOnly external cookie can change independently of local storage.
+    // Compare the server's live account and method without adopting any roles
+    // from this response. Only the normal context refresh may change the view.
+    const verifyAccount = async () => {
+      if (!current()) return false
+      if (application.context.authenticationMode === 'local' && session.state.mode === 'local') return true
+      try {
+        const { data } = await getMemberships()
+        if (!current()) return false
+        if (data?.account?.id && 'gva:' + data.account.id === subject && data.authentication === authentication) return true
+        refreshContext().catch(() => {})
+      } catch { /* A failed check must not authorize the next step. */ }
+      return false
+    }
     const entries = [...selected]
     phase.value = 'checking'; selecting.value = true; report.value = null; crud.dismissResult()
     try {
       const rows = await readSelection({
-        entries, tenant, current, get: options.api.get, recordValue,
+        entries, tenant, current, verifyAccount, get: options.api.get, recordValue,
         allowed: action === 'change' ? writable : readable, progress: n => { progress.value = n }
       })
       if (!current()) return
+      if (!await verifyAccount() || !current()) throw Object.assign(new Error('stopped'), { reason: 'stopped' })
       if (action === 'change') {
-        prepared.value = { rows, current, inScope, tenant, path, stamp }
+        prepared.value = { rows, current, verifyAccount, inScope, tenant, path, stamp }
         phase.value = 'confirm'
         return
       }
@@ -139,7 +167,7 @@ export function useWorkspaceSelection(crud, getColumns) {
     phase.value = 'writing'; progress.value = 0; batchWriting.value = true
     try {
       const { done, reason, row, error } = await applyStatus({
-        changes, tenant, current, allowed: writable, update: options.api.update, recordValue,
+        changes, tenant, current, verifyAccount: proposal.verifyAccount, allowed: writable, update: options.api.update, recordValue,
         progress: n => { progress.value = n }
       })
       const skipped = rows.length - changes.length, remaining = changes.length - done - Number(!!row)
@@ -161,7 +189,7 @@ export function useWorkspaceSelection(crud, getColumns) {
       }
       selected.clear()
       // Only read back the authorized page. No result, including an unknown one, is retried.
-      if (crud.available.value && (done || reason)) await crud.load()
+      if (!document.hidden && crud.available.value && (done || reason)) await crud.load()
     } finally { finish() }
   }
   return reactive({ selected, readable, toggle, canChange, all, partial, page, clear, prepare, cancel, commit, prepared, status, setStatus, dismiss, phase, progress, report })

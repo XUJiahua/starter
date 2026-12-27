@@ -443,7 +443,7 @@ test('E+ fault-injected-live permission refresh interrupts preflight without wri
 
 test('E+ table selection survives pagination and drawer navigation, with safe copy and CSV', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
-  await login(page, 'bob')
+  await login(page, 'local.bob')
   await createWorkspaceRows(page, 'customers', Array.from({ length: 21 }, (_, index) => ({
     name: 'Transfer ' + String(index).padStart(2, '0'), phone: index === 20 ? '=SUM(2,3)' : '+1 "123"'
   })))
@@ -549,7 +549,7 @@ async function confirmBatch(page) {
 }
 
 test('E+ fault-injected-live real revocation between writes preserves anonymous counts across remount', async ({ page }) => {
-  await login(page, 'bob')
+  await login(page, 'local.bob')
   const { rows, headers, path } = await createWorkspaceRows(page, 'workorders', ['A', 'B', 'C'].map(letter => ({
     title: 'Revoke ' + letter, status: 'open', priority: 1, urgent: false
   })))
@@ -597,7 +597,7 @@ for (const write of [true, false]) test(`E+ fault-injected-live second tab accou
   await expect(other.getByRole('combobox', { name: '当前空间' })).toBeVisible()
   await page.bringToFront()
   await openBatch(page, 'Isolate')
-  const replacement = await loginToken(page.request, 'bob')
+  const replacement = await loginToken(page.request, 'local.bob')
   const requests = [], downloads = []
   page.on('download', file => downloads.push(file.suggestedFilename()))
   await page.route('**' + path + '/*', async route => {

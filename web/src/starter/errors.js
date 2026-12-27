@@ -1,6 +1,7 @@
 import { translate } from './locales/messages.js'
 const errorKeys = Object.freeze({ invalid_request: 'error.invalid_request', invalid_field: 'error.invalid_field', unauthenticated: 'error.unauthenticated', forbidden: 'error.forbidden', not_found: 'error.not_found', conflict: 'error.conflict', unavailable: 'error.unavailable', internal: 'error.internal' })
 export function errorMessage(err, language) {
+  if (err.code === 'account_changed') return translate(language, 'shell.accountChanged')
   if (err.stale) return ''
   if (!err.response) return translate(language, 'error.unknown')
   const fallback = { 400: 'invalid_request', 401: 'unauthenticated', 403: 'forbidden', 404: 'not_found', 409: 'conflict', 503: 'unavailable' }

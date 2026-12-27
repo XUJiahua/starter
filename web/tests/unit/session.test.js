@@ -66,3 +66,32 @@ test('unknown-session recovery only unlocks after serialized successful logout',
  await s.authenticate(async()=>{replacements++;return{token:'explicit'}})
  assert.equal(replacements,1);assert.equal(token(),'explicit')
 })
+
+test('storage changes and focus refresh cannot silently recover an uncertain logout', async () => {
+  let token = 'first'
+  const s = createSessionController({ readToken: () => token, writeToken: v => { token = v } })
+  await assert.rejects(s.authenticate(async () => { throw Error('timeout') }))
+  token = 'replacement'
+  assert.equal(s.reconcile(), false)
+  assert.equal(s.state.status, 'auth-unknown')
+  assert.equal(s.allowsRequests(), false)
+  let sent = false
+  await assert.rejects(s.recoverLogout(async () => { sent = true }), { code: 'account_changed' })
+  assert.equal(sent, false)
+  assert.equal(token, 'replacement')
+})
+
+test('a changed credential during authentication leaves an explicit recovery state and preserves the replacement', async () => {
+  let token = 'first'
+  const s = createSessionController({ readToken: () => token, writeToken: v => { token = v } })
+  const reply = Promise.withResolvers()
+  const login = s.authenticate(() => reply.promise)
+  token = 'replacement'
+  assert.equal(s.reconcile(), false)
+  assert.equal(s.state.status, 'auth-changing')
+  reply.resolve({ token: 'late' })
+  await assert.rejects(login, { code: 'account_changed' })
+  assert.equal(s.state.status, 'auth-unknown')
+  assert.equal(s.allowsRequests(), false)
+  assert.equal(token, 'replacement')
+})
