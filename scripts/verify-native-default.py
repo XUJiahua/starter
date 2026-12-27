@@ -228,8 +228,17 @@ socket.onmessage=event=>{
  js('const r=window.qualityUnknownRecord;fetch("/api/starter/tenants/alpha/qualitytasks/"+r.id,{method:"PATCH",headers:{"Content-Type":"application/json","x-token":localStorage.getItem("token")},body:JSON.stringify({title:r.title,status:"unexpected_native_key",priority:r.priority,urgent:r.urgent,version:r.version})}).then(res=>window.nativeUnknownRejected=res.status)')
  wait('return window.nativeUnknownRejected===400')
  (root/'error-native200-320.png').write_bytes(base64.b64decode(call('GET',prefix+'/screenshot')))
- fault_result=js('return {layer:"fault-injected-live",mutations:window.qualityMutations,serverRejection:window.nativeUnknownRejected,unknownHint:[...document.querySelectorAll("p")].find(p=>p.textContent.includes("unexpected_native_key"))?.textContent,viewport:innerWidth}')
+ # The document can fit while an unbroken enum key overflows the drawer.
+ fault_result=js(r"""
+ const hint=document.querySelector('[role="dialog"] .enum-hint'), box=hint.getBoundingClientRect()
+ return {layer:"fault-injected-live",mutations:window.qualityMutations,serverRejection:window.nativeUnknownRejected,
+         unknownHint:hint.textContent,viewport:innerWidth,
+         hintBounds:{left:box.left,right:box.right,width:hint.clientWidth,scrollWidth:hint.scrollWidth}}
+ """)
  (root/'fault-result.json').write_text(json.dumps(fault_result,ensure_ascii=False,indent=2)+'\n')
+ bounds=fault_result['hintBounds']
+ assert 'unexpected_native_key' in fault_result['unknownHint'] and fault_result['viewport']==320, fault_result
+ assert 0<=bounds['left']<bounds['right']<=320 and 0<bounds['width']==bounds['scrollWidth'], bounds
  click_text('取消')
  wait('return ![...document.querySelectorAll("[role=dialog]")].some(d=>d.getBoundingClientRect().height)')
  # About uses native focus containment and real keyboard scrolling at textZoom=2.
