@@ -34,10 +34,21 @@ for (const language of ['zh-CN', 'en-US']) test(`R1 ST1 captcha failures use saf
     else { await page.goto('/#/login'); opened = true }
     await expect(page.locator('html')).toHaveAttribute('lang', language)
     const safeId = !['network', 'invalid-id', 'long-id'].includes(failure)
-    const message = translate(language, failure === 'network' ? 'error.unknown' : 'error.internal') + (safeId ? ' ' + translate(language, 'error.reference', { id }) : '')
+    const message = translate(language, failure === 'network' ? 'login.verificationUnavailable' : 'error.internal') + (safeId ? ' ' + translate(language, 'error.reference', { id }) : '')
     await expect(page.getByRole('alert').filter({ hasText: message })).toBeVisible()
+    await expect(page.getByText(translate(language, 'error.unknown'), { exact: true })).toHaveCount(0)
     await expect(page.getByText(marker, { exact: false })).toHaveCount(0)
     if (!safeId) await expect(page.getByText(id, { exact: false })).toHaveCount(0)
+    if (failure === 'network') {
+      await page.unroute('**/api/base/captcha')
+      await page.route('**/api/base/captcha', route => route.fulfill({ json: { code: 0, data: { openCaptcha: false } } }))
+      const ready = page.waitForResponse('**/api/base/captcha')
+      await page.getByRole('button', { name: translate(language, 'common.retry'), exact: true }).click()
+      expect((await ready).status()).toBe(200)
+      await expect(page.getByRole('alert')).toHaveCount(0)
+      await expect(page.locator('input[autocomplete="username"]')).toHaveValue('')
+      await expect(page.locator('input[autocomplete="current-password"]')).toHaveValue('')
+    }
   }
   expect(authentication).toBe(0)
 })

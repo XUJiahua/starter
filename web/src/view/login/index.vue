@@ -193,7 +193,12 @@
       picPath.value = ele.data?.picPath
       loginFormData.captchaId = ele.data?.captchaId
       loginFormData.openCaptcha = ele.data?.openCaptcha
-    } catch (err) { if (!err.stale && current === captchaSeq) captchaError.value = errorText(err) }
+    } catch (err) {
+      if (err.stale || current !== captchaSeq) return
+      // Preparing a challenge does not submit credentials. Keep the safe
+      // server reference when present and offer a local refresh otherwise.
+      captchaError.value = err.response ? errorText(err) : t('login.verificationUnavailable')
+    }
   }
 
   // 登录相关操作

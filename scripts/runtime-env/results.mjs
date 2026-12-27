@@ -13,6 +13,12 @@ const injectedTitles=new Set([
  'PX09 fault-injected-live committed create with lost response locks the draft against replay',
  'PX09 fault-injected-live committed create with gateway 502 locks the draft against replay',
  'PX09 fault-injected-live committed create with internal 500 locks the draft against replay',
+ // A real backend with a disabled clipboard, delayed reads, or injected brand text.
+ 'E+ projects keep the current record through split, table drawer and keyboard return',
+ 'E+ returning before a project list arrives respects focus on original row',
+ 'E+ returning before a project list arrives respects focus on new search',
+ 'E+ an older project list arriving after the detail rechecks membership and order once',
+ 'E+ long brand leaves navigation usable and a reopened role starts at the top',
  'E+ fault-injected-live committed 500 stops the work order batch without replay',
  'E+ fault-injected-live permission refresh interrupts preflight without writing',
  'E+ fault-injected-live real revocation between writes preserves anonymous counts across remount',
