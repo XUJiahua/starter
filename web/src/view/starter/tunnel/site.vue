@@ -26,7 +26,7 @@
             <p v-else-if="kind.key === 'agents' && statuses[row.id]?.state === 'offline'" class="tunnel-help">{{ t('tunnel.setup.offlineAction') }}</p>
             <p v-else-if="kind.key === 'agents' && statuses[row.id]?.state === 'pending' && !admissionUnknown[row.id]" class="tunnel-help">{{ t(can('agents', 'verify', row) ? 'tunnel.setup.verifyNext' : 'tunnel.setup.verifyHandoff') }}</p>
             <p v-if="kind.key === 'agents' && admissionUnknown[row.id]" role="status">{{ t('tunnel.setup.unconfirmedVerification') }}</p>
-            <p v-if="kind.key === 'applications' && diagnostics[row.id]" role="status">{{ diagnostics[row.id].code }} / {{ diagnostics[row.id].stage }} · 关联标识 {{ diagnostics[row.id].requestId }}。可达不等于业务健康。</p>
+            <p v-if="kind.key === 'applications' && diagnostics[row.id]" role="status">{{ diagnostics[row.id].code }} / {{ diagnostics[row.id].stage }} · {{ t('tunnel.site.diagnosticResult', { id: diagnostics[row.id].requestId }) }}</p>
             <div class="tunnel-actions">
               <template v-if="kind.key === 'agents' && !domain.managementOnly">
                 <el-button :disabled="!available || !snapshotReady || loading || busy" @click="checkStatus(row)">{{ t('tunnel.setup.checkStatus') }}</el-button>
@@ -136,14 +136,15 @@ async function save(fields) {
     editor.value = null
     notice.value = !row && kind === 'applications' && response.data?.publicHost
       ? t('tunnel.slug.created', { host: response.data.publicHost })
-      : '已保存。'
+      : t('tunnel.site.saved')
     await load()
   }, editError)
 }
+const confirmOptions = () => ({ type: 'warning', confirmButtonText: t('tunnel.site.ok'), cancelButtonText: t('tunnel.site.cancel') })
 async function remove(kind, row) {
   if (!available.value || !snapshotReady.value || loading.value || busy.value || !can(kind.key, 'delete', row)) return
-  const impact = row.slug ? t('tunnel.slug.delete', { slug: row.slug }) : '相关连接和访问将停止。'
-  try { await confirmAction(`确认删除${kind.label}“${row.title}”？${impact}`, `删除${kind.label}`, { type: 'warning' }); await operation(() => deleteRecord(tenant.value, kind.key, row), async () => { notice.value = '已删除。'; await load() }) } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
+  const impact = row.slug ? t('tunnel.slug.delete', { slug: row.slug }) : t('tunnel.site.deleteImpact')
+  try { await confirmAction(t('tunnel.site.confirmDelete', { kind: kind.label, name: row.title, impact }), t('tunnel.site.delete', { kind: kind.label }), confirmOptions()); await operation(() => deleteRecord(tenant.value, kind.key, row), async () => { notice.value = t('tunnel.site.deleted'); await load() }) } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
 }
 async function checkStatus(row) { await operation(() => agentStatus(tenant.value, row.id), (response) => { statuses[row.id] = response.data; delete admissionUnknown[row.id] }) }
 const issueLabel = row => t(row.generation === 1 ? 'tunnel.enroll.issue' : 'tunnel.enroll.rotate')
@@ -181,7 +182,7 @@ async function rotate(row, event) {
   if (!available.value || !snapshotReady.value || loading.value || busy.value || registrationUnknown[row.id] || !can('agents', 'credential', row)) return
   const invoker = event.currentTarget, stamp = session.capture()
   try {
-    await confirmAction(t('tunnel.enroll.confirm'), issueLabel(row), { type: 'warning', confirmButtonText: t('tunnel.site.ok'), cancelButtonText: t('tunnel.site.cancel') })
+    await confirmAction(t('tunnel.enroll.confirm'), issueLabel(row), confirmOptions())
     if (!mounted || !session.current(stamp) || registrationUnknown[row.id] || !can('agents', 'credential', row) || !records.agents.includes(row) || !site.value.enabled || !row.enabled || domain.value.managementOnly) return
     let material
     const saved = await operation(() => rotateAgent(tenant.value, row), async ({ data }) => {
@@ -215,7 +216,7 @@ async function revoke(row) {
   if (!available.value || !snapshotReady.value || loading.value || busy.value || registrationUnknown[row.id] || !can('agents', 'credential', row)) return
   const stamp = session.capture()
   try {
-    await confirmAction(t('tunnel.enroll.revokeWarning'), t('tunnel.enroll.revokeTitle'), { type: 'warning', confirmButtonText: t('tunnel.site.ok'), cancelButtonText: t('tunnel.site.cancel') })
+    await confirmAction(t('tunnel.enroll.revokeWarning'), t('tunnel.enroll.revokeTitle'), confirmOptions())
     if (!mounted || !session.current(stamp) || registrationUnknown[row.id] || !can('agents', 'credential', row) || !records.agents.includes(row) || domain.value.managementOnly) return
     await operation(() => revokeAgent(tenant.value, row), async () => {
       notice.value = t('tunnel.enroll.revoked')
@@ -231,7 +232,7 @@ async function verify(row) {
   const current = statuses[row.id]
   if (!current?.online || admissionUnknown[row.id] || !can('agents', 'verify', row)) return
   try {
-    await confirmAction(t('tunnel.site.confirmVerify'), t('tunnel.setup.verify'), { type: 'warning' })
+    await confirmAction(t('tunnel.site.confirmVerify'), t('tunnel.setup.verify'), confirmOptions())
     await operation(() => verifyAgent(tenant.value, row.id, { agentVersion: current.agentVersion, approvalVersion: current.approvalVersion }), async (response, stamp) => {
       const latest = await agentStatus(tenant.value, row.id)
       if (!mounted || !session.current(stamp)) return
@@ -244,7 +245,7 @@ async function unapprove(row) {
   const current = statuses[row.id]
   if (!current?.approvalVersion || admissionUnknown[row.id] || !can('agents', 'unapprove', row)) return
   try {
-    await confirmAction(t('tunnel.site.confirmWithdraw'), t('tunnel.setup.withdraw'), { type: 'warning' })
+    await confirmAction(t('tunnel.site.confirmWithdraw'), t('tunnel.setup.withdraw'), confirmOptions())
     await operation(() => unapproveAgent(tenant.value, row.id, current.approvalVersion), async (_, stamp) => { const latest = await agentStatus(tenant.value, row.id); if (mounted && session.current(stamp)) { statuses[row.id] = latest.data; notice.value = t('tunnel.site.withdrawn') } }, error, () => { admissionUnknown[row.id] = true })
   } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
 }

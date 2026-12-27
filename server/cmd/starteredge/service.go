@@ -87,6 +87,9 @@ func serviceCommand(args []string, output io.Writer) error {
 		result, err = edgeservice.Inspect(ctx, *instance)
 	case "service-register":
 		result, err = edgeservice.Enroll(ctx, *instance, *origin, func(input context.Context) ([]byte, error) { return readCode(input, *instance, *origin, *pipe) })
+		if err == nil && !*pipe {
+			registrationStored()
+		}
 	case "service-clean-preparation":
 		result, err = edgeservice.CleanPreparation(ctx, *instance, *slot)
 	case "service-start", "service-stop", "service-restart", "service-uninstall":

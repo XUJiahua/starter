@@ -54,7 +54,7 @@ func readCode(parent context.Context, instance, origin string, pipe bool) (code 
 		}
 		fmt.Fprintln(tty)
 	}()
-	if _, e = fmt.Fprintf(tty, "Agent %s · %s\n请粘贴一次性注册码并回车（输入隐藏） / Registration code: ", instance, origin); e != nil {
+	if _, e = fmt.Fprintf(tty, "Agent %s · %s\n请粘贴一次性注册码并回车（输入隐藏） / Input hidden. Registration code: ", instance, origin); e != nil {
 		return nil, errCodeInput
 	}
 	return readLine(ctx, tty, true)

@@ -98,7 +98,7 @@ async function onboardingController(t) {
     confirmAction: async (...args) => { fixture.confirmations ??= []; fixture.confirmations.push(args); if (fixture.confirmBarrier) await fixture.confirmBarrier; if (fixture.confirmRejected) throw 'cancel' }, discardOptions: value => value, unapproveAgent: async (_tenant, id, version, signal) => { fixture.calls.push('unapprove:' + id + ':' + version); fixture.unapproveSignal = signal; if (fixture.unapproveError) throw fixture.unapproveError; fixture.status = { ...fixture.status, state: 'pending', approvalVersion: version + 1 }; if (fixture.afterUnapprove) fixture.afterUnapprove() },
     agentStatus: async () => { fixture.calls.push('status'); if (fixture.readError) throw fixture.readError; if (fixture.readBarrier) { fixture.readEntered?.resolve(); await fixture.readBarrier } return { data: { ...fixture.status } } }, registrationStatus: async () => ({ data: { state: 'issued', agentVersion: 5, generation: 2 } }), agentPreparation: async () => { fixture.calls.push('preparation'); if (fixture.preparationError) throw fixture.preparationError; throw Error('unexpected artifact requirement') },
     verifyAgent: async (_tenant, _id, input) => { fixture.calls.push('verify'); if (fixture.verifyBarrier) { fixture.verifyEntered?.resolve(); await fixture.verifyBarrier } return { data: { agentVersion: input.agentVersion, approvalVersion: fixture.status.approvalVersion, state: 'admitted', ...fixture.verification } } }, diagnoseApplication: async (_tenant, id) => { fixture.calls.push('diagnose:' + id); return { data: { reachable: true } } }, getApplication: async (_tenant, id) => { fixture.calls.push('application:' + id); if (fixture.failureApplication?.id === id) return { data: fixture.failureApplication }; throw Error('not currently visible') }, errorText: () => 'finite failure', controller }
-  scope.run(() => vm.runInNewContext(setup + '\nObject.assign(controller,{ refresh, recover, verify, diagnose, action, cancelOperation, changeStep, showOverview, showMaintenance: typeof showMaintenance === "undefined" ? undefined : showMaintenance, unapprove: typeof unapprove === "undefined" ? undefined : unapprove, statusCheckedAt: typeof statusCheckedAt === "undefined" ? undefined : statusCheckedAt, confirmingMaintenance: typeof confirmingMaintenance === "undefined" ? undefined : confirmingMaintenance, maintenanceHeading, status, statusReady, panel, step, admitted, summary, targetFact, targetObservation, cidr, localPrepared, localACL, artifactChecked, unknown, busy, message, error, diagnosticTarget, verification, stateText, currentStatus: typeof currentStatus === "undefined" ? undefined : currentStatus });', context))
+  scope.run(() => vm.runInNewContext(setup + '\nObject.assign(controller,{ refresh, recover, verify, diagnose, action, cancelOperation, changeStep, showOverview, showMaintenance: typeof showMaintenance === "undefined" ? undefined : showMaintenance, unapprove: typeof unapprove === "undefined" ? undefined : unapprove, statusCheckedAt: typeof statusCheckedAt === "undefined" ? undefined : statusCheckedAt, confirmingMaintenance: typeof confirmingMaintenance === "undefined" ? undefined : confirmingMaintenance, maintenanceHeading, status, statusReady, panel, step, admitted, summary, targetFact, targetObservation, hasCredential, firstRegistration, registration, cidr, localPrepared, localACL, artifactChecked, unknown, busy, message, error, diagnosticTarget, verification, stateText, currentStatus: typeof currentStatus === "undefined" ? undefined : currentStatus });', context))
   t.after(() => scope.stop())
   return { fixture, props, c: controller, vue, epochs }
 }
@@ -183,9 +183,36 @@ test('onboarding material reconciliation waits for current connection status bef
   const response = Promise.withResolvers(); fixture.readBarrier = response.promise; fixture.readEntered = Promise.withResolvers()
   fixture.status = { online: false, state: 'unregistered', agentVersion: 5, approvalVersion: 8 }
   const pending = c.recover(); await fixture.readEntered.promise
-  assert.equal(c.unknown.value, '')
+  assert.equal(c.unknown.value, 'material')
   const interim = c.admitted.value; response.resolve(); await pending
   assert.equal(interim, false); assert.equal(c.admitted.value, false)
+  assert.equal(c.unknown.value, '')
+})
+test('a concurrent credential update keeps the wizard locked until both reads agree', async t => {
+  const { c, fixture } = await onboardingController(t)
+  c.unknown.value = 'material'
+  await c.recover()
+  assert.equal(c.unknown.value, 'material')
+  assert.equal(c.registration.value, null)
+  assert.equal(c.currentStatus.value, false)
+  assert.equal(c.admitted.value, false)
+  fixture.status = { online: false, state: 'unregistered', agentVersion: 5, approvalVersion: 8 }
+  await c.recover()
+  assert.equal(c.registration.value.agentVersion, 5)
+  assert.equal(c.unknown.value, '')
+  assert.equal(c.hasCredential.value, false)
+  assert.equal(c.firstRegistration.value, false)
+})
+test('after a successful registration the wizard guides the operator to start the device', async t => {
+  const { c, fixture, props } = await onboardingController(t)
+  props.setup.agent.generation = 1
+  fixture.status = { online: false, state: 'unregistered', agentVersion: 1 }
+  await c.refresh()
+  assert.equal(c.firstRegistration.value, true)
+  fixture.status = { online: false, state: 'offline', agentVersion: 3 }
+  await c.refresh()
+  assert.equal(c.firstRegistration.value, false)
+  assert.equal(c.hasCredential.value, true)
 })
 test('onboarding new failed verification does not retain an earlier successful reachability observation', async t => {
   const { c, fixture } = await onboardingController(t)

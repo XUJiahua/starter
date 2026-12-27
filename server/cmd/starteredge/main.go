@@ -21,6 +21,11 @@ import (
 
 var revision = "development"
 
+func registrationStored() {
+	fmt.Fprintln(os.Stderr, "凭据已安全存储。请启动 Agent 并在控制台验证连接。")
+	fmt.Fprintln(os.Stderr, "Credential stored. Start the Agent, then verify the connection in the console.")
+}
+
 func run(args []string) error {
 	if len(args) > 0 && strings.HasPrefix(args[0], "service-") {
 		return serviceCommand(args, os.Stdout)
@@ -102,7 +107,7 @@ func run(args []string) error {
 			return err
 		}
 		if !pipe {
-			fmt.Fprintln(os.Stderr, "凭据已安全存储。请单独启动 Agent 并在控制台验证连接。")
+			registrationStored()
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]string{"status": "registered", "credential": "stored privately"})
 	}
