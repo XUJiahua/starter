@@ -15,4 +15,4 @@
 当前不提供业务人员自助构建会话、Coding Agent 调度或完整发布控制面；starteredge 是网络隧道 Agent，不是 Coding Agent。
 建议先复用现有对话工具、Git/PR/CI与发布脚本完成真实业务试点，保留技术人员审阅/部署职责；
 完整对话平台尚未立项，不作为Starter完成条件。后续仅对试点确认的重复步骤补薄自动化；
-当前行为从 [文档总览](README.md) 接手，[早期交接](handoff.md) 保留历史语境。
+当前行为从 [文档总览](README.md) 接手，[历史归档](../../plans/archive/README.md) 保留历史语境。

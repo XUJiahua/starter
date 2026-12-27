@@ -74,7 +74,7 @@ GitHub完整body使用`gh issue view NUMBER --repo XUJiahua/starter --json numbe
 
 其他未来允许的直接集成路径：`server/config/starter_tunnel.go`及受信startup装配、`server/cmd/starterctl`的原reset/迁移接缝、`scripts/runtime-env/tunnel-*.mjs`与现有preview tests、`web/tests`/suite inventory、`scripts/test-e2e.mjs`/CI inventory与对应workflow required job、`docs/starter`/`deploy/starter`说明。实现每包再收紧精确file list，不因这张表获得任意重构许可。新增业务示例拟放`examples/tunnel-issues/`，独立Go模块/原生HTML/明确URL与认证transport adapter、只用于可丢弃示例的本地cookie profile和成熟OIDC profile；不将本地fixture身份混进Starter生产认证。WS/SSE/上传下载为新例子明确端点，不修改夜莺。
 
-实际看过原测试入口：`service_test.go`审计回滚/材料、`gateway_store_test.go`过期/入口/回滚、`schema_test.go`唯一索引、`quota_postgres_test.go`owner quota、`restore_test.go`原子信任隔离；本轮未执行这些测试。原预算/分母来自[009](009-starter-tunnel-module.md)、[bounded transport](009-BOUNDED-TRANSPORT.md)及当前维护文档，不能为新增功能删改旧oracle。
+实际看过原测试入口：`service_test.go`审计回滚/材料、`gateway_store_test.go`过期/入口/回滚、`schema_test.go`唯一索引、`quota_postgres_test.go`owner quota、`restore_test.go`原子信任隔离；本轮未执行这些测试。原预算/分母来自[009](https://github.com/XUJiahua/starter/blob/cc637de512fc80fb786143975c4edffc061c4afd/plans/009-starter-tunnel-module.md)、[bounded transport](009-BOUNDED-TRANSPORT.md)及当前维护文档，不能为新增功能删改旧oracle。
 
 ## 3. 原参考能力的实际源码核对
 

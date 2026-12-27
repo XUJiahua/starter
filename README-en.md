@@ -36,8 +36,8 @@ supports management only. Public access requires wildcard DNS and TLS on a separ
 registrable domain, platform verification and an outbound `starteredge` connection.
 Target applications retain their own authentication.
 
-Start with `bash scripts/verify.sh --plan`. See the [verification matrix](docs/starter/operations.md#验证时机)
-for local checks and the [CI guide](docs/starter/ci-throughput.md) for merge requirements.
+Follow the [development and delivery workflow](docs/starter/development-workflow.md),
+including its linked local verification and formal CI rules.
 The [documentation index](docs/starter/README.md) links to the maintained Chinese guides.
 
 Licensed under [Apache License 2.0](LICENSE).

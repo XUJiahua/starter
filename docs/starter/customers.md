@@ -13,7 +13,7 @@
 
 API为`/starter/tenants/:tenantID/customers`：GET列表（limit1..100、offset0..100000）、POST创建；
 `/:id`提供GET详情、PATCH修改、DELETE软删除。POST仅name/phone；PATCH加version；DELETE仅version。
-列表支持 `q` 按名称区分大小写做字面子串搜索，`sort` 可选 id、name、createdAt、updatedAt，`direction` 可选 asc、desc。按顶层 `meta.hasMore` 翻页，详见[查询契约](../../aiDoc/frontend-backend/starter-contract.md#当前产品查询与详情)。
+列表支持 `q` 按名称区分大小写做字面子串搜索，`sort` 可选 id、name、createdAt、updatedAt，`direction` 可选 asc、desc。按顶层 `meta.hasMore` 翻页，详见[查询契约](starter-contract.md#当前产品查询与详情)。
 
 未知/重复/大小写别名字段、无效UTF-8、空名称、控制字符与超限内容拒绝；name1..200字符，phone0..64字符。
 两字段均不默默trim，UI编辑框提交时明确trim。phone是可选联系方式文本，不声称验证真实手机号。

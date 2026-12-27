@@ -15,7 +15,7 @@ JS 闭包至多4个，为有界网关的CSS与bootstrap API保留余量；分包
 平台管理员在 `/#/starter/platform/modules` 配置入口。租户用户从 `/#/starter/tunnel` 进入边缘隧道，接入向导与站点详情归属该入口。仅管理模式的限制见[预览手册](preview.md#应用泛域名预览)。
 `web/src/starter/modules/index.js` 显式导入本地descriptor，一份声明派生路由、导航、工作台与标题。
 代码声明不是授权：`starter-capabilities/v4` 给出 `spaces`、`enabledModules` 和 `fingerprint`；每个 space 包含平台/租户身份、最终逐键 permissions 与依赖交集 actions。
-entry只投影该空间的最终动作，不从成员关系、外部角色、旧authority或角色名字猜权限。
+entry只投影该空间的最终动作，不从成员关系、外部角色、旧authority或角色名字猜权限。注册表先检查 enabledModules，再筛选当前空间动作；权限变更后重新加载上下文。
 零数据成员仍可有明确管理权限；平台账号可无租户成员关系，平台权限不会产生租户业务入口。
 
 唯一当前生成格式是starter-bundle/v5、startergen/v5、tenant-permissions-v2；没有旧reader/receipt兼容。
@@ -38,6 +38,8 @@ session/controller是唯一凭据写入口；业务client独立于旧Axios singl
 真实浏览器覆盖主题、320/390/1280/1440响应式、键盘、200%文本、迟到响应/unknown-auth和角色/成员/Keycloak。
 
 隐藏详情页可声明 `hidden: true, navOwner: 'StarterExampleList'`。owner必须是同模块存在的可见无参数静态入口，不能指自身、隐藏页或另一条归属链；重复name/path和跨模块引用拒绝。详情保留自己的entry检查，侧栏标识归属入口，详情通过页面内返回链接回到列表。导航、title和标签沿静态页面源，原有tenant/dirty/session guard不变。
+
+接口响应与错误处理以[接口契约](starter-contract.md)为准。页面支持字段提示、错误定位和键盘操作；在真实页面走查登录、切换空间、操作、失败恢复与返回路径，区分模拟故障和真实请求。
 
 生成页面与项目、客户、附件页面共用 `useCrudPage` 与 `StarterCrudView`（见[视觉系统维护](visual-system.md)的组件目录），编辑容器为ElementPlus公开top label的模态抽屉。EntityId可用键盘展开完整ID并复制原字节，以status文本反馈；缺失显示明确回退，不调用跨租户用户目录。
 

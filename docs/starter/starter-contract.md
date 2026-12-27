@@ -21,10 +21,10 @@ Starter 当前不以 legacy Swagger 扫描结果作为业务接口目录，不�
 | 模块 | 接口/安全说明 | 自动化证据 |
 | --- | --- | --- |
 | projects 与 /me | docs/starter/operations.md、architecture.md | server/internal/starter/runtime/identity_redesign_test.go、server/internal/starter/identityhttp/auth_test.go、server/internal/starter/projects/service_test.go、web/tests/starter.spec.js |
-| 生成工单 | docs/starter/generator.md、contracts/modules/workorders.json | acceptance/workorders_test.go、verifier、web/tests/generated.spec.js |
-| 成员与 capabilities | docs/starter/members.md | internal/starter/runtime/starter_members_test.go、web/tests/members.spec.js |
-| 客户 | docs/starter/customers.md | internal/starter/runtime/starter_customers_test.go、web/tests/customers.spec.js |
-| 附件 | docs/starter/attachments.md | internal/starter/runtime/starter_attachments_test.go、web/tests/attachments.spec.js |
+| 生成工单 | docs/starter/generator.md、contracts/modules/workorders.json | server/internal/starter/acceptance/workorders_test.go、verifier、web/tests/generated.spec.js |
+| 成员与 capabilities | docs/starter/members.md | server/internal/starter/runtime/starter_members_test.go、web/tests/members.spec.js |
+| 客户 | docs/starter/customers.md | server/internal/starter/runtime/starter_customers_test.go、web/tests/customers.spec.js |
+| 附件 | docs/starter/attachments.md | server/internal/starter/runtime/starter_attachments_test.go、web/tests/attachments.spec.js |
 | 外部认证 | docs/starter/oidc.md | server/internal/starter/oidcauth/service_test.go、server/internal/starter/oidcclient/client_test.go、web/tests/oidc.spec.js |
 
 变更 API 的 PR 必须同步说明：功能、HTTP 方法/路径、路径/查询/body 参数及类型、响应与错误码、身份来源、
@@ -77,7 +77,7 @@ managementOnly。两项写入要求 platform.modules.read 和 platform.modules.m
 `GET /api/starter/tenants/:tenantID/tunnel/domain` 使用 tunnel.sites.read，返回 suffix 和
 managementOnly。泛域名下两个创建入口均允许可选 slug，服务端分配完整 publicHost。
 同请求重放保持同一地址。创建冲突从 tunnelCode 区分 slug_taken 和 slug_cooling，
-不自动重发。修改显示名称不改变地址。详见[隧道手册](../../docs/starter/tunnel.md)。
+不自动重发。修改显示名称不改变地址。详见[隧道手册](tunnel.md)。
 
 ## 租户创建
 

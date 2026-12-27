@@ -22,10 +22,10 @@ must still confirm the final green candidate is current immediately before merge
 
 The `changes` job validates event base/head and classifies their real Git diff.
 Only added/modified ordinary UTF8 files in this finite list can select docs:
-root `README.md`; and `docs/starter/{README,architecture,operations,production-delivery,advanced-modules,tunnel,handoff,ci-throughput}.md`.
+root `README.md`; and `docs/starter/{README,architecture,operations,production-delivery,advanced-modules,tunnel,ci-throughput}.md`.
 This includes ordinary user/deployment guides; it is not a wildcard for Markdown
 or the docs directory. Everything else, including workflow, scripts, contracts,
-locks, source, `AGENT.MD`/`AGENTS.md`, contribution/security rules, task `plans/`,
+locks, source, `AGENTS.md` or any newly introduced Agent rules, contribution/security rules, task `plans/`,
 unknown paths, rename/delete/mode changes, missing base or classifier errors requires
 full verification. Mixing any such change with a guide still selects full.
 Record scope/results for an ordinary documentation task in its PR description;
@@ -87,7 +87,7 @@ failed; a later repair uses a new source/run. For incident recovery retain the
 run/head/event/artifact ID and inspect exact cleanup receipts before rerunning. Preview chaos reports the failed phase as well as cleanup status, without exporting private Docker logs. Never restore a live
 Dataset or CA into a different consumer.
 
-[The throughput plan](../../plans/010-ci-throughput.md), [decisions](../../plans/010-DECISIONS.md) and [ledger](../../plans/010-LEDGER.md) preserve baseline identity, command/case mapping,
+[The throughput plan](https://github.com/XUJiahua/starter/blob/cc637de512fc80fb786143975c4edffc061c4afd/plans/010-ci-throughput.md), [decisions](https://github.com/XUJiahua/starter/blob/cc637de512fc80fb786143975c4edffc061c4afd/plans/010-DECISIONS.md) and [ledger](https://github.com/XUJiahua/starter/blob/cc637de512fc80fb786143975c4edffc061c4afd/plans/010-LEDGER.md) preserve baseline identity, command/case mapping,
 measured execution and queue separately, control PRs and final source/proof links.
 Performance targets (full >=20% improvement, reference20–25min; docs1–3min execution)
 are measured goals rather than SLA or p95 claims. A green gate still requires

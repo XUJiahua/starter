@@ -4,7 +4,7 @@ Starter沿Vue3/ElementPlus实现已批准V2的层级。参考固定提交e9c589c
 
 ## AI 底座 UI 规范
 
-Starter 的下游主要由 AI 编码代理基于生成器和共享组件构建，UI 规范按此定位约束。本节是现代化改造（需求记录见 `aiDoc/memory/business/active/starter-ui-modernization.md`）的目标规范；标注“目标”的条目在对应阶段合并前，现行行为仍以本文其余段落为准。
+Starter 的下游主要由 AI 编码代理基于生成器和共享组件构建，UI 规范按此定位约束。标注“目标”的条目不代表已实现，现行行为仍以本文其余段落及实际产品验收为准。历史现代化需求见[归档](../../plans/archive/README.md)。
 
 ### 约束
 
@@ -111,6 +111,6 @@ node scripts/verify-native-default.mjs --artifact PRIVATE_MANIFEST --repo DOWNST
 node scripts/verify-native-default.mjs --artifact PRIVATE_MANIFEST --repo DOWNSTREAM --out ANOTHER_PRIVATE_REPORT --orca
 ```
 
-module-quality保留真实CRUD/ID、chrome/About与剪贴板拒绝/异常展示任务，新增008-B生产品牌和实际404回退任务；安全业务分母独立。旧版权存在/预留区/强制原文断言的新要求映射见plans/008-B-TEST-MAPPING.md。下游qualitytasks继续使用原样生成文件与独立安全验证，不手补页面。原生Firefox实际textZoom=2、fullZoom=1与14→28等几何另记；CSS字体放大与DSF不能替代。Orca先原生HTML校准，再核实际SPEECH OUTPUT和非静音monitor录音，正常结束后读取已刷新的完整日志。读屏使用本任务私有Orca配置，显式选择实际可用的Mandarin（latin as English）语音并核实际输出中的cmn，不能把默认英文音频或非静音本身当作中文朗读通过。mock/fault/live/strict/native/人工review分开，不以截图存在或ARIA树代替任务。
+module-quality保留真实CRUD/ID、chrome/About与剪贴板拒绝/异常展示任务，新增008-B生产品牌和实际404回退任务；安全业务分母独立。旧版权存在/预留区/强制原文断言的新要求映射见[历史用例映射](https://github.com/XUJiahua/starter/blob/cc637de512fc80fb786143975c4edffc061c4afd/plans/008-B-TEST-MAPPING.md)。下游qualitytasks继续使用原样生成文件与独立安全验证，不手补页面。原生Firefox实际textZoom=2、fullZoom=1与14→28等几何另记；CSS字体放大与DSF不能替代。Orca先原生HTML校准，再核实际SPEECH OUTPUT和非静音monitor录音，正常结束后读取已刷新的完整日志。读屏使用本任务私有Orca配置，显式选择实际可用的Mandarin（latin as English）语音并核实际输出中的cmn，不能把默认英文音频或非静音本身当作中文朗读通过。mock/fault/live/strict/native/人工review分开，不以截图存在或ARIA树代替任务。
 
 008共享语言层使用zh-CN/en-US有限文本资源；LanguagePicker不改变session/viewEpoch、tenant或输入值。组件库locale/document.lang同步，字段错误/公共反馈不依赖服务器原始msg。登录页使用 ToolsDisclosure 收纳窄屏工具。应用顶栏保留独立操作按钮。关于文本及可选链接来自当前应用的有限双语声明。完整逐模块迁移与native/Orca证据仍按008账本单列，不以此文档声称验收完成。

@@ -6,7 +6,7 @@
 
 本页说明用户使用、应用接入与部署运维。实际使用前须核对当前 Source 的完整验收与审查证据；
 不能仅凭本页或历史 Source 的通过结果部署。独立验收状态见
-[合同](../../plans/009-starter-tunnel-module.md) 与 [账本](../../plans/009-LEDGER.md)。
+[合同](https://github.com/XUJiahua/starter/blob/cc637de512fc80fb786143975c4edffc061c4afd/plans/009-starter-tunnel-module.md) 与 [账本](../../plans/009-LEDGER.md)。
 高级模块接入流程见 [advanced-modules](advanced-modules.md)。
 
 控制台、应用网关与内网上游是不同边界。公网 Origin/Host 由已验证后缀和

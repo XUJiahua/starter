@@ -68,6 +68,7 @@ OIDC/mixed 开发另设 STARTER_AUTH_MODE、两个独立 base64 32 字节 STARTE
 
 ## 开发与交付
 
+- [开发与交付工作流](docs/starter/development-workflow.md)：需求、并行隔离、预览、快速反馈、正式验收、合并与发布。
 - [操作手册](docs/starter/operations.md)：迁移、在线治理和验收。
 - [架构](docs/starter/architecture.md)、[OIDC](docs/starter/oidc.md)：会话、租户和 IdP 边界。
 - [离线生成](docs/starter/generator.md)：manifest、精确重放、固定 28 项 CRUD、14 项角色与 12 项查询断言。
@@ -75,7 +76,7 @@ OIDC/mixed 开发另设 STARTER_AUTH_MODE、两个独立 base64 32 字节 STARTE
 - [边缘隧道使用与运维](docs/starter/tunnel.md)：建站点、注册 Agent、访问应用、HTTPS 边界和目标登录适配。
 - [贡献规则](CONTRIBUTING.md)与[Agent 规则](AGENTS.md)。
 
-先运行 `bash scripts/verify.sh --plan`，开发中用 `--quick`。提交后按[验收矩阵](docs/starter/operations.md#验证时机)选择 `--local` 或完整的 `bash scripts/verify.sh`。浏览器检查使用已安装的 Playwright Chromium，不在探测时下载安装。PostgreSQL、Keycloak、无 introspection OP、下游安装、delivery/evolution 另跑适用专项。最终固定候选 SHA 的完整 CI/starter-gate 与独立源码评审仍必需。
+从[开发与交付工作流](docs/starter/development-workflow.md)开始，按其中引用的验收矩阵、CI 分流和专项规则完成交付。
 
 ## 独立预览与验证环境
 
@@ -120,4 +121,4 @@ CI 不导出原始日志、trace 或截图，它们只留在 runner 上并随 ru
 ## 许可
 
 项目许可文本见 [LICENSE](LICENSE)。
-许可证、署名、授权提示、名称/Logo/链接及界面浮条按用户明确任务维护，不设项目级不可修改或必须展示保护；见[维护规则](aiDoc/relations/licensing-and-branding.md)。
+许可证、署名、授权提示、名称/Logo/链接及界面浮条按用户明确任务维护，不设项目级不可修改或必须展示保护；见[维护规则](docs/starter/application-branding.md#许可证署名与品牌维护规则)。
