@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { openPageTabs } from './helpers/shell.js'
 import { chooseLanguage } from './helpers/account.js'
-import { signIn } from './helpers/identity.js'
+import { createRole, json, loginToken, signIn, tenantBase } from './helpers/identity.js'
 
 for (const module of ['customers', 'projects', 'attachments', 'workorders']) test(`R1 SP2 fault-injected-live ${module} failed next page never relabels old records`, async ({ page }, info) => {
   await login(page)
@@ -311,12 +311,64 @@ test('E+ customer split steps across pages, edits in place and returns to the up
   await expect(link).toBeInViewport()
   await expect(page.getByText('已保留原位置')).toBeVisible()
   await expect(page).toHaveURL(/offset=20/)
-  await page.getByRole('heading', { name, exact: true }).press('Escape')
+  await expect(page.locator('.starter-detail-panel :focus')).toHaveCount(1)
+  await page.keyboard.press('Escape')
   await expect(link).toBeFocused()
   await page.getByRole('button', { name: '重新排序' }).click()
   await expect(first).toHaveText(name)
   await expect(link).toBeInViewport()
   await expect(page).not.toHaveURL(/offset=/)
+})
+
+test('E+ closing a refreshed or deleted customer never restores the old preview', async ({ page }) => {
+  await login(page)
+  const name = 'Local preview'
+  const { rows, headers, path } = await createWorkspaceRows(page, 'customers', [{ name, phone: 'first' }])
+  const endpoint = path + '/' + rows[0].id
+  await page.goto('/#/starter/customers?tenant=alpha&q=Local%20preview')
+  const link = page.getByRole('link', { name, exact: true })
+  const contact = page.locator('.starter-contact')
+  const close = page.getByRole('button', { name: '关闭详情' })
+  await expect(contact).toHaveText('first')
+  expect((await page.request.patch(endpoint, { headers, data: { name, phone: 'updated', version: 1 } })).status()).toBe(200)
+  await link.click()
+  await expect(contact).toHaveText('updated')
+  await close.click()
+  await expect(link).toBeFocused()
+  await expect(contact).toHaveText('updated')
+  expect((await page.request.delete(endpoint, { headers, data: { version: 2 } })).status()).toBe(200)
+  const denied = page.waitForResponse(res => res.url().endsWith(endpoint) && res.request().method() === 'GET')
+  await link.click()
+  expect((await denied).status()).toBe(404)
+  await expect(page.getByRole('alert')).toBeVisible()
+  await close.click()
+  await expect(page).toHaveURL(/customers\?tenant=alpha/)
+  await expect(link).toHaveCount(0)
+  await expect(contact).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0)
+})
+
+test('E+ sorting a held customer onto the next page keeps adjacent records and return focus reachable', async ({ page }) => {
+  await login(page)
+  await createWorkspaceRows(page, 'customers', Array.from({ length: 22 }, (_, index) => ({
+    name: 'Edge ' + String(index + 1).padStart(2, '0'), phone: ''
+  })))
+  await page.goto('/#/starter/customers?tenant=alpha&q=Edge&sort=name&direction=asc')
+  await page.getByRole('link', { name: 'Edge 20' }).click()
+  await expect(page.getByRole('heading', { name: 'Edge 20' })).toBeFocused()
+  await page.keyboard.press('e')
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('textbox', { name: /客户名称/ }).fill('Edge 21Z')
+  await dialog.getByRole('button', { name: '保存' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText('已保留原位置')).toBeVisible()
+  await page.getByRole('button', { name: '下一条客户' }).click()
+  await expect(page).toHaveURL(/offset=20/)
+  await expect(page.getByRole('heading', { name: 'Edge 22' })).toBeVisible()
+  await page.getByRole('button', { name: '上一条客户' }).click()
+  await expect(page.getByRole('heading', { name: 'Edge 21Z' })).toBeVisible()
+  await page.getByRole('button', { name: '关闭详情' }).click()
+  await expect(page.getByRole('link', { name: 'Edge 21Z' })).toBeFocused()
 })
 
 test('E+ work order filters and version preflight never submit an obsolete selection', async ({ page }) => {
@@ -391,11 +443,12 @@ test('E+ fault-injected-live permission refresh interrupts preflight without wri
 
 test('E+ table selection survives pagination and drawer navigation, with safe copy and CSV', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
-  await login(page)
+  await login(page, 'bob')
   await createWorkspaceRows(page, 'customers', Array.from({ length: 21 }, (_, index) => ({
     name: 'Transfer ' + String(index).padStart(2, '0'), phone: index === 20 ? '=SUM(2,3)' : '+1 "123"'
   })))
-  await page.goto('/#/starter/customers?tenant=alpha&q=Transfer&sort=name&direction=asc')
+  // Single-tenant deep links can omit the tenant. Paging adds the same resolved tenant.
+  await page.goto('/#/starter/customers?q=Transfer&sort=name&direction=asc')
   await page.getByRole('button', { name: '表格', exact: true }).click()
   const all = page.getByRole('checkbox', { name: '全选本页', exact: true })
   await page.getByRole('checkbox', { name: '选择“Transfer 00”' }).check()
@@ -479,4 +532,90 @@ for (const uncertain of [false, true]) test(`E+ ${uncertain ? 'fault-injected-li
     await expect(create).toBeDisabled()
   }
   expect(writes.map(value => value.title)).toEqual(['Batch A', 'Batch B'])
+})
+
+async function openBatch(page, name) {
+  await page.goto('/#/starter/workorders?tenant=alpha&q=' + name + '&sort=title&direction=asc')
+  await page.getByRole('button', { name: '表格', exact: true }).click()
+  await page.getByRole('checkbox', { name: '全选本页', exact: true }).check()
+  await expect(page.getByText('已选 3 条')).toBeVisible()
+}
+
+async function confirmBatch(page) {
+  await page.getByRole('button', { name: '修改状态', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '修改状态' })
+  await dialog.getByRole('combobox').selectOption('closed')
+  await dialog.getByRole('button', { name: '确认修改' }).click()
+}
+
+test('E+ fault-injected-live real revocation between writes preserves anonymous counts across remount', async ({ page }) => {
+  await login(page, 'bob')
+  const { rows, headers, path } = await createWorkspaceRows(page, 'workorders', ['A', 'B', 'C'].map(letter => ({
+    title: 'Revoke ' + letter, status: 'open', priority: 1, urgent: false
+  })))
+  const admin = { 'x-token': await loginToken(page.request, 'alice') }
+  const role = await createRole(page.request, admin, 'Read own work orders', { 'workorders.read': 'own' })
+  const me = await json(page.request, '/api/starter/me', headers)
+  const member = (await json(page.request, tenantBase + '/members', admin)).find(row => row.accountId === me.account.id)
+  await openBatch(page, 'Revoke')
+  const writes = []
+  // Only insert a barrier. Both PATCH responses and the subsequent capabilities
+  // fingerprint are the real server's response to a real assignment change.
+  await page.route('**' + path + '/*', async route => {
+    if (route.request().method() !== 'PATCH') return route.continue()
+    const response = await route.fetch()
+    writes.push(response.status())
+    if (writes.length === 1) {
+      await json(page.request, tenantBase + '/members/' + member.id + '/assignments', admin, 'put', {
+        memberVersion: member.version, assignmentVersion: member.assignmentVersion, roleIds: [role.id], reason: 'withdraw edit permission'
+      })
+    }
+    await route.fulfill({ response })
+  })
+  await confirmBatch(page)
+  const alert = page.getByRole('alert').filter({ hasText: '修改被拒绝' })
+  await expect(page.getByRole('link', { name: 'Revoke B' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '新建工单' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '编辑“Revoke B”' })).toHaveCount(0)
+  await expect(alert).toContainText('已修改 1 条，跳过 0 条，未执行 1 条。')
+  await expect(alert).not.toContainText('Revoke')
+  await expect(alert.getByRole('link')).toHaveCount(0)
+  expect(writes).toEqual([200, 403])
+  const statuses = await Promise.all(rows.map(row => json(page.request, path + '/' + row.id, headers)))
+  expect(statuses.map(row => row.status)).toEqual(['closed', 'open', 'open'])
+  await page.getByRole('link', { name: 'Revoke B' }).click()
+  await expect(alert).toHaveCount(0)
+})
+
+for (const write of [true, false]) test(`E+ fault-injected-live second tab account change stops ${write ? 'writes' : 'CSV delivery'}`, async ({ page, context }) => {
+  await login(page)
+  const { path, rows, headers } = await createWorkspaceRows(page, 'workorders', ['A', 'B', 'C'].map(letter => ({
+    title: 'Isolate ' + letter, status: 'open', priority: 1, urgent: false
+  })))
+  const other = await context.newPage()
+  await other.goto('/#/starter?tenant=alpha')
+  await expect(other.getByRole('combobox', { name: '当前空间' })).toBeVisible()
+  await page.bringToFront()
+  await openBatch(page, 'Isolate')
+  const replacement = await loginToken(page.request, 'bob')
+  const requests = [], downloads = []
+  page.on('download', file => downloads.push(file.suggestedFilename()))
+  await page.route('**' + path + '/*', async route => {
+    if (route.request().method() !== (write ? 'PATCH' : 'GET')) return route.continue()
+    requests.push(route.request().method())
+    const response = await route.fetch()
+    if (requests.length === 1) await other.evaluate(token => localStorage.setItem('token', token), replacement)
+    await route.fulfill({ response })
+  })
+  const confirmed = page.waitForResponse(res => res.url().endsWith('/api/starter/me') && res.request().headers()['x-token'] === replacement)
+  if (write) await confirmBatch(page)
+  else await page.getByRole('button', { name: '导出 CSV' }).click()
+  expect((await confirmed).status()).toBe(200)
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await expect(page.getByText('已选 3 条')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /^Isolate / })).toHaveCount(0)
+  const fresh = await Promise.all(rows.map(row => json(page.request, path + '/' + row.id, headers)))
+  expect(fresh.map(row => row.version)).toEqual([write ? 2 : 1, 1, 1])
+  expect(requests).toEqual([write ? 'PATCH' : 'GET'])
+  expect(downloads).toEqual([])
 })

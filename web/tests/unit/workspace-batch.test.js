@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { applyStatus, planStatus, readSelection, transferText } from '../../src/starter/workspace-batch.js'
+import { createSessionController } from '../../src/starter/session/controller.js'
 
 const tenant = 'alpha'
 const rows = [1, 2, 3].map(n => ({
@@ -18,6 +19,36 @@ const base = {
   get: async (target, id) => ({ data: rows.find(row => row.id === id && row.tenantId === target) }),
   update: async (target, row, values) => ({ data: { ...row, ...values, version: row.version + 1 } })
 }
+
+test('a credential replacement stops the very next request before any storage event or focus refresh', async () => {
+  let token = 'first'
+  const session = createSessionController({ readToken: () => token, writeToken: value => { token = value } })
+  session.confirm()
+  const stamp = session.capture()
+  const current = () => session.current(stamp)
+  const calls = []
+  const changes = planStatus(rows, 'closed', options)
+  const result = await applyStatus({ ...base, changes, current, update: async (...args) => {
+    calls.push(session.token())
+    token = 'replacement'
+    return base.update(...args)
+  } })
+  assert.deepEqual(calls, ['first'])
+  assert.deepEqual(result, { done: 1, reason: 'stopped' })
+  assert.equal(session.invalidate(stamp), false)
+  assert.equal(session.rotate(stamp, 'late'), false)
+  assert.equal(token, 'replacement')
+  assert.equal(session.reconcile(), true)
+  assert.equal(current(), false)
+  session.confirm()
+  const next = session.capture()
+  await assert.rejects(readSelection({ ...base, current: () => session.current(next), get: async (...args) => {
+    calls.push(session.token())
+    token = ''
+    return base.get(...args)
+  } }), { reason: 'stopped' })
+  assert.deepEqual(calls, ['first', 'replacement'])
+})
 
 test('CSV quotes literal fields, shields formulas and never exports hidden identifiers', () => {
   const columns = ['id', 'name', 'phone', 'version', 'ownerId', 'updatedAt'].map(key => ({ key, label: key }))

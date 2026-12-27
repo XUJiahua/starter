@@ -8,8 +8,10 @@ export class StaleResponse extends Error { constructor() { super('响应所属�
 export default async function request(config) {
   if (!config.publicRequest && (!session.allowsRequests() || (!config.sessionOnly && session.state.status !== 'ready'))) throw new Error('会话正在变更或结果未知，请先重试退出或登录')
   const stamp = session.capture()
+  const token = session.token()
+  if (!session.credentialsCurrent(token)) throw new StaleResponse()
   try {
-    const response = await transport({ ...config, headers: { 'x-token': session.token(), ...config.headers } })
+    const response = await transport({ ...config, headers: { 'x-token': token, ...config.headers } })
     if (!session.sameSession(stamp) || (!config.sessionOnly && !session.current(stamp))) throw new StaleResponse()
     if (!config.publicRequest && !config.sessionOnly) session.rotate(stamp, response.headers['new-token'])
     if (config.responseType === 'blob') return response

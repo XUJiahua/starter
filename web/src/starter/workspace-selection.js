@@ -1,6 +1,7 @@
-import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { epochs, session } from './session'
+import { refreshContext } from './context'
 import { canAct } from './permissions'
 import { validRecordId } from './records'
 import { t } from './locale'
@@ -17,7 +18,12 @@ export function useWorkspaceSelection(crud, getColumns) {
   const route = useRoute()
   const { options, recordValue, selecting, batchWriting } = crud.workspace
   const selected = reactive(new Map())
-  const phase = ref(''), progress = ref(0), report = shallowRef(null)
+  const phase = ref(''), progress = ref(0), localReport = shallowRef(null)
+  const interruption = inject('workspaceInterruption', shallowRef(null))
+  const report = computed({
+    get: () => localReport.value || (interruption.value?.module === options.module && canAct(options.module, 'read') ? interruption.value : null),
+    set: value => { localReport.value = value; interruption.value = null }
+  })
   const prepared = shallowRef(null), status = ref('')
   const dismiss = () => { report.value = null }
   const setStatus = value => { status.value = value }
@@ -53,12 +59,12 @@ export function useWorkspaceSelection(crud, getColumns) {
   // A component survives pagination and detail navigation. Invalidate pending work even
   // when the shared router view does not remount. Keep only IDs and versions across pages.
   const scope = computed(() => JSON.stringify([crud.tenant.value, epochs.viewEpoch, epochs.sessionEpoch]))
-  const query = computed(() => JSON.stringify(Object.entries(route.query).filter(([key]) => key !== 'offset').sort()))
+  const query = computed(() => JSON.stringify(Object.entries(route.query).filter(([key]) => !['tenant', 'offset'].includes(key)).sort()))
   watch([scope, query], ([active], [before]) => {
     selected.clear()
     // An unresolved write may follow a filter change, but its name and link must
     // never survive a change in identity, permissions or tenant.
-    if (active !== before || !crud.outcomeUnknown.value) report.value = null
+    if (active !== before || !crud.outcomeUnknown.value) localReport.value = null
   }, { flush: 'sync' })
   watch([scope, () => route.fullPath, crud.available], ([active, path, available], [before, previous]) => {
     if (!phase.value) return
@@ -68,7 +74,7 @@ export function useWorkspaceSelection(crud, getColumns) {
     // readSelection can catch the rejection. Explain why the operation stopped.
     if (!available && active === before && path === previous && ['checking', 'confirm'].includes(phase.value)) {
       selected.clear()
-      report.value = { kind: 'interrupted', failed: true }
+      interruption.value = { module: options.module, kind: 'interrupted', failed: true }
     }
     cancel()
   }, { flush: 'sync' })
@@ -80,8 +86,11 @@ export function useWorkspaceSelection(crud, getColumns) {
 
   async function prepare(action) {
     if (crud.busy.value || crud.editorOpen.value || !selected.size || (action === 'change' && !canChange.value)) return
-    const id = ++sequence, stamp = session.capture(), tenant = crud.tenant.value
-    const inScope = () => mounted && session.current(stamp) && crud.tenant.value === tenant
+    const id = ++sequence, stamp = session.capture(), tenant = crud.tenant.value, path = route.fullPath
+    const inScope = () => {
+      if (!session.credentialsCurrent()) { refreshContext().catch(() => {}); return false }
+      return mounted && session.current(stamp) && crud.tenant.value === tenant
+    }
     const current = () => inScope() && sequence === id && crud.available.value
     const entries = [...selected]
     phase.value = 'checking'; selecting.value = true; report.value = null; crud.dismissResult()
@@ -92,7 +101,7 @@ export function useWorkspaceSelection(crud, getColumns) {
       })
       if (!current()) return
       if (action === 'change') {
-        prepared.value = { rows, current, inScope, tenant }
+        prepared.value = { rows, current, inScope, tenant, path, stamp }
         phase.value = 'confirm'
         return
       }
@@ -129,18 +138,26 @@ export function useWorkspaceSelection(crud, getColumns) {
     }
     phase.value = 'writing'; progress.value = 0; batchWriting.value = true
     try {
-      const { done, reason, row } = await applyStatus({
+      const { done, reason, row, error } = await applyStatus({
         changes, tenant, current, allowed: writable, update: options.api.update, recordValue,
         progress: n => { progress.value = n }
       })
+      const skipped = rows.length - changes.length, remaining = changes.length - done - Number(!!row)
+      if (error?.response?.status === 403 && session.sameSession(proposal.stamp) && route.fullPath === proposal.path &&
+          crud.tenant.value === tenant && canAct(options.module, 'read')) {
+        // Never carry a previously readable record's ID, name or link across revocation.
+        interruption.value = { module: options.module, kind: 'revoked', failed: true, done, skipped, remaining }
+        selected.clear()
+        return
+      }
       // A network failure can mark the page unavailable without changing the
       // session. Keep its unknown outcome, but discard a departed view's data.
       if (!inScope()) return
       const uncertain = reason === 'uncertain'
       if (uncertain) crud.outcomeUnknown.value = true
       report.value = {
-        kind: reason || 'completed', failed: !!reason, done, skipped: rows.length - changes.length,
-        remaining: changes.length - done - Number(!!row), name: row && options.displayName(row), id: row?.id
+        kind: reason || 'completed', failed: !!reason, done, skipped, remaining,
+        name: row && options.displayName(row), id: row?.id
       }
       selected.clear()
       // Only read back the authorized page. No result, including an unknown one, is retried.

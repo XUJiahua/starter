@@ -192,7 +192,8 @@ body:has(.starter-workspace) .starter-application:is(.starter-record-editor, .st
   --starter-mark-gold: #95771d;
   --starter-control-radius: .7rem;
   --starter-control-font: 1rem;
-  .el-button--primary {
+  // Element's discard confirmation also carries the primary class.
+  .el-button--primary:not(.el-button--danger, .is-plain) {
     --el-button-bg-color: var(--starter-action);
     --el-button-border-color: var(--starter-action);
     --el-button-hover-bg-color: var(--starter-hover);

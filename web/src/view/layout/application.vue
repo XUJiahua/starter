@@ -43,8 +43,8 @@ import { routeTitle } from '@/starter/page-title'
 import AccountMenu from '@/components/starter/AccountMenu.vue'
 import LanguagePicker from '@/components/starter/LanguagePicker.vue'
 import { useAppStore } from '@/pinia'
-import { computed, onMounted, onUnmounted, nextTick, ref, watch } from 'vue'
-import { useMediaQuery } from '@vueuse/core'
+import { computed, onMounted, onUnmounted, nextTick, provide, ref, shallowRef, watch } from 'vue'
+import { useEventListener, useMediaQuery } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import LayoutFrame from './frame.vue'
 import HeaderFrame from './header/frame.vue'
@@ -62,6 +62,7 @@ import { pageStatus, requestNavigation, closeApplicationTab, cancelNavigationCon
 import { navigationPages, navigationLocation } from '@/starter/modules/registry'
 import { pages } from '@/starter/modules'
 import { epochs, session } from '@/starter/session'
+import { canAct } from '@/starter/permissions'
 import { endStarterSession, beginUnifiedLogout } from '@/api/starter/auth'
 import { confirmAction } from '@/starter/page'
 const appStore = useAppStore()
@@ -71,6 +72,14 @@ useModalPause(drawer)
 const accountName = computed(() => application.context?.account?.displayName || application.context?.account?.id || '')
 const visiblePages = computed(() => navigationPages(pages, application.context, application.tenant))
 const location = computed(() => navigationLocation(pages, route.name, application.context, application.tenant))
+// A permission refresh remounts the page. Only an anonymous interruption
+// count may cross that boundary, and only while this same page remains readable.
+const interruption = shallowRef(null)
+provide('workspaceInterruption', interruption)
+watch([() => route.fullPath, () => application.tenant, () => epochs.sessionEpoch], () => { interruption.value = null }, { flush: 'sync' })
+watch(() => application.context, () => {
+  if (interruption.value && !canAct(interruption.value.module, 'read')) interruption.value = null
+})
 const compact = useMediaQuery('(min-width: 50.0625rem) and (max-width: 73rem)')
 const manualCollapse = ref(null)
 const collapsed = computed({
@@ -123,6 +132,9 @@ async function unifiedLogout() {
 watch(() => epochs.status, (status) => { if (status === 'expired') { cancelNavigationConfirmation(); clearContext(); router.replace('/login') } })
 watch(() => epochs.viewEpoch, cancelNavigationConfirmation)
 const refreshExistingSpace = () => { if (application.context?.capabilities.spaces.length) refresh() }
+useEventListener(window, 'storage', event => {
+  if ((event.key === 'token' || event.key === null) && !session.credentialsCurrent() && !authBusy.value) refresh()
+})
 const beforeUnload = (event) => { if (application.dirty) { event.preventDefault(); event.returnValue = '' } }
 onMounted(() => { window.addEventListener('focus', refreshExistingSpace); window.addEventListener('beforeunload', beforeUnload) })
 onUnmounted(() => { cancelNavigationConfirmation(); window.removeEventListener('focus', refreshExistingSpace); window.removeEventListener('beforeunload', beforeUnload) })

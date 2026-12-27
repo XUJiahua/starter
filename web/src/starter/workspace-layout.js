@@ -46,8 +46,8 @@ export function useWorkspaceLayout(crud) {
       next?.querySelector('a.starter-data-name')?.focus()
       return
     }
-    if (!target.closest('.starter-detail-panel, .starter-detail-page') || crud.busy.value || !record.value) return
-    if (key === 'e' && crud.canWrite(record.value)) {
+    if (!target.closest('.starter-detail-panel, .starter-detail-page') || !record.value) return
+    if (key === 'e' && !crud.busy.value && crud.canWrite(record.value)) {
       event.preventDefault()
       crud.openEditor(record.value)
     } else if (key === 'ArrowLeft' || key === 'ArrowRight') {

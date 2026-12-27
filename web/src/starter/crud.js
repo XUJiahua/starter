@@ -118,6 +118,13 @@ export function useCrudPage(options) {
       const page = pending && pending.path === route.fullPath && session.current(pending.stamp) ? pending.page : await fetchPage(state)
       if (current !== listRequest) return
       rows.value = page.rows; hasMore.value = page.hasMore; count.value = page.count; listLoaded.value = true
+      // A deep link starts both reads. Whichever settles last must keep the
+      // newest observed version in both the addressable and passive previews.
+      if (workspace && detail.value?.id === routeId.value) {
+        const item = rows.value.find(row => row.id === routeId.value)
+        if (item && item.version > detail.value.version) detail.value = item
+        else if (item && item.version < detail.value.version && !replaceVisibleRow(detail.value)) dropVisibleRow(item.id)
+      }
     } catch (err) { if (current === listRequest) { rows.value = []; hasMore.value = false; count.value = null; failure.value = { err, read: true } } }
     finally { if (current === listRequest) listLoading.value = false }
     if (current === listRequest && returnFocusId && !isDetail.value) { const id = returnFocusId; returnFocusId = ''; await nextTick(); focusRow(id) }
@@ -130,13 +137,30 @@ export function useCrudPage(options) {
     if (!isDetail.value) { detail.value = null; detailLoading.value = false; focusedDetailId = ''; return }
     if (!available.value || !tenant.value || !canRead.value) return
     const known = rows.value.find((row) => row.id === routeId.value)
-    if (known) detail.value = known; else { detail.value = null; detailLoading.value = true }
+    detail.value = known || null
+    detailLoading.value = workspace || !known
     try {
       const value = recordValue((await options.api.get(tenant.value, routeId.value)).data)
       if (current !== detailRequest) return
       if (workspace && (value.id !== routeId.value || value.tenantId !== tenant.value)) throw invalidResponse()
-      detail.value = value
-    } catch (err) { if (current === detailRequest) { detail.value = null; failure.value = { err, read: true, detail: true } } }
+      const visible = workspace && rows.value.find(row => row.id === value.id)
+      detail.value = visible && visible.version > value.version ? visible : value
+      if (visible && !replaceVisibleRow(detail.value)) {
+        dropVisibleRow(value.id)
+        loadList()
+      }
+    } catch (err) {
+      if (current !== detailRequest) return
+      detail.value = null
+      if (workspace && [403, 404].includes(err.response?.status)) {
+        dropVisibleRow(routeId.value)
+        // Supersede even an in-flight list. An older response must never
+        // re-expose an unavailable record after the detail is closed.
+        if (available.value) loadList()
+        else { listRequest++; listLoading.value = false }
+      }
+      failure.value = { err, read: true, detail: true }
+    }
     finally { if (current === detailRequest) detailLoading.value = false }
     // Move focus only when a different record opens, never on a background reload of the same one.
     if (current === detailRequest && detail.value && focusedDetailId !== detail.value.id) {
@@ -220,7 +244,9 @@ export function useCrudPage(options) {
   function resetQuery() { clearTimeout(searchTimer); return router.push({ name: options.routes.list, query: { tenant: tenant.value } }) }
   function closeDetail() { return router.push(listLocation.value) }
   function canStep(row, delta) {
-    if (busy.value || !row) return false
+    // A rapid next/previous may supersede a pending detail GET. Editing and
+    // batch actions still wait for that GET to confirm the displayed version.
+    if (!row || !available.value || listLoading.value || selecting.value || saving.value || outcomeUnknown.value) return false
     const index = rows.value.findIndex(r => r.id === row.id)
     if (index < 0) return false
     const adjacent = rows.value[index + delta]
@@ -241,8 +267,12 @@ export function useCrudPage(options) {
         selecting.value = true
         page = await fetchPage({ ...readListQuery(route.query, options.sortFields, filterOptions, defaultSort), offset: nextOffset })
         if (!current()) return
-        destination = page.rows[delta < 0 ? offset.value - nextOffset - 1 : 0]
-        if (!destination || destination.id === row.id) { await loadList(); return }
+        const edge = delta < 0 ? offset.value - nextOffset - 1 : 0
+        destination = page.rows[edge]
+        if (!destination) { await loadList(); return }
+        // A held sort key can put the current record at the next page's
+        // boundary. Move past it, or re-anchor it at the end of the result.
+        if (destination.id === row.id) destination = page.rows[edge + delta] || destination
       }
       if (!validRecordId(destination.id)) throw invalidResponse()
       const location = detailLocation(destination)
@@ -267,8 +297,17 @@ export function useCrudPage(options) {
   }
   // Both layouts are mounted. Let CSS choose the visible link at return time, even after a resize.
   function focusRow(id) {
-    const links = [rowLinks.table.get(id), rowLinks.card.get(id)]
+    const fallback = workspace && rows.value.find(row => validRecordId(row.id))?.id
+    const links = [rowLinks.table.get(id), rowLinks.card.get(id), rowLinks.table.get(fallback), rowLinks.card.get(fallback)]
     links.find(link => link?.getClientRects().length)?.focus()
+  }
+  async function restoreEditorFocus() {
+    await nextTick()
+    const id = editing.value?.id
+    if (!id || editorOpen.value || !available.value || tenant.value !== targetTenant) return
+    if (document.activeElement !== document.body && !document.activeElement?.closest('.starter-record-editor')) return
+    if (routeId.value === id) detailHeading.value?.focus()
+    else if (!isDetail.value && rows.value.some(row => row.id === id)) focusRow(id)
   }
 
   // List or detail loading does not block opening the editor (buttons stay disabled meanwhile);
@@ -289,24 +328,29 @@ export function useCrudPage(options) {
     const applyUpdate = workspace && row ? (saved) => {
       recordValue(saved)
       if (saved.tenantId !== target || saved.id !== row.id || saved.ownerId !== row.ownerId || saved.version !== row.version + 1) throw invalidResponse()
-      return key === pageKey.value && replaceVisibleRow(saved)
+      if (key !== pageKey.value || listLoading.value || !replaceVisibleRow(saved)) return false
+      if (routeId.value === saved.id) { detailRequest++; detailLoading.value = false; detail.value = saved }
+      return true
     } : null
     const saved = await mutate(() => row ? options.api.update(target, row, values) : options.api.create(target, values), target, { applyUpdate })
     // The notice names the record even when a write-only response carries no display fields.
     if (saved) result.value = { kind: row ? (options.savedResult || 'saved') : 'created', name: options.displayName({ ...row, ...values, ...saved }), row: validRecordId(saved.id) ? saved : null }
     return !!saved
   }
+  function dropVisibleRow(id) {
+    rows.value = rows.value.filter(row => row.id !== id)
+    count.value = null
+  }
   // Keep the authorized page in its reading order until the user asks for the server order.
   // The two workspaces search a single literal field and have only exact-match filters.
   function replaceVisibleRow(saved) {
     const index = rows.value.findIndex(item => item.id === saved.id)
-    if (index < 0 || !listLoaded.value || listLoading.value) return false
+    if (index < 0 || !listLoaded.value) return false
     const { query } = readListQuery(route.query, options.sortFields, filterOptions, defaultSort)
     if (!(options.module === 'customers' ? saved.name : saved.title).includes(query.q)) return false
     if (Object.keys(filterOptions).some(key => query[`filter.${key}`] && String(saved[key]) !== query[`filter.${key}`])) return false
     if (rows.value[index][query.sort] !== saved[query.sort] && (offset.value || rows.value.length > 1)) heldPosition.value = true
     rows.value[index] = saved
-    if (routeId.value === saved.id) { detailRequest++; detailLoading.value = false; detail.value = saved }
     return true
   }
   function resort() {
@@ -390,7 +434,7 @@ export function useCrudPage(options) {
   async function beforeEditorClose(done) { if (await closeEditor()) done() }
 
   return {
-    workspace: workspace ? { options, recordValue, heldPosition, resort, canStep, step, filter, selecting, batchWriting } : null,
+    workspace: workspace ? { options, recordValue, heldPosition, resort, canStep, step, filter, selecting, batchWriting, restoreEditorFocus } : null,
     // context
     hasTenant, tenant, available, contextError, capabilities, split,
     // list and detail

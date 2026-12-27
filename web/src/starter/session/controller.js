@@ -5,7 +5,10 @@ export function createSessionController({ readToken, writeToken, changed = () =>
   let observedToken = readToken()
   const saveToken = (token) => { writeToken(token); observedToken = readToken() }
   const capture = () => ({ sessionEpoch: state.sessionEpoch, viewEpoch: state.viewEpoch })
-  const sameSession = (stamp) => stamp.sessionEpoch === state.sessionEpoch
+  // Another tab can replace the local credential before its storage event is
+  // delivered. Never adopt that credential (or rotate/clear it) on an old view.
+  const credentialsCurrent = (token = readToken()) => token === observedToken
+  const sameSession = (stamp) => stamp.sessionEpoch === state.sessionEpoch && credentialsCurrent()
   const current = (stamp) => sameSession(stamp) && stamp.viewEpoch === state.viewEpoch
   function isolate(status) {
     state.sessionEpoch++
@@ -32,6 +35,7 @@ export function createSessionController({ readToken, writeToken, changed = () =>
   // until an explicit retry resolves it; never queue a replacement login behind it.
   async function runAuthentication(operation, recoveringLogout = false) {
     if (authentication || state.status === 'redirecting' || (state.status === 'auth-unknown' && !recoveringLogout)) throw new Error('认证变更结果未知或仍在进行，请先重试退出')
+    if (!credentialsCurrent()) throw new Error('当前账号已变化，请刷新后重试')
     isolate('auth-changing')
     let stamp = capture()
     authentication = Promise.resolve().then(() => operation({
@@ -58,11 +62,12 @@ export function createSessionController({ readToken, writeToken, changed = () =>
     return runAuthentication(async ({ logoutConfirmed }) => { await operation(); logoutConfirmed() }, true)
   }
   function retryAuthentication() { if (!authentication && state.status === 'auth-unknown') state.status = 'unconfirmed' }
-  return { state, capture, sameSession, current, invalidate, rotate, authenticate: (operation) => runAuthentication(operation), recoverLogout, retryAuthentication,
+  return { state, capture, credentialsCurrent, sameSession, current, invalidate, rotate, authenticate: (operation) => runAuthentication(operation), recoverLogout, retryAuthentication,
     changeView() { state.viewEpoch++; changed(state) },
     reconcile() {
-      if (readToken() === observedToken) return false
-      observedToken = readToken(); isolate('unconfirmed'); return true
+      const token = readToken()
+      if (credentialsCurrent(token)) return false
+      observedToken = token; state.mode = token ? 'local' : 'cookie'; isolate('unconfirmed'); return true
     },
     allowsRequests() { return ['unconfirmed', 'ready'].includes(state.status) },
     token: readToken,
