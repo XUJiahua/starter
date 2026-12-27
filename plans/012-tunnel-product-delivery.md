@@ -15,8 +15,12 @@ completed/success，各 30 jobs success、docs 按规则跳过、starter-gate su
 运行源 `f65cf327…`，不是重新标记为 merge SHA 的制品。七个持续服务使用公网 TLS、
 同机 HTTP/WS、内网 HTTP 目标与 PG 私有 Unix socket/SCRAM；实际入口、私有账号及
 精确停止/恢复归属见 [操作手册](../docs/starter/operations.md#当前主线与共享原生sso交付收口2026-12-22)。
-P6 受限浏览器变体、完整 restricted manager profile 与 AC73–AC78 仍为后续扩展，
-没有被记为通过，也不作为本次已确认主线的待办。
+PR #81 收口时，P6 受限浏览器变体、完整 restricted manager profile 与 AC73–AC78
+仍为后续扩展，验收记录保留当时状态。
+
+PR #85 后续补齐了 Linux ARM64 原生发布和 Agent 服务验证。AC78 的其余平台与恢复场景仍按实际需求推进。
+当前平台与制品支持见[发布手册](../docs/starter/production-delivery.md#原生发布包)，
+验收来源见[双架构交付记录](../aiDoc/memory/business/done/tunnel-domain.md#交付状态)。
 
 本次文档收口范围仅为计划、验收/来源台账、索引和运维状态同步；排除源码、CI 规则、
 构建、数据库及预览生命周期操作。文档 AC：文1 状态与上述固定版本/CI 一致；文2 保留历史失败、

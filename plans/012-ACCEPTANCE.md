@@ -30,8 +30,10 @@
 | tunnel-shared-oidc | 3/3 | 3个独立Dataset，全部success |
 
 以下 AC 编号保留为需求与历史证据索引，不把一个 AC 内未做的变体整体勾选通过。
-AC53/54/61 的受限浏览器变体、完整 restricted manager profile 及 AC73–AC78 单列后续，
-不阻断当前主线。IdP 内部算法/策略不是本项目完成项；历史 blocked、零执行和失败均保留。
+AC53/54/61 的受限浏览器变体、完整 restricted manager profile、AC73–AC77 和
+AC78 未覆盖的平台及恢复场景单列后续。Linux ARM64 已随 PR #85 进入原生验证矩阵，
+范围见 [AC78](#h-最终交付p7与明确后续触发项)。IdP 内部算法与策略由 IdP 维护。
+历史 blocked、零执行和失败均保留。
 
 > 2026-12-21范围更新：执行以[当前计划](012-tunnel-product-delivery.md)为准。
 > 标准公网/共享原生OIDC已由PR80交付；AC53/54/61中的受限浏览器变体、完整restricted
@@ -39,7 +41,7 @@ AC53/54/61 的受限浏览器变体、完整 restricted manager profile 及 AC73
 > 不把未做的受限验证记为通过。AC56/62只验本项目接入/隔离/恢复，IdP内部功能由IdP负责。
 
 
-所属：[完整产品计划](012-tunnel-product-delivery.md)。基线与源码/历史实验归属见 [Sources](012-SOURCES.md)。**以下为验收要求。旧75/31项、开发记录、套件注册和文档检查均不能证明最终 HEAD 通过。** AC01–AC72保留原始编号，按上述当前范围与后移变体分列；AC73–AC78是后续触发项。一个AC内的子检查均需有证据，不能只完成一部分就勾整项。
+所属：[完整产品计划](012-tunnel-product-delivery.md)。基线与源码/历史实验归属见 [Sources](012-SOURCES.md)。**以下为验收要求。旧75/31项、开发记录、套件注册和文档检查均不能证明最终 HEAD 通过。** AC01–AC72 保留原始编号，按上述当前范围与后移变体分列。AC73–AC78 中尚未覆盖的子项按需求触发。一个 AC 内的子检查均需有证据，不能只完成一部分就勾整项。
 
 统一fixture：全新owned Dataset，A/B两租户、不同owner、nomember、readonly、缺credential/probe/connect的分权人员、平台管理员无租户授权；同一用户可加入A/B。两个真正独立Go事项进程/数据（ID1有不同标记）、独立应用权限/client。源身份走main canonical；实际Agent WSS。local核心不启动KC，OIDC/受限网络各用自己一次性Realm和客户端，不复用用户验收中的human allocation。所有公网/模拟/本机证据分开。
 
@@ -159,7 +161,7 @@ AC53/54/61 的受限浏览器变体、完整 restricted manager profile 及 AC73
 | AC75 | 后续：本机显式opt-in远程收紧，本地∩远程同DNS/IP/port，空策略拒绝，版本/失效时限/断流可观测，离线不无限缓存 | **P8**；当前只有交集原语，先定义SLO与恢复/权限，不把参考约38秒等同本地撤权10秒 |
 | AC76 | 后续：固定发布公钥/HTTPS、Ed25519完整manifest/平台/大小/摘要/expiry、单调sequence、journal崩溃恢复、verified previous回滚 | **P8**；签名与站点权限独立，离线私钥不进控制面；首期人工升级仍须AC36 |
 | AC77 | 后续：PG owner/epoch/lease、mTLS节点路由、连接/会话/SSO容器归属、splitbrain fence/全停升级/恢复和原授权回归 | **P9**；有真实HA SLO和跨节点测试环境后立项，PG共享数据不算隧道HA |
-| AC78 | 后续平台：Linux/arm64/macOS/Windows分别原生安装/服务/凭据权限/TLS/诊断/升级断电恢复，明确OS版本/arch/unsupported能力 | **按真实平台需求触发**；六平台交叉构建或metadata校验不算实机支持 |
+| AC78 | 平台扩展。Ubuntu 24.04 上的 Linux ARM64、AMD64 已通过原生 Agent 安装、服务运行和升级验证。macOS、Windows 原生服务与扩展的升级断电恢复专项仍按实际需求立项 | 已覆盖范围见[双架构交付证据](../aiDoc/memory/business/done/tunnel-domain.md#交付状态)。各新增平台仍需实机验证凭据权限、TLS、诊断、升级和恢复 |
 
 ## I. 可执行入口：现有命令与未来专项严格分开
 
