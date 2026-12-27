@@ -38,7 +38,7 @@ function checkout(t){
  mkdirSync(bin);mkdirSync(cwd)
  const file=p=>join(cwd,p)
  const put=(p,value)=>{mkdirSync(dirname(file(p)),{recursive:true});writeFileSync(file(p),value)}
- for(const script of ['verify.sh','local-verification.mjs','ci-lanes.mjs','ci-inventory.json','require-starter-gates.mjs','runtime-env/platform.mjs']){
+ for(const script of ['verify.sh','local-verification.mjs','ci-lanes.mjs','integration-candidate.mjs','ci-inventory.json','require-starter-gates.mjs','runtime-env/platform.mjs']){
   const path=file('scripts/'+script)
   mkdirSync(dirname(path),{recursive:true})
   copyFileSync(new URL('../'+script,import.meta.url),path)

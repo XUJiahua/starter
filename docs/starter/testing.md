@@ -293,6 +293,15 @@ node scripts/verify-native-default.mjs --orca --artifact /absolute/qualitytasks-
 
 显式性能job：`STARTER_PERFORMANCE_REPORT=/private/new-report.json go test -count=1 -run '^TestProductQueryPerformance$' ./internal/starter/runtime`（cwd server；PG另从私有文件设置STARTER_TEST_POSTGRES_DSN）。未给report时只明确skip该性能job，不计性能通过或安全分母；固定28+14+query12没有skip。输出含60/10000、own/tenant、首次/20次median/p95、EXPLAIN与工具信息；first表示候选查询首次调用，之前已执行基线，不称冷缓存。生产浏览器/双语言和资源开销另列。
 
+## Draft 与正式 CI
+
+Draft 默认只运行 `draft-fast`（`verify.sh --plan` 和 `--quick`）；
+即使成功，`starter-gate` 也明确拒绝将它视为正式验收。Ready 事件即使
+HEAD 不变也重新开始正式验证；转换回 Draft 会取消被替代的 PR run。
+正式 PR HEAD 必须包含当前 main，changes 与最终 gate 分别刷新 main、
+校验候选 commit/tree 与 migration lineage。基线变动必须更新后重验。
+不强制修改 GitHub 分支保护；无保护时合并前仍须人工确认候选与当前 main 一致。
+
 ## 诊断用部分 CI（ci-lanes）
 
 运行 `bash scripts/verify.sh --plan` 查看 `quick.requested`、`quick.jobs` 和 `quick.directive`。

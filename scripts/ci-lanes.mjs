@@ -2,7 +2,8 @@
 import {execFileSync} from 'node:child_process'
 import {readFileSync,appendFileSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
-import {inventory,PARTIAL_NOTICE} from './require-starter-gates.mjs'
+import {inventory,PARTIAL_NOTICE,DRAFT_NOTICE} from './require-starter-gates.mjs'
+import {resolveCandidate} from './integration-candidate.mjs'
 const git=(...args)=>execFileSync('git',args,{maxBuffer:16*1024*1024})
 export const docsPaths=[
  'README.md','docs/starter/ci-throughput.md','docs/starter/handoff.md',
@@ -52,16 +53,28 @@ export function applyDirective(result,event,message){
  const names=parseLaneDirective(message)
  return names?{...result,lane:'partial',reason:'ci-lanes directive in head commit message',requested:names,jobs:resolveJobs(names)}:result
 }
+// Explicit partial diagnostics retain their existing behavior, including in Draft.
+export function selectLane(result,event,payload,message){
+ const selected=applyDirective(result,event,message)
+ if(selected.lane==='partial')return selected
+ return event==='pull_request'&&payload.pull_request?.draft===true
+  ?{...selected,lane:'draft',reason:'draft PR: fast feedback, not merge evidence'}:selected
+}
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- const payload=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')),refs=eventRefs(process.env.GITHUB_EVENT_NAME,payload,process.env.GITHUB_SHA)
- let result={format:'starter-ci-lane/v1',event:process.env.GITHUB_EVENT_NAME,...refs,...classify(refs.base,refs.head)}
- if(!process.argv.includes('--docs-check'))result=applyDirective(result,process.env.GITHUB_EVENT_NAME,process.env.GITHUB_EVENT_NAME==='pull_request'?git('log','-1','--format=%B',refs.head).toString('utf8'):'')
- if(process.argv.includes('--docs-check')){
-  if(result.lane!=='docs')throw Error('documentation lane could not be independently verified')
-  git('diff','--check',refs.base,refs.head)
+ const payload=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')),event=process.env.GITHUB_EVENT_NAME,
+  refs=eventRefs(event,payload,process.env.GITHUB_SHA),docsCheck=process.argv.includes('--docs-check')
+ const message=event==='pull_request'?git('log','-1','--format=%B',refs.head).toString('utf8'):''
+ const diagnostic=event==='pull_request'&&(payload.pull_request?.draft===true||!!parseLaneDirective(message))
+ const candidate=resolveCandidate(event,payload,process.env.GITHUB_SHA,{diagnostic})
+ const classification=event==='workflow_dispatch'?{lane:'full',reason:'manual full verification'}:classify(candidate.base,candidate.head)
+ let result={format:'starter-ci-lane/v1',event,base:candidate.base,head:candidate.head,...classification,candidate}
+ result=selectLane(result,event,payload,message)
+ if(docsCheck){
+  if(result.lane!=='docs'||candidate.scope!=='formal')throw Error('documentation lane could not be independently verified')
+  git('diff','--check',candidate.base,candidate.head)
  }
  console.log(JSON.stringify(result))
  if(result.lane==='partial')console.log('::warning title=ci-lanes partial run::'+PARTIAL_NOTICE)
- if(process.env.GITHUB_OUTPUT)appendFileSync(process.env.GITHUB_OUTPUT,`lane=${result.lane}\njobs=${result.jobs?','+result.jobs.join(',')+',':''}\n`)
- if(process.env.GITHUB_STEP_SUMMARY)appendFileSync(process.env.GITHUB_STEP_SUMMARY,`CI lane: **${result.lane}** (${result.reason}). ${result.lane==='docs'?'Business verification is not executed.':result.lane==='partial'?`Selected jobs: ${result.jobs.join(', ')}. ${PARTIAL_NOTICE}`:'Complete verification required.'}\n`)
+ if(result.lane==='draft')console.log('::notice title=ci-lanes draft run::'+DRAFT_NOTICE)
+ if(process.env.GITHUB_OUTPUT)appendFileSync(process.env.GITHUB_OUTPUT,`lane=${result.lane}\njobs=${result.jobs?','+result.jobs.join(',')+',':''}\ncandidate=${JSON.stringify(candidate)}\n`)
 }
