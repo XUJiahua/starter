@@ -2,6 +2,7 @@
 import { createApp, h, nextTick, ref } from 'vue'
 import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'
+import '../../src/style/reset.scss'
 import '../../src/style/starter-application.scss'
 import '../../src/view/starter/tunnel/tunnel.css'
 import { setLocale } from '../../src/starter/locale'

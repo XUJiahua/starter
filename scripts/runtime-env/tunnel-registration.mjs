@@ -26,7 +26,7 @@ export async function registerAgent(h, ref, id, code) {
 
 // Exercise both real copy actions. Never put the code in an assertion message,
 // artifact, command line, browser screenshot or registration material file.
-export async function copyRegistration(h, id, siteId, locale = 'zh-CN') {
+export async function copyRegistration(h, id, siteId, locale = 'zh-CN', registerBeforeClosing) {
   const english = locale === 'en-US'
   const {page, context} = h, origin = h.c.origins.control
   const dialog = page.locator('dialog.tunnel-material[open]')
@@ -51,6 +51,14 @@ export async function copyRegistration(h, id, siteId, locale = 'zh-CN') {
     assert.ok(material?.controlOrigin === origin && material?.tenantId === 'alpha' &&
       material?.siteId === siteId && material?.agentId === id && Number.isSafeInteger(material?.generation),
       'unexpected registration binding')
+    if (registerBeforeClosing) {
+      await registerBeforeClosing(code)
+      await dialog.getByRole('button', {name: '核对注册记录', exact: true}).press('Enter')
+      await dialog.getByRole('status').filter({hasText: '中控已登记'}).waitFor()
+      await page.locator('.tunnel-page').getByText(/注册记录：服务器注册已完成/).first().waitFor()
+      assert.ok(await dialog.locator('input').evaluate(input => input.value === ''))
+      return {generation:material.generation}
+    }
     return {code, generation:material.generation}
   } finally {
     await page.evaluate(() => navigator.clipboard.writeText(''))

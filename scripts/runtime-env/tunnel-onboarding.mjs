@@ -260,7 +260,7 @@ async function continueAgentSetup(h,expect,oldSetup){
  await section.getByText(h.d.build.manifest.files.starteredge,{exact:true}).waitFor()
  await page.getByRole('button',{name:'查看安装步骤',exact:true}).click()
  assert.equal(h.d.build.manifest.target,linuxTarget)
- await section.getByText('Linux/'+native.arch,{exact:true}).waitFor()
+ await section.getByText('安装目标为 Linux/'+native.arch+'，请先确认 Agent 主机架构与此构建一致。',{exact:true}).waitFor()
  const commands=await section.locator('.tunnel-install code').textContent()
  let last=-1
  for(const part of ['set -eu','test "$(uname -sm)" = "Linux '+native.machine+'"','test "$(dpkg --print-architecture)" = "'+native.arch+'"',h.d.build.manifest.files.starteredge,'sha256sum --check -','sudo ./starteredge service-install -instance '+h.sites.a.agent.id]){

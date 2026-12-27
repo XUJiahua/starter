@@ -158,11 +158,18 @@ export class TunnelBrowser {
    }
    const rotation=this.page.waitForResponse(r=>new URL(r.url()).pathname==='/api/starter/tenants/alpha/tunnel/agents/'+agent.id+'/rotate'&&r.request().method()==='POST')
    await this.page.getByRole('button',{name:/^(生成注册码|轮换注册)$/}).click();await this.page.locator('.el-message-box').getByRole('button',{name:'确定',exact:true}).click();assert.equal((await rotation).status(),200)
-   const material=await copyRegistration(this,agent.id,site.id)
-   assert.equal(await this.page.evaluate(()=>document.activeElement?.tagName==='BUTTON'&&/^(生成注册码|轮换注册)$/.test(document.activeElement.textContent.trim())),true)
    const ref=this.d.tunnel.containers.find(r=>r.key==='agent-'+key)
    await this.checkpoint('seed-'+key+'-register')
-   await registerAgent(this,ref,agent.id,material.code)
+   // Check registration while the dialog is still open on one site. On the
+   // other, register after closing it and exercise the independent refresh.
+   const register=code=>registerAgent(this,ref,agent.id,code)
+   const material=await copyRegistration(this,agent.id,site.id,'zh-CN',key==='b'?register:undefined)
+   assert.equal(await this.page.evaluate(()=>document.activeElement?.tagName==='BUTTON'&&/^(生成注册码|轮换注册)$/.test(document.activeElement.textContent.trim())),true)
+   if(key==='a')await register(material.code)
+   else{
+    assert.equal(await this.page.getByRole('button',{name:'撤销凭据',exact:true}).isEnabled(),true)
+    assert.equal(await this.page.getByText(/签发结果待核对|登记记录已变化/).count(),0)
+   }
    await this.checkpoint('seed-'+key+'-connect')
    await this.resources.exec(ref,startCommand(agent.id));await this.page.getByRole('button',{name:'刷新详情',exact:true}).click()
    const card=this.page.locator('.tunnel-card').filter({has:this.page.getByRole('heading',{name:'出站 Agent '+key.toUpperCase(),exact:true})})
@@ -406,7 +413,7 @@ export class TunnelBrowser {
   const screenshot=async(mode,width)=>{
    await page.setViewportSize({width,height:1000});await field.scrollIntoViewIfNeeded();await field.focus()
    assert.equal(await page.locator('dialog[open]').count(),0)
-   if(await page.locator('dialog.tunnel-material input').count())assert.equal(await page.locator('dialog.tunnel-material input').inputValue(),'')
+   if(await page.locator('dialog.tunnel-material input').count())assert.ok(await page.locator('dialog.tunnel-material input').evaluate(input=>input.value===''))
    const metrics=await field.evaluate(el=>{const inner=getComputedStyle(el),outer=getComputedStyle(el.closest('.el-input__wrapper'));return {innerStyle:inner.outlineStyle,innerWidth:inner.outlineWidth,wrapperStyle:outer.outlineStyle,wrapperWidth:outer.outlineWidth,wrapperShadow:outer.boxShadow,wrapperColor:outer.outlineColor,overflow:document.documentElement.scrollWidth>innerWidth,active:el===document.activeElement}})
    assert.equal(metrics.active,true);assert.equal(metrics.wrapperStyle,'solid');assert.ok(parseFloat(metrics.wrapperWidth)>=2);assert.equal(metrics.wrapperShadow,'none');assert.ok(metrics.innerStyle==='none'||parseFloat(metrics.innerWidth)===0);assert.equal(metrics.overflow,false)
    const path=join(this.evidence,'ordinary-ui-source-'+this.d.source.commit+'-build-'+this.d.build.buildId+'-'+mode+'-'+width+'.png');await page.screenshot({path});const sha256=createHash('sha256').update(await fs.readFile(path)).digest('hex')
@@ -460,8 +467,40 @@ export class TunnelBrowser {
   await this.checkpoint('before explicit fresh rotation after unknown response')
   await page.getByRole('button',{name:/^(生成注册码|轮换注册)$/}).click();await page.locator('.el-message-box').getByRole('button',{name:'确定',exact:true}).click();const material=page.locator('dialog[open]');await material.getByRole('heading',{name:'注册 Agent',exact:true}).waitFor()
   const fresh=await readAgent();assert.equal(fresh.body.data.generation,after.body.data.generation+1)
-  await material.getByRole('button',{name:'关闭并清除',exact:true}).click();await material.waitFor({state:'hidden'});assert.equal(await page.locator('dialog.tunnel-material input').inputValue(),'')
+  await material.getByRole('button',{name:'关闭并清除',exact:true}).click();await material.waitFor({state:'hidden'});assert.ok(await page.locator('dialog.tunnel-material input').evaluate(input=>input.value===''))
   this.steps.push({step:'fault-injected live committed rotation response lost; writes lock; refresh+explicit new rotation only',passed:true,firstGeneration:before.body.data.generation,lostGeneration:after.body.data.generation,newGeneration:fresh.body.data.generation})
+  await this.checkpoint('before lost credential revocation response')
+  const revoke=page.getByRole('button',{name:'撤销凭据',exact:true}),rotation=page.getByRole('button',{name:'轮换注册',exact:true})
+  const revokeCDP=await this.context.newCDPSession(page),revoked=Promise.withResolvers(),credentialPosts=[]
+  const observeCredential=request=>{
+   if(request.method()==='POST'&&new URL(request.url()).pathname.startsWith(agentPath+'/'))credentialPosts.push(new URL(request.url()).pathname)
+  }
+  revokeCDP.on('Fetch.requestPaused',event=>{
+   revokeCDP.send('Fetch.failRequest',{requestId:event.requestId,errorReason:'Aborted'}).then(()=>revoked.resolve(event.responseStatusCode),revoked.reject)
+  })
+  page.on('request',observeCredential)
+  try{
+   await revokeCDP.send('Fetch.enable',{patterns:[{urlPattern:base+agentPath+'/revoke',requestStage:'Response'}]})
+   await revoke.click()
+   await page.locator('.el-message-box').getByRole('button',{name:'确定',exact:true}).click()
+   assert.equal(await bounded(revoked.promise,'committed revocation response pause'),200)
+   await page.getByText(/撤销结果待核对/).waitFor()
+   const refreshed=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sites/'+site.site.id+'/agents'))
+   await page.getByRole('button',{name:'刷新详情',exact:true}).click()
+   assert.equal((await refreshed).status(),200)
+   await page.waitForFunction(()=>[...document.querySelectorAll('.tunnel-page button')].some(b=>b.textContent.trim()==='核对注册记录'&&!b.disabled))
+   assert.ok(await revoke.isDisabled()&&await rotation.isDisabled())
+   await revoke.dispatchEvent('click');await rotation.dispatchEvent('click')
+   assert.equal(await page.locator('.el-message-box:visible').count(),0)
+   const registration=page.waitForResponse(r=>new URL(r.url()).pathname===agentPath+'/registration'&&r.request().method()==='GET')
+   await page.getByRole('button',{name:'核对注册记录',exact:true}).click()
+   const checked=(await (await registration).json()).data
+   assert.equal(checked.generation,fresh.body.data.generation+1)
+   assert.equal(checked.state,'not_issued')
+   await page.waitForFunction(()=>[...document.querySelectorAll('.tunnel-page button')].some(b=>b.textContent.trim()==='撤销凭据'&&!b.disabled))
+   assert.deepEqual(credentialPosts,[agentPath+'/revoke'])
+   this.steps.push({step:'lost revocation response requires explicit registration check and never repeats the write',passed:true})
+  }finally{page.off('request',observeCredential);await revokeCDP.send('Fetch.disable');await revokeCDP.detach()}
   await this.checkpoint('before actual local read grant failure')
   await appCard.getByRole('button',{name:'编辑应用',exact:true}).click();const heldDraft=page.getByRole('textbox',{name:'应用名称',exact:true});await heldDraft.fill(app.title+' 读取失败草稿')
   const ownPG=this.d.tunnel.containers.find(ref=>ref.key==='pg-control'),localWrites=[],observeLocal=request=>{if(['POST','PATCH','DELETE'].includes(request.method())&&new URL(request.url()).pathname.startsWith('/api/starter/tenants/alpha/tunnel/'))localWrites.push('mutation')};page.on('request',observeLocal)

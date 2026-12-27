@@ -22,7 +22,7 @@
               <template v-if="kind.key === 'agents'"><dt>{{ t('tunnel.setup.generation') }}</dt><dd>{{ row.generation }}</dd><template v-if="!domain.managementOnly"><dt>{{ t('tunnel.setup.deviceStatus') }}</dt><dd>{{ statusText(statuses[row.id]?.state) }}</dd></template></template>
               <template v-else><dt>{{ domain.managementOnly ? t('tunnel.site.reserved') : t('tunnel.site.entry') }}</dt><dd>{{ row.publicHost }}</dd><dt>{{ t('tunnel.site.target') }}</dt><dd>{{ row.targetURL }}</dd><template v-if="!domain.managementOnly"><dt>{{ t('tunnel.site.lastProbe') }}</dt><dd>{{ probeText(probes[row.id]) }}</dd></template><template v-if="probes[row.id]?.requestId"><dt>{{ t('tunnel.setup.reference') }}</dt><dd>{{ probes[row.id].requestId }}</dd></template></template>
             </dl>
-            <p v-if="kind.key === 'agents' && registrationUnknown[row.id]" role="status">{{ t('tunnel.enroll.unknown') }}</p>
+            <p v-if="kind.key === 'agents' && registrationUnknown[row.id]" role="status">{{ t(registrationUnknown[row.id]) }}</p>
             <p v-else-if="kind.key === 'agents' && statuses[row.id]?.state === 'offline'" class="tunnel-help">{{ t('tunnel.setup.offlineAction') }}</p>
             <p v-else-if="kind.key === 'agents' && statuses[row.id]?.state === 'pending' && !admissionUnknown[row.id]" class="tunnel-help">{{ t(can('agents', 'verify', row) ? 'tunnel.setup.verifyNext' : 'tunnel.setup.verifyHandoff') }}</p>
             <p v-if="kind.key === 'agents' && admissionUnknown[row.id]" role="status">{{ t('tunnel.setup.unconfirmedVerification') }}</p>
@@ -96,7 +96,13 @@ async function load() {
       if (!can(key, 'read')) { records[key] = []; return }
       try { const response = await listChildren(target, id, key, offsets[key]); if (mounted && seq === sequence) records[key] = response.data || [] } catch (err) { if (mounted && seq === sequence) { records[key] = []; sectionErrors[key] = errorText(err) } }
     }))
-    if (mounted && seq === sequence) snapshotReady.value = kinds.value.every(({ key }) => !sectionErrors[key])
+    if (mounted && seq === sequence) {
+      for (const [agentId, status] of Object.entries(statuses)) {
+        const row = records.agents.find(item => item.id === agentId)
+        if (!row || !row.enabled || !site.value.enabled || row.version !== status.agentVersion) delete statuses[agentId]
+      }
+      snapshotReady.value = kinds.value.every(({ key }) => !sectionErrors[key])
+    }
   } catch (err) { if (mounted && seq === sequence) { error.value = errorText(err); site.value = null } } finally { if (mounted && seq === sequence) loading.value = false }
 }
 function page(kind, delta) { offsets[kind] += delta; load() }
@@ -141,26 +147,35 @@ async function remove(kind, row) {
 }
 async function checkStatus(row) { await operation(() => agentStatus(tenant.value, row.id), (response) => { statuses[row.id] = response.data; delete admissionUnknown[row.id] }) }
 const issueLabel = row => t(row.generation === 1 ? 'tunnel.enroll.issue' : 'tunnel.enroll.rotate')
-function registrationChecked(data, agentId) {
+function requireRegistrationCheck(agentId, reason) {
+  registrationUnknown[agentId] = reason
+  delete statuses[agentId]
+}
+async function registrationChecked(data, agentId) {
   const row = records.agents.find(item => item.id === agentId)
-  if (!row) return
-  if (data.agentVersion !== row.version || data.generation !== row.generation) {
-    registrationUnknown[agentId] = true
-    delete statuses[agentId]
+  if (!row || !can('agents', 'credential', row)) return
+  const matches = item => item?.version === data.agentVersion && item?.generation === data.generation
+  // Consuming a code advances the device version, but preserves the generation.
+  // Reconcile the row read with this explicit check before allowing other writes.
+  if (!matches(row)) {
+    const stamp = session.capture()
+    requireRegistrationCheck(agentId, 'tunnel.onboard.refreshRegistration')
+    await load()
+    if (!mounted || !session.current(stamp)) return
   }
+  const latest = records.agents.find(item => item.id === agentId)
+  if (!snapshotReady.value || !matches(latest) || !can('agents', 'credential', latest)) {
+    requireRegistrationCheck(agentId, 'tunnel.onboard.refreshRegistration')
+    return
+  }
+  delete registrationUnknown[agentId]
+  if (statuses[agentId]?.agentVersion !== data.agentVersion) delete statuses[agentId]
+  notice.value = t('tunnel.enroll.record', { state: t(`tunnel.enroll.status.${data.state}`) }) + ' · ' + t('tunnel.enroll.generation', { generation: data.generation })
+  if (data.state === 'registered') notice.value += ' · ' + t('tunnel.setup.serviceStored')
 }
 async function checkRegistration(row) {
   if (!can('agents', 'credential', row)) return
-  await operation(() => registrationStatus(tenant.value, row.id), async ({ data }) => {
-    notice.value = t('tunnel.enroll.record', { state: t(`tunnel.enroll.status.${data.state}`) }) + ' · ' + t('tunnel.enroll.generation', { generation: data.generation })
-    if (data.agentVersion !== row.version) await load()
-    const latest = records.agents.find(item => item.id === row.id)
-    if (snapshotReady.value && latest?.version === data.agentVersion && latest.generation === data.generation) {
-      delete registrationUnknown[row.id]
-      if (data.state === 'registered') notice.value += ' · ' + t('tunnel.setup.serviceStored')
-      if (statuses[row.id]?.agentVersion !== data.agentVersion) delete statuses[row.id]
-    } else registrationUnknown[row.id] = true
-  })
+  await operation(() => registrationStatus(tenant.value, row.id), ({ data }) => registrationChecked(data, row.id))
 }
 async function rotate(row, event) {
   if (!available.value || !snapshotReady.value || loading.value || busy.value || registrationUnknown[row.id] || !can('agents', 'credential', row)) return
@@ -173,7 +188,7 @@ async function rotate(row, event) {
       if (!matchesIssuance(data, {
         tenantId: tenant.value, agentId: row.id, siteId: site.value.id, version: row.version
       }) || data.generation !== row.generation + 1) {
-        registrationUnknown[row.id] = true
+        requireRegistrationCheck(row.id, 'tunnel.enroll.unknown')
         error.value = t('tunnel.setup.wrongIssuance')
         return
       }
@@ -181,7 +196,7 @@ async function rotate(row, event) {
       statuses[row.id] = { state: 'unregistered', online: false, agentVersion: data.version }
       await load()
     }, error, () => {
-      registrationUnknown[row.id] = true
+      requireRegistrationCheck(row.id, 'tunnel.enroll.unknown')
       error.value = ''
     })
     // Native dialog focus restoration needs its invoker enabled before showModal.
@@ -193,12 +208,24 @@ async function rotate(row, event) {
         material.siteId === site.value.id && current.version === material.version &&
         current.generation === material.generation && can('agents', 'credential', current)) {
       materialDialog.value.show(material, invoker)
-    } else registrationUnknown[row.id] = true
+    } else requireRegistrationCheck(row.id, 'tunnel.enroll.unknown')
   } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
 }
 async function revoke(row) {
   if (!available.value || !snapshotReady.value || loading.value || busy.value || registrationUnknown[row.id] || !can('agents', 'credential', row)) return
-  try { await confirmAction(t('tunnel.enroll.revokeWarning'), t('tunnel.enroll.revokeTitle'), { type: 'warning', confirmButtonText: t('tunnel.site.ok'), cancelButtonText: t('tunnel.site.cancel') }); await operation(() => revokeAgent(tenant.value, row), async () => { notice.value = t('tunnel.enroll.revoked'); statuses[row.id] = { state: 'unregistered' }; await load() }) } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
+  const stamp = session.capture()
+  try {
+    await confirmAction(t('tunnel.enroll.revokeWarning'), t('tunnel.enroll.revokeTitle'), { type: 'warning', confirmButtonText: t('tunnel.site.ok'), cancelButtonText: t('tunnel.site.cancel') })
+    if (!mounted || !session.current(stamp) || registrationUnknown[row.id] || !can('agents', 'credential', row) || !records.agents.includes(row) || domain.value.managementOnly) return
+    await operation(() => revokeAgent(tenant.value, row), async () => {
+      notice.value = t('tunnel.enroll.revoked')
+      delete statuses[row.id]
+      await load()
+    }, error, () => {
+      requireRegistrationCheck(row.id, 'tunnel.onboard.revokePending')
+      error.value = ''
+    })
+  } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
 }
 async function verify(row) {
   const current = statuses[row.id]

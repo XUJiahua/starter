@@ -1,19 +1,20 @@
 <template>
   <dialog ref="dialog" class="tunnel-material tunnel-page" :aria-labelledby="`${id}-title`" @cancel="clear" @close="closed">
-    <h2 :id="`${id}-title`">{{ t('tunnel.enroll.title') }}</h2>
+    <h2 tabindex="-1" autofocus :id="`${id}-title`">{{ t('tunnel.enroll.title') }}</h2>
     <template v-if="material">
       <p class="tunnel-help">{{ material.agentId }} · {{ t('tunnel.enroll.generation', { generation: material.generation }) }}</p>
       <div class="tunnel-field">
         <label :for="`${id}-mode`">{{ t('tunnel.enroll.mode') }}</label>
-        <select :id="`${id}-mode`" v-model="mode" @change="message = ''">
+        <select :id="`${id}-mode`" v-model="mode" @change="commandMessage = ''">
           <option value="service">{{ t('tunnel.enroll.service') }} (systemd)</option>
           <option value="foreground">{{ t('tunnel.enroll.foreground') }}</option>
         </select>
       </div>
       <div class="tunnel-field">
         <label :for="`${id}-command`">{{ t('tunnel.enroll.command') }}</label>
-        <textarea :id="`${id}-command`" ref="commandInput" :value="command" rows="3" readonly spellcheck="false" />
+        <textarea :id="`${id}-command`" ref="commandInput" :value="command" rows="7" readonly spellcheck="false" />
         <el-button native-type="button" type="primary" @click="copyCommand">{{ t('tunnel.enroll.copyCommand') }}</el-button>
+        <p ref="commandResult" role="status">{{ commandMessage && t(commandMessage) }}</p>
       </div>
     </template>
     <div v-show="material" class="tunnel-field">
@@ -23,13 +24,13 @@
         :aria-describedby="`${id}-instructions ${id}-expiry`" readonly autocomplete="off" spellcheck="false" />
       <p :id="`${id}-expiry`" class="tunnel-help">{{ expiry }}</p>
       <div class="tunnel-actions">
-        <el-button native-type="button" :disabled="checking" @click="checkCode(true)">{{ t('tunnel.enroll.copy') }}</el-button>
-        <el-button native-type="button" :disabled="checking" @click="checkCode(false)">{{ t('tunnel.enroll.check') }}</el-button>
+        <el-button native-type="button" :aria-disabled="checking" @click="checkCode(true)">{{ t('tunnel.enroll.copy') }}</el-button>
+        <el-button native-type="button" :aria-disabled="checking" @click="checkCode(false)">{{ t('tunnel.enroll.check') }}</el-button>
       </div>
     </div>
-    <p role="status">{{ message && t(message) }}</p>
+    <p ref="codeResult" role="status">{{ message && t(message) }}</p>
     <div class="tunnel-actions close-actions">
-      <el-button native-type="button" autofocus @click="close">{{ t('tunnel.enroll.close') }}</el-button>
+      <el-button ref="closeButton" native-type="button" @click="close">{{ t('tunnel.enroll.close') }}</el-button>
     </div>
   </dialog>
 </template>
@@ -47,6 +48,7 @@ const emit = defineEmits(['cleared', 'checked'])
 const id = useId()
 const dialog = ref(null), tokenInput = ref(null), commandInput = ref(null)
 const material = shallowRef(null), mode = ref('service'), message = ref('')
+const commandMessage = ref(''), commandResult = ref(null), codeResult = ref(null), closeButton = ref(null)
 const code = ref(''), manual = ref(false), displayGeneration = ref(0)
 const { tenant, available, capabilities } = usePageContext()
 const open = ref(false), checking = ref(false)
@@ -59,12 +61,18 @@ const expiry = computed(() => {
 let expiryTimer, request
 useModalPause(open)
 
+watch([commandMessage, message], ([commandText, codeText], [oldCommand]) => {
+  const result = commandText && commandText !== oldCommand ? commandResult : codeText ? codeResult : null
+  if (open.value) result?.value?.scrollIntoView({ block: 'nearest' })
+}, { flush: 'post' })
+
 function erase() {
   clearTimeout(expiryTimer)
   request?.abort()
   request = undefined
   checking.value = false
   material.value = null
+  commandMessage.value = ''
   code.value = ''
   manual.value = false
   // Vue patches asynchronously. Erase the actual field before hiding or replacing it.
@@ -100,6 +108,9 @@ onBeforeUnmount(close)
 function finish(reason) {
   erase()
   message.value = reason
+  nextTick(() => {
+    if (open.value && !material.value) closeButton.value?.$el?.focus()
+  })
 }
 
 function show(value, invoker) {
@@ -127,14 +138,16 @@ function show(value, invoker) {
 async function copyCommand() {
   const owner = material.value, current = command.value
   if (!current) return
+  commandMessage.value = ''
+  message.value = ''
   try {
     await navigator.clipboard.writeText(current)
-    if (material.value === owner && command.value === current) message.value = 'tunnel.enroll.copiedCommand'
+    if (material.value === owner && command.value === current) commandMessage.value = 'tunnel.enroll.copiedCommand'
   } catch {
     if (material.value !== owner || command.value !== current) return
     commandInput.value?.focus()
     commandInput.value?.select()
-    message.value = 'tunnel.enroll.manual'
+    commandMessage.value = 'tunnel.enroll.manual'
   }
 }
 
@@ -142,6 +155,7 @@ async function checkCode(copy) {
   const current = material.value
   if (!current || checking.value) return
   checking.value = true
+  commandMessage.value = ''
   manual.value = false
   message.value = ''
   request = new AbortController()
@@ -206,7 +220,8 @@ defineExpose({ show, close })
   background: var(--starter-raised);
   color: inherit;
 }
-.tunnel-field textarea { resize: vertical; line-height: 1.5; overflow-wrap: anywhere; }
+.tunnel-field textarea { field-sizing: content; min-block-size: 3lh; resize: vertical; line-height: 1.5; overflow-wrap: anywhere; }
 .tunnel-field select, .tunnel-field input { font: inherit; }
+.tunnel-actions [aria-disabled="true"] { cursor: progress; }
 .close-actions { justify-content: end; }
 </style>

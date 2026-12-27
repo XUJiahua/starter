@@ -17,14 +17,14 @@
       </section>
       <section v-show="panel === 'maintenance'" class="tunnel-card tunnel-maintenance" :aria-labelledby="`${id}-maintenance`">
         <header><div><h2 :id="`${id}-maintenance`" ref="maintenanceHeading" tabindex="-1">{{ t('tunnel.setup.maintenance') }}</h2><p class="tunnel-help">{{ t('tunnel.setup.currentSite', { site: setup.site.title }) }}</p></div><el-button native-type="button" :disabled="busy" @click="showOverview">{{ t('tunnel.setup.backOverview') }}</el-button></header>
-        <dl class="tunnel-summary"><dt>{{ t('tunnel.setup.connection') }}</dt><dd><StatusBadge :label="currentStatus ? status.online ? t('tunnel.setup.online') : stateText(status.state) : t('tunnel.setup.unchecked')" :tone="currentStatus && status.online ? 'success' : 'neutral'" /></dd><dt>{{ t('tunnel.setup.admission') }}</dt><dd><StatusBadge :label="admitted ? t('tunnel.setup.admitted') : currentStatus ? stateText(status.state) : t('tunnel.setup.unknownState')" :tone="admitted ? 'success' : 'neutral'" /></dd><dt>{{ t('tunnel.setup.reachability') }}</dt><dd><StatusBadge :label="targetFact.label" :tone="targetFact.tone" /></dd><dt>业务健康</dt><dd>独立检查与按时间记录，不由在线或准入推断</dd></dl>
-        <p v-if="currentStatus && statusCheckedAt" class="tunnel-help">本页连接状态核对时间：<RecordTime :value="statusCheckedAt" />。这不是持续在线或历史健康保证。</p>
+        <dl class="tunnel-summary"><dt>{{ t('tunnel.setup.connection') }}</dt><dd><StatusBadge :label="currentStatus ? status.online ? t('tunnel.setup.online') : stateText(status.state) : t('tunnel.setup.unchecked')" :tone="currentStatus && status.online ? 'success' : 'neutral'" /></dd><dt>{{ t('tunnel.setup.admission') }}</dt><dd><StatusBadge :label="admitted ? t('tunnel.setup.admitted') : currentStatus ? stateText(status.state) : t('tunnel.setup.unknownState')" :tone="admitted ? 'success' : 'neutral'" /></dd><dt>{{ t('tunnel.setup.reachability') }}</dt><dd><StatusBadge :label="targetFact.label" :tone="targetFact.tone" /></dd><dt>{{ t('tunnel.onboard.health') }}</dt><dd>{{ t('tunnel.onboard.healthHint') }}</dd></dl>
+        <p v-if="currentStatus && statusCheckedAt" class="tunnel-help">{{ t('tunnel.onboard.checkedAt') }} <RecordTime :value="statusCheckedAt" />{{ t('tunnel.onboard.snapshot') }}</p>
         <p v-else class="tunnel-help">{{ t('tunnel.setup.reset') }}</p>
         <div class="tunnel-actions"><el-button native-type="button" :disabled="busy || reading || !available" @click="unknown ? recover() : refresh()">{{ unknown ? t('tunnel.setup.checkPrevious') : t('tunnel.setup.checkCurrent') }}</el-button><el-button v-if="busy" native-type="button" @click="cancelOperation">{{ t('tunnel.setup.cancel') }}</el-button></div>
         <section class="tunnel-maintenance-task" :aria-labelledby="`${id}-reconnect`"><h3 :id="`${id}-reconnect`">{{ t('tunnel.setup.restore') }}</h3><p>{{ t('tunnel.setup.restoreHelp') }}</p><p>{{ t('tunnel.setup.restoreAcl') }}</p><div class="tunnel-actions"><el-button native-type="button" :disabled="busy || !available" @click="changeStep(1)">{{ t('tunnel.setup.installSteps') }}</el-button><el-button native-type="button" :disabled="busy || !available" @click="changeStep(3)">{{ t('tunnel.setup.goVerify') }}</el-button></div></section>
-        <section class="tunnel-maintenance-task" :aria-labelledby="`${id}-diagnose`"><h3 :id="`${id}-diagnose`">核对目标响应</h3><p>目标可达与业务健康不同。HTTP 401 / 503 也可能可达；本次诊断不代替健康配置、历史或目标应用自己的登录。</p><DiagnosisResult v-if="diagnosis" :key="diagnosis.requestId" :result="diagnosis" /><el-button v-if="diagnosticTarget && can('applications', 'diagnostics', diagnosticTarget)" native-type="button" :disabled="!usable || busy || reading || !!unknown" @click="diagnose">{{ verification?.failureApplicationId ? t('tunnel.setup.diagnoseFailure') : t('tunnel.setup.diagnose') }}</el-button><p v-else class="tunnel-help">目标诊断需要该应用的独立诊断权限；不会改查其他应用或自动加权。</p></section>
-        <section class="tunnel-maintenance-task"><h3>业务健康与历史</h3><p>为当前目标明确配置 HEAD / GET 检查，查看本次结果和有限历史；配置、检查、历史与后台授权分别查权。</p><el-button native-type="button" :disabled="busy || !available" @click="showHealth">业务健康与历史</el-button></section>
-        <section class="tunnel-maintenance-task tunnel-maintenance-danger" :aria-labelledby="`${id}-unapprove`"><h3 :id="`${id}-unapprove`">暂停设备的业务准入</h3><p>撤销 {{ setup.agent.title }} 的准入会中断 {{ setup.site.title }} 全部启用应用的访问与活动流，不只影响此应用。注册凭据仍保留；修正后由有权人员重新指定验证。</p><el-button v-if="can('agents', 'unapprove', setup.agent)" native-type="button" type="danger" plain :disabled="!usable || busy || reading || confirmingMaintenance || !!unknown || !currentStatus || !status.approvalVersion" @click="unapprove">撤销此设备准入</el-button><p v-else class="tunnel-help">需要设备验证权限及关联读取权限；普通读取或连接权限不能撤准入。</p></section>
+        <section class="tunnel-maintenance-task" :aria-labelledby="`${id}-diagnose`"><h3 :id="`${id}-diagnose`">{{ t('tunnel.onboard.diagnose') }}</h3><p>{{ t('tunnel.onboard.targetHelpDiagnostic') }}</p><DiagnosisResult v-if="diagnosis" :key="diagnosis.requestId" :result="diagnosis" /><el-button v-if="diagnosticTarget && can('applications', 'diagnostics', diagnosticTarget)" native-type="button" :disabled="!usable || busy || reading || !!unknown" @click="diagnose">{{ verification?.failureApplicationId ? t('tunnel.setup.diagnoseFailure') : t('tunnel.setup.diagnose') }}</el-button><p v-else class="tunnel-help">{{ t('tunnel.onboard.diagnosticAccess') }}</p></section>
+        <section class="tunnel-maintenance-task"><h3>{{ t('tunnel.onboard.healthHistory') }}</h3><p>{{ t('tunnel.onboard.healthHistoryHint') }}</p><el-button native-type="button" :disabled="busy || !available" @click="showHealth">{{ t('tunnel.onboard.healthHistory') }}</el-button></section>
+        <section class="tunnel-maintenance-task tunnel-maintenance-danger" :aria-labelledby="`${id}-unapprove`"><h3 :id="`${id}-unapprove`">{{ t('tunnel.onboard.pause') }}</h3><p>{{ t('tunnel.onboard.impact', { site: setup.site.title, agent: setup.agent.title }) }}</p><el-button v-if="can('agents', 'unapprove', setup.agent)" native-type="button" type="danger" plain :disabled="!usable || busy || reading || confirmingMaintenance || !!unknown || !currentStatus || !status.approvalVersion" @click="unapprove">{{ t('tunnel.onboard.withdraw') }}</el-button><p v-else class="tunnel-help">{{ t('tunnel.onboard.withdrawAccess') }}</p></section>
       </section>
       <HealthPanel ref="healthPanel" :application="setup.application" :active="panel === 'health'" :admitted="admitted" :blocked="blocked || !!unknown || !!setupUnknown" :connection-stamp="targetStamp()" @back="showMaintenance" @busy="healthBusy = $event" @dirty="healthDirty = $event" />
       <section v-show="panel === 'steps'" class="tunnel-card tunnel-step-card" :aria-label="t('tunnel.setup.wizard')">
@@ -57,15 +57,15 @@
         <details v-if="installCommands"><summary>{{ t('tunnel.setup.foreground') }}</summary>
           <p>{{ t('tunnel.setup.foregroundPath') }} <code>~/.config/starteredge/{{ setup.agent.id }}/edge.json</code> {{ t('tunnel.setup.foregroundDir') }}</p>
         </details>
-        <details v-if="installCommands" class="tunnel-install"><summary>{{ t('tunnel.setup.systemd') }}</summary><p>{{ t('tunnel.setup.install') }}</p><p>{{ t('tunnel.setup.originMove') }}</p><pre class="tunnel-command"><code>{{ installCommands }}</code></pre><el-button native-type="button" @click="copyText(installCommands, t('tunnel.setup.installCommand'))">{{ t('tunnel.setup.copyInstall') }}</el-button><p>{{ t('tunnel.setup.approve') }}</p></details>
+        <details v-if="installCommands" class="tunnel-install"><summary>{{ t('tunnel.setup.systemd') }}</summary><p>{{ t('tunnel.setup.install') }}</p><p>{{ t('tunnel.setup.originMove') }}</p><p>{{ t('tunnel.onboard.privateDirectory') }}</p><pre class="tunnel-command"><code>{{ installCommands }}</code></pre><el-button native-type="button" @click="copyText(installCommands, t('tunnel.setup.installCommand'))">{{ t('tunnel.setup.copyInstall') }}</el-button><p>{{ t('tunnel.setup.approve') }}</p></details>
       </template>
       <div v-if="can('agents', 'credential', setup.agent)" class="tunnel-checkbox"><input :id="`${id}-prepared`" v-model="localPrepared" name="localPrepared" type="checkbox" :disabled="!usable || busy || reading || !!unknown" /><label :for="`${id}-prepared`">{{ t('tunnel.setup.confirmed') }}</label></div>
       <p v-if="can('agents', 'credential', setup.agent)">{{ t('tunnel.setup.handoff') }}</p>
-<div class="tunnel-step-footer"><el-button native-type="button" :disabled="busy" @click="showOverview">{{ t('tunnel.setup.backOverview') }}</el-button><el-button type="primary" native-type="button" :disabled="busy || !available" @click="changeStep(2)">{{ t('tunnel.setup.nextRegister') }}</el-button></div>
+      <div class="tunnel-step-footer"><el-button native-type="button" :disabled="busy" @click="showOverview">{{ t('tunnel.setup.backOverview') }}</el-button><el-button type="primary" native-type="button" :disabled="busy || !available" @click="changeStep(2)">{{ t('tunnel.setup.nextRegister') }}</el-button></div>
     </article>
     <article v-if="step === 2">
       <h2 ref="stepHeading" tabindex="-1">{{ t('tunnel.setup.register') }}</h2>
-      <p v-if="!can('agents', 'credential', setup.agent)">{{ t('tunnel.enroll.noPermission') }}</p>
+      <p v-if="!can('agents', 'credential', setup.agent)">{{ t('tunnel.enroll.noPermission') }} <EntityId :value="setup.agent.id" /></p>
       <template v-else>
         <p>{{ t('tunnel.enroll.prepare') }}</p>
         <p v-if="registration">{{ t('tunnel.enroll.record', { state: t(`tunnel.enroll.status.${registration.state}`) }) }} · {{ t('tunnel.enroll.generation', { generation: registration.generation }) }}</p>
@@ -95,7 +95,7 @@
       <DiagnosisResult v-if="diagnosis" :key="diagnosis.requestId" :result="diagnosis" />
       <div class="tunnel-actions"><el-button v-if="diagnosticTarget && can('applications', 'diagnostics', diagnosticTarget)" native-type="button" :disabled="!usable || busy || reading || !!unknown" @click="diagnose">{{ verification?.failureApplicationId ? t('tunnel.setup.diagnoseFailure') : t('tunnel.setup.diagnose') }}</el-button><el-button v-if="can('agents', 'verify', setup.agent)" native-type="button" :disabled="!usable || busy || reading || !!unknown || !statusReady || !status?.online" @click="verify">{{ t('tunnel.setup.verify') }}</el-button><el-button v-if="can('applications', 'connect', setup.application)" native-type="button" type="primary" :disabled="!usable || busy || reading || !!unknown || !admitted" @click="launch">{{ t('tunnel.setup.open') }}</el-button></div>
       <p>{{ t('tunnel.setup.reconnect') }}</p>
-<div class="tunnel-step-footer"><el-button native-type="button" :disabled="busy" @click="changeStep(2)">{{ t('tunnel.setup.backRegister') }}</el-button><el-button native-type="button" :disabled="busy" @click="showOverview">{{ t('tunnel.setup.backOverview') }}</el-button></div>
+      <div class="tunnel-step-footer"><el-button native-type="button" :disabled="busy" @click="changeStep(2)">{{ t('tunnel.setup.backRegister') }}</el-button><el-button native-type="button" :disabled="busy" @click="showOverview">{{ t('tunnel.setup.backOverview') }}</el-button></div>
     </article>
 
       </section>
@@ -215,7 +215,7 @@ async function unapprove(event) {
   let confirmed = false
   confirmingMaintenance.value = true
   try {
-    await confirmAction(`撤销 ${props.setup.site.title} 的设备 ${props.setup.agent.title} 准入，将中断此站点全部启用应用的访问与活动流。保留注册凭据；重新指定验证后才能恢复。`, '撤销此设备准入？', discardOptions({ confirmButtonText: '撤销此设备准入', cancelButtonText: '保留准入', onVnodeUnmounted: () => {
+    await confirmAction(t('tunnel.onboard.confirmWithdrawal', { site: props.setup.site.title, agent: props.setup.agent.title }), t('tunnel.onboard.withdrawQuestion'), discardOptions({ confirmButtonText: t('tunnel.onboard.withdraw'), cancelButtonText: t('tunnel.onboard.keep'), onVnodeUnmounted: () => {
       // The MessageBox promise settles before its leave transition releases
       // the focus trap. Vue's vnode unmount is the actual closed boundary.
       if (!mounted || !session.current(stamp) || !available.value || panel.value !== 'maintenance' || selection() !== selected) return
@@ -227,7 +227,7 @@ async function unapprove(event) {
     await action(signal => unapproveAgent(tenant.value, agent, version, signal), async (_, own) => {
       own.confirmed = true; statusReady.value = false; unknown.value = 'unapprove-status'
       const latest = await agentStatus(tenant.value, agent, own.abort.signal)
-      if (owns(own)) { status.value = latest.data; statusReady.value = true; statusCheckedAt.value = new Date().toISOString(); unknown.value = ''; message.value = '已核对撤准入后的当前状态；未轮换凭据。修正后可重新指定验证。' }
+      if (owns(own)) { status.value = latest.data; statusReady.value = true; statusCheckedAt.value = new Date().toISOString(); unknown.value = ''; message.value = t('tunnel.onboard.withdrawn') }
     }, 'unapprove')
   } catch (err) { if (mounted && session.current(stamp) && err !== 'cancel' && err !== 'close') error.value = errorText(err) }
   finally { confirmingMaintenance.value = false }
@@ -346,7 +346,14 @@ async function launch() {
 function reset() { sequence++; revision++; operation?.abort.abort(); operation = null; busy.value = false; preparation.value = null; targetObservation.value = null; panel.value = 'overview'; statusReady.value = false; statusCheckedAt.value = ''; status.value = null; registration.value = null; verification.value = null; diagnosis.value = null; failureApplication.value = null; unknown.value = ''; cidr.value = ''; baseline = ''; localACL.value = false; localPrepared.value = false; artifactChecked.value = false; step.value = 1; materialDialog.value?.close(); copyDialog.value?.close(); closeCopy(); clearURL(); emit('dirty', healthDirty.value); refresh() }
 watch([cidr, healthDirty], () => emit('dirty', healthDirty.value || !!preparation.value && cidr.value !== baseline))
 watch([tenant, principal, () => props.setup.setup.id], reset)
-watch(() => props.setup.application.routingRevision, () => { sequence++; revision++; operation?.abort.abort(); if (operation?.mutation) unknown.value = operation.mutation; operation = null; busy.value = false; targetObservation.value = null; verification.value = null; diagnosis.value = null; failureApplication.value = null; statusReady.value = false; status.value = null; preparation.value = null; panel.value = 'steps'; step.value = 3; refresh() })
+watch(() => props.setup.application.routingRevision, () => {
+  sequence++; revision++; operation?.abort.abort(); if (operation?.mutation) unknown.value = operation.mutation; operation = null; busy.value = false; targetObservation.value = null; verification.value = null; diagnosis.value = null; failureApplication.value = null; statusReady.value = false; status.value = null
+  // The operator may have approved an ACL for a different destination.
+  preparation.value = null; cidr.value = ''; baseline = ''
+  localACL.value = false; localPrepared.value = false; artifactChecked.value = false
+  materialDialog.value?.close(); copyDialog.value?.close(); closeCopy(); clearURL()
+  panel.value = 'steps'; step.value = 3; refresh()
+})
 usePageLoader(refresh)
 onMounted(refresh)
 onBeforeUnmount(() => { mounted = false; sequence++; operation?.abort.abort(); operation = null; materialDialog.value?.close(); copyDialog.value?.close(); closeCopy(); clearURL(); emit('dirty', false) })

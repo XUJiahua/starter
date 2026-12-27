@@ -8,8 +8,7 @@ export function installAgentCommands(id, preparation) {
   if (!validAgentId(id) || preparation?.build?.goos !== 'linux' || !['amd64', 'arm64'].includes(arch) ||
       typeof sha !== 'string' || !/^[a-f0-9]{64}$/.test(sha)) return ''
   const machine = arch === 'arm64' ? 'aarch64' : 'x86_64'
-  return `# 在受信的私有目录执行，先核对配置中的全部 ACL
-(
+  return `(
   set -eu
   test "$(uname -sm)" = "Linux ${machine}"
   test "$(dpkg --print-architecture)" = "${arch}"

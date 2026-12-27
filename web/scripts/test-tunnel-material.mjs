@@ -32,7 +32,7 @@ test('actual material component clears owned state and native DOM before dismiss
   server = await chromium.launchServer({ headless: true, host: '127.0.0.1', timeout: 10000, ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) })
   browserIdentity = await identity(server.process().pid); assert.ok(browserIdentity)
   browser = await chromium.connect(server.wsEndpoint(), { timeout: 10000 }); report.browserVersion = browser.version()
-  for (const mode of ['button', 'exposed', 'cancel', 'escape', 'unmount', 'tenant', 'unavailable', 'session', 'permissions', 'reopen', 'command', 'late-copy', 'rotated', 'checked', 'registered', 'expired', 'read-error', 'manual', 'english']) {
+  for (const mode of ['button', 'exposed', 'cancel', 'escape', 'unmount', 'tenant', 'unavailable', 'session', 'permissions', 'reopen', 'command', 'late-copy', 'rotated', 'checked', 'registered', 'expired', 'read-error', 'manual', 'english', 'narrow']) {
     await t.test(mode, async () => {
       const context = await browser.newContext(); const page = await context.newPage(); page.setDefaultTimeout(5000)
       const check = { mode, status: 'running' }; report.checks.push(check)
@@ -70,12 +70,33 @@ test('actual material component clears owned state and native DOM before dismiss
           assert.equal(snapshot.blank, mode === 'expired')
           await page.getByRole('button', { name: '关闭并清除' }).click()
           result = await page.evaluate(() => window.tunnelMaterialFixture.snapshot())
-        } else if (mode === 'english') {
-          await page.setViewportSize({ width: 360, height: 640 })
-          await page.evaluate(async () => (await import('/src/starter/locale.js')).setLocale('en-US'))
-          await page.getByRole('heading', { name: 'Register Agent' }).waitFor()
-          assert.equal(await page.locator('dialog').evaluate(element => element.scrollWidth <= element.clientWidth), true)
-          await page.getByRole('button', { name: 'Close and clear' }).click()
+        } else if (['english', 'narrow'].includes(mode)) {
+          const english = mode === 'english'
+          await page.setViewportSize(english ? { width: 360, height: 640 } : { width: 320, height: 568 })
+          if (english) await page.evaluate(async () => (await import('/src/starter/locale.js')).setLocale('en-US'))
+          await page.getByRole('heading', { name: english ? 'Register Agent' : '注册 Agent', exact: true }).waitFor()
+          const dialog = page.locator('dialog')
+          assert.ok(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth))
+          assert.ok(await dialog.locator('textarea').evaluate(el => el.scrollHeight <= el.clientHeight + 1))
+          for (const [name, text] of english
+            ? [['Copy command', 'Command copied'], ['Copy code', 'Code copied'], ['Check registration', 'still valid']]
+            : [['复制命令', '已复制命令'], ['复制注册码', '已复制注册码'], ['核对注册记录', '仍然有效']]) {
+            const button = dialog.getByRole('button', { name, exact: true })
+            await button.press('Enter')
+            if (name !== 'Check registration' && name !== '核对注册记录') {
+              await page.waitForFunction(n => window.tunnelMaterialFixture.snapshot().copies === n,
+                ['Copy command', '复制命令'].includes(name) ? 1 : 2)
+              await page.evaluate(() => window.tunnelMaterialFixture.resolveCopy())
+            }
+            const feedback = dialog.getByRole('status').filter({ hasText: text })
+            await feedback.waitFor()
+            assert.ok(await feedback.evaluate(element => {
+              const rect = element.getBoundingClientRect(), modal = element.closest('dialog').getBoundingClientRect()
+              return rect.top >= modal.top && rect.bottom <= modal.bottom + 1
+            }))
+            assert.ok(await button.evaluate(el => document.activeElement === el))
+          }
+          await page.keyboard.press('Escape')
           result = await page.evaluate(() => window.tunnelMaterialFixture.snapshot())
         } else if (['rotated', 'checked', 'registered', 'late-copy'].includes(mode)) {
           await page.getByRole('button', { name: mode === 'checked' ? '核对注册记录' : '复制注册码' }).click()
