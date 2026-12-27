@@ -17,7 +17,10 @@
     .application-header-main { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: .25rem; }
     .application-identity-group { grid-area: 1 / 2 / 2 / 4; flex-wrap: wrap; }
     .tenant-label { grid-area: 2 / 1 / 3 / 3; }
-    .tenant-select { flex: 1; min-inline-size: 5rem; inline-size: 0; }
+    .tenant-select {
+      flex: 1; min-inline-size: 5rem; inline-size: 0;
+      padding-inline: .5rem 1.625rem; background-position: right .375rem center;
+    }
     .application-tools { grid-area: 2 / 3 / 3 / 5; justify-self: end; }
     .starter-account { grid-area: 1 / 4; justify-self: end; }
   }

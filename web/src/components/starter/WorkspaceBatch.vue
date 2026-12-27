@@ -10,7 +10,7 @@
       <div v-else class="starter-batch-actions">
         <el-button :icon="CopyDocument" :disabled="crud.busy.value" @click="selection.prepare('copy')">{{ t('workspace.copy') }}</el-button>
         <el-button :icon="Download" :disabled="crud.busy.value" @click="selection.prepare('export')">{{ t('workspace.export') }}</el-button>
-        <el-button v-if="canUpdate" :icon="EditPen" :disabled="crud.busy.value || !selection.canChange" @click="selection.prepare('change')">{{ t('workspace.change') }}</el-button>
+        <el-button v-if="canUpdate" ref="changeButton" :icon="EditPen" :disabled="crud.busy.value || !selection.canChange" @click="selection.prepare('change')">{{ t('workspace.change') }}</el-button>
         <IconAction :icon="Close" :disabled="!!selection.phase" :label="t('workspace.clear')" @click="selection.clear" />
       </div>
       <span v-if="canUpdate && !selection.canChange">{{ t('workspace.mixed') }}</span>
@@ -18,7 +18,7 @@
   </div>
   <el-dialog :model-value="!!selection.prepared" :title="t('workspace.change')" append-to-body
     class="starter-application starter-batch-dialog" width="min(32rem, calc(100vw - 1.5rem))"
-    :close-on-click-modal="false" :show-close="!writing" :close-on-press-escape="!writing" @close="selection.cancel">
+    :close-on-click-modal="false" :show-close="!writing" :close-on-press-escape="!writing" @close="selection.cancel" @closed="restoreChangeFocus">
     <form v-if="selection.prepared" :id="formId" @submit.prevent="selection.commit">
       <p>{{ t('workspace.confirm', { count: selection.prepared.rows.length }) }}</p>
       <ul tabindex="0" :aria-label="t('workspace.chosenOrders')">
@@ -30,18 +30,18 @@
           <option v-for="status in crud.workspace.options.filterOptions.status" :key="status" :value="status" :title="statusLabel({ status })">{{ statusLabel({ status }, true) }}</option>
         </select>
       </label>
-      <p v-if="selection.status" role="status">{{ t(writing ? 'workspace.writing' : 'workspace.planned', { status: statusLabel({ status: selection.status }), count: changes, skipped: selection.prepared.rows.length - changes, done: selection.progress }) }}</p>
+      <p v-if="selection.status" :id="planId" role="status">{{ t(writing ? 'workspace.writing' : 'workspace.planned', { status: statusLabel({ status: selection.status }), count: changes, skipped: selection.prepared.rows.length - changes, done: selection.progress }) }}</p>
     </form>
     <template #footer>
       <div class="starter-batch-actions">
         <el-button :disabled="writing" @click="selection.cancel">{{ t('common.cancel') }}</el-button>
-        <el-button type="primary" native-type="submit" :form="formId" :loading="writing" :disabled="!selection.status || !changes || writing">{{ t('workspace.apply') }}</el-button>
+        <el-button type="primary" native-type="submit" :form="formId" :aria-describedby="selection.status ? planId : undefined" :loading="writing" :disabled="!selection.status || !changes || writing">{{ t('workspace.apply') }}</el-button>
       </div>
     </template>
   </el-dialog>
 </template>
 <script setup>
-import { computed, useId } from 'vue'
+import { computed, nextTick, ref, useId } from 'vue'
 import { Close, CopyDocument, Download, EditPen } from '@element-plus/icons-vue'
 import { canAct } from '@/starter/permissions'
 import { useModalPause } from '@/starter/presentation'
@@ -50,9 +50,17 @@ import WorkspaceCheck from './WorkspaceCheck.vue'
 import IconAction from './IconAction.vue'
 const props = defineProps({ selection: { type: Object, required: true }, crud: { type: Object, required: true }, displayName: { type: Function, required: true }, statusLabel: Function })
 const formId = useId()
+const planId = useId()
+const changeButton = ref(null)
 const canUpdate = computed(() => props.crud.workspace.options.module === 'workorders' && canAct('workorders', 'update'))
 const writing = computed(() => props.selection.phase === 'writing')
 const changes = computed(() => props.selection.prepared?.rows.filter(row => row.status !== props.selection.status).length || 0)
+async function restoreChangeFocus() {
+  // Preflight replaces the original trigger. Keep any focus the user has since moved.
+  await nextTick()
+  if (props.selection.phase || !props.selection.selected.size || document.activeElement !== document.body) return
+  changeButton.value?.$el?.focus()
+}
 useModalPause(computed(() => !!props.selection.prepared))
 </script>
 <style scoped>
@@ -62,7 +70,8 @@ useModalPause(computed(() => !!props.selection.prepared))
 @media (min-width: 50.0625rem) {
   .starter-batch:not(.has-selection), .starter-batch .starter-page-check { display: none; }
 }
-.starter-batch-dialog form { max-block-size: 60dvh; overflow: auto; color: var(--starter-text); }
+/* Keep the plan and submit button in a single scroll flow, even at large text sizes. */
+.starter-batch-dialog form { color: var(--starter-text); }
 .starter-batch-dialog ul { max-block-size: 25dvh; margin: 1rem .25rem; padding: 0; overflow: auto; }
 .starter-batch-dialog li { display: flex; justify-content: space-between; gap: .5rem; padding-block: .625rem; overflow-wrap: anywhere; border-block-end: 1px solid var(--starter-border); }
 .starter-batch-dialog li span:last-child { color: var(--starter-muted); flex: none; max-inline-size: 45%; }
