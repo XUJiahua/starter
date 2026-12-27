@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -140,11 +139,8 @@ func TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation(t *t
 	}
 	private := t.TempDir()
 	os.Chmod(private, 0700)
-	enrollmentPath := filepath.Join(private, "enrollment.json")
-	encoded, _ := json.Marshal(material)
-	os.WriteFile(enrollmentPath, encoded, 0600)
-	cfg := edge.Config{ControlURL: console, CredentialFile: filepath.Join(private, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{port}}}}
-	if e = edge.Register(context.Background(), cfg, enrollmentPath); e != nil {
+	cfg := edge.Config{AgentID: agent.ID, ControlURL: console, CredentialFile: filepath.Join(private, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{port}}}}
+	if e = edge.Register(context.Background(), cfg, registrationCode(t, material)); e != nil {
 		t.Fatal("module HTTPS enrollment failed")
 	}
 	agentCtx, stopAgent := context.WithCancel(context.Background())
@@ -279,6 +275,10 @@ func TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation(t *t
 		}
 		time.Sleep(time.Millisecond)
 	}
+	previous, ok := module.devices.snapshot(agent.ID)
+	if !ok {
+		t.Fatal("missing authenticated agent")
+	}
 	updated, e := f.s.UpdateApplication(f.alice, "alpha", app.ID, ApplicationInput{Title: "Disabled while queued", Enabled: false, PublicHost: appHost, TargetURL: target.URL}, app.Version)
 	if e != nil {
 		t.Fatal(e)
@@ -308,6 +308,7 @@ func TestModuleRealGatewayWSSSSESurviveBusinessTimeoutAndLiveRoleRevocation(t *t
 	if e != nil {
 		t.Fatal(e)
 	}
+	waitForFreshScope(t, module, agent.ID, previous.Binding)
 	verified, err = module.verifyAgent(f.alice, "alpha", agent.ID, VerifyInput{registered.Version, verified.ApprovalVersion})
 	if err != nil || verified.State != "admitted" {
 		t.Fatal("reenabled target did not require fresh approval", err)

@@ -48,6 +48,9 @@ func TestActualTLSHandshakeRequiresCompatibleUniqueAckBeforeTransport(t *testing
 	hello := agentmeta.Hello{Info: metadataInfo(), ConfigHash: strings.Repeat("c", 64)}
 	a := agentmeta.Ack{Hello: hello, Nonce: "33333333-3333-4333-8333-333333333333"}
 	value, _ := a.HeaderValue()
+	id := "11111111-1111-4111-8111-111111111111"
+	scope, _ := agentmeta.ScopeValue(a.Nonce, id, 2, 3, nil)
+	stale, _ := agentmeta.ScopeValue(id, id, 2, 3, nil)
 	makeWrongAck := func(change func(*agentmeta.Ack)) http.Header {
 		bad := a
 		change(&bad)
@@ -55,7 +58,10 @@ func TestActualTLSHandshakeRequiresCompatibleUniqueAckBeforeTransport(t *testing
 		return http.Header{agentmeta.AckHeader: []string{base64.RawURLEncoding.EncodeToString(raw)}}
 	}
 	for name, headers := range map[string]http.Header{
-		"valid":            {agentmeta.AckHeader: []string{value}},
+		"valid":            {agentmeta.AckHeader: []string{value}, agentmeta.ScopeHeader: []string{scope}},
+		"missing_scope":    {agentmeta.AckHeader: []string{value}},
+		"duplicate_scope":  {agentmeta.AckHeader: []string{value}, agentmeta.ScopeHeader: []string{scope, scope}},
+		"stale_scope":      {agentmeta.AckHeader: []string{value}, agentmeta.ScopeHeader: []string{stale}},
 		"wrong_build":      makeWrongAck(func(a *agentmeta.Ack) { a.BuildID = "22222222-2222-4222-8222-222222222222" }),
 		"wrong_source":     makeWrongAck(func(a *agentmeta.Ack) { a.SourceHash = strings.Repeat("d", 64) }),
 		"wrong_capability": makeWrongAck(func(a *agentmeta.Ack) { a.Capability = "unsupported" }),
@@ -69,6 +75,9 @@ func TestActualTLSHandshakeRequiresCompatibleUniqueAckBeforeTransport(t *testing
 		"wrong_protocol":   {agentmeta.AckHeader: []string{value}, remotedialer.ProtocolHeader: []string{"starter-tunnel/old"}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			if !strings.Contains(name, "scope") {
+				headers.Set(agentmeta.ScopeHeader, scope)
+			}
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if _, err := agentmeta.ReadHello(r.Header, hello.Info); err != nil {
 					http.Error(w, "incompatible", 426)
@@ -96,7 +105,7 @@ func TestActualTLSHandshakeRequiresCompatibleUniqueAckBeforeTransport(t *testing
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			connected := false
-			err := connectTunnelWithHello(ctx, "wss"+strings.TrimPrefix(server.URL, "https"), nil, dialer, nil, func() { connected = true; cancel() }, &hello)
+			err := connectTunnelWithHello(ctx, "wss"+strings.TrimPrefix(server.URL, "https"), nil, dialer, nil, func() { connected = true; cancel() }, &handshake{hello, id, 2})
 			if name == "valid" {
 				if err != nil || !connected {
 					t.Fatal("valid actual TLS ACK failed")

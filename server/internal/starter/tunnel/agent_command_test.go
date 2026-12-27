@@ -177,12 +177,18 @@ func standaloneApprovedAgent(t *testing.T, publication *standalonePublicationBar
 				w.WriteHeader(426)
 				return
 			}
-			ack, err := (agentmeta.Ack{Hello: hello, Nonce: uuid.NewString()}).HeaderValue()
+			nonce := uuid.NewString()
+			scope, e := agentmeta.ScopeValue(nonce, agent.ID, material.Generation, 1, []string{target.Listener.Addr().String()})
+			if e != nil {
+				w.WriteHeader(426)
+				return
+			}
+			ack, err := (agentmeta.Ack{Hello: hello, Nonce: nonce}).HeaderValue()
 			if err != nil {
 				w.WriteHeader(426)
 				return
 			}
-			broker.ServeHTTPWithHeaders(w, r, http.Header{agentmeta.AckHeader: []string{ack}})
+			broker.ServeHTTPWithHeaders(w, r, http.Header{agentmeta.ScopeHeader: []string{scope}, agentmeta.AckHeader: []string{ack}})
 		default:
 			w.WriteHeader(404)
 		}
@@ -195,23 +201,17 @@ func standaloneApprovedAgent(t *testing.T, publication *standalonePublicationBar
 	if e = os.Chmod(private, 0700); e != nil {
 		t.Fatal(e)
 	}
-	materialPath := filepath.Join(private, "enrollment.json")
-	raw, e := json.Marshal(material)
-	if e != nil {
-		t.Fatal(e)
-	}
-	if e = os.WriteFile(materialPath, raw, 0600); e != nil {
-		t.Fatal(e)
-	}
-	cfg := edge.Config{ControlURL: control.URL, CredentialFile: filepath.Join(private, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{port}}}}
-	if e = edge.Register(context.Background(), cfg, materialPath); e != nil {
+	material.ControlOrigin = control.URL
+	code := registrationCode(t, material)
+	cfg := edge.Config{AgentID: agent.ID, ControlURL: control.URL, CredentialFile: filepath.Join(private, "credential.json"), Rules: []edge.Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{port}}}}
+	if e = edge.Register(context.Background(), cfg, code); e != nil {
 		t.Fatal("real HTTPS registration failed")
 	}
 	stat, e := os.Stat(cfg.CredentialFile)
 	if e != nil || stat.Mode().Perm() != 0600 {
 		t.Fatal("device credential not private")
 	}
-	if e = edge.Register(context.Background(), cfg, materialPath); e == nil || enrollmentCalls.Load() != 1 {
+	if e = edge.Register(context.Background(), cfg, code); e == nil || enrollmentCalls.Load() != 1 {
 		t.Fatal("existing private credential was overwritten or enrollment retried")
 	}
 	ctx, cancel := context.WithCancel(context.Background())

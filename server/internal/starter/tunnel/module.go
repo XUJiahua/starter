@@ -509,12 +509,12 @@ func (m *Module) connect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "agent build incompatible", http.StatusUpgradeRequired)
 		return
 	}
-	var connectedSite Site
-	if e = m.service.db.WithContext(ctx).Select("safety_revision").Where("id = ? AND tenant_id = ? AND enabled = ? AND deleted = ?", agent.SiteID, agent.TenantID, true, false).Take(&connectedSite).Error; e != nil {
-		http.Error(w, "device channel rejected", 401)
+	revision, addresses, e := m.service.connectionTargets(ctx, agent)
+	if e != nil {
+		http.Error(w, "device scope unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	binding, detach, e := m.devices.attachAtCatalogRevision(agent, hello, connectedSite.SafetyRevision, m.service.catalog.revision, func() { cancel(); owned.Close() })
+	binding, detach, e := m.devices.attachAtCatalogRevision(agent, hello, revision, m.service.catalog.revision, func() { cancel(); owned.Close() })
 	if e != nil {
 		gatewayFailure(w, ErrCapacity)
 		return
@@ -527,11 +527,11 @@ func (m *Module) connect(w http.ResponseWriter, r *http.Request) {
 	m.mu.Unlock()
 	defer func() { m.mu.Lock(); delete(m.deviceRequests, deviceID); m.mu.Unlock() }()
 	lease, e := NewLease(ctx, func(check context.Context) error {
-		current, e := m.service.AuthenticateAgent(check, secret)
+		current, siteRevision, e := m.service.authenticateRevision(check, secret)
 		if e != nil {
 			return e
 		}
-		if current != agent || !m.acceptsBinding(binding) {
+		if current != agent || siteRevision != binding.SiteRevision || !m.acceptsBinding(binding) {
 			return ErrDeviceAuthentication
 		}
 		if e := m.service.checkCatalog(check, m.service.db); e != nil {
@@ -556,8 +556,13 @@ func (m *Module) connect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "agent build incompatible", http.StatusUpgradeRequired)
 		return
 	}
+	scope, e := agentmeta.ScopeValue(binding.Nonce, agent.AgentID, agent.Generation, binding.SiteRevision, addresses)
+	if e != nil {
+		http.Error(w, "device scope unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	brokerContext := context.WithValue(lease.Context(), brokerBindingKey{}, binding)
-	m.broker.ServeHTTPWithHeaders(w, r.WithContext(brokerContext), http.Header{agentmeta.AckHeader: []string{ack}})
+	m.broker.ServeHTTPWithHeaders(w, r.WithContext(brokerContext), http.Header{agentmeta.AckHeader: []string{ack}, agentmeta.ScopeHeader: []string{scope}})
 	if m.options.Observe != nil {
 		m.options.Observe(ModuleEvent{At: time.Now().UTC(), Kind: "device_transport_ended", Reason: lease.Reason(), AgentID: agent.AgentID, Generation: agent.Generation, Connection: deviceID})
 	}
@@ -1079,14 +1084,12 @@ func (m *Module) changed(change Change) {
 			if !present || bound.Binding.Identity != device {
 				continue
 			}
-			if change.Resource == "applications" {
-				m.devices.invalidateBeforeRevision(device.AgentID, change.SafetyRevision)
-			} else {
-				if change.SafetyRevision > 0 && (bound.Binding.SiteRevision >= change.SafetyRevision || bound.Proof.SiteRevision >= change.SafetyRevision) {
-					continue
-				}
-				m.devices.revokeBinding(bound.Binding)
+			// A scope belongs to exactly one immutable connection revision.
+			// A delayed event must not tear down its replacement.
+			if change.SafetyRevision > 0 && bound.Binding.SiteRevision >= change.SafetyRevision {
+				continue
 			}
+			m.devices.revokeBinding(bound.Binding)
 		}
 	}
 }

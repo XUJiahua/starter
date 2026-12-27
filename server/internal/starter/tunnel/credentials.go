@@ -19,13 +19,14 @@ var ErrDeviceAuthentication = errors.New("device authentication rejected")
 // EnrollmentMaterial and DeviceCredential are one-time responses. Never log
 // them; a lost response requires a versioned human rotation, never reissuance.
 type EnrollmentMaterial struct {
-	TenantID   string    `json:"tenantId"`
-	SiteID     string    `json:"siteId"`
-	AgentID    string    `json:"agentId"`
-	Generation int64     `json:"generation"`
-	Version    int64     `json:"version"`
-	Token      string    `json:"token"`
-	ExpiresAt  time.Time `json:"expiresAt"`
+	ControlOrigin string    `json:"controlOrigin"`
+	TenantID      string    `json:"tenantId"`
+	SiteID        string    `json:"siteId"`
+	AgentID       string    `json:"agentId"`
+	Generation    int64     `json:"generation"`
+	Version       int64     `json:"version"`
+	Token         string    `json:"token"`
+	ExpiresAt     time.Time `json:"expiresAt"`
 }
 type DeviceCredential struct {
 	AgentID    string `json:"agentId"`
@@ -71,7 +72,7 @@ func (s *Service) RotateAgent(ctx context.Context, tenant, id string, version in
 		}
 		now := time.Now().UTC()
 		generation := agent.Generation + 1
-		material = EnrollmentMaterial{TenantID: tenant, SiteID: site.ID, AgentID: id, Generation: generation, Version: row.Version + 1, Token: secret, ExpiresAt: now.Add(2 * time.Minute)}
+		material = EnrollmentMaterial{ControlOrigin: s.options.ConsoleURL, TenantID: tenant, SiteID: site.ID, AgentID: id, Generation: generation, Version: row.Version + 1, Token: secret, ExpiresAt: now.Add(2 * time.Minute)}
 		en := enrollment{TokenHash: tokenHash("enrollment", secret), TenantID: tenant, OwnerID: d.Principal().Subject, SiteID: site.ID, AgentID: id, Generation: generation, ExpiresAt: material.ExpiresAt, CreatedAt: now}
 		if e = tx.Create(&en).Error; e != nil {
 			return Change{}, e
@@ -155,16 +156,21 @@ func deviceError(e error) error {
 	return e
 }
 func (s *Service) AuthenticateAgent(ctx context.Context, secret string) (AgentIdentity, error) {
+	agent, _, err := s.authenticateRevision(ctx, secret)
+	return agent, err
+}
+
+func (s *Service) authenticateRevision(ctx context.Context, secret string) (AgentIdentity, int64, error) {
 	if !validToken(secret) {
-		return AgentIdentity{}, ErrDeviceAuthentication
+		return AgentIdentity{}, 0, ErrDeviceAuthentication
 	}
 	var row struct {
-		TenantID, SiteID, AgentID string
-		Generation                int64
+		TenantID, SiteID, AgentID  string
+		Generation, SafetyRevision int64
 	}
-	e := s.db.WithContext(ctx).Raw(`SELECT a.tenant_id,a.site_id,a.id AS agent_id,a.generation FROM starter_tunnel_agents a JOIN starter_tunnel_sites s ON s.id=a.site_id AND s.tenant_id=a.tenant_id WHERE a.credential_hash=? AND a.enabled=TRUE AND a.deleted=FALSE AND s.enabled=TRUE AND s.deleted=FALSE`, tokenHash("device", secret)).Take(&row).Error
+	e := s.db.WithContext(ctx).Raw(`SELECT a.tenant_id,a.site_id,a.id AS agent_id,a.generation,s.safety_revision FROM starter_tunnel_agents a JOIN starter_tunnel_sites s ON s.id=a.site_id AND s.tenant_id=a.tenant_id WHERE a.credential_hash=? AND a.enabled=TRUE AND a.deleted=FALSE AND s.enabled=TRUE AND s.deleted=FALSE`, tokenHash("device", secret)).Take(&row).Error
 	if e != nil {
-		return AgentIdentity{}, deviceError(e)
+		return AgentIdentity{}, 0, deviceError(e)
 	}
-	return AgentIdentity{TenantID: row.TenantID, SiteID: row.SiteID, AgentID: row.AgentID, Generation: row.Generation}, nil
+	return AgentIdentity{TenantID: row.TenantID, SiteID: row.SiteID, AgentID: row.AgentID, Generation: row.Generation}, row.SafetyRevision, nil
 }

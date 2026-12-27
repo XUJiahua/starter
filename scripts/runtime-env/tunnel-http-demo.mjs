@@ -88,7 +88,7 @@ export function compileDemo(input,{releaseDirectory,artifact,uid,gid,output}){
  if(!Number.isSafeInteger(uid)||uid<1||!Number.isSafeInteger(gid)||gid<1||!isAbsolute(output)||!isAbsolute(releaseDirectory)||/[\x00-\x1f$]/.test(output+releaseDirectory))refuse('unprivileged owner and absolute deployment paths required')
  const {project,origins,ports}=config,realm='demo-'+randomUUID(),labels={'starter.demo.project':project,'starter.demo.source':artifact.source.commit,'starter.demo.build':artifact.buildId}
  const pg=fixtureImageReference('postgres16'),kc=fixtureImageReference('keycloak')
- const files={},directories=new Set(['config','env','state','enrollments','keycloak-import'])
+ const files={},directories=new Set(['config','env','state','keycloak-import'])
  const subnetBase=config.idpIngressSubnet.slice(0,config.idpIngressSubnet.lastIndexOf('.')+1),subnetOffset=Number(config.idpIngressSubnet.split('.').at(-1).split('/')[0])
  const siteSubnets={a:subnetBase+(subnetOffset+8)+'/29',b:subnetBase+(subnetOffset+16)+'/29'}
  // Docker internal networks do not support this host-loopback publication on
@@ -135,8 +135,9 @@ export function compileDemo(input,{releaseDirectory,artifact,uid,gid,output}){
   put('config/edge-'+k+'.json',{controlURL:origins.control,credentialFile:'/agent-state/credential.json',rules:[{cidr:siteSubnets[k],host:'app-'+k+'.internal',ports:[8080]}],...(config.agentTunnelProxy?{tunnelProxy:config.agentTunnelProxy}:{})})
   const volumes=[bind(releaseDirectory,'/release'),bind('./config/edge-'+k+'.json','/config/edge.json'),bind('./state/agent-'+k,'/agent-state',false)]
   const tmpfs=[...base.tmpfs,'/var/lib/postgresql/data:rw,size=1m,mode=0700']
-  add('agent-'+k,{profiles:['agents'],entrypoint:['/release/starteredge'],command:['run','-config','/config/edge.json'],environment:{SSL_CERT_FILE:'/release/ca-certificates.crt'},volumes,tmpfs,read_only:true,networks:['site-'+k],mem_limit:'128m'})
-  add('register-'+k,{profiles:['operator'],entrypoint:['/release/starteredge'],command:['register','-config','/config/edge.json','-enrollment-file','/enrollments/'+k+'.json'],environment:{SSL_CERT_FILE:'/release/ca-certificates.crt'},volumes:[...volumes,bind('./enrollments','/enrollments')],tmpfs,read_only:true,networks:['site-'+k],mem_limit:'128m'})
+  const instance='${STARTER_AGENT_'+k.toUpperCase()+'_ID:-}'
+  add('agent-'+k,{profiles:['agents'],entrypoint:['/release/starteredge'],command:['run','-config','/config/edge.json','-instance',instance],environment:{SSL_CERT_FILE:'/release/ca-certificates.crt'},volumes,tmpfs,read_only:true,networks:['site-'+k],mem_limit:'128m'})
+  add('register-'+k,{profiles:['operator'],entrypoint:['/release/starteredge'],command:['register','-config','/config/edge.json','-instance',instance,'-control-origin',origins.control],stdin_open:true,tty:true,environment:{SSL_CERT_FILE:'/release/ca-certificates.crt'},volumes,tmpfs,read_only:true,networks:['site-'+k],mem_limit:'128m'})
  }
  const clients=Object.values(credentials.clients).map(c=>({clientId:c.clientId,secret:c.secret,enabled:true,protocol:'openid-connect',publicClient:false,standardFlowEnabled:true,directAccessGrantsEnabled:false,implicitFlowEnabled:false,serviceAccountsEnabled:false,redirectUris:[],webOrigins:[c.origin],attributes:{'pkce.code.challenge.method':'S256','post.logout.redirect.uris':''},protocolMappers:[{name:'starter-audience',protocol:'openid-connect',protocolMapper:'oidc-audience-mapper',consentRequired:false,config:{'included.client.audience':c.clientId,'id.token.claim':'false','access.token.claim':'true','introspection.token.claim':'true'}}]}))
  put('keycloak-import/realm.json',{id:randomUUID(),realm,enabled:true,sslRequired:'all',loginTheme:'keycloak.v2',bruteForceProtected:true,accessTokenLifespan:300,clients,users:[{username:credentials.idp.username,enabled:true,emailVerified:true,firstName:'Demo',lastName:'Person',email:'demo@invalid.example',credentials:[{type:'password',value:credentials.idp.password,temporary:false}]}]})

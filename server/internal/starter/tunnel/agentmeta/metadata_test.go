@@ -70,6 +70,7 @@ func TestIdentityStampV1HasFixedFieldOrderAndEncoding(t *testing.T) {
 		"arm64": "STARTER-EDGE-ARTIFACT-IDENTITY/v1:9e08b08820e6996734e744f2f1def3ba46826e0b9690c85aa84afb4ccd119022:END-STARTER-EDGE-ARTIFACT",
 	}[runtime.GOARCH]
 	legacy := fixtureInfo()
+	legacy.Capability = "starter-edge-admission/1"
 	legacy.Protocol = "starter-tunnel/1" // Stamp format is independent of the wire profile.
 	if IdentityStamp(legacy) != want {
 		t.Fatal("v1 encoding changed without an explicit format change")
@@ -145,12 +146,17 @@ func TestHandshakeRejectsAmbiguityAndUnsupportedClaims(t *testing.T) {
 
 func TestIdentityStampWire2AndNoLegacyAdmission(t *testing.T) {
 	want := map[string]string{
-		"amd64": "STARTER-EDGE-ARTIFACT-IDENTITY/v1:21c2c66a7df21f94457b78dddd7af9f73d7277efd705891e2f22aa3539ef26dc:END-STARTER-EDGE-ARTIFACT",
-		"arm64": "STARTER-EDGE-ARTIFACT-IDENTITY/v1:ff8b07f2f77769447d5b7f05c90f9f4c8cc2f169655bc400df2351f10cd67972:END-STARTER-EDGE-ARTIFACT",
+		"amd64": "STARTER-EDGE-ARTIFACT-IDENTITY/v1:a382a7bb4bc2e3f78d6378bbb9b7ca039a6b82dd6db3421636ecdbd229f130cf:END-STARTER-EDGE-ARTIFACT",
+		"arm64": "STARTER-EDGE-ARTIFACT-IDENTITY/v1:863c29931319dd79638d686843b4674df3caf21f0a6656abe947a3504a5cc281:END-STARTER-EDGE-ARTIFACT",
 	}[runtime.GOARCH]
 	current := fixtureInfo()
 	if !current.Valid() || IdentityStamp(current) != want {
 		t.Fatal("wire2 identity not bound to release marker")
+	}
+	legacy := current
+	legacy.Capability = "starter-edge-admission/1"
+	if legacy.Valid() {
+		t.Fatal("missing scope capability accepted")
 	}
 	for _, protocol := range []string{"starter-tunnel/1", "starter-tunnel/3"} {
 		incompatible := current

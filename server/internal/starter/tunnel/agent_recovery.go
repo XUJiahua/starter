@@ -3,6 +3,7 @@ package tunnel
 import (
 	"context"
 	"errors"
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 	"time"
 
 	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
@@ -35,13 +36,13 @@ func (s *Service) captureRecoveryTx(ctx context.Context, tx *gorm.DB, binding co
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND tenant_id = ? AND site_id = ? AND generation = ? AND enabled = ? AND deleted = ? AND credential_hash <> ?", id.AgentID, id.TenantID, id.SiteID, id.Generation, true, false, "").Take(&agent).Error; err != nil {
 		return out, ErrAdmissionChanged
 	}
-	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("site_id = ? AND tenant_id = ? AND enabled = ? AND deleted = ?", id.SiteID, id.TenantID, true, false).Order("id").Limit(33).Find(&out.Targets).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("site_id = ? AND tenant_id = ? AND enabled = ? AND deleted = ?", id.SiteID, id.TenantID, true, false).Order("id").Limit(agentmeta.MaxTargets + 1).Find(&out.Targets).Error; err != nil {
 		return out, err
 	}
 	if len(out.Targets) == 0 {
 		return out, ErrNoTargets
 	}
-	if len(out.Targets) > 32 {
+	if len(out.Targets) > agentmeta.MaxTargets {
 		return out, ErrCapacity
 	}
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("agent_id = ?", id.AgentID).Take(&out.Approval).Error; err != nil {
@@ -52,7 +53,7 @@ func (s *Service) captureRecoveryTx(ctx context.Context, tx *gorm.DB, binding co
 	}
 	p := out.Approval
 	h := binding.Hello
-	if !h.Valid() || p.CatalogRevision != binding.CatalogRevision || !p.Approved || p.TenantID != id.TenantID || p.OwnerID != agent.OwnerID || p.SiteID != id.SiteID || p.Generation != id.Generation || p.SiteRevision != site.SafetyRevision || p.ConfigHash != h.ConfigHash || p.BuildID != h.BuildID || p.SourceHash != h.SourceHash || p.SourceRevision != h.Revision || p.Capability != h.Capability || p.TargetsHash != targetSetHash(out.Targets) {
+	if !h.Valid() || p.CatalogRevision != binding.CatalogRevision || !p.Approved || p.TenantID != id.TenantID || p.OwnerID != agent.OwnerID || p.SiteID != id.SiteID || p.Generation != id.Generation || binding.SiteRevision != site.SafetyRevision || p.SiteRevision != site.SafetyRevision || p.ConfigHash != h.ConfigHash || p.BuildID != h.BuildID || p.SourceHash != h.SourceHash || p.SourceRevision != h.Revision || p.Capability != h.Capability || p.TargetsHash != targetSetHash(out.Targets) {
 		return out, ErrAdmissionChanged
 	}
 	for _, app := range out.Targets {

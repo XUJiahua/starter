@@ -2,6 +2,7 @@ package edge
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -34,24 +35,21 @@ func TestRegistrationObservationIsFiniteSingleAttemptWithNormalTLS(t *testing.T)
 				case "oversized":
 					w.Write([]byte(strings.Repeat("x", 8193)))
 				default:
-					json.NewEncoder(w).Encode(Credential{AgentID: "fixture-agent", Generation: 1, Secret: strings.Repeat("s", 43)})
+					json.NewEncoder(w).Encode(map[string]any{"agentId": "11111111-1111-4111-8111-111111111111", "generation": 1, "secret": strings.Repeat("s", 43)})
 				}
 			}))
 			defer server.Close()
 			trustCertificates(t, server.Certificate())
-			cfg := Config{ControlURL: server.URL, CredentialFile: filepath.Join(directory, "credential.json"), Rules: []Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{8080}}}}
-			material := Registration{TenantID: "fixture-tenant", SiteID: "fixture-site", AgentID: "fixture-agent", Generation: 1, Token: strings.Repeat("t", 43), ExpiresAt: time.Now().Add(time.Minute)}
+			cfg := Config{AgentID: "11111111-1111-4111-8111-111111111111", ControlURL: server.URL, CredentialFile: filepath.Join(directory, "credential.json"), Rules: []Rule{{CIDR: "127.0.0.1/32", Host: "127.0.0.1", Ports: []int{8080}}}}
+			material := Registration{TenantID: "fixture-tenant", ControlOrigin: server.URL, Version: 2, SiteID: "22222222-2222-4222-8222-222222222222", AgentID: cfg.AgentID, Generation: 1, Token: strings.Repeat("x", 42) + "A", ExpiresAt: time.Now().Add(time.Minute)}
 			if mode == "invalid_material" {
 				material.Token = "invalid"
 			}
-			path := filepath.Join(directory, "material.json")
 			b, err := json.Marshal(material)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = os.WriteFile(path, b, 0600); err != nil {
-				t.Fatal(err)
-			}
+			code := []byte("se1." + base64.RawURLEncoding.EncodeToString(b))
 			if mode == "wrong_ca" {
 				trustCertificates(t)
 			}
@@ -70,7 +68,7 @@ func TestRegistrationObservationIsFiniteSingleAttemptWithNormalTLS(t *testing.T)
 			if mode == "cancelled" {
 				cancel()
 			}
-			observation, err := RegisterObserved(ctx, cfg, path)
+			observation, err := RegisterObserved(ctx, cfg, code)
 			want := RegistrationObservation{Stage: "complete", Code: "registered"}
 			wantCalls := int32(1)
 			switch mode {

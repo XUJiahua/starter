@@ -3,6 +3,7 @@ package edge
 
 import (
 	"context"
+	"net"
 	"net/http"
 
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
@@ -25,14 +26,31 @@ func connectTunnel(ctx context.Context, target string, headers http.Header, dial
 	return connectTunnelWithHello(ctx, target, headers, dialer, localDialer, onConnected, nil)
 }
 
-func connectTunnelWithHello(ctx context.Context, target string, headers http.Header, dialer *websocket.Dialer, localDialer remotedialer.Dialer, onConnected func(), hello *agentmeta.Hello) error {
+type handshake struct {
+	hello      agentmeta.Hello
+	agentID    string
+	generation int64
+}
+
+// Enforce the controller's scope before local DNS, ACL checks or TCP dial.
+// Denying one stream does not end unrelated approved streams on the session.
+func scopedDialer(scope agentmeta.TargetScope, local remotedialer.Dialer) remotedialer.Dialer {
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		if !scope.Allows(network, address) || local == nil {
+			return nil, ErrDenied
+		}
+		return local(ctx, network, address)
+	}
+}
+
+func connectTunnelWithHello(ctx context.Context, target string, headers http.Header, dialer *websocket.Dialer, localDialer remotedialer.Dialer, onConnected func(), binding *handshake) error {
 	headers = headers.Clone()
 	if headers == nil {
 		headers = make(http.Header)
 	}
 	headers.Set(remotedialer.ProtocolHeader, remotedialer.ProtocolVersion)
-	if hello != nil {
-		value, err := hello.HeaderValue()
+	if binding != nil {
+		value, err := binding.hello.HeaderValue()
 		if err != nil {
 			return err
 		}
@@ -52,11 +70,18 @@ func connectTunnelWithHello(ctx context.Context, target string, headers http.Hea
 		ws.Close()
 		return remotedialer.ErrProtocol
 	}
-	if hello != nil {
-		if _, err := agentmeta.ReadAck(response.Header, *hello); err != nil {
+	if binding != nil {
+		ack, err := agentmeta.ReadAck(response.Header, binding.hello)
+		if err != nil {
 			ws.Close()
 			return err
 		}
+		scope, err := agentmeta.ReadScope(response.Header, ack.Nonce, binding.agentID, binding.generation)
+		if err != nil {
+			ws.Close()
+			return err
+		}
+		localDialer = scopedDialer(scope, localDialer)
 	}
 	serveCtx, cancel := context.WithCancel(ctx)
 	session := remotedialer.NewClientSessionWithDialer(func(proto, address string) bool { return proto == "tcp" || proto == "tcp4" || proto == "tcp6" }, ws, localDialer)

@@ -81,7 +81,7 @@ func TestLocalServiceInvalidInputsNeverTouchHost(t *testing.T) {
 	for _, f := range []func() (Result, error){
 		func() (Result, error) { return Install(ctx, InstallInput{InstanceID: "../secret"}) },
 		func() (Result, error) { return Action(ctx, "../secret", "start", 1) },
-		func() (Result, error) { return Enroll(ctx, "../secret", "private-secret", 1) },
+		func() (Result, error) { return Enroll(ctx, "../secret", "private-secret", nil) },
 		func() (Result, error) { return CleanPreparation(ctx, "../secret", testSlot) },
 	} {
 		r, err := f()
@@ -108,8 +108,8 @@ func TestCredentialValidationAndNewPrivatePathNames(t *testing.T) {
 			t.Fatal("unsafe recovery path accepted")
 		}
 	}
-	good := []byte(`{"agentId":"11111111-1111-4111-8111-111111111111","generation":1,"secret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}`)
-	if !credentialFor(good, testInstance) || credentialFor(good, testSlot) {
+	good := []byte(`{"format":"starter-edge-credential/v1","controlOrigin":"https://control.invalid","agentId":"11111111-1111-4111-8111-111111111111","generation":1,"secret":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}`)
+	if !credentialFor(good, testInstance, "https://control.invalid") || credentialFor(good, testSlot, "https://control.invalid") || credentialFor(good, testInstance, "https://other.invalid") {
 		t.Fatal("credential identity validation mismatch")
 	}
 }

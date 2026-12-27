@@ -1,3 +1,4 @@
+import {startCommand} from './tunnel-registration.mjs'
 import {initializeTunnelLifecycle,retainedTunnel,sealTunnelStop,recoverTunnel,probeTunnelStatic,probeExecutionSources} from './tunnel-lifecycle.mjs'
 import {tunnelProfile,tunnelFixtureProfile,isTunnelSuite} from './tunnel-profile.mjs'
 import {fixtureOwner,fixtureContainerUser} from './tunnel-identity.mjs'
@@ -312,7 +313,7 @@ exec setpriv --reuid=${owner.uid} --regid=${owner.gid} --clear-groups --bounding
    rules.push({cidr:network.subnet,host:component+'.internal',ports:[8082]})
   }
   await materials.config('agent-'+key,'edge.json','config:agent-'+key,{controlURL:origins.control,credentialFile:'/agent-state/credential.json',rules})
-  const agent=await resources.container('agent-'+key,{image:images.postgres.reference,network:networks['edge-'+key],offset:5,environment:{SSL_CERT_FILE:'/fixture/tls/ca.crt'},args:[...common('agent-'+key),...noAnonymousPGVolume,'--memory=128m','--entrypoint','sh'],command:['-c','trap "exit 0" TERM INT; while [ ! -e /tmp/start-agent ]; do sleep .1; done; exec /release/starteredge run -config /fixture/edge.json']})
+  const agent=await resources.container('agent-'+key,{image:images.postgres.reference,network:networks['edge-'+key],offset:5,environment:{SSL_CERT_FILE:'/fixture/tls/ca.crt'},args:[...common('agent-'+key),...noAnonymousPGVolume,'--memory=128m','--entrypoint','sh'],command:['-c','trap "exit 0" TERM INT; while [ ! -e /tmp/start-agent ]; do sleep .1; done; exec /release/starteredge run -config /fixture/edge.json -instance "$(cat /tmp/start-agent)"']})
   await resources.connect(agent,networks['egress-'+key],5)
  }
  await readiness(resources,front,async()=>{const r=JSON.parse(await resources.exec(browser,['node','/fixture/fetch-trusted.mjs'],{environment:{NODE_EXTRA_CA_CERTS:'/fixture/tls/ca.crt'},input:JSON.stringify({url:origins.control+'/api/starter/auth/providers',options:{}})}));return r.status===200&&r.body.code===0})
@@ -428,9 +429,9 @@ export async function recreateTunnelExecution(manager,d,key,materials,resources)
   await resources.exec(ref,['touch','/tmp/start-app'])
  }else{
   const name=agent[1]
-  ref=await resources.container(key,{image:d.tunnel.images.postgres.reference,network:network('edge-'+name),offset:5,environment:saved.values,environmentResources:saved.resourceIds,args:[...common(key),...noAnonymousPGVolume,'--memory=128m','--entrypoint','sh'],command:['-c','trap "exit 0" TERM INT; while [ ! -e /tmp/start-agent ]; do sleep .1; done; exec /release/starteredge run -config /fixture/edge.json']})
+  ref=await resources.container(key,{image:d.tunnel.images.postgres.reference,network:network('edge-'+name),offset:5,environment:saved.values,environmentResources:saved.resourceIds,args:[...common(key),...noAnonymousPGVolume,'--memory=128m','--entrypoint','sh'],command:['-c','trap "exit 0" TERM INT; while [ ! -e /tmp/start-agent ]; do sleep .1; done; exec /release/starteredge run -config /fixture/edge.json -instance "$(cat /tmp/start-agent)"']})
   await resources.connect(ref,network('egress-'+name),5)
-  const seal=await json(join(d.root,'private/tunnel/lifecycle.json'));if(seal.agents[key]?.started)await resources.exec(ref,['touch','/tmp/start-agent'])
+  const seal=await json(join(d.root,'private/tunnel/lifecycle.json'));if(seal.agents[key]?.started)await resources.exec(ref,startCommand(seal.agents[key].credential.agentId))
  }
  return ref
 }

@@ -3,6 +3,7 @@
 package tunnel
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -110,8 +112,12 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 	var slots []string
 	var version int64
 	var lastInstall *nativeInstallObservation
+	var inputCode []byte
 	invoke := func(verb string, args ...string) (edgeservice.Result, error) {
 		command := exec.CommandContext(opCtx, "sudo", append([]string{"-n", "--", binary, verb, "-instance", id}, args...)...)
+		if verb == "service-register" {
+			command.Stdin = bytes.NewReader(inputCode)
+		}
 		b, commandErr := command.Output()
 		result, valid, e := readNativeServiceInvocation(b, id, commandErr)
 		if verb == "service-install" {
@@ -263,9 +269,7 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 		save()
 	})
 	config := a.cfg
-	// The native service reaches the same control handler over plain HTTP, as
-	// starterd does behind an external HTTPS gateway; no test CA is installed.
-	config.ControlURL = a.plainControl(t)
+	nativeLoopbackTrust(t, id)
 	config.CredentialFile = state + "/credential.json"
 	config.Rules[0].CIDR = "192.0.2.0/24"
 	prepared := filepath.Join(t.TempDir(), "prepared.json")
@@ -290,15 +294,11 @@ func TestNativeUbuntuSystemdAgentLifecycle(t *testing.T) {
 	if e != nil {
 		t.Fatal("native material issuance failed")
 	}
-	private := filepath.Join(t.TempDir(), "enrollment.json")
-	b, _ := json.Marshal(material)
-	if os.WriteFile(private, b, 0600) != nil {
-		t.Fatal("native private material failed")
-	}
-	if r, e := invoke("service-register", "-version", "1", "-enrollment-file", private); e != nil || r.Code != "registered_credential_stored" {
+	inputCode = registrationCode(t, material)
+	if r, e := invoke("service-register", "-control-origin", a.cfg.ControlURL, "-code-stdin"); e != nil || r.Code != "registered_credential_stored" || r.Generation != material.Generation || r.Registration != "stored" {
 		t.Fatal("native low UID registration failed")
 	}
-	os.Remove(private)
+	clear(inputCode)
 	running, e := invoke("service-start", "-version", "1")
 	if e != nil || !running.Running || running.MainPID < 1 {
 		t.Fatal("native service did not run")
@@ -415,4 +415,49 @@ func containsNativeSlot(slots []string, slot string) bool {
 		}
 	}
 	return false
+}
+
+// The native releases (including the restricted systemd process) use the OS
+// roots. Add only the public, per-test loopback certificate on the exclusive
+// disposable runner, without rebuilding a bundle or changing the product.
+func nativeLoopbackTrust(t *testing.T, id string) {
+	t.Helper()
+	if !nativeExclusiveVM() || !agentmeta.CanonicalUUID(id) {
+		t.Fatal("exclusive TLS fixture required")
+	}
+	_, pem, _ := controlCertificate(t)
+	path := "/etc/ssl/certs/starteredge-" + id + ".pem"
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatal("TLS fixture namespace occupied")
+	}
+	ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	cmd := exec.CommandContext(ctx, "/usr/bin/sudo", "-n", "--", "/usr/bin/dd", "of="+path, "conv=excl", "status=none")
+	cmd.Stdin = bytes.NewReader(pem)
+	if cmd.Run() != nil {
+		t.Fatal("exclusive TLS fixture preparation failed")
+	}
+	before, err := os.Lstat(path)
+	owned := func() bool {
+		now, e := os.Lstat(path)
+		if e != nil || err != nil || !os.SameFile(before, now) || !now.Mode().IsRegular() || now.Mode().Perm()&0022 != 0 || now.Sys().(*syscall.Stat_t).Uid != 0 || now.Sys().(*syscall.Stat_t).Nlink != 1 {
+			return false
+		}
+		data, e := os.ReadFile(path)
+		return e == nil && bytes.Equal(data, pem)
+	}
+	t.Cleanup(func() {
+		ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		if !nativeExclusiveVM() || !owned() || exec.CommandContext(ctx, "/usr/bin/sudo", "-n", "--", "/usr/bin/rm", "--", path).Run() != nil {
+			t.Error("exclusive TLS fixture cleanup failed")
+			return
+		}
+		if _, e := os.Lstat(path); !os.IsNotExist(e) {
+			t.Error("TLS fixture removal unconfirmed")
+		}
+	})
+	if !owned() || before.Mode().Perm() != 0644 {
+		t.Fatal("exclusive TLS fixture identity failed")
+	}
 }

@@ -1,3 +1,4 @@
+import {registrationCommand} from './tunnel-registration.mjs'
 // Stop-exact-owned-runtime retirement seam for the finite tunnel fixture.
 // Journal is the single authoritative fact; descriptor fields are projections.
 import * as fs from 'node:fs/promises'
@@ -199,7 +200,7 @@ async function verifyAgentProvenance(d, resources, seal, deps, { initial, stored
       const pinned = seal.agents[key]
       if (!pinned || pinned.started !== true || !exact(pinned.credential, credential)) fail('sealed agent credential differs from original registration')
     }
-    const registerEntry = commands.find(entry => entry?.component === key && entry.exit === 0 && exact(entry.command, ['/release/starteredge','register','-config','/fixture/edge.json','-enrollment-file','/agent-state/enrollment.json']))
+    const registerEntry = commands.find(entry => entry?.component === key && entry.exit === 0 && exact(entry.command, registrationCommand(credential.agentId, d.tunnel.origins.control)))
     if (!registerEntry || !/^[a-f0-9]{64}$/.test(registerEntry.outputSHA256 || '')) fail('original successful agent registration journal missing')
     if (initial) {
       let marker = true

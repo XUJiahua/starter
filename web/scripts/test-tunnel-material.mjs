@@ -32,17 +32,40 @@ test('actual material component clears owned state and native DOM before dismiss
   server = await chromium.launchServer({ headless: true, host: '127.0.0.1', timeout: 10000, ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) })
   browserIdentity = await identity(server.process().pid); assert.ok(browserIdentity)
   browser = await chromium.connect(server.wsEndpoint(), { timeout: 10000 }); report.browserVersion = browser.version()
-  for (const mode of ['button', 'exposed', 'cancel', 'escape', 'unmount', 'tenant', 'unavailable', 'session', 'permissions', 'reopen', 'blob', 'late-copy']) {
+  for (const mode of ['button', 'exposed', 'cancel', 'escape', 'unmount', 'tenant', 'unavailable', 'session', 'permissions', 'reopen', 'command', 'late-copy', 'rotated', 'checked', 'registered', 'english']) {
     await t.test(mode, async () => {
       const context = await browser.newContext(); const page = await context.newPage(); page.setDefaultTimeout(5000)
       const check = { mode, status: 'running' }; report.checks.push(check)
       try {
+        await page.route('**/agents/*/registration', route => route.fulfill({ json: {
+          code: 0, data: { generation: mode === 'rotated' ? 3 : 2, state: mode === 'registered' ? 'registered' : 'issued', controlOrigin: 'https://console.example.test' }
+        } }))
         await page.goto(`http://127.0.0.1:${address.port}/tests/fixtures/tunnel-material.html`)
         await page.getByRole('button', { name: '打开合成材料', exact: true }).click()
         await page.waitForFunction(() => window.tunnelMaterialFixture?.snapshot().open && !window.tunnelMaterialFixture.snapshot().blank)
         await page.evaluate(() => window.tunnelMaterialFixture.retain())
         let result
-        if (mode === 'escape') {
+        if (mode === 'english') {
+          await page.setViewportSize({ width: 360, height: 640 })
+          await page.evaluate(async () => (await import('/src/starter/locale.js')).setLocale('en-US'))
+          await page.getByRole('heading', { name: 'Register Agent' }).waitFor()
+          assert.equal(await page.locator('dialog').evaluate(element => element.scrollWidth <= element.clientWidth), true)
+          await page.getByRole('button', { name: 'Close and clear' }).click()
+          result = await page.evaluate(() => window.tunnelMaterialFixture.snapshot())
+        } else if (['rotated', 'checked', 'registered', 'late-copy'].includes(mode)) {
+          await page.getByRole('button', { name: mode === 'checked' ? '核对注册记录' : '复制注册码' }).click()
+          if (mode === 'late-copy') {
+            await page.waitForFunction(() => window.tunnelMaterialFixture.snapshot().copies === 1)
+            await page.evaluate(async () => { const f = window.tunnelMaterialFixture; f.close(); await f.resolveCopy() })
+          } else {
+            await page.getByRole('status').filter({ hasText: /已失效|仍然有效|已登记/ }).waitFor()
+            const snapshot = await page.evaluate(() => window.tunnelMaterialFixture.snapshot())
+            assert.equal(snapshot.copies, 0)
+            assert.equal(snapshot.blank, mode !== 'checked')
+            await page.getByRole('button', { name: '关闭并清除' }).click()
+          }
+          result = await page.evaluate(() => window.tunnelMaterialFixture.snapshot())
+        } else if (mode === 'escape') {
           await page.keyboard.press('Escape'); result = await page.evaluate(() => window.tunnelMaterialFixture.snapshot())
         } else result = await page.evaluate(async mode => {
           const f = window.tunnelMaterialFixture
@@ -52,8 +75,7 @@ test('actual material component clears owned state and native DOM before dismiss
           if (mode === 'unmount') await f.unmount()
           if (['tenant', 'unavailable', 'session', 'permissions'].includes(mode)) f.transition(mode)
           if (mode === 'reopen') await f.reopen()
-          if (mode === 'blob') { f.button('下载注册材料'); f.close() }
-          if (mode === 'late-copy') { f.button('复制令牌'); f.close(); await f.resolveCopy() }
+          if (mode === 'command') { f.button('复制命令'); f.close(); await f.resolveCopy() }
           const state = f.snapshot()
           if (mode !== 'unmount' && mode !== 'reopen') { const before = state.copies; f.exerciseHiddenActions(); state.hiddenActionsIgnored = f.snapshot().copies === before && f.snapshot().liveBlobs === 0 }
           return state
@@ -61,7 +83,7 @@ test('actual material component clears owned state and native DOM before dismiss
         check.observed = result // Only booleans/counters, never material/DOM/text.
         if (mode === 'escape') assert.equal(result.cancelCleared, true)
         if (mode === 'reopen') { assert.equal(result.open, true); assert.equal(result.blank, false); assert.equal(result.modalPaused, true) }
-        else { assert.equal(result.open, false); assert.equal(result.blank, true); assert.ok(result.clearEvents >= 1); assert.equal(result.modalPaused, false); assert.equal(result.liveBlobs, 0); if (mode !== 'unmount' && mode !== 'escape') assert.equal(result.hiddenActionsIgnored, true); if (['button', 'exposed', 'cancel', 'escape'].includes(mode)) assert.equal(result.invokerFocused, true) }
+        else { assert.equal(result.open, false); assert.equal(result.blank, true); assert.ok(result.clearEvents >= 1); assert.equal(result.modalPaused, false); assert.equal(result.liveBlobs, 0); if (['button', 'exposed', 'cancel', 'command', 'tenant', 'unavailable', 'session', 'permissions'].includes(mode)) assert.equal(result.hiddenActionsIgnored, true); if (['button', 'exposed', 'cancel', 'escape'].includes(mode)) assert.equal(result.invokerFocused, true) }
         check.status = 'passed'
       } catch (error) { check.status = 'failed'; throw error } finally { await context.close() }
     })

@@ -76,10 +76,10 @@ func (s *Service) captureApprovalTx(ctx context.Context, tx *gorm.DB, tenant, id
 	}
 	// Read the complete safety set, then require the SAME Decision to see every
 	// row. Refusal never returns another owner's target or identity to the caller.
-	if err = tx.Where("tenant_id = ? AND site_id = ? AND enabled = ? AND deleted = ?", tenant, site.ID, true, false).Order("id").Limit(33).Clauses(clause.Locking{Strength: "UPDATE"}).Find(&out.Targets).Error; err != nil {
+	if err = tx.Where("tenant_id = ? AND site_id = ? AND enabled = ? AND deleted = ?", tenant, site.ID, true, false).Order("id").Limit(agentmeta.MaxTargets + 1).Clauses(clause.Locking{Strength: "UPDATE"}).Find(&out.Targets).Error; err != nil {
 		return out, err
 	}
-	if len(out.Targets) > 32 {
+	if len(out.Targets) > agentmeta.MaxTargets {
 		return out, ErrCapacity
 	}
 	if len(out.Targets) == 0 {
@@ -256,4 +256,44 @@ func resetApprovals(tx *gorm.DB) (int64, error) {
 		return 0, ErrConflict
 	}
 	return count, nil
+}
+
+// connectionTargets binds the current credential generation, enabled parent,
+// safety revision and complete active set in one SQL statement on both engines.
+// The LEFT JOIN allows an empty scope without accidentally granting a wildcard.
+func (s *Service) connectionTargets(ctx context.Context, id AgentIdentity) (int64, []string, error) {
+	var rows []struct {
+		SafetyRevision                       int64
+		ApplicationID, PublicHost, TargetURL *string
+	}
+	err := s.db.WithContext(ctx).Raw(`SELECT s.safety_revision,p.id AS application_id,p.public_host,p.target_url
+        FROM starter_tunnel_agents a
+        JOIN starter_tunnel_sites s ON s.id=a.site_id AND s.tenant_id=a.tenant_id AND s.enabled=TRUE AND s.deleted=FALSE
+        LEFT JOIN starter_tunnel_applications p ON p.tenant_id=s.tenant_id AND p.site_id=s.id AND p.enabled=TRUE AND p.deleted=FALSE
+        WHERE a.id=? AND a.site_id=? AND a.tenant_id=? AND a.generation=? AND a.enabled=TRUE AND a.deleted=FALSE AND a.credential_hash<>''
+        ORDER BY p.id LIMIT ?`, id.AgentID, id.SiteID, id.TenantID, id.Generation, agentmeta.MaxTargets+1).Scan(&rows).Error
+	if err != nil {
+		return 0, nil, err
+	}
+	if len(rows) == 0 || rows[0].SafetyRevision < 1 {
+		return 0, nil, ErrDeviceAuthentication
+	}
+	if len(rows) > agentmeta.MaxTargets {
+		return 0, nil, ErrCapacity
+	}
+	addresses := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if row.ApplicationID == nil && len(rows) == 1 && row.PublicHost == nil && row.TargetURL == nil {
+			break
+		}
+		if row.SafetyRevision != rows[0].SafetyRevision || row.ApplicationID == nil || row.PublicHost == nil || row.TargetURL == nil {
+			return 0, nil, ErrTarget
+		}
+		target, err := s.applicationTarget(ApplicationInput{PublicHost: *row.PublicHost, TargetURL: *row.TargetURL})
+		if err != nil {
+			return 0, nil, err
+		}
+		addresses = append(addresses, agentmeta.TargetAddress(target.UpstreamURL()))
+	}
+	return rows[0].SafetyRevision, addresses, nil
 }

@@ -23,6 +23,8 @@ type InstallInput struct {
 }
 
 type Result struct {
+	Registration   string   `json:"registration,omitempty"`
+	Generation     int64    `json:"generation,omitempty"`
 	Format         string   `json:"format"`
 	InstanceID     string   `json:"instanceId"`
 	Version        int64    `json:"version"`

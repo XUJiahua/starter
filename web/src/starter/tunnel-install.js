@@ -19,3 +19,24 @@ export function installAgentCommands(id, preparation) {
   sudo ./starteredge service-status -instance ${id}
 )`
 }
+
+// This origin goes into a shell command. Only accept the exact HTTPS origin
+// emitted by the control plane, including bracketed IPv6 and non-default ports.
+export function registerAgentCommand({ agentId, controlOrigin }, service) {
+  if (!validAgentId(agentId) || typeof controlOrigin !== 'string' ||
+      !/^https:\/\/(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::[0-9]+)?$/.test(controlOrigin) ||
+      !URL.canParse(controlOrigin) || new URL(controlOrigin).origin !== controlOrigin) return ''
+  const command = service ? 'sudo ./starteredge service-register' : './starteredge register'
+  return `${command} -instance ${agentId} -control-origin ${controlOrigin}`
+}
+
+export function enrollmentCode(material) {
+  const { controlOrigin, tenantId, siteId, agentId, generation, version, expiresAt, token } = material
+  if (!registerAgentCommand(material, false) || !validAgentId(siteId) || !tenantId ||
+      !Number.isSafeInteger(generation) || generation < 1 || !Number.isSafeInteger(version) || version < 1 ||
+      !/^[A-Za-z0-9_-]{43}$/.test(token) || !Number.isFinite(Date.parse(expiresAt))) return ''
+  const bytes = new TextEncoder().encode(JSON.stringify({ controlOrigin, tenantId, siteId, agentId, generation, version, expiresAt, token }))
+  if (bytes.length > 1533) return ''
+  const encoded = btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+  return `se1.${encoded}`
+}

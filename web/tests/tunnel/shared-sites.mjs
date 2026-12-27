@@ -1,6 +1,6 @@
+import {apiCode, registerAgent, startCommand} from '../../../scripts/runtime-env/tunnel-registration.mjs'
 import {expect} from '@playwright/test'
 import {strict as assert} from 'node:assert'
-import {writeFile,unlink} from 'node:fs/promises'
 import {join} from 'node:path'
 import {humanRequest} from '../../../scripts/runtime-env/tunnel-local.mjs'
 
@@ -37,15 +37,8 @@ export async function deploySharedSite(h, key, route) {
   assert.equal(material.body.data.siteId, siteId)
   assert.equal(material.body.data.tenantId, tenant)
   const ref = h.d.tunnel.containers.find(r => r.key === 'agent-' + key)
-  const path = join(h.d.root, 'private/tunnel-data', ref.key, 'enrollment.json')
-  await writeFile(path, JSON.stringify(material.body.data), { flag: 'wx', mode: 0o600 })
-  try {
-    const result = JSON.parse(await h.resources.exec(ref, ['/release/starteredge', 'register', '-config', '/fixture/edge.json', '-enrollment-file', '/agent-state/enrollment.json']))
-    assert.equal(result.status, 'registered')
-  } finally {
-    await unlink(path)
-  }
-  await h.resources.exec(ref, ['touch', '/tmp/start-agent'])
+  await registerAgent(h, ref, view.agent.id, apiCode(material.body.data))
+  await h.resources.exec(ref, startCommand(view.agent.id))
   let status
   await expect.poll(async () => {
     const response = await humanRequest(page, agentPath + '/status')

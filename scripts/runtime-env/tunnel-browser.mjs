@@ -1,3 +1,4 @@
+import {copyRegistration, registerAgent, startCommand} from './tunnel-registration.mjs'
 // Acceptance operator for one finite owned tunnel Dataset. No production import.
 /* global window, document, location, WebSocket, EventSource */
 import * as fs from 'node:fs/promises'
@@ -156,17 +157,14 @@ export class TunnelBrowser {
     this.sites[key].applications.push({...await created('/api/starter/tenants/alpha/tunnel/sites/'+site.id+'/applications','保存应用'),transport})
    }
    const rotation=this.page.waitForResponse(r=>new URL(r.url()).pathname==='/api/starter/tenants/alpha/tunnel/agents/'+agent.id+'/rotate'&&r.request().method()==='POST')
-   await this.page.getByRole('button',{name:'注册 / 轮换',exact:true}).click();await this.page.locator('.el-message-box').getByRole('button',{name:'确定',exact:true}).click();assert.equal((await rotation).status(),200)
-   const dialog=this.page.locator('dialog[open]');await dialog.getByRole('heading',{name:'一次性注册材料',exact:true}).waitFor()
-   const pending=this.page.waitForEvent('download');await dialog.getByRole('button',{name:'下载注册材料',exact:true}).click();const download=await pending,path=join(this.d.root,'private/tunnel-data','agent-'+key,'enrollment.json');await download.saveAs(path);await fs.chmod(path,0o600)
-   const material=await json(path);assert.equal(material.agentId,agent.id);assert.equal(material.siteId,site.id);assert.equal(material.tenantId,'alpha')
-   await dialog.getByRole('button',{name:'关闭并清除',exact:true}).click();await dialog.waitFor({state:'hidden'})
-   assert.equal(await this.page.locator('dialog.tunnel-material input').inputValue(),'');assert.equal(await this.page.evaluate(()=>document.activeElement?.tagName==='BUTTON'&&document.activeElement.textContent.trim()==='注册 / 轮换'),true)
+   await this.page.getByRole('button',{name:/^(生成注册码|轮换注册)$/}).click();await this.page.locator('.el-message-box').getByRole('button',{name:'确定',exact:true}).click();assert.equal((await rotation).status(),200)
+   const material=await copyRegistration(this,agent.id,site.id)
+   assert.equal(await this.page.evaluate(()=>document.activeElement?.tagName==='BUTTON'&&/^(生成注册码|轮换注册)$/.test(document.activeElement.textContent.trim())),true)
    const ref=this.d.tunnel.containers.find(r=>r.key==='agent-'+key)
    await this.checkpoint('seed-'+key+'-register')
-   const cli=JSON.parse(await this.resources.exec(ref,['/release/starteredge','register','-config','/fixture/edge.json','-enrollment-file','/agent-state/enrollment.json']));assert.equal(cli.status,'registered')
+   await registerAgent(this,ref,agent.id,material.code)
    await this.checkpoint('seed-'+key+'-connect')
-   await fs.unlink(path);await this.resources.exec(ref,['touch','/tmp/start-agent']);await this.page.getByRole('button',{name:'刷新详情',exact:true}).click()
+   await this.resources.exec(ref,startCommand(agent.id));await this.page.getByRole('button',{name:'刷新详情',exact:true}).click()
    const card=this.page.locator('.tunnel-card').filter({has:this.page.getByRole('heading',{name:'出站 Agent '+key.toUpperCase(),exact:true})})
    for(let i=0;;i++){
     const status=this.page.waitForResponse(r=>new URL(r.url()).pathname==='/api/starter/tenants/alpha/tunnel/agents/'+agent.id+'/status'&&r.request().method()==='GET')
@@ -300,11 +298,11 @@ export class TunnelBrowser {
    assert.equal(await this.page.getByRole('button',{name:'打开应用',exact:true}).count(),0)
    assert.equal((await request('alpha/tunnel/applications/'+app.id+'/launch','POST',{version:app.version})).status,403)
    if(name==='reader'){
-    for(const action of ['探测目标','注册 / 轮换','撤销凭据','新建设备','新建应用','编辑应用','编辑设备'])assert.equal(await this.page.getByRole('button',{name:action,exact:true}).count(),0)
+    for(const action of ['探测目标','生成注册码','轮换注册','核对注册记录','撤销凭据','新建设备','新建应用','编辑应用','编辑设备'])assert.equal(await this.page.getByRole('button',{name:action,exact:true}).count(),0)
     assert.equal((await request('alpha/tunnel/applications/'+app.id+'/probe','POST',{})).status,403)
     assert.equal((await request('alpha/tunnel/sites','POST',{title:'denied readonly',enabled:true})).status,403)
     assert.equal((await request('alpha/tunnel/agents/'+site.agent.id+'/rotate','POST',{version:3})).status,403)
-   }else{assert.equal(await this.page.getByRole('button',{name:'探测目标',exact:true}).count(),2);assert.equal(await this.page.getByRole('button',{name:'注册 / 轮换',exact:true}).count(),1)}
+   }else{assert.equal(await this.page.getByRole('button',{name:'探测目标',exact:true}).count(),2);assert.equal(await this.page.getByRole('button',{name:/^(生成注册码|轮换注册)$/}).count(),1)}
    this.steps.push({step:name+' detail without editing; independent write/connect/probe/credential controls and API',passed:true})
   }
   await this.login('connector')
@@ -434,8 +432,8 @@ export class TunnelBrowser {
   cdp.on('Fetch.requestPaused',event=>{void(async()=>{lostStatus=event.responseStatusCode;await cdp.send('Fetch.failRequest',{requestId:event.requestId,errorReason:'Aborted'});resolveLoss()})()})
   await cdp.send('Fetch.enable',{patterns:[{urlPattern:base+agentPath+'/rotate',requestStage:'Response'}]})
   try{
-   await page.getByRole('button',{name:'注册 / 轮换',exact:true}).click();await page.locator('.el-message-box').getByRole('button',{name:'确定',exact:true}).click();await bounded(lost,'committed rotation response pause');assert.equal(lostStatus,200)
-   await page.waitForFunction(()=>[...document.querySelectorAll('.tunnel-page button')].some(b=>b.textContent.trim()==='注册 / 轮换'&&b.disabled))
+   await page.getByRole('button',{name:/^(生成注册码|轮换注册)$/}).click();await page.locator('.el-message-box').getByRole('button',{name:'确定',exact:true}).click();await bounded(lost,'committed rotation response pause');assert.equal(lostStatus,200)
+   await page.waitForFunction(()=>[...document.querySelectorAll('.tunnel-page button')].some(b=>/^(生成注册码|轮换注册)$/.test(b.textContent.trim())&&b.disabled))
   }finally{await cdp.send('Fetch.disable');await cdp.detach()}
   const after=await readAgent();assert.equal(after.status,200);assert.equal(after.body.data.generation,before.body.data.generation+1)
   assert.equal(await page.locator('dialog[open]').count(),0)
@@ -445,16 +443,16 @@ export class TunnelBrowser {
   await reloadCDP.send('Fetch.enable',{patterns:[{urlPattern:base+'/api/starter/tenants/alpha/tunnel/sites/'+site.site.id+'/agents*',requestStage:'Request'}]})
   try{
    const refresh=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/starter/capabilities');await page.getByRole('button',{name:'刷新权限',exact:true}).click();await refresh;await bounded(rowHeld,'fresh agent row after unknown result')
-   const rotate=page.getByRole('button',{name:'注册 / 轮换',exact:true});assert.equal(await rotate.isDisabled(),true)
+   const rotate=page.getByRole('button',{name:/^(生成注册码|轮换注册)$/});assert.equal(await rotate.isDisabled(),true)
    const box=await rotate.boundingBox();assert.ok(box);await page.mouse.click(box.x+box.width/2,box.y+box.height/2);await rotate.dispatchEvent('click')
    assert.deepEqual(rotationWrites,[]);assert.equal(await page.locator('.el-message-box:visible').count(),0)
    continuedRow=true;await reloadCDP.send('Fetch.continueRequest',{requestId:rowRequest})
-   await page.waitForFunction(()=>[...document.querySelectorAll('.tunnel-page button')].some(b=>b.textContent.trim()==='注册 / 轮换'&&!b.disabled))
+   await page.waitForFunction(()=>[...document.querySelectorAll('.tunnel-page button')].some(b=>/^(生成注册码|轮换注册)$/.test(b.textContent.trim())&&!b.disabled))
    const agentCard=page.locator('.tunnel-card').filter({has:page.getByRole('heading',{name:'出站 Agent A',exact:true})});assert.equal(await agentCard.locator('dd').nth(1).textContent(),String(after.body.data.version));assert.deepEqual(rotationWrites,[])
    this.steps.push({step:'caps ready with local row still pending keeps credential clicks/handler locked until new version arrives',passed:true})
   }finally{if(rowRequest&&!continuedRow)await reloadCDP.send('Fetch.continueRequest',{requestId:rowRequest});await reloadCDP.send('Fetch.disable');await reloadCDP.detach();page.off('request',observeRotation)}
   await this.checkpoint('before explicit fresh rotation after unknown response')
-  await page.getByRole('button',{name:'注册 / 轮换',exact:true}).click();await page.locator('.el-message-box').getByRole('button',{name:'确定',exact:true}).click();const material=page.locator('dialog[open]');await material.getByRole('heading',{name:'一次性注册材料',exact:true}).waitFor()
+  await page.getByRole('button',{name:/^(生成注册码|轮换注册)$/}).click();await page.locator('.el-message-box').getByRole('button',{name:'确定',exact:true}).click();const material=page.locator('dialog[open]');await material.getByRole('heading',{name:'注册 Agent',exact:true}).waitFor()
   const fresh=await readAgent();assert.equal(fresh.body.data.generation,after.body.data.generation+1)
   await material.getByRole('button',{name:'关闭并清除',exact:true}).click();await material.waitFor({state:'hidden'});assert.equal(await page.locator('dialog.tunnel-material input').inputValue(),'')
   this.steps.push({step:'fault-injected live committed rotation response lost; writes lock; refresh+explicit new rotation only',passed:true,firstGeneration:before.body.data.generation,lostGeneration:after.body.data.generation,newGeneration:fresh.body.data.generation})
@@ -466,7 +464,7 @@ export class TunnelBrowser {
    const failed=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sites/'+site.site.id+'/agents'));await page.getByRole('button',{name:'刷新详情',exact:true}).click();assert.equal((await failed).status(),503)
    await page.waitForFunction(()=>document.querySelector('.tunnel-editor')?.closest('[inert]'))
    const save=page.locator('.tunnel-editor').getByRole('button',{name:'保存应用',exact:true});assert.equal(await save.isDisabled(),true);await page.keyboard.press('Enter');await page.locator('.tunnel-editor').dispatchEvent('submit');assert.deepEqual(localWrites,[])
-   assert.equal(await page.getByRole('button',{name:'注册 / 轮换',exact:true}).count(),0)
+   assert.equal(await page.getByRole('button',{name:/^(生成注册码|轮换注册)$/}).count(),0)
    this.steps.push({step:'actual fixture SELECT failure503 retains global unavailable lock and no stale credential action',passed:true})
   }finally{await this.resources.exec(ownPG,['psql','-X','-U','operator','-d','business','-v','ON_ERROR_STOP=1'],{input:'GRANT SELECT ON starter_tunnel_agents TO app;'});page.off('request',observeLocal)}
   await page.getByRole('button',{name:'刷新权限',exact:true}).click();await page.waitForFunction(()=>[...document.querySelectorAll('.tunnel-editor button')].some(b=>b.textContent.trim()==='保存应用'&&!b.disabled));await page.locator('.tunnel-editor').getByRole('button',{name:'取消',exact:true}).click()

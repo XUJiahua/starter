@@ -54,12 +54,8 @@ func TestMachineCatalogFreshReadWhileTwoActualAgentsKeepTheirWSS(t *testing.T) {
 	}
 	cfg := a.cfg
 	cfg.CredentialFile = filepath.Join(dir, "credential.json")
-	raw, _ := json.Marshal(material)
-	path := filepath.Join(dir, "material.json")
-	if err = os.WriteFile(path, raw, 0600); err != nil {
-		t.Fatal("private second Agent material failed")
-	}
-	if err = edge.Register(context.Background(), cfg, path); err != nil {
+	cfg.AgentID = agent.ID
+	if err = edge.Register(context.Background(), cfg, registrationCode(t, material)); err != nil {
 		t.Fatal("second actual HTTPS registration failed")
 	}
 	b := &agentRuntimeFixture{build: previous.Info, f: a.f, m: a.m, agent: agent, cfg: cfg, roots: a.roots}

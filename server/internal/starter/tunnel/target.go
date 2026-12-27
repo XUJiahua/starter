@@ -2,11 +2,11 @@ package tunnel
 
 import (
 	"errors"
-	"net"
 	"net/netip"
 	"net/url"
-	"strconv"
 	"strings"
+
+	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 )
 
 var ErrTarget = errors.New("invalid tunnel application target")
@@ -61,60 +61,18 @@ func checkedUpstream(p *url.URL, upstreamURL string) (Target, error) {
 	return Target{*p, *u}, nil
 }
 
-// ConsoleOrigin canonicalizes the deployment setting once so the exact
-// Host sent by a browser also matches the stored verification origin.
+// ConsoleOrigin canonicalizes the deployment setting once for the console and Agent.
 func ConsoleOrigin(raw string) (*url.URL, error) {
-	u, err := originURL(strings.ToLower(raw))
+	u, err := agentmeta.ConsoleOrigin(raw)
 	if err != nil {
-		return nil, err
+		return nil, ErrTarget
 	}
-	host := u.Hostname()
-	if ip, err := netip.ParseAddr(host); err == nil {
-		host = ip.String()
-		if ip.Is6() {
-			host = "[" + host + "]"
-		}
-	}
-	if port := u.Port(); port != "" {
-		n, _ := strconv.Atoi(port) // validated by originURL
-		if !(u.Scheme == "https" && n == 443 || u.Scheme == "http" && n == 80) {
-			host += ":" + strconv.Itoa(n)
-		}
-	}
-	u.Host = host
 	return u, nil
 }
 
 func originURL(raw string) (*url.URL, error) {
-	u, e := url.Parse(raw)
-	if e != nil || strings.Contains(raw, "#") || u.Opaque != "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawFragment != "" || u.Path != "" || u.RawPath != "" || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil, ErrTarget
-	}
-	host := u.Hostname()
-	if host == "" || host != strings.ToLower(host) || strings.HasSuffix(host, ".") || strings.ContainsAny(host, "*%/\\ ") {
-		return nil, ErrTarget
-	}
-	if net.ParseIP(host) == nil {
-		if len(host) > 253 {
-			return nil, ErrTarget
-		}
-		for _, label := range strings.Split(host, ".") {
-			if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-				return nil, ErrTarget
-			}
-			for _, c := range label {
-				if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
-					return nil, ErrTarget
-				}
-			}
-		}
-	}
-	if port := u.Port(); port != "" {
-		n, e := strconv.Atoi(port)
-		if e != nil || n < 1 || n > 65535 {
-			return nil, ErrTarget
-		}
-	} else if strings.HasSuffix(u.Host, ":") {
+	u, err := agentmeta.ParseOrigin(raw)
+	if err != nil {
 		return nil, ErrTarget
 	}
 	return u, nil

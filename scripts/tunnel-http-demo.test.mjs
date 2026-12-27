@@ -104,7 +104,11 @@ test('runtime transports are local sockets, system-root WSS and exact HTTP targe
   assert.deepEqual(edge.rules[0].ports,[8080]);assert.equal(edge.rules[0].host,'app-'+k+'.internal')
   assert(!s['agent-'+k].ports);assert.deepEqual(s['agent-'+k].profiles,['agents'])
   assert(!s['agent-'+k].volumes.some(v=>/socket|pg-|idp|credentials/.test(v.source)))
-  assert(s['register-'+k].command.includes('/enrollments/'+k+'.json'))
+  assert.equal(s['register-'+k].tty,true)
+  assert.equal(s['register-'+k].stdin_open,true)
+  assert.equal(s['register-'+k].command.at(-2),'-control-origin')
+  assert.equal(s['register-'+k].command.at(-3),s['agent-'+k].command.at(-1))
+  assert(!s['register-'+k].volumes.some(v=>v.target==='/enrollments'))
  }
  assert(!Object.keys(files).some(v=>/\.(?:crt|key|pem)$/.test(v)))
  assert(!Object.keys(s).some(v=>v.includes('edge-tls')||v==='front'))

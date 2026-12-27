@@ -24,7 +24,8 @@ func serviceCommand(args []string, output io.Writer) error {
 	sha := fs.String("binary-sha256", "", "approved release executable SHA256")
 	discard := fs.Bool("approve-discard-previous", false, "explicit exact unused previous slot retirement")
 	approve := fs.Bool("approve-local-acl", false, "explicit local operator approval of configuration/ACL")
-	material := fs.String("enrollment-file", "", "private one-time material")
+	origin := fs.String("control-origin", "", "exact approved HTTPS control origin")
+	pipe := fs.Bool("code-stdin", false, "read a single code from a private pipe")
 	slot := fs.String("slot", "", "exact noncurrent local slot UUID")
 	operation := fs.String("operation", "", "canonical local upgrade operation UUID")
 	journalVersion := fs.Int64("journal-version", 0, "exact inspected upgrade journal version")
@@ -47,7 +48,7 @@ func serviceCommand(args []string, output io.Writer) error {
 			allowed = allowed || f.Name == "config" || f.Name == "binary-sha256" || f.Name == "approve-local-acl"
 		}
 		if mode == "service-register" {
-			allowed = allowed || f.Name == "enrollment-file"
+			allowed = f.Name == "instance" || f.Name == "control-origin" || f.Name == "code-stdin"
 		}
 		switch mode {
 		case "service-adopt-layout":
@@ -85,7 +86,7 @@ func serviceCommand(args []string, output io.Writer) error {
 	case "service-status":
 		result, err = edgeservice.Inspect(ctx, *instance)
 	case "service-register":
-		result, err = edgeservice.Enroll(ctx, *instance, *material, *version)
+		result, err = edgeservice.Enroll(ctx, *instance, *origin, func(input context.Context) ([]byte, error) { return readCode(input, *instance, *origin, *pipe) })
 	case "service-clean-preparation":
 		result, err = edgeservice.CleanPreparation(ctx, *instance, *slot)
 	case "service-start", "service-stop", "service-restart", "service-uninstall":

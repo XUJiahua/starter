@@ -56,7 +56,7 @@ func TestRegistrationConfirmationNeverReissuesOneTimeMaterial(t *testing.T) {
 		t.Fatal(err)
 	}
 	status, err := f.s.RegistrationStatus(f.alice, "alpha", agent.ID)
-	if err != nil || status.State != "issued" || status.AgentVersion != material.Version || status.Generation != material.Generation || status.ExpiresAt == nil {
+	if err != nil || status.State != "issued" || status.ControlOrigin == "" || status.ControlOrigin != f.s.options.ConsoleURL || material.ControlOrigin != status.ControlOrigin || status.AgentVersion != material.Version || status.Generation != material.Generation || status.ExpiresAt == nil {
 		t.Fatal("unknown issuance cannot be authoritatively confirmed")
 	}
 	b, _ := json.Marshal(status)

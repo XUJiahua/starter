@@ -101,7 +101,7 @@ func (m *Module) verifyAgent(parent context.Context, tenant, id string, input Ve
 	}
 	binding, ok := m.devices.snapshot(id)
 	expected := AgentIdentity{TenantID: tenant, SiteID: start.Agent.SiteID, AgentID: id, Generation: start.Agent.Generation}
-	if !ok || binding.Binding.Identity != expected || !m.acceptsBinding(binding.Binding) || !m.broker.HasSession(binding.Binding.brokerKey()) {
+	if !ok || binding.Binding.Identity != expected || binding.Binding.SiteRevision != start.SiteRevision || !m.acceptsBinding(binding.Binding) || !m.broker.HasSession(binding.Binding.brokerKey()) {
 		return result, nil
 	}
 	release, err := m.reserveVerification(start.Agent.SiteID)

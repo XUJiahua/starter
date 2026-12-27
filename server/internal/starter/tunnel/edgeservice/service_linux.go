@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"debug/elf"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -276,7 +275,7 @@ func Install(parent context.Context, input InstallInput) (Result, error) {
 	if err != nil {
 		return preparationFailure(out, "config_parse_rejected", ErrService)
 	}
-	if filepath.Dir(cfg.CredentialFile) != stateDir(input.InstanceID) {
+	if cfg.AgentID != input.InstanceID || filepath.Dir(cfg.CredentialFile) != stateDir(input.InstanceID) {
 		return preparationFailure(out, "config_credential_directory_mismatch", ErrService)
 	}
 	if !validCredentialName(filepath.Base(cfg.CredentialFile)) {
@@ -379,7 +378,7 @@ func Install(parent context.Context, input InstallInput) (Result, error) {
 		if e != nil {
 			return preparationFailure(out, "credential_"+reason, ErrService)
 		}
-		if !credentialFor(stored, input.InstanceID) {
+		if !credentialFor(stored, input.InstanceID, cfg.ControlURL) {
 			return preparationFailure(out, "credential_identity_rejected", ErrService)
 		}
 	} else if !os.IsNotExist(err) {
@@ -447,13 +446,9 @@ func Install(parent context.Context, input InstallInput) (Result, error) {
 	return out, nil
 }
 
-func credentialFor(b []byte, id string) bool {
-	var c edge.Credential
-	if httpinput.Decode(b, &c) != nil || c.AgentID != id || c.Generation < 1 {
-		return false
-	}
-	decoded, err := base64.RawURLEncoding.Strict().DecodeString(c.Secret)
-	return err == nil && len(decoded) == 32 && base64.RawURLEncoding.EncodeToString(decoded) == c.Secret
+func credentialFor(raw []byte, id, origin string) bool {
+	_, err := edge.ParseCredential(raw, id, origin)
+	return err == nil
 }
 
 func validCredentialName(name string) bool {
@@ -542,6 +537,11 @@ func Inspect(parent context.Context, id string) (Result, error) {
 			}
 		}
 	}
+	if cfg, e := installedConfig(id, r); e == nil {
+		out.showRegistration(cfg, uint32(r.UID), uint32(r.GID))
+	} else {
+		out.Registration = "unconfirmed"
+	}
 	out.Stage = "service"
 	out.Code = "installed_inactive"
 	out.NextAction = "inspect_registration_before_start"
@@ -609,16 +609,12 @@ func Action(parent context.Context, id, verb string, version int64) (Result, err
 		return out, nil
 	}
 	if verb == "start" || verb == "restart" {
-		b, err := readRegular(slotDir(id, r.SlotID)+"/edge.json", 32768, 0, false)
-		if err != nil {
-			return out, err
-		}
-		cfg, err := edge.ParseConfig(b)
+		cfg, err := installedConfig(id, r)
 		if err != nil {
 			return out, ErrService
 		}
-		stored, err := readRegular(cfg.CredentialFile, 4096, r.UID, true)
-		if err != nil || !credentialFor(stored, id) {
+		out.showRegistration(cfg, uint32(r.UID), uint32(r.GID))
+		if out.Registration != "stored" {
 			out.Code = "registration_not_confirmed"
 			return out, ErrService
 		}
@@ -632,93 +628,6 @@ func Action(parent context.Context, id, verb string, version int64) (Result, err
 		return out, ErrService
 	}
 	return Inspect(ctx, id)
-}
-
-// Enroll runs the installed, checksum-bound binary as its dedicated UID. The
-// selected input remains the operator's file; only this owned temporary copy is
-// cleared. A lost child result never causes another exchange or a credential
-// overwrite. Inspect the control registration state, then rotate explicitly.
-func Enroll(parent context.Context, id, material string, version int64) (Result, error) {
-	out := result(id)
-	if !agentmeta.CanonicalUUID(id) || version < 1 {
-		out.Code = "invalid_instance"
-		return out, ErrService
-	}
-	if !supported() {
-		return out, ErrUnsupported
-	}
-	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
-	defer cancel()
-	unlock, err := lockInstance(id)
-	if err != nil {
-		return out, err
-	}
-	defer unlock()
-	if legacyUpgradeGuard(id) != nil {
-		out.Code = "layout_requires_upgrade_commands"
-		return out, ErrService
-	}
-	r, err := currentRecord(id)
-	if err != nil || r.Version != version {
-		out.Code = "stale_installation"
-		return out, ErrService
-	}
-	out.Version = r.Version
-	out.Stage = "registration"
-	out.Code = "registration_not_started"
-	if !inactive(ctx, id) {
-		out.Code = "stop_service_before_registration"
-		return out, ErrService
-	}
-	b, err := readRegular(material, 8192, -1, true)
-	if err != nil {
-		return out, err
-	}
-	var registration edge.Registration
-	if httpinput.Decode(b, &registration) != nil || registration.AgentID != id {
-		return out, ErrService
-	}
-	configFile := slotDir(id, r.SlotID) + "/edge.json"
-	configBytes, err := readRegular(configFile, 32768, 0, false)
-	if err != nil {
-		return out, err
-	}
-	cfg, err := edge.ParseConfig(configBytes)
-	if err != nil {
-		return out, ErrService
-	}
-	if _, err = os.Lstat(cfg.CredentialFile); err == nil {
-		out.Code = "existing_credential_preserved"
-		return out, ErrService
-	} else if !os.IsNotExist(err) {
-		return out, ErrService
-	}
-	ownedMaterial := stateDir(id) + "/.enrollment-" + uuid.NewString() + ".json"
-	if err = writeNew(ownedMaterial, strings.NewReader(string(b)), 0600, r.UID, r.GID); err != nil {
-		return out, err
-	}
-	defer os.Remove(ownedMaterial)
-	cmd := localCommand(ctx, slotDir(id, r.SlotID)+"/starteredge", "register", "-config", configFile, "-enrollment-file", ownedMaterial)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(r.UID), Gid: uint32(r.GID)}}
-	cmd.Stdout = io.Discard
-	cmd.Stderr = io.Discard
-	out.Code = "registration_result_unknown"
-	out.NextAction = "check_control_registration_then_rotate_new_private_path_if_needed"
-	if cmd.Run() != nil {
-		return out, ErrService
-	}
-	credential, err := readRegular(cfg.CredentialFile, 4096, r.UID, true)
-	if err != nil {
-		return out, ErrService
-	}
-	var stored edge.Credential
-	if httpinput.Decode(credential, &stored) != nil || stored.AgentID != id || stored.Generation != registration.Generation {
-		return out, ErrService
-	}
-	out.Stage = "complete"
-	out.Code = "registered_credential_stored"
-	out.NextAction = "start_service_then_control_verify"
-	return out, nil
 }
 
 // preparationFiles validates the entire finite directory before any removal.

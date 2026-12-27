@@ -29,7 +29,8 @@
                 <el-button :disabled="!available || !snapshotReady || loading || busy" @click="checkStatus(row)">刷新连接状态</el-button>
                 <el-button v-if="can('agents', 'verify', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor || !statuses[row.id]?.online || admissionUnknown[row.id]" @click="verify(row)">指定验证并准入</el-button>
                 <el-button v-if="can('agents', 'unapprove', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor || !statuses[row.id]?.approvalVersion || admissionUnknown[row.id]" @click="unapprove(row)">撤销准入</el-button>
-                <el-button v-if="can('agents', 'credential', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor || !site.enabled || !row.enabled" @click="rotate(row, $event)">注册 / 轮换</el-button>
+                <el-button v-if="can('agents', 'credential', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor || !site.enabled || !row.enabled" @click="rotate(row, $event)">{{ issueLabel(row) }}</el-button>
+                <el-button v-if="can('agents', 'credential', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor" @click="checkRegistration(row)">{{ t('tunnel.enroll.check') }}</el-button>
                 <el-button v-if="can('agents', 'credential', row)" type="danger" plain :disabled="!available || !snapshotReady || loading || busy || !!editor" @click="revoke(row)">撤销凭据</el-button>
               </template>
               <template v-else-if="!domain.managementOnly">
@@ -58,7 +59,7 @@ import { session } from '@/starter/session'
 import { confirmAction, errorText, usePageContext, usePageLoader } from '@/starter/page'
 import { t } from '@/starter/locale'
 import { slugError } from '@/starter/tunnel-domain'
-import { getTunnelDomain, agentStatus, createRecord, deleteRecord, getSite, launchApplication, listChildren, probeApplication, revokeAgent, rotateAgent, updateRecord, verifyAgent, unapproveAgent, diagnoseApplication } from '@/api/starter/tunnel'
+import { getTunnelDomain, agentStatus, registrationStatus, createRecord, deleteRecord, getSite, launchApplication, listChildren, probeApplication, revokeAgent, rotateAgent, updateRecord, verifyAgent, unapproveAgent, diagnoseApplication } from '@/api/starter/tunnel'
 import RecordEditor from './RecordEditor.vue'
 import EnrollmentDialog from './EnrollmentDialog.vue'
 import './tunnel.css'
@@ -69,7 +70,7 @@ const snapshotReady = ref(false)
 const domain = ref({})
 const site = ref(null), loading = ref(false), busy = ref(false), error = ref(''), notice = ref(''), editor = ref(null), editError = ref(''), materialDialog = ref(null)
 const records = reactive({ agents: [], applications: [] }), offsets = reactive({ agents: 0, applications: 0 }), sectionErrors = reactive({ agents: '', applications: '' }), statuses = reactive({}), probes = reactive({}), admissionUnknown = reactive({}), diagnostics = reactive({})
-const kinds = [ { key: 'agents', title: '边缘设备', label: '设备', help: '每个站点一个 Agent。注册材料一次显示，设备运行凭据不会返回给管理界面。' }, { key: 'applications', title: '应用目标', label: '应用', help: '设备在线不等于目标可达。打开应用需要独立连接权限，边缘应用仍单独认证。' } ]
+const kinds = [ { key: 'agents', title: '边缘设备', label: '设备', help: '每个站点一个 Agent。准备好主机后生成一次性注册码。' }, { key: 'applications', title: '应用目标', label: '应用', help: '设备在线不等于目标可达。打开应用需要独立连接权限，边缘应用仍单独认证。' } ]
 let mounted = true, sequence = 0
 const can = (kind, action, row) => canAct('tunnel', `${kind}.${action}`, row)
 const statusText = (state) => ({ online: '在线', admitted: '在线（已准入）', pending: '在线，待指定验证', recovering: '在线，正在复验', offline: '离线', unregistered: '尚未注册', disabled: '设备已停用', site_disabled: '站点已停用' })[state] || '尚未查询'
@@ -134,22 +135,38 @@ async function remove(kind, row) {
   try { await confirmAction(`确认删除${kind.label}“${row.title}”？${impact}`, `删除${kind.label}`, { type: 'warning' }); await operation(() => deleteRecord(tenant.value, kind.key, row), async () => { notice.value = '已删除。'; await load() }) } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
 }
 async function checkStatus(row) { await operation(() => agentStatus(tenant.value, row.id), (response) => { statuses[row.id] = response.data; delete admissionUnknown[row.id] }) }
+const issueLabel = row => t(row.generation === 1 || statuses[row.id]?.state === 'unregistered' ? 'tunnel.enroll.issue' : 'tunnel.enroll.rotate')
+async function checkRegistration(row) {
+  if (!can('agents', 'credential', row)) return
+  await operation(() => registrationStatus(tenant.value, row.id), async ({ data }) => {
+    notice.value = t('tunnel.enroll.record', { state: t(`tunnel.enroll.status.${data.state}`) }) + ' · ' + t('tunnel.enroll.generation', { generation: data.generation })
+    if (data.agentVersion !== row.version) await load()
+  })
+}
 async function rotate(row, event) {
   if (!available.value || !snapshotReady.value || loading.value || busy.value || !can('agents', 'credential', row)) return
   const invoker = event.currentTarget, stamp = session.capture()
   try {
-    await confirmAction('初次接入请先在应用向导完成下载校验、本机 ACL 和服务准备。普通重启或二进制升级可保留有效凭据，不需轮换。生成新材料会撤销旧凭据并断开连接；响应丢失时先核对状态，原材料无法取回。', '注册 / 轮换设备', { type: 'warning' })
+    await confirmAction(t('tunnel.enroll.confirm'), issueLabel(row), { type: 'warning' })
+    if (!mounted || !session.current(stamp) || !can('agents', 'credential', row) || !records.agents.includes(row)) return
     let material
-    const saved = await operation(() => rotateAgent(tenant.value, row), async (response) => { material = response.data; await load() })
+    const saved = await operation(() => rotateAgent(tenant.value, row), async ({ data }) => {
+      material = data
+      statuses[row.id] = { state: 'unregistered', online: false }
+      await load()
+    }, error, () => {
+      error.value = t('tunnel.enroll.unknown')
+      snapshotReady.value = false
+    })
     // Native dialog focus restoration needs its invoker enabled before showModal.
     // operation clears busy in finally; wait for that DOM update first.
     await nextTick()
-    if (saved && mounted && session.current(stamp) && available.value && can('agents', 'credential', row)) materialDialog.value.show(material, invoker)
+    if (saved && mounted && session.current(stamp) && available.value && material.agentId === row.id && records.agents.some(current => current.id === row.id && current.generation === material.generation) && can('agents', 'credential', row)) materialDialog.value.show(material, invoker)
   } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
 }
 async function revoke(row) {
   if (!available.value || !snapshotReady.value || loading.value || busy.value || !can('agents', 'credential', row)) return
-  try { await confirmAction('撤销后旧凭据和待注册材料失效，当前设备连接会断开。', '撤销设备凭据', { type: 'warning' }); await operation(() => revokeAgent(tenant.value, row), async () => { notice.value = '凭据已撤销。'; statuses[row.id] = { state: 'offline' }; await load() }) } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
+  try { await confirmAction('撤销后当前凭据和待用注册码失效，当前设备连接会断开。', '撤销设备凭据', { type: 'warning' }); await operation(() => revokeAgent(tenant.value, row), async () => { notice.value = '凭据已撤销。'; statuses[row.id] = { state: 'offline' }; await load() }) } catch (err) { if (err !== 'cancel' && err !== 'close') error.value = errorText(err) }
 }
 async function verify(row) {
   const current = statuses[row.id]

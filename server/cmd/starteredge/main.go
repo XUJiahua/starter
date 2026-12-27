@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -37,35 +38,70 @@ func run(args []string) error {
 		}{Command: "starteredge", Info: info})
 	}
 	if len(args) == 0 || (args[0] != "run" && args[0] != "register") {
-		return errors.New("usage: starteredge run|register -config /absolute/edge.json [-enrollment-file /private/enrollment.json]; starteredge diagnose -config /absolute/edge.json [-target HTTP_OR_HTTPS_ORIGIN] [-details]; starteredge version; starteredge service-install|service-status|service-register|service-start|service-stop|service-restart|service-uninstall|service-clean-preparation|service-adopt-layout|service-stage|service-stage-resume|service-discard-previous|service-switch|service-rollback|service-cancel-stage|service-upgrade-recover|service-upgrade-status -instance UUID [explicit local options]")
+		return errors.New("usage: starteredge run -instance UUID | register -instance UUID -control-origin https://CONTROL; starteredge diagnose -config /absolute/edge.json [-target HTTP_OR_HTTPS_ORIGIN] [-details]; starteredge version; starteredge service-install|service-status|service-register|service-start|service-stop|service-restart|service-uninstall|service-clean-preparation|service-adopt-layout|service-stage|service-stage-resume|service-discard-previous|service-switch|service-rollback|service-cancel-stage|service-upgrade-recover|service-upgrade-status -instance UUID [explicit local options]")
 	}
 	mode := args[0]
 	fs := flag.NewFlagSet("starteredge", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	path := fs.String("config", "", "configuration path")
-	material := fs.String("enrollment-file", "", "private one-time enrollment material")
-	if e := fs.Parse(args[1:]); e != nil {
+	instance := fs.String("instance", "", "canonical Agent UUID")
+	var origin string
+	var pipe bool
+	if mode == "register" {
+		fs.StringVar(&origin, "control-origin", "", "exact approved HTTPS control origin")
+		fs.BoolVar(&pipe, "code-stdin", false, "read a single code from a private pipe")
+	}
+	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || *instance != "" && !agentmeta.CanonicalUUID(*instance) {
 		return errors.New("invalid edge command options")
 	}
-	if *path == "" || fs.NArg() != 0 || mode == "register" && *material == "" || mode == "run" && *material != "" {
-		return errors.New("invalid edge command options")
+	if *path == "" {
+		base, err := os.UserConfigDir()
+		if err != nil || !agentmeta.CanonicalUUID(*instance) || !filepath.IsAbs(base) {
+			return edge.ErrAgentConfig
+		}
+		*path = filepath.Join(base, "starteredge", *instance, "edge.json")
 	}
 	cfg, e := edge.LoadConfig(*path)
 	if e != nil {
 		return e
 	}
-	if strings.HasPrefix(cfg.ControlURL, "http://") {
-		fmt.Fprintln(os.Stderr, "warning: controlURL uses plain HTTP; production deployments should reach the control plane through an HTTPS gateway")
+	if cfg.AgentID == "" {
+		cfg.AgentID = *instance
+	}
+	if !agentmeta.CanonicalUUID(cfg.AgentID) || *instance != "" && cfg.AgentID != *instance {
+		return edge.ErrAgentConfig
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 	if mode == "register" {
-		observation, err := edge.RegisterObserved(ctx, cfg, *material)
+		if origin != cfg.ControlURL || !agentmeta.CanonicalUUID(*instance) || edge.CheckRegistration(cfg) != nil {
+			return edge.ErrAgentConfig
+		}
+		code, err := readCode(ctx, *instance, origin, pipe)
+		if err != nil {
+			return err
+		}
+		defer clear(code)
+		// The file may have been replaced while the operator was typing.
+		verified, err := edge.LoadConfig(*path)
+		if err != nil {
+			return err
+		}
+		if verified.AgentID == "" {
+			verified.AgentID = *instance
+		}
+		if verified.AgentID != cfg.AgentID || verified.CredentialFile != cfg.CredentialFile || verified.ControlURL != origin {
+			return edge.ErrAgentConfig
+		}
+		observation, err := edge.RegisterObserved(ctx, verified, code)
 		if err != nil {
 			// A finite observation does not retry the one-time exchange or expose
 			// its material, destination, body, filesystem path or underlying error.
 			_ = json.NewEncoder(os.Stdout).Encode(observation)
 			return err
+		}
+		if !pipe {
+			fmt.Fprintln(os.Stderr, "凭据已安全存储。请单独启动 Agent 并在控制台验证连接。")
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]string{"status": "registered", "credential": "stored privately"})
 	}

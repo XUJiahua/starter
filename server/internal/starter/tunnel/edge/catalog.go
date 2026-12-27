@@ -8,9 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/XUJiahua/starter/server/internal/starter/httpinput"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentartifact"
-	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 )
 
 var ErrCatalogRead = errors.New("current control catalogue unavailable; inspect service status")
@@ -45,13 +43,14 @@ func ReadCatalog(ctx context.Context, cfg Config) (*CatalogObservation, error) {
 	if err != nil {
 		return nil, err
 	}
-	raw, err := privateRead(cfg.CredentialFile, 4096)
+	store, err := openStore(cfg, false)
 	if err != nil {
 		return nil, err
 	}
-	var credential Credential
-	if httpinput.Decode(raw, &credential) != nil || !agentmeta.CanonicalUUID(credential.AgentID) || credential.Generation < 1 || !validOpaque(credential.Secret) {
-		return nil, ErrAgentConfig
+	defer store.close()
+	credential, err := store.required()
+	if err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()

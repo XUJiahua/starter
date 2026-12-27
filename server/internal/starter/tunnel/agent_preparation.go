@@ -70,7 +70,7 @@ func (m *Module) prepareAgent(ctx context.Context, tenant, id string) (AgentPrep
 		advice.NeedsLocalDNS = false
 	}
 	state := "/var/lib/starteredge/" + view.Agent.ID
-	config := edge.Config{ControlURL: m.options.ConsoleURL, CredentialFile: state + "/credential.json", Rules: []edge.Rule{{CIDR: advice.SuggestedCIDR, Host: advice.Host, Ports: []int{n}}}}
+	config := edge.Config{AgentID: view.Agent.ID, ControlURL: m.options.ConsoleURL, CredentialFile: state + "/credential.json", Rules: []edge.Rule{{CIDR: advice.SuggestedCIDR, Host: advice.Host, Ports: []int{n}}}}
 	// An unresolved hostname intentionally has no broad fallback CIDR. The
 	// local operator must resolve/approve its network before this config can run.
 	if err = m.service.checkCatalog(ctx, m.service.db); err != nil {
@@ -87,10 +87,11 @@ func (m *Module) prepareAgent(ctx context.Context, tenant, id string) (AgentPrep
 }
 
 type RegistrationStatus struct {
-	State        string     `json:"state"`
-	AgentVersion int64      `json:"agentVersion"`
-	Generation   int64      `json:"generation"`
-	ExpiresAt    *time.Time `json:"expiresAt,omitempty"`
+	ControlOrigin string     `json:"controlOrigin"`
+	State         string     `json:"state"`
+	AgentVersion  int64      `json:"agentVersion"`
+	Generation    int64      `json:"generation"`
+	ExpiresAt     *time.Time `json:"expiresAt,omitempty"`
 }
 
 // Read back authoritative state, never the one-time token or runtime secret.
@@ -104,7 +105,7 @@ func (s *Service) RegistrationStatus(ctx context.Context, tenant, id string) (Re
 	if err = scopedResource(s.db.WithContext(ctx), d, "agents").Where("id = ?", id).Take(&agent).Error; err != nil {
 		return RegistrationStatus{}, notFound(err)
 	}
-	out := RegistrationStatus{State: "not_issued", AgentVersion: agent.Version, Generation: agent.Generation}
+	out := RegistrationStatus{ControlOrigin: s.options.ConsoleURL, State: "not_issued", AgentVersion: agent.Version, Generation: agent.Generation}
 	if agent.CredentialHash != "" {
 		out.State = "registered"
 		return out, nil

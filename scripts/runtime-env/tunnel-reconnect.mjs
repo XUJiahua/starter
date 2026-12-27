@@ -1,3 +1,4 @@
+import {apiCode, registerAgent, startCommand} from './tunnel-registration.mjs'
 // Real restart/rotation oracle on exactly one fresh task-owned topology.
 import assert from 'node:assert/strict'
 import {humanRequest} from './tunnel-local.mjs'
@@ -5,7 +6,7 @@ import * as fs from 'node:fs/promises'
 import * as https from 'node:https'
 import {join} from 'node:path'
 import {randomBytes} from 'node:crypto'
-import {run,write} from './core.mjs'
+import {run} from './core.mjs'
 
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function management(h,path,method='GET',body){return humanRequest(h.page,'/api/starter/tenants/alpha/tunnel/'+path,method,body)}
@@ -14,11 +15,13 @@ async function online(h,key,expected=true,{admitted=true}={}){
  for(;;){const result=await management(h,'agents/'+id+'/status');assert.equal(result.status,200);if(result.body.data.online===expected&&(!expected||!admitted||result.body.data.state==='admitted'))return result.body.data;if(Date.now()>=deadline)assert.fail('real device readiness did not reach expected state');await wait(100)}
 }
 async function read(page,path='/one-kib'){const result=await page.evaluate(async path=>{const response=await fetch(path,{cache:'no-store'});const bytes=await response.arrayBuffer();return {status:response.status,bytes:bytes.byteLength,code:response.headers.get('x-starter-tunnel-error'),edge:response.headers.get('x-tunnel-fixture-edge')}},path);if(result.status===200){const hostname=new URL(page.url()).hostname;assert.ok(['stream-a.tunnel.test','stream-b.tunnel.test'].includes(hostname));assert.equal(result.edge,hostname==='stream-a.tunnel.test'?'a':'b')}const {edge,...publicResult}=result;return publicResult}
-export async function restart(h,key){
+export async function restart(h,key,beforeLaunch){
  const ref=h.d.tunnel.containers.find(r=>r.key===key),before=await h.resources.inspectContainer(ref);assert.equal(before.State.Running,true)
  const expected=key==='starter-control'?'/release/starterd':'/release/starteredge';assert.equal((await fs.readFile('/proc/'+before.State.Pid+'/cmdline')).toString().split('\0')[0],expected)
  const started=Date.now();await run('docker',['stop','--time','10',ref.id]);const stopped=await h.resources.inspectContainer(ref);assert.equal(stopped.State.Running,false);assert.equal(stopped.State.ExitCode,0);assert.equal(stopped.State.OOMKilled,false)
- await run('docker',['start',ref.id]);await h.resources.exec(ref,['touch',key==='starter-control'?'/tmp/start-app':'/tmp/start-agent']);const after=await h.resources.inspectContainer(ref);
+ await run('docker',['start',ref.id])
+ if(beforeLaunch)await beforeLaunch()
+ await h.resources.exec(ref,key==='starter-control'?['touch','/tmp/start-app']:startCommand(h.d.tunnel.registrations[key].credential.agentId));const after=await h.resources.inspectContainer(ref);
  for(const deadline=Date.now()+2000;;){if((await fs.readFile('/proc/'+after.State.Pid+'/cmdline')).toString().split('\0')[0]===expected)break;if(Date.now()>=deadline)assert.fail('owned startup gate did not exec expected release process');await wait(50)}assert.equal(after.State.Running,true);assert.notEqual(after.State.StartedAt,before.State.StartedAt);assert.ok(after.State.Pid>0)
  await h.resources.identity(ref)
  h.steps.push({step:'exact owned process stop/start '+key,passed:true,containerId:ref.id,before:{pid:before.State.Pid,startedAt:before.State.StartedAt},after:{pid:after.State.Pid,startedAt:after.State.StartedAt},stopExit:stopped.State.ExitCode,milliseconds:Date.now()-started})
@@ -64,11 +67,9 @@ async function approve(h,{validateRegistration=false}={}){
   assert.equal((await machine(h,'/api/starter/tunnel/agent/enroll',{method:'POST',body:{...body,tenantId:'beta'}})).status,401)
   assert.equal((await machine(h,'/api/starter/tunnel/agent/enroll',{method:'POST',body:{...body,siteId:h.sites.b.site.id}})).status,401)
  }
- await fs.rename(join(state,'credential.json'),join(state,'credential-old-generation-'+old.generation+'.json'))
- await write(join(state,'enrollment.json'),material)
- const registered=JSON.parse(await h.resources.exec(agent,['/release/starteredge','register','-config','/fixture/edge.json','-enrollment-file','/agent-state/enrollment.json']));assert.equal(registered.status,'registered');await fs.unlink(join(state,'enrollment.json'))
+ await restart(h,'agent-a',()=>registerAgent(h,agent,id,apiCode(material)))
  if(validateRegistration)assert.equal((await machine(h,'/api/starter/tunnel/agent/enroll',{method:'POST',body:{tenantId:material.tenantId,siteId:material.siteId,agentId:material.agentId,token:material.token}})).status,401)
- await restart(h,'agent-a');const pending=await online(h,'a',true,{admitted:false})
+ const pending=await online(h,'a',true,{admitted:false})
  const verified=await management(h,'agents/'+id+'/verify','POST',{agentVersion:pending.agentVersion,approvalVersion:pending.approvalVersion});assert.equal(verified.status,200);assert.equal(verified.body.data.state,'admitted');await online(h,'a')
  // Old run's cancellation has completed; it cannot kill the newly loaded file.
  await wait(2100);await online(h,'a')

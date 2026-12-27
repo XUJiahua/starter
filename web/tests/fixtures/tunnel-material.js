@@ -2,24 +2,32 @@
 import { createApp, h, nextTick, ref } from 'vue'
 import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'
+import '../../src/style/starter-application.scss'
+import '../../src/view/starter/tunnel/tunnel.css'
+import { setLocale } from '../../src/starter/locale'
 import EnrollmentDialog from '../../src/view/starter/tunnel/EnrollmentDialog.vue'
 import { application } from '../../src/starter/context'
-import { epochs } from '../../src/starter/session'
+import { epochs, session } from '../../src/starter/session'
 import { modalOpen } from '../../src/starter/presentation'
 
+setLocale('zh-CN')
 application.tenant = 'component-fixture'
 application.context = { principal: { subject: 'synthetic-component-only' }, capabilities: { format: 'starter-capabilities/v4', spaces: [] } }
-application.status = 'ready'; epochs.status = 'ready'
+application.status = 'ready'; session.confirm()
 const mounted = ref(true), component = ref(null)
 let cleared = 0, copies = 0, retainedInput, cancelCleared = false, resolveCopy
 const blobURLs = new Set(), createURL = URL.createObjectURL.bind(URL), revokeURL = URL.revokeObjectURL.bind(URL)
 URL.createObjectURL = (blob) => { const url = createURL(blob); blobURLs.add(url); return url }
 URL.revokeObjectURL = (url) => { blobURLs.delete(url); revokeURL(url) }
-Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => { copies++; return new Promise(resolve => { resolveCopy = resolve }) } }, configurable: true })
+Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => { copies++; if (location.search === '?preview') return Promise.resolve(); return new Promise(resolve => { resolveCopy = resolve }) } }, configurable: true })
 document.addEventListener('click', event => { if (event.target.closest('a[download]')) event.preventDefault() }, true)
 const button = label => [...document.querySelectorAll('dialog button')].find(node => node.textContent.trim() === label)
-const show = () => component.value.show({ token: 'NOT A VALID DEVICE CREDENTIAL (component fixture)', agentId: 'synthetic-only', generation: 1, expiresAt: 'fixture' }, document.querySelector('#invoker'))
-const app = createApp({ setup: () => () => h('section', [h('h1', '合成材料组件回归'), h('button', { id: 'invoker', type: 'button', onClick: show }, '打开合成材料'), mounted.value ? h(EnrollmentDialog, { ref: component, onCleared: () => cleared++ }) : null]) })
+const show = () => component.value.show({
+  token: 'x'.repeat(43), tenantId: application.tenant, siteId: '33333333-3333-4333-8333-333333333333',
+  agentId: '22222222-2222-4222-8222-222222222222', controlOrigin: 'https://console.example.test',
+  generation: 2, version: 2, expiresAt: new Date(Date.now() + 120000).toISOString()
+}, document.querySelector('#invoker'))
+const app = createApp({ setup: () => () => h('section', { class: 'starter-application tunnel-page' }, [h('h1', 'Agent 注册预览 · 模拟设备、登记状态和剪贴板'), h('button', { id: 'invoker', type: 'button', onClick: show }, '打开合成材料'), mounted.value ? h(EnrollmentDialog, { ref: component, onCleared: () => cleared++ }) : null]) })
 app.use(ElementPlus); app.mount('#fixture')
 const snapshot = () => {
   const dialog = document.querySelector('dialog'), input = dialog?.querySelector('input') || retainedInput
@@ -43,5 +51,5 @@ window.tunnelMaterialFixture = {
     button('关闭并清除').click(); show(); await closed; await nextTick()
   },
   resolveCopy: async () => { resolveCopy?.(); await Promise.resolve(); await nextTick() },
-  exerciseHiddenActions: () => { button('复制令牌')?.click(); button('下载注册材料')?.click() }
+  exerciseHiddenActions: () => { button('复制注册码')?.click(); button('复制命令')?.click() }
 }

@@ -3,6 +3,7 @@
 package tunnel
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -144,9 +145,13 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 	var operation string
 	known := map[string]nativeUpgradeExpectedSlot{}
 	binaryA, binaryB := filepath.Join(releaseA, "starteredge"), filepath.Join(releaseB, "starteredge")
+	var inputCode []byte
 	invoke := func(binary, verb string, args ...string) (edgeservice.Result, error) {
 		cmd := exec.CommandContext(opCtx, "/usr/bin/sudo", append([]string{"-n", "--", binary, verb, "-instance", id}, args...)...)
 		cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
+		if verb == "service-register" {
+			cmd.Stdin = bytes.NewReader(inputCode)
+		}
 		raw, commandErr := cmd.Output()
 		r, valid, err := readNativeServiceInvocation(raw, id, commandErr)
 		if !valid {
@@ -291,7 +296,7 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 		save()
 	})
 	cfg := a.cfg
-	cfg.ControlURL = a.plainControl(t) // the released binaries trust only the OS store
+	nativeLoopbackTrust(t, id)
 	cfg.CredentialFile = "/var/lib/starteredge/" + id + "/credential.json"
 	prepared := filepath.Join(t.TempDir(), "edge.json")
 	raw, _ := json.Marshal(cfg)
@@ -314,17 +319,11 @@ func TestNativeUbuntuSystemdBinaryUpgradeRollback(t *testing.T) {
 	if e != nil {
 		t.Fatal("native material unavailable")
 	}
-	private := filepath.Join(t.TempDir(), "enrollment.json")
-	raw, _ = json.Marshal(material)
-	if os.WriteFile(private, raw, 0600) != nil {
-		t.Fatal("native private enrollment unavailable")
+	inputCode = registrationCode(t, material)
+	if r, e := invoke(binaryA, "service-register", "-control-origin", a.cfg.ControlURL, "-code-stdin"); e != nil || r.Code != "registered_credential_stored" || r.Generation != material.Generation || r.Registration != "stored" {
+		t.Fatal("native low UID registration failed")
 	}
-	if _, e = invoke(binaryA, "service-register", "-version", "1", "-enrollment-file", private); e != nil {
-		t.Fatal("native v1A registration failed")
-	}
-	if os.Remove(private) != nil {
-		t.Fatal("native enrollment exact removal failed")
-	}
+	clear(inputCode)
 	credentialPath := "/var/lib/starteredge/" + id + "/credential.json"
 	credentialHash, ok := nativeUpgradeHash(ctx, credentialPath)
 	if !ok {
