@@ -103,6 +103,22 @@ async function onboardingController(t) {
   t.after(() => scope.stop())
   return { fixture, props, c: controller, vue, epochs }
 }
+test('reloading the saved setup rechecks a re-enabled site even if Agent and routing versions are unchanged', async t => {
+  const { c, fixture, props } = await onboardingController(t)
+  props.setup.site.enabled = false
+  fixture.status = { online: false, state: 'site_disabled', agentVersion: 5 }
+  await c.refresh()
+  c.registration.value = { state: 'registered', siteEnabled: false, agentEnabled: true, agentVersion: 5 }
+  assert.equal(c.blockedReason.value, 'tunnel.enroll.siteDisabled')
+  fixture.status = { online: false, state: 'offline', agentVersion: 5 }
+  props.setup = { ...props.setup, site: { ...props.setup.site, enabled: true } }
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(fixture.calls, ['status', 'status'])
+  assert.equal(c.status.value.state, 'offline')
+  assert.equal(c.registration.value, null)
+  assert.ok(!c.blockedReason.value)
+})
+
 test('onboarding authoritative admission does not invent reachability or require registration credentials', async t => {
   const { c, fixture } = await onboardingController(t)
   await c.refresh()

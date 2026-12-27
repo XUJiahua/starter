@@ -89,7 +89,7 @@
         <p>{{ t('tunnel.enroll.beforeStart') }}</p>
         <pre class="tunnel-command"><code>{{ startCommands }}</code></pre>
       </details>
-      <div class="tunnel-step-footer"><el-button native-type="button" :disabled="busy" @click="changeStep(1)">{{ t('tunnel.setup.backPrepare') }}</el-button><el-button type="primary" native-type="button" :disabled="busy || !available" @click="changeStep(3)">{{ t('tunnel.setup.nextVerify') }}</el-button></div>
+      <div class="tunnel-step-footer"><el-button native-type="button" :disabled="busy" @click="changeStep(1)">{{ t('tunnel.setup.backPrepare') }}</el-button><el-button type="primary" native-type="button" :disabled="busy || !available || !!blockedReason" @click="changeStep(3)">{{ t('tunnel.setup.nextVerify') }}</el-button></div>
     </article>
     <article v-if="step === 3">
       <h2 ref="stepHeading" tabindex="-1">{{ t('tunnel.setup.verifyHeading') }}</h2>
@@ -387,6 +387,11 @@ async function launch() {
 function reset() { sequence++; revision++; operation?.abort.abort(); operation = null; busy.value = false; preparation.value = null; targetObservation.value = null; panel.value = 'overview'; statusReady.value = false; statusCheckedAt.value = ''; status.value = null; registration.value = null; verification.value = null; diagnosis.value = null; failureApplication.value = null; unknown.value = ''; cidr.value = ''; baseline = ''; localACL.value = false; localPrepared.value = false; artifactChecked.value = false; step.value = 1; materialDialog.value?.close(); copyDialog.value?.close(); closeCopy(); clearURL(); emit('dirty', healthDirty.value); refresh() }
 watch([cidr, healthDirty], () => emit('dirty', healthDirty.value || !!preparation.value && cidr.value !== baseline))
 watch([tenant, principal, () => props.setup.setup.id], reset)
+watch(() => props.setup, (saved, previous) => {
+  // Re-enabling a site need not change the Agent or routing revision.
+  // Identity and route changes already refresh through their own resets.
+  if (saved.setup.id === previous.setup.id && saved.application.routingRevision === previous.application.routingRevision) refresh()
+})
 watch(() => props.setup.application.routingRevision, () => {
   sequence++; revision++; operation?.abort.abort(); if (operation?.mutation) unknown.value = operation.mutation; operation = null; busy.value = false; targetObservation.value = null; verification.value = null; diagnosis.value = null; failureApplication.value = null; statusReady.value = false; status.value = null
   // The operator may have approved an ACL for a different destination.
