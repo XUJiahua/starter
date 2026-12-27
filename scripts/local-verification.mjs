@@ -73,7 +73,7 @@ export function feedback(paths){
   const checks=new Set(['diff']),jobs=new Set()
   const add=(check,...ids)=>{checks.add(check);for(const id of ids)jobs.add(id)}
   for(const path of paths){
-    if(docsPaths.includes(path)||path.endsWith('.md')&&path.startsWith('aiDoc/memory/'))continue
+    if(docsPaths.includes(path))continue
     if(path.startsWith('web/')){
       add('web','frontend')
       if(/customers|attachments|members|provisioning|admin-boundary/.test(path)){

@@ -6,7 +6,7 @@ import {inventory,PARTIAL_NOTICE,DRAFT_NOTICE} from './require-starter-gates.mjs
 import {resolveCandidate} from './integration-candidate.mjs'
 const git=(...args)=>execFileSync('git',args,{maxBuffer:16*1024*1024})
 export const docsPaths=[
- 'README.md','docs/starter/ci-throughput.md','docs/starter/handoff.md',
+ 'README.md','docs/starter/ci-throughput.md',
  'docs/starter/README.md','docs/starter/architecture.md','docs/starter/operations.md',
  'docs/starter/production-delivery.md','docs/starter/advanced-modules.md','docs/starter/tunnel.md',
 ]

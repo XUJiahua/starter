@@ -33,6 +33,27 @@ tenant/owner 条件在分页前生效，无权限 403，范围外单条 404，�
 
 撤权下次授权检查生效，已通过检查的并发请求可能完成，无跨 HTTP/DB/IdP 线性 fencing。前端在 web/src/starter/modules 代码声明路由/导航，v4 capabilities 决定展示；隐藏导航不构成授权，epoch/视图保护、未知写入不自动重试仍保留。
 
+## 源码入口与请求边界
+
+手写模块的 HTTP/DTO 适配与业务服务位于 `server/internal/starter/<module>/http.go`
+与 `service.go`；生成模块在 `modules/<module>/`，由
+[模块注册表](../../server/internal/starter/modules/registry.go) 显式接线。
+前端页面在 [web/src/view/starter](../../web/src/view/starter)，业务 API 封装在
+[web/src/api/starter](../../web/src/api/starter)，静态声明在
+[web/src/starter/modules](../../web/src/starter/modules)。
+业务模型显式使用 UUID、tenant/owner 与 version，不继承旧 global 模型；
+非 HTTP 调用也必须提供可信 Principal，服务独立检查账号仍启用，禁止信任调用者字符串。
+`access.Guard`、`starter/audit` 和 `identitystore` 分别提供业务授权、业务审计、
+身份快照与身份写锁；新业务服务不依赖 projects 的私有实现或旧闭包。
+
+以 `PATCH /api/starter/tenants/:tenantID/projects/:id` 为例：
+前端提交标题与版本；runtime 验证凭据及 live 账号状态；HTTP adapter 校验显式 DTO；
+projects 服务从 context 取得 Principal 和 read/update 交集 Decision，将同一范围施加到前读与写；
+数据库检查 version 并原子提交写入与审计。未认证 401，缺权限 403，范围外单条 404，
+409 保留草稿并读取新版本对照；结果未知不得自动重放写入。
+API 及查询契约见 [接口契约](starter-contract.md)，实现位置和测试见 [模块索引](module-index.md)。
+生成/安装流程见 [离线生成](generator.md)。
+
 ## 可选边缘隧道
 
 平台在 `starter_platform_modules` 保存后缀、验证结果、控制台地址和启停状态。

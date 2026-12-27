@@ -1,8 +1,8 @@
 # 高级模块接入流程
 
 本流程维护超出普通 CRUD 的有限静态接入。是否可交付取决于同一 Source 的完整门禁、
-独立源码与视觉审查；本页不能替代验收。范围见 plans/009-starter-tunnel-module.md，
-历史运行见 009-LEDGER.md，逐项证据要求见 009-ACCEPTANCE.md。
+独立源码与视觉审查；本页不能替代验收。历史范围见 [009 合同](https://github.com/XUJiahua/starter/blob/cc637de512fc80fb786143975c4edffc061c4afd/plans/009-starter-tunnel-module.md)，
+历史运行见 [009 账本](../../plans/009-LEDGER.md)，逐项证据要求见 [009 验收矩阵](https://github.com/XUJiahua/starter/blob/cc637de512fc80fb786143975c4edffc061c4afd/plans/009-ACCEPTANCE.md)。
 
 每个模块仍以普通源码 PR 安装。在基于 origin/main 的隔离 worktree 开发，在现有任务或 PR 中
 明确排除项、独立编号验收、主体/动作/依赖、表/约束/索引、生命周期与固定资源预算。
@@ -42,5 +42,5 @@ starterctl advanced-check -manifest /absolute/release/tunnel.json
 停用先 Drain 拒绝新连接，再取消有代次归属的 worker 与升级连接，等待有限 Close，
 最后确认旧入口不可达。保留表和数据，不执行 down/drop；恢复仅在独立目标验证后审查切换。
 当前隧道有停用、仅管理、启用访问三种状态。仅管理可维护记录，不能注册设备、探测目标或打开应用。
-平台权限、验证结果与版本检查见[接口契约](../../aiDoc/frontend-backend/starter-contract.md#隧道入口)。
+平台权限、验证结果与版本检查见[接口契约](starter-contract.md#隧道入口)。
 存量部署还须核对[旧入口复核](production-delivery.md#旧版隧道入口复核)。

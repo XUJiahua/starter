@@ -121,4 +121,4 @@ CI 不导出原始日志、trace 或截图，它们只留在 runner 上并随 ru
 ## 许可
 
 项目许可文本见 [LICENSE](LICENSE)。
-许可证、署名、授权提示、名称/Logo/链接及界面浮条按用户明确任务维护，不设项目级不可修改或必须展示保护；见[维护规则](aiDoc/relations/licensing-and-branding.md)。
+许可证、署名、授权提示、名称/Logo/链接及界面浮条按用户明确任务维护，不设项目级不可修改或必须展示保护；见[维护规则](docs/starter/application-branding.md#许可证署名与品牌维护规则)。

@@ -22,7 +22,7 @@ test('ordinary Starter guides use docs while mixed code and governance changes s
    const added=commit();assert.equal(classify(base,added).lane,'docs',path+' added')
    writeFileSync(path,'# Updated usage\n');assert.equal(classify(added,commit()).lane,'docs',path+' modified')
   }
-  for(const path of ['AGENT.MD','AGENTS.md','CONTRIBUTING.md','aiDoc/security/policy.md','plans/009-DECISIONS.md','plans/009-LEDGER.md','contracts/test.md','contracts/advanced/tunnel.json','scripts/ci-lanes.mjs','scripts/require-starter-gates.mjs','scripts/ci-inventory.json','.github/workflows/ci.yaml','server/app.go','web/src/app.vue','web/package.json','pnpm-lock.yaml','docs/starter/unreviewed.md']){
+  for(const path of ['AGENT.MD','AGENTS.md','CONTRIBUTING.md','aiDoc/security/policy.md','docs/starter/handoff.md','docs/starter/starter-contract.md','docs/starter/development-workflow.md','plans/archive/README.md','plans/009-DECISIONS.md','plans/009-LEDGER.md','contracts/test.md','contracts/advanced/tunnel.json','scripts/ci-lanes.mjs','scripts/require-starter-gates.mjs','scripts/ci-inventory.json','.github/workflows/ci.yaml','server/app.go','web/src/app.vue','web/package.json','pnpm-lock.yaml','docs/starter/unreviewed.md']){
    git('reset','--hard',base);mkdirSync('docs/starter',{recursive:true});writeFileSync('docs/starter/tunnel.md','# Usage\n');mkdirSync(join(path,'..'),{recursive:true});writeFileSync(path,'changed\n')
    assert.equal(classify(base,commit()).lane,'full','mixed guide and '+path)
   }

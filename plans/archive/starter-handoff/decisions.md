@@ -25,4 +25,4 @@ React/Next.js 迁移调查是历史成本粗估，没有迁移 spike，也没有
 后续最有价值的验证仍是不同形状的真实业务：超出 CRUD 的跨实体或状态规则、实际使用者和明确部署目标，
 记录手工接线、生成后修改、首次失败、修复轮数和维护成本。
 这只是建议，不启动新实验、平台、框架迁移或部署。
-长期协作要求见[可见进展与适度验证](../../../aiDoc/memory/long-term/visible-progress-and-validation.md)。
+长期协作要求见[可见进展与适度验证](../../../docs/starter/development-workflow.md#9-文档维护与任务完成的最小证据)。

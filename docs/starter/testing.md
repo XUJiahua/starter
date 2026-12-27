@@ -65,7 +65,7 @@ not embedded production acceptance. Human keyboard/assistive-technology review
 is a separate result and cannot be inferred from an API test or screenshot.
 
 The exact original case/title/source-line migration inventory is in
-[the ledger](../../plans/PREVIEW-LEDGER.md), with the exact69 original case IDs,
+[the ledger](https://github.com/XUJiahua/starter/blob/cc637de512fc80fb786143975c4edffc061c4afd/plans/PREVIEW-LEDGER.md), with the exact69 original case IDs,
 explicit new projects and coverage correction in [the case map](../../plans/PREVIEW-CASE-MAP.json).
 `node scripts/preview-case-map.mjs` regenerates discovery-only inventories without
 starting any service; discovery does not count as execution. Existing unit, Go race, PG barriers,

@@ -20,7 +20,7 @@ PR #81 收口时，P6 受限浏览器变体、完整 restricted manager profile 
 
 PR #85 后续补齐了 Linux ARM64 原生发布和 Agent 服务验证。AC78 的其余平台与恢复场景仍按实际需求推进。
 当前平台与制品支持见[发布手册](../docs/starter/production-delivery.md#原生发布包)，
-验收来源见[双架构交付记录](../aiDoc/memory/business/done/tunnel-domain.md#交付状态)。
+验收来源见[双架构交付记录](https://github.com/XUJiahua/starter/blob/cc637de512fc80fb786143975c4edffc061c4afd/aiDoc/memory/business/done/tunnel-domain.md#交付状态)。
 
 本次文档收口范围仅为计划、验收/来源台账、索引和运维状态同步；排除源码、CI 规则、
 构建、数据库及预览生命周期操作。文档 AC：文1 状态与上述固定版本/CI 一致；文2 保留历史失败、

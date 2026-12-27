@@ -1,17 +1,17 @@
 # Starter 账号、租户、角色与 OIDC 设计记录
 
 状态：**身份重设计已进入当前主线；本文保留已确认决定及实施前事实，不再是待实施提案。** 当前行为从 [架构](architecture.md)、[账号初始化](account-provision.md)、[成员](members.md)、[角色](roles.md) 和 [OIDC](oidc.md) 接手。
-在线创建租户、临时密码与审计呈现以[第 16 节修订](#16-身份体验修订2026-12-11identity-ux-polish)为准。当前平台模块和租户创建请求见[接口契约](../../aiDoc/frontend-backend/starter-contract.md)。
+在线创建租户、临时密码与审计呈现以[第 16 节修订](#16-身份体验修订2026-12-11identity-ux-polish)为准。当前平台模块和租户创建请求见[接口契约](starter-contract.md)。
 
 原设计日期：2026-12-10。原设计基线：`eff01b57f6d4a77cf9a967d0da818e11fb1e15d5`；实施前复核：`e18f6afb`（upstream/main），合并提交 `bb9634a9`，分支 `feat/identity-tenancy-redesign`。C1–C8、通用OIDC G1、在线provider管理及P1/P2、交互I1–I8（含slug/抽屉修订）是当时已确认的设计决定。
 
-下文的“当前”“拟新增”“尚未实现”、旧源码路径及库/工具链版本均须按所在设计日期或基线理解，不能覆盖当前维护文档。实际schema以追加迁移及当前catalog为准；[SQL 草案](identity-schema-draft.sql) 不在迁移目录，不能作为安装脚本执行。[需求与阶段记录](../../aiDoc/memory/business/active/starter-identity-tenancy-redesign.md) 保留实施过程。后续隧道认证/共享入口的新增边界另见 [隧道手册](tunnel.md)。
+下文的“当前”“拟新增”“尚未实现”、旧源码路径及库/工具链版本均须按所在设计日期或基线理解，不能覆盖当前维护文档。实际schema以追加迁移及当前catalog为准；[SQL 草案](identity-schema-draft.sql) 不在迁移目录，不能作为安装脚本执行。[需求与阶段记录](https://github.com/XUJiahua/starter/blob/cc637de512fc80fb786143975c4edffc061c4afd/aiDoc/memory/business/active/starter-identity-tenancy-redesign.md) 保留实施过程。后续隧道认证/共享入口的新增边界另见 [隧道手册](tunnel.md)。
 
 ## 1. 范围与事实核对
 
 用户现已授权按本文实现、追加迁移、测试、冻结预览、推送分支并开草稿PR；不自动合并或部署，不导入生产数据。预览使用新临时库，先检查18891/28187空闲；不使用18888–18890、28180–28186。原型目录从最终产品提交删除。沿用用户指定的既有 worktree/分支。后续保留 Go/Gin/GORM、Vue 3/Element Plus 和仓库 Go module 名称。
 
-已读取根 `AGENTS.md`、`AGENT.MD` 及 `docs/starter/` 下 README、architecture、operations、members、roles、account-provision、oidc。
+历史设计时已读取当时的根 Agent 规则及 `docs/starter/` 下 README、architecture、operations、members、roles、account-provision、oidc。
 
 | 核对项 | 基线代码证据与结论 |
 | --- | --- |
@@ -370,7 +370,7 @@ roles删除要求无分配（包括暂停），否则409列出本租户受影响
 
 ### 7.1 已确认的最终交互规则（I1–I8）
 
-本节合并[原型交互说明](identity-prototype-notes.md)，以本节为后续产品页面规范；原型只是独立假数据验证，不接后端、不进入最终PR。已确认的八项不再列为待决定。账号UUID、tenant slug各司其职，任何显示名/slug/邮箱都不是授权证明。
+本节合并[原型交互说明](https://github.com/XUJiahua/starter/blob/cc637de512fc80fb786143975c4edffc061c4afd/docs/starter/identity-prototype-notes.md)，以本节为后续产品页面规范；原型只是独立假数据验证，不接后端、不进入最终PR。已确认的八项不再列为待决定。账号UUID、tenant slug各司其职，任何显示名/slug/邮箱都不是授权证明。
 
 1. **当前空间**：平台与租户共用顶栏下拉。平台仅对平台管理员显示；租户仅列本人启用成员资格的启用租户，以显示名呈现。平台管理员开租户不自动进入，需显式零角色加入或指派所有者（含本人）、填写原因、审计并在成员页持续显示来源。非平台用户不出现平台入口。正式路由仍独立验权，切空间不等于获权。
 2. **裸账号**：显示“尚未加入任何租户，请联系管理员”、可空显示名/邮箱、UUID与复制；手动刷新成员资格。浏览器visibilitychange由hidden转visible时自动检查一次，仅正式会话、裸账号当前落地页发起，不轮询，不把普通focus事件当触发；请求合并，失败保留当前页并允许重试，不自动回退凭据。发现一个启用租户进工作台，多个由用户选择；强改密码状态不能访问该刷新接口。原型中外部管理员添加只是待刷新假数据，不借该按钮直接跳过刷新。
@@ -455,10 +455,10 @@ provider与身份通过(provider_id,issuer)复合FK关联，会话再以provider
 
 | 位置 | 改写内容 |
 | --- | --- |
-| 根 AGENTS.md / AGENT.MD | 取消旧授权概念，写入唯一授予规则/治理例外/最后所有者与provider防锁死。G1将“never skip introspection”改为按endpoint能力，保留无外token/无角色信任/无邮箱关联/不回退。新增“先核对已有依赖，优先成熟活跃库，自己写限胶水和Starter规则”，依赖变更记录许可/门禁；仍保留事务/单快照/离线迁移/完整验收。 |
+| 当时的根 Agent 规则（历史） | 取消旧授权概念，写入唯一授予规则/治理例外/最后所有者与provider防锁死。G1将“never skip introspection”改为按endpoint能力，保留无外token/无角色信任/无邮箱关联/不回退。新增“先核对已有依赖，优先成熟活跃库，自己写限胶水和Starter规则”，依赖变更记录许可/门禁；仍保留事务/单快照/离线迁移/完整验收。 |
 | 根 README / README-en、docs/starter/README、operations | JSON bootstrap改init+在线团队治理；local/mixed仅本地开户，首次用部署允许的本地入口init、在线配置provider后验证外部登录，再按部署切mode/应急开关；默认裸账号/账号搜索/自助关联/多IdP。删除精确用户名加成员和手工sub绑定说明。 |
 | architecture / members / roles / account-provision / oidc | 五概念、真实租户、线上治理；oidc.md改JIT/自助关联、按能力续期、claims、多IdP。删除YAML provider/client-secret-env、启动固定装配和可物理删除路径；补在线provider测试/加密/SSRF/热更新/防锁死/P1本地初始化、P2停用保留、secret轮换恢复与库接入。 |
-| aiDoc/modules/starter-boundary.md、aiDoc/frontend-backend/starter-contract.md | 新服务/DTO/Principal边界；新capabilities协议与API；不含profile/Manager/代次/preview hash。 |
+| 当时的模块边界及接口契约（历史） | 新服务/DTO/Principal边界；新capabilities协议与API；不含profile/Manager/代次/preview hash。 |
 | schema-lineage / legacy-schema / legacy-data-inventory | 新追加替换迁移、空旧结构条件、非空拒绝、明确无数据兼容与后续显式映射。 |
 | generator / testing / production-delivery / evolution / handoff | 新fixture、固定28/14映射、账号UUID与可选本地username、session/flow/配置/最小DB权限、两provider及G1无introspection OP、下游演进/备份恢复。不得把Keycloak证据当作任意IdP承诺。 |
 | contracts/access 样例及现有 plans | 旧plan不再是支持路径；移除生产文档入口。历史证据保留历史标识，不篡改旧报告宣称新语义已通过。 |
@@ -744,7 +744,7 @@ safeurl兼容性已核对源码：URL检查在WrappedClient.Do、建连检查在
 - `verify.sh`无`STARTER_TEST_POSTGRES_DSN`时显式列“NOT RUN”：PG compound snapshot/barrier、并发最后所有者、runtime-role grants/readiness，不将SQLite结果算作PG通过；专用CI命令/执行保持。
 - 退役标识符词法守卫追踪capabilities别名、别名链和解构读取，带真实CLI别名变异负控。它仍不是语义安全分析器，运行时v4协议校验与源码评审不可替代。
 
-新增验收AC32–37及本轮范围/排除/验证见[需求记录](../../aiDoc/memory/business/active/starter-identity-tenancy-redesign.md)。其余评审P2仅后续草稿，不混入本轮修复。
+新增验收AC32–37及本轮范围/排除/验证见[需求记录](https://github.com/XUJiahua/starter/blob/cc637de512fc80fb786143975c4edffc061c4afd/aiDoc/memory/business/active/starter-identity-tenancy-redesign.md)。其余评审P2仅后续草稿，不混入本轮修复。
 
 ## 16. 身份体验修订（2026-12-11，identity UX polish）
 

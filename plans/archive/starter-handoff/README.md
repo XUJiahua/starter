@@ -14,7 +14,7 @@
 | 004/005 实验结论与证据边界 | [实验经验](experiments.md) |
 | 006–011 的产品与协作决策 | [决策摘要](decisions.md) |
 | 原件路径、长度与 SHA256 | [来源清单](sources.json) |
-| 后续协作偏好 | [长期记忆](../../../aiDoc/memory/long-term/visible-progress-and-validation.md) |
+| 后续协作偏好 | [开发工作流](../../../docs/starter/development-workflow.md#9-文档维护与任务完成的最小证据) |
 
 ## 保留与恢复
 

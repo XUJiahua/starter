@@ -161,7 +161,7 @@ AC78 未覆盖的平台及恢复场景单列后续。Linux ARM64 已随 PR #85 �
 | AC75 | 后续：本机显式opt-in远程收紧，本地∩远程同DNS/IP/port，空策略拒绝，版本/失效时限/断流可观测，离线不无限缓存 | **P8**；当前只有交集原语，先定义SLO与恢复/权限，不把参考约38秒等同本地撤权10秒 |
 | AC76 | 后续：固定发布公钥/HTTPS、Ed25519完整manifest/平台/大小/摘要/expiry、单调sequence、journal崩溃恢复、verified previous回滚 | **P8**；签名与站点权限独立，离线私钥不进控制面；首期人工升级仍须AC36 |
 | AC77 | 后续：PG owner/epoch/lease、mTLS节点路由、连接/会话/SSO容器归属、splitbrain fence/全停升级/恢复和原授权回归 | **P9**；有真实HA SLO和跨节点测试环境后立项，PG共享数据不算隧道HA |
-| AC78 | 平台扩展。Ubuntu 24.04 上的 Linux ARM64、AMD64 已通过原生 Agent 安装、服务运行和升级验证。macOS、Windows 原生服务与扩展的升级断电恢复专项仍按实际需求立项 | 已覆盖范围见[双架构交付证据](../aiDoc/memory/business/done/tunnel-domain.md#交付状态)。各新增平台仍需实机验证凭据权限、TLS、诊断、升级和恢复 |
+| AC78 | 平台扩展。Ubuntu 24.04 上的 Linux ARM64、AMD64 已通过原生 Agent 安装、服务运行和升级验证。macOS、Windows 原生服务与扩展的升级断电恢复专项仍按实际需求立项 | 已覆盖范围见[双架构交付证据](https://github.com/XUJiahua/starter/blob/cc637de512fc80fb786143975c4edffc061c4afd/aiDoc/memory/business/done/tunnel-domain.md#交付状态)。各新增平台仍需实机验证凭据权限、TLS、诊断、升级和恢复 |
 
 ## I. 可执行入口：现有命令与未来专项严格分开
 
