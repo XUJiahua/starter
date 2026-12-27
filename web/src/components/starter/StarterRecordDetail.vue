@@ -3,10 +3,10 @@
      record opens; Escape in the panel returns to the list and focus goes back to the record's row link.
      Business fields are the default slot; system information is a collapsible group. -->
 <template>
-  <WorkspaceDetailHost :drawer="layout?.inDrawer" :title="t('workspace.detail', { module: moduleLabel })" :close="crud.closeDetail" @opened="focusInDrawer">
+  <WorkspaceDetailHost :drawer="layout?.inDrawer" :title="detailTitle" :close="crud.closeDetail" @opened="focusInDrawer">
   <component :is="split ? 'aside' : 'article'" :class="split ? 'starter-detail-panel' : 'starter-detail-page'" :aria-labelledby="headingId" @keydown.esc="onEscape">
     <div v-if="layout" class="starter-detail-navigation">
-      <span v-if="split">{{ t('workspace.detail', { module: moduleLabel }) }}</span>
+      <span v-if="split">{{ detailTitle }}</span>
       <RouterLink v-else class="starter-detail-back" :to="crud.listLocation.value"><span aria-hidden="true">← </span>{{ backLabel }}</RouterLink>
       <div class="starter-detail-steps">
         <IconAction :icon="ArrowLeft" :label="t('workspace.previous', { module: moduleLabel })" :disabled="!layout.canStep(-1)" @click="crud.workspace.step(record, -1, $event.currentTarget)" />
@@ -21,7 +21,7 @@
       <!-- The page h1 stays the module title; the record name is the panel or page section heading and
            is not repeated in the field list. -->
       <RecordMark v-if="layout && record" :id="record.id" :ticket="!layout.customers" />
-      <h2 :id="headingId" :ref="crud.setDetailHeading" tabindex="-1">{{ record ? displayName(record) : crud.error.value ? t('workspace.detail', { module: moduleLabel }) : loadingLabel }}</h2>
+      <h2 :id="headingId" :ref="crud.setDetailHeading" tabindex="-1">{{ record ? displayName(record) : crud.error.value ? detailTitle : loadingLabel }}</h2>
       <el-button v-if="layout && record && crud.canWrite(record)" class="starter-detail-edit" aria-keyshortcuts="e" :icon="EditPen" :disabled="crud.busy.value" @click="crud.openEditor(record)">{{ t('common.edit') }}</el-button>
       <IconAction v-if="split && !layout" :icon="Close" :label="t('crud.closeDetail')" @click="crud.closeDetail" />
     </div>
@@ -62,6 +62,10 @@ import FormActions from './FormActions.vue'
 
 const props = defineProps({ crud: { type: Object, required: true }, layout: Object, moduleLabel: String, displayName: { type: Function, required: true }, backLabel: { type: String, required: true }, loadingLabel: { type: String, required: true } })
 const headingId = useId()
+const detailTitle = computed(() => {
+  const module = props.moduleLabel || ''
+  return t('workspace.detail', { module: module.charAt(0).toUpperCase() + module.slice(1) })
+})
 const split = computed(() => props.crud.split.value)
 const record = computed(() => props.layout ? props.layout.record : props.crud.detail.value)
 function focusInDrawer() {

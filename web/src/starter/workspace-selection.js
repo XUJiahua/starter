@@ -52,18 +52,25 @@ export function useWorkspaceSelection(crud, getColumns) {
   }
   // A component survives pagination and detail navigation. Invalidate pending work even
   // when the shared router view does not remount. Keep only IDs and versions across pages.
-  const scope = computed(() => JSON.stringify([crud.tenant.value, epochs.viewEpoch, epochs.sessionEpoch,
-    Object.entries(route.query).filter(([key]) => key !== 'offset').sort()]))
-  watch(scope, () => {
+  const scope = computed(() => JSON.stringify([crud.tenant.value, epochs.viewEpoch, epochs.sessionEpoch]))
+  const query = computed(() => JSON.stringify(Object.entries(route.query).filter(([key]) => key !== 'offset').sort()))
+  watch([scope, query], ([active], [before]) => {
     selected.clear()
     // An unresolved write may follow a filter change, but its name and link must
     // never survive a change in identity, permissions or tenant.
-    if (!crud.outcomeUnknown.value || !report.value?.inScope?.()) report.value = null
+    if (active !== before || !crud.outcomeUnknown.value) report.value = null
   }, { flush: 'sync' })
-  watch([scope, () => route.fullPath, crud.available], () => {
+  watch([scope, () => route.fullPath, crud.available], ([active, path, available], [before, previous]) => {
     if (!phase.value) return
     sequence++
-    if (!batchWriting.value) cancel()
+    if (batchWriting.value) return
+    // The API initiates a permission refresh synchronously on 403, before
+    // readSelection can catch the rejection. Explain why the operation stopped.
+    if (!available && active === before && path === previous && ['checking', 'confirm'].includes(phase.value)) {
+      selected.clear()
+      report.value = { kind: 'interrupted', failed: true }
+    }
+    cancel()
   }, { flush: 'sync' })
   watch(crud.result, result => {
     if (result?.kind === 'deleted') clear()
@@ -132,7 +139,7 @@ export function useWorkspaceSelection(crud, getColumns) {
       const uncertain = reason === 'uncertain'
       if (uncertain) crud.outcomeUnknown.value = true
       report.value = {
-        kind: reason || 'completed', failed: !!reason, inScope, done, skipped: rows.length - changes.length,
+        kind: reason || 'completed', failed: !!reason, done, skipped: rows.length - changes.length,
         remaining: changes.length - done - Number(!!row), name: row && options.displayName(row), id: row?.id
       }
       selected.clear()

@@ -11,9 +11,9 @@
         <button type="button" :aria-pressed="layout.directory" :disabled="crud.loading.value" @click="layout.switchMode('split')"><el-icon aria-hidden="true"><Postcard /></el-icon>{{ t('workspace.split') }}</button>
         <button type="button" :aria-pressed="!layout.directory" :disabled="crud.loading.value" @click="layout.switchMode('table')"><el-icon aria-hidden="true"><Grid /></el-icon>{{ t('workspace.table') }}</button>
       </div>
-      <slot name="create"><el-button type="primary" :icon="layout ? Plus : undefined" :disabled="crud.busy.value || !crud.canCreate.value" @click="crud.openEditor()"><span :class="{ 'starter-create-label': layout }">{{ t('crud.create', { module: singular }) }}</span></el-button></slot>
+      <slot name="create"><el-button type="primary" :icon="layout ? Plus : undefined" :disabled="crud.busy.value || !crud.canCreate.value" @click="crud.openEditor()"><span :class="{ 'starter-create-label': layout }">{{ t('crud.create', { module: itemLabel }) }}</span></el-button></slot>
     </template>
-    <StarterCrudFeedback v-if="!layout?.inDrawer" :crud="crud" :singular="singular" :selection="selection" />
+    <StarterCrudFeedback v-if="!layout?.inDrawer" :crud="crud" :singular="itemLabel" :selection="selection" />
     <EmptyState v-if="disabledMessage" kind="disabled" :message="disabledMessage" />
     <EmptyState v-else-if="!crud.hasTenant.value" kind="forbidden" :message="forbiddenMessage" />
     <Feedback v-else-if="!crud.canRead.value" kind="info" :message="t('crud.noRead', { module: moduleLabel })" />
@@ -61,8 +61,8 @@
         <StarterPager v-if="crud.rows.value.length || crud.offset.value" :compact="!!layout" :offset="crud.offset.value" :count="crud.rows.value.length" :has-more="crud.hasMore.value" :total="crud.count.value" :disabled="crud.busy.value" @page="crud.page" />
       </section>
       <WorkspaceSplitter v-if="layout?.sideBySide" :controls="listId" />
-      <StarterRecordDetail v-if="crud.isDetail.value || layout?.record" :layout="layout" :module-label="moduleLabel" :crud="crud" :display-name="displayName" :back-label="t('crud.return', { module: moduleLabel })" :loading-label="t('crud.loading', { module: singular })">
-        <template v-if="layout?.inDrawer" #feedback><StarterCrudFeedback :crud="crud" :singular="singular" :selection="selection" /></template>
+      <StarterRecordDetail v-if="crud.isDetail.value || layout?.record" :layout="layout" :module-label="layout ? itemLabel : moduleLabel" :crud="crud" :display-name="displayName" :back-label="t('crud.return', { module: moduleLabel })" :loading-label="t('crud.loading', { module: itemLabel })">
+        <template v-if="layout?.inDrawer" #feedback><StarterCrudFeedback :crud="crud" :singular="itemLabel" :selection="selection" /></template>
         <template #default="{ record }"><slot name="detail" :record="record" /></template>
         <template #actions="{ record }">
           <el-button v-if="!layout && crud.canWrite(record)" type="primary" :disabled="crud.busy.value" @click="crud.openEditor(record)">{{ editLabel || t('common.edit') }}</el-button>
@@ -71,7 +71,7 @@
         </template>
       </StarterRecordDetail>
     </div>
-    <StarterRecordEditor :crud="crud" :title="crud.editing.value ? (editorTitle || t('crud.edit', { module: singular })) : t('crud.create', { module: singular })" :field-id="fieldId" :field-error="fieldError" :display-name="displayName" :size="editorSize">
+    <StarterRecordEditor :crud="crud" :title="crud.editing.value ? (editorTitle || t('crud.edit', { module: itemLabel })) : t('crud.create', { module: itemLabel })" :field-id="fieldId" :field-error="fieldError" :display-name="displayName" :size="editorSize">
       <slot name="editor" />
       <template #compare="{ record, changed }"><dl class="starter-detail-fields"><slot name="compare" :record="record" :changed="changed" /></dl></template>
     </StarterRecordEditor>
@@ -133,6 +133,7 @@ const emit = defineEmits(['menu'])
 const slots = useSlots()
 const layout = props.crud.workspace ? useWorkspaceLayout(props.crud) : undefined
 const selection = layout && useWorkspaceSelection(props.crud, () => props.columns)
+const itemLabel = computed(() => layout && !layout.customers ? t('workspace.workOrder') : props.singular)
 const listId = useId()
 const setList = element => { if (layout) layout.list = element }
 const statusLabel = computed(() => props.columns.find(column => column.key === 'status')?.value)

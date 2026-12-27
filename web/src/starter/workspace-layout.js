@@ -26,12 +26,7 @@ export function useWorkspaceLayout(crud) {
     return count ? formatNumber(count.value, locale.value) + (count.capped ? '+' : '') : ''
   })
   const position = computed(() => index.value < 0 ? '' : formatNumber(crud.offset.value + index.value + 1, locale.value))
-  function canStep(delta) {
-    if (crud.busy.value || index.value < 0) return false
-    const row = crud.rows.value[index.value + delta]
-    if (row) return validRecordId(row.id)
-    return delta < 0 ? crud.offset.value > 0 : crud.hasMore.value && crud.offset.value + 20 <= 100000
-  }
+  const canStep = delta => crud.workspace.canStep(record.value, delta)
   // Single-key shortcuts are local to the focused workspace, never to a form,
   // menu, confirmation or another mounted list.
   function onKeydown(event) {

@@ -16,7 +16,7 @@
               </button>
               <span v-else>{{ column.label }}</span>
             </th>
-            <th v-if="$slots.actions" scope="col" class="starter-data-actions"><span class="starter-visually-hidden">{{ t('common.actions') }}</span></th>
+            <th v-if="$slots.actions" scope="col" class="starter-data-actions"><span :class="{ 'starter-visually-hidden': !$slots.select }">{{ t('common.actions') }}</span></th>
           </tr></thead>
           <tbody><tr v-for="row in rows" :key="row.id" :data-record="row.id" :class="{ 'is-active': row.id === activeId, 'is-selected': selected?.has(row.id) }" @click="onRowClick($event, row)">
             <td v-if="$slots.select" class="starter-row-select" @click.stop><slot name="select" :row="row" /></td>

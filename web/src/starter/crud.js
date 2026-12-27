@@ -142,7 +142,7 @@ export function useCrudPage(options) {
     if (current === detailRequest && detail.value && focusedDetailId !== detail.value.id) {
       focusedDetailId = detail.value.id
       await nextTick()
-      if (current !== detailRequest) return
+      if (current !== detailRequest || (workspace && editorOpen.value)) return
       if (target?.id === focusedDetailId && target.button?.isConnected) target.button.focus()
       else detailHeading.value?.focus()
     }
@@ -219,10 +219,17 @@ export function useCrudPage(options) {
   function page(delta) { return pushQuery({ ...listQuery(), offset: Math.max(0, Math.min(MAX_OFFSET, offset.value + delta)) || undefined }) }
   function resetQuery() { clearTimeout(searchTimer); return router.push({ name: options.routes.list, query: { tenant: tenant.value } }) }
   function closeDetail() { return router.push(listLocation.value) }
-  async function step(row, delta, button) {
-    if (busy.value || !row) return
+  function canStep(row, delta) {
+    if (busy.value || !row) return false
     const index = rows.value.findIndex(r => r.id === row.id)
-    if (index < 0) return
+    if (index < 0) return false
+    const adjacent = rows.value[index + delta]
+    if (adjacent) return validRecordId(adjacent.id)
+    return delta < 0 ? offset.value > 0 : hasMore.value && offset.value + PAGE_SIZE <= MAX_OFFSET
+  }
+  async function step(row, delta, button) {
+    if (!canStep(row, delta)) return
+    const index = rows.value.findIndex(r => r.id === row.id)
     let destination = rows.value[index + delta]
     let nextOffset = offset.value
     const stamp = session.capture(), path = route.fullPath, request = listRequest
@@ -230,7 +237,6 @@ export function useCrudPage(options) {
     try {
       let page
       if (!destination) {
-        if (delta < 0 ? !offset.value : !hasMore.value || offset.value + PAGE_SIZE > MAX_OFFSET) return
         nextOffset = Math.max(0, offset.value + delta * PAGE_SIZE)
         selecting.value = true
         page = await fetchPage({ ...readListQuery(route.query, options.sortFields, filterOptions, defaultSort), offset: nextOffset })
@@ -384,7 +390,7 @@ export function useCrudPage(options) {
   async function beforeEditorClose(done) { if (await closeEditor()) done() }
 
   return {
-    workspace: workspace ? { options, recordValue, heldPosition, resort, step, filter, selecting, batchWriting } : null,
+    workspace: workspace ? { options, recordValue, heldPosition, resort, canStep, step, filter, selecting, batchWriting } : null,
     // context
     hasTenant, tenant, available, contextError, capabilities, split,
     // list and detail

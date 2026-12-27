@@ -11,6 +11,10 @@
 | 修改 | `customers.read` 与 `customers.update` | 两键范围的交集。 |
 | 删除 | `customers.read` 与 `customers.delete` | 两键范围的交集。 |
 
+在[双栏与表格布局](visual-system.md#客户与内置工单的-e-布局)中，按名称查找后可逐条浏览详情。编辑已有客户时焦点先到联系方式。保存后仍符合当前搜索条件的记录保留原位置，可按“重新排序”恢复服务端顺序。
+
+表格支持跨页勾选。复制或导出 CSV 使用 `customers.read` 逐条核对版本和可见范围，只输出客户名称、联系方式与负责人显示名。遇到记录变化时请刷新后重新选择。导出文件包含联系方式，请按所在组织的数据处理要求保管。
+
 API为`/starter/tenants/:tenantID/customers`：GET列表（limit1..100、offset0..100000）、POST创建；
 `/:id`提供GET详情、PATCH修改、DELETE软删除。POST仅name/phone；PATCH加version；DELETE仅version。
 列表支持 `q` 按名称区分大小写做字面子串搜索，`sort` 可选 id、name、createdAt、updatedAt，`direction` 可选 asc、desc。按顶层 `meta.hasMore` 翻页，详见[查询契约](starter-contract.md#当前产品查询与详情)。

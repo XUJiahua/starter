@@ -364,6 +364,31 @@ test('E+ work order filters and version preflight never submit an obsolete selec
   expect(writes).toHaveLength(0)
 })
 
+test('E+ fault-injected-live permission refresh interrupts preflight without writing', async ({ page }) => {
+  await login(page)
+  const { path } = await createWorkspaceRows(page, 'workorders', ['A', 'B', 'C'].map(letter => ({
+    title: 'Check ' + letter, status: 'open', priority: 1, urgent: false
+  })))
+  await page.goto('/#/starter/workorders?tenant=alpha&q=Check')
+  await page.getByRole('button', { name: '表格', exact: true }).click()
+  await page.getByRole('checkbox', { name: '全选本页', exact: true }).check()
+  await expect(page.getByText('已选 3 条')).toBeVisible()
+  const requests = []
+  await page.route('**' + path + '/*', async route => {
+    requests.push(route.request().method())
+    if (requests.length === 2) await route.fulfill({ status: 403, json: { code: 403 } })
+    else await route.continue()
+  })
+  await page.getByRole('button', { name: '修改状态', exact: true }).click()
+  const alert = page.getByRole('alert').filter({ hasText: '权限核对中断，未提交修改' })
+  await expect(alert).toBeVisible()
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0)
+  await alert.getByRole('button', { name: '刷新权限' }).click()
+  await expect(page.getByRole('checkbox', { name: '全选本页', exact: true })).toBeEnabled()
+  expect(requests).toEqual(['GET', 'GET'])
+})
+
 test('E+ table selection survives pagination and drawer navigation, with safe copy and CSV', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await login(page)

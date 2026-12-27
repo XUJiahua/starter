@@ -31,7 +31,9 @@
     .application-tools { grid-area: 3 / 1 / 4 / -1; justify-self: stretch; justify-content: space-evenly; }
     .starter-icon-action, .account-trigger { padding: 4px; min-block-size: 44px; inline-size: 44px; min-inline-size: 44px; block-size: 44px; }
   }
-  @media (min-width: 50.0625rem) and (min-height: 38rem) {
+  /* Keep pagination outside the list scroller. On short viewports or with large
+     text, allow the entire page to flow so every control remains reachable. */
+  @media (min-height: 38rem) {
     block-size: 100dvh;
     .starter-layout-body, .application-sidebar { min-block-size: 0; }
     .application-sidebar { overflow: auto; }
@@ -42,7 +44,7 @@
     .starter-workspace .starter-crud-layout { flex: 1; min-block-size: 20rem; }
     .starter-workspace .starter-crud-list { block-size: 100%; overflow: auto; }
     .starter-workspace .starter-data { flex: 1; min-block-size: 9rem; }
-    .starter-workspace .starter-data-region { block-size: 100%; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--starter-input-border) transparent; }
+    .starter-workspace :is(.starter-data-region, .starter-data-cards) { block-size: 100%; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--starter-input-border) transparent; }
     .starter-workspace .starter-detail-panel { overflow: auto; }
   }
   /* Expanded navigation gives the existing global header a place above the business links.
