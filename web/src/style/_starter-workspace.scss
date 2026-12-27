@@ -93,7 +93,7 @@
   .is-directory .starter-crud-list { padding-inline: 1.125rem; }
   .starter-list-query { display: flex; flex-wrap: wrap; gap: .625rem 1rem; align-items: end; margin: 0 0 .875rem; }
   .starter-list-query-main { max-inline-size: 48rem; flex: 1 1 37rem; gap: .375rem; min-inline-size: 0; }
-  .starter-list-query-input { flex: 1 1 8rem; min-inline-size: 0; --el-input-border-color: var(--starter-input-border); }
+  .starter-list-query-input { flex: 1 1 8rem; min-inline-size: 0; --el-input-border-color: var(--starter-input-border); --el-input-placeholder-color: var(--starter-muted); }
   .starter-list-query-help { border: 0; background: var(--starter-raised); border-radius: var(--starter-control-radius); }
   .starter-list-query-options { gap: .625rem; align-items: center; }
   .starter-list-query-options:not(:has(*)) { display: none; }

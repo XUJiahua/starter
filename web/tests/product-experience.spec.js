@@ -266,6 +266,9 @@ test('E+ customer split steps across pages, edits in place and returns to the up
   await login(page)
   const { rows, headers, path } = await createWorkspaceRows(page, 'customers',
     Array.from({ length: 30 }, (_, index) => ({ name: '星港 ' + String(index + 1).padStart(2, '0'), phone: '' })))
+  const me = await json(page.request, '/api/starter/me', headers)
+  const requests = []
+  page.on('request', req => { if (new URL(req.url()).pathname.startsWith(path)) requests.push(req) })
   await page.goto('/#/starter/customers?tenant=alpha&q=星港&offset=20')
   const grip = page.getByRole('separator', { name: '调整列表宽度' })
   await expect(grip).toBeVisible()
@@ -318,6 +321,10 @@ test('E+ customer split steps across pages, edits in place and returns to the up
   await expect(first).toHaveText(name)
   await expect(link).toBeInViewport()
   await expect(page).not.toHaveURL(/offset=/)
+  expect(requests.some(req => req.method() === 'PATCH')).toBe(true)
+  expect(requests.some(req => req.method() === 'GET' && new URL(req.url()).pathname === path)).toBe(true)
+  expect(requests.some(req => req.method() === 'GET' && new URL(req.url()).pathname !== path)).toBe(true)
+  for (const req of requests) expect(req.headers()['if-account-match']).toBe('local:gva:' + me.account.id)
 })
 
 test('E+ closing a refreshed or deleted customer never restores the old preview', async ({ page }) => {

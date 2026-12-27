@@ -537,3 +537,40 @@ test('returning from a pending detail keeps the shared list usable', async ({ pa
   await expect(page.getByRole('button', { name: '新建客户', exact: true })).toBeEnabled()
   await expect(page.getByRole('button', { name: '刷新数据', exact: true })).toBeEnabled()
 })
+
+test('E+ late account refusals cannot expire another view or a replacement login', async ({ page }) => {
+  await context(page)
+  await page.goto('/#/starter/projects?tenant=alpha')
+  await expect(page.getByRole('heading', { name: '项目管理' })).toBeVisible()
+  const refusal = { status: 412, json: { code: 412, error: { key: 'account_changed' } } }
+  for (const replaceLogin of [false, true]) {
+    const waiting = Promise.withResolvers()
+    await page.route('**/api/starter/tenants/alpha/customers/*', route => waiting.resolve(route), { times: 1 })
+    const result = page.evaluate(async () => {
+      const { default: request } = await import('/src/api/starter/client.js')
+      try { await request({ url: '/starter/tenants/alpha/customers/11111111-1111-4111-8111-111111111111' }) }
+      catch (err) { return err.stale }
+      return false
+    })
+    const request = await waiting.promise
+    expect(request.request().headers()['if-account-match']).toBe('local:gva:' + me.account.id)
+    await page.evaluate(async replace => {
+      const { session } = await import('/src/starter/session/index.js')
+      if (!replace) return session.changeView()
+      const { clearContext, refreshContext } = await import('/src/starter/context.js')
+      await session.authenticate(async () => ({ token: 'replacement' }))
+      clearContext()
+      await refreshContext()
+    }, replaceLogin)
+    await request.fulfill(refusal)
+    expect(await result).toBe(true)
+    await expect(page.getByRole('heading', { name: '项目管理' })).toBeVisible()
+  }
+  // A change in actual authentication method also invalidates an old
+  // workspace, even if the two credentials happen to share one account ID.
+  await page.route('**/api/starter/me', route => route.fulfill({ json: { code: 0, data: { ...me, authentication: 'oidc' } } }))
+  await page.getByRole('button', { name: '刷新权限', exact: true }).click()
+  await expect(page).toHaveURL(/#\/login/)
+  await expect(page.getByRole('alert').filter({ hasText: '账号或登录方式已变化' })).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('token'))).toBe('replacement')
+})

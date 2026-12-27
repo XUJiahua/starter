@@ -44,6 +44,7 @@ try{
   ['R1 ST1 captcha failures use safe localized messages in zh-CN','frontend-integration','mocked'],
   ['R1 ST1 captcha failures use safe localized messages in en-US','frontend-integration','mocked'],
   ['R1 ST1 superseded and old-session captcha failures remain silent','frontend-integration','mocked'],
+  ['E+ late account refusals cannot expire another view or a replacement login','frontend-integration','mocked'],
   ['leaving attachments while an upload is pending stops the remaining queue','attachments','fault-injected-live'],
   ['returning from a pending detail keeps the shared list usable','frontend-integration','mocked'],
   ['unknown upload locks new uploads and stops the remaining files until outcome review','attachments','fault-injected-live'],

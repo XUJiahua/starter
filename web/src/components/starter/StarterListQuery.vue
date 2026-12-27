@@ -5,7 +5,7 @@
   <div role="search" class="starter-list-query" :aria-label="label">
     <div v-if="searchable" class="starter-list-query-main">
       <label class="starter-visually-hidden" :for="inputId">{{ label }}</label>
-      <el-input ref="search" :id="inputId" class="starter-list-query-input" :model-value="modelValue" type="search" :placeholder="$slots.sort && narrow ? t('common.search') : placeholder" :maxlength="100" :aria-describedby="helpId" :disabled="disabled" :prefix-icon="$slots.sort && width >= 128 ? Search : undefined" clearable
+      <el-input ref="search" :id="inputId" class="starter-list-query-input" :model-value="modelValue" type="search" :placeholder="$slots.sort && narrow ? t('common.search') : placeholder" :maxlength="100" :aria-describedby="helpId" :disabled="disabled" :prefix-icon="$slots.sort && availableWidth >= 128 ? Search : undefined" clearable
         @update:model-value="onInput" @keydown.enter.prevent="emit('submit')" @clear="emit('submit')" />
       <!-- Rules stay linked to the input for assistive tech and can be opened in place by anyone. -->
       <button type="button" class="starter-list-query-help" :aria-label="t('crud.searchRules')" :aria-expanded="rulesOpen" :aria-controls="helpId" @click="rulesOpen = !rulesOpen">?</button>
@@ -24,10 +24,12 @@ import { locale, t } from '@/starter/locale'
 defineProps({ searchable: { type: Boolean, default: true }, label: { type: String, required: true }, modelValue: { type: String, default: '' }, placeholder: { type: String, default: '' }, help: { type: String, required: true }, active: Boolean, disabled: Boolean })
 const emit = defineEmits(['update:modelValue', 'input', 'submit', 'reset'])
 const inputId = useId(), helpId = useId(), rulesOpen = ref(false)
-// The user can resize the directory independently of the window.
+// The directory resizes independently of the window. Text-only zoom grows
+// the control above its 44px minimum without widening the search field.
 const search = ref(null)
-const { width } = useElementSize(search)
-const narrow = computed(() => width.value < (locale.value === 'zh-CN' ? 170 : 240))
+const { width, height } = useElementSize(search)
+const availableWidth = computed(() => width.value / Math.max(1, height.value / 44))
+const narrow = computed(() => availableWidth.value < (locale.value === 'zh-CN' ? 170 : 240))
 function onInput(value) { emit('update:modelValue', value); emit('input', value) }
 </script>
 <style scoped>

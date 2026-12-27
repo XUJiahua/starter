@@ -25,6 +25,7 @@ API为`/starter/tenants/:tenantID/customers`：GET列表（limit1..100、offset0
 
 每次服务调用检查Principal、唯一启用未删除账号、启用租户/成员及本地角色。AuthorizeAll在单一SQL快照内逐键取允许范围并集，再按requiredKeys取交集；成员关系不含数据范围上限。范围外ID返回404，未授权tenant403，认证无效401。
 写操作要求显式 `x-token` header 或通过 Origin 验证的 OIDC 会话。业务变更及actor审计同事务，审计故障全部回滚。
+客户页面还对每次业务读写发送[账号一致性条件](starter-contract.md#请求账号一致性条件)。其他标签页切换账号或登录方式后，服务端拒绝旧页面请求并返回 412。
 写入使用请求体。名称搜索词会进入 URL 查询串，部署时避免记录原始查询串。表格与确认框按文本展示。
 删除保留tombstone和原字段，不是物理擦除；没有恢复入口。备份和历史页的保留/销毁仍由部署策略决定。
 
