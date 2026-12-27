@@ -8,14 +8,15 @@
       <el-date-picker v-model="filter.range" type="datetimerange" :format="dateFormat" :start-placeholder="t('identity.audit.from')" :end-placeholder="t('identity.audit.to')" :range-separator="t('identity.audit.rangeSeparator')" :clearable="true" />
     </label>
     <template v-else>
-      <label class="starter-control-label identity-instant">
-        {{ t('identity.audit.from') }}
-        <input class="starter-native-field" type="datetime-local" :value="localInput(0)" :max="localInput(1)" @input="setInstant(0, $event.target.value)">
-      </label>
-      <label class="starter-control-label identity-instant">
-        {{ t('identity.audit.to') }}
-        <input class="starter-native-field" type="datetime-local" :value="localInput(1)" :min="localInput(0)" @input="setInstant(1, $event.target.value)">
-      </label>
+      <div v-for="(key, index) in ['from', 'to']" :key="key" class="starter-control-label identity-instant">
+        <label :for="'audit-' + key">{{ t('identity.audit.' + key) }}</label>
+        <input
+          :id="'audit-' + key" class="starter-native-field" type="datetime-local"
+          :value="localInputs[index]" :min="index === 1 ? localInputs[0] : undefined"
+          :max="(index === 0 && localInputs[1]) || '9999-12-31T23:59'" @input="setInstant(index, $event.target.value)"
+        >
+        <time v-if="localInputs[index]" :datetime="localInputs[index]" aria-hidden="true">{{ localInputs[index].replace('T', ' ') }}</time>
+      </div>
     </template>
     <label class="starter-control-label identity-object">{{ t('identity.audit.objectId') }}<input v-model="filter.resource" class="starter-native-field" maxlength="200" :placeholder="t('identity.audit.optional')"></label>
     <div class="identity-filter-actions"><el-button native-type="submit" type="primary" :disabled="busy">{{ t('identity.audit.query') }}</el-button><el-button :disabled="busy" @click="reset">{{ t('common.reset') }}</el-button></div>
@@ -80,14 +81,14 @@ const filter = reactive(blank()), applied = ref(blank())
 // across resizes and translate wall time using the selected date's UTC offset.
 const wide = useWideViewport()
 const partialRange = computed(() => !!filter.range?.[0] !== !!filter.range?.[1])
-function localInput(index) {
+const localInputs = computed(() => [0, 1].map(index => {
   const date = filter.range?.[index]
   if (!date) return ''
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-}
+}))
 function setInstant(index, value) {
   const range = [...(filter.range || [null, null])]
-  range[index] = value ? new Date(value) : null
+  range[index] = value && Number.isFinite(Date.parse(value)) ? new Date(value) : null
   filter.range = range.some(Boolean) ? range : null
 }
 const { error, busy, run } = useIdentityTask()
@@ -130,8 +131,14 @@ onMounted(async () => {
 .identity-filter .starter-control-label { flex: 1 1 11rem; min-inline-size: 0; }
 .identity-filter .starter-native-field { inline-size: 100%; }
 .identity-filter .identity-date { flex: 1 1 22rem; }
-.identity-filter .identity-instant { flex: 1 1 17rem; }
+.identity-filter .identity-instant { flex: 1 1 17rem; container-type: inline-size; }
 .identity-instant input { min-inline-size: 0; }
+/* Native date segments can be clipped at high text zoom. Echo the complete
+   local value without adding it to the accessible name of the editor. */
+.identity-instant time { display: none; }
+@container (max-width: 18rem) {
+  .identity-instant time { display: block; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+}
 .identity-filter .identity-object { flex-basis: 9rem; }
 .identity-filter .identity-person { flex: 1 1 11rem; }
 .identity-person-control { display: flex; gap: .25rem; }

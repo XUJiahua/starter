@@ -300,6 +300,9 @@ test('E+ narrow audit filters retain local instants across resize and reset', as
   await page.setViewportSize({ width: 320, height: 720 })
   await expect(from).toHaveValue(start)
   await expect(to).toHaveValue(end)
+  const echoes = page.locator('.identity-instant time')
+  await expect(echoes).toHaveText(['2026-01-10 09:30', '2026-06-11 17:45'])
+  await expect(echoes.first()).toBeVisible()
   const waitForAudit = () => page.waitForResponse(r => new URL(r.url()).pathname === tenantBase + '/audit')
   const response = waitForAudit()
   await page.getByRole('button', { name: '查询', exact: true }).click()
@@ -314,6 +317,7 @@ test('E+ narrow audit filters retain local instants across resize and reset', as
   expect(cleared.has('from') || cleared.has('to')).toBe(false)
   await expect(from).toHaveValue('')
   await expect(to).toHaveValue('')
+  await expect(echoes).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
