@@ -65,7 +65,8 @@ export function useCrudPage(options) {
   const result = ref(null) // { kind: 'created'|'saved'|'deleted', name, row }
   const searchText = ref(''), sortField = ref(defaultSort.sort), direction = ref(defaultSort.direction), filterValues = ref(Object.fromEntries(Object.keys(filterOptions).map((field) => [field, ''])))
   const detailHeading = ref(null), rowLinks = { table: new Map(), card: new Map() }
-  let listRequest = 0, detailRequest = 0, targetTenant = '', originalForm = '', searchTimer = 0, returnFocusId = '', focusedDetailId = ''
+  let listRequest = 0, detailRequest = 0, targetTenant = '', originalForm = '', searchTimer = 0, focusedDetailId = ''
+  let returning = null
 
   const routeId = computed(() => typeof route.params.id === 'string' ? route.params.id : '')
   const isDetail = computed(() => !!routeId.value)
@@ -116,19 +117,24 @@ export function useCrudPage(options) {
       const state = readQuery()
       const pending = arrival
       arrival = null
-      const page = pending && pending.path === route.fullPath && session.current(pending.stamp) ? pending.page : await fetchPage(state)
+      let page = pending && pending.path === route.fullPath && session.current(pending.stamp) ? pending.page : await fetchPage(state)
       if (current !== listRequest) return
-      rows.value = page.rows; hasMore.value = page.hasMore; count.value = page.count; listLoaded.value = true
-      // A deep link starts both reads. Whichever settles last must keep the
-      // newest observed version in both the addressable and passive previews.
-      if (detail.value?.id === routeId.value) {
-        const item = rows.value.find(row => row.id === routeId.value)
-        if (item && item.version > detail.value.version) detail.value = item
-        else if (item && item.version < detail.value.version && !replaceVisibleRow(detail.value)) dropVisibleRow(item.id)
+      // A deep link starts both reads. When the detail wins the race, only
+      // the server can confirm membership and order on a generic filtered page.
+      const observed = detail.value?.id === routeId.value ? detail.value : returning?.record
+      const behind = () => observed && page.rows.some(row => row.id === observed.id && row.version < observed.version)
+      if (behind() && !canKeepPosition(observed, state.query)) {
+        page = await fetchPage(state)
+        if (current !== listRequest) return
+        if (behind()) throw invalidResponse()
       }
+      rows.value = page.rows; hasMore.value = page.hasMore; count.value = page.count; listLoaded.value = true
+      if (behind()) replaceVisibleRow(observed)
+      const item = page.rows.find(row => row.id === routeId.value)
+      if (item && detail.value?.id === item.id && item.version > detail.value.version) detail.value = item
     } catch (err) { if (current === listRequest) { rows.value = []; hasMore.value = false; count.value = null; failure.value = { err, read: true } } }
     finally { if (current === listRequest) listLoading.value = false }
-    if (current === listRequest && returnFocusId && !isDetail.value) { const id = returnFocusId; returnFocusId = ''; await nextTick(); focusRow(id) }
+    if (current === listRequest && returning) await restoreRowFocus()
   }
   async function loadDetail() {
     const current = ++detailRequest
@@ -177,15 +183,17 @@ export function useCrudPage(options) {
   // Query changes reload the list; id changes reload the detail. A shared-view module keeps this
   // component mounted across both, so stale responses are discarded by request sequence above.
   const pageKey = computed(() => JSON.stringify(route.query))
-  watch(pageKey, () => {
-    // Never make old rows actionable with the new query or page number, even for one render.
-    rows.value = []; count.value = null; hasMore.value = false; listLoaded.value = false
-    loadList()
-  })
-  watch(routeId, (id, previous) => {
-    if (!id && previous && !listLoading.value) returnFocusId = previous
-    loadDetail()
-    if (!id && previous && listLoaded.value && showList.value) nextTick(() => { if (returnFocusId === previous) { returnFocusId = ''; focusRow(previous) } })
+  watch([pageKey, routeId], ([key, id], [oldKey, previous]) => {
+    returning = key === oldKey && !id && previous
+      ? { id: previous, record: detail.value, origin: document.activeElement }
+      : null
+    if (key !== oldKey) {
+      // Never make old rows actionable with the new query or page number, even for one render.
+      rows.value = []; count.value = null; hasMore.value = false; listLoaded.value = false
+      loadList()
+    }
+    if (id !== previous) loadDetail()
+    if (returning && !listLoading.value) restoreRowFocus()
   })
   // Only committed router changes reach this watcher. A cancelled dirty
   // navigation preserves the editor; an admitted one discards it even when
@@ -208,7 +216,7 @@ export function useCrudPage(options) {
     }, { immediate: true })
     if (opened) stop()
   })
-  onBeforeUnmount(() => { clearTimeout(searchTimer); listRequest++; detailRequest++ })
+  onBeforeUnmount(() => { clearTimeout(searchTimer); returning = null; listRequest++; detailRequest++ })
 
   function pushQuery(next, { replace = false } = {}) {
     const query = { tenant: tenant.value, ...next }
@@ -302,6 +310,14 @@ export function useCrudPage(options) {
     const links = [rowLinks.table.get(id), rowLinks.card.get(id), rowLinks.table.get(fallback), rowLinks.card.get(fallback)]
     links.find(link => link?.getClientRects().length)?.focus()
   }
+  async function restoreRowFocus() {
+    const target = returning
+    await nextTick()
+    if (target !== returning || listLoading.value) return
+    returning = null
+    // A late list must not take focus away from a new task.
+    if (document.activeElement === document.body || document.activeElement === target.origin) focusRow(target.id)
+  }
   async function restoreEditorFocus() {
     await nextTick()
     const id = editing.value?.id
@@ -344,12 +360,16 @@ export function useCrudPage(options) {
   }
   // Keep the authorized page in its reading order until the user asks for the server order.
   // The two workspaces search a single literal field and have only exact-match filters.
+  function canKeepPosition(saved, query) {
+    if (!keepOrder) return false
+    if (!(options.module === 'customers' ? saved.name : saved.title).includes(query.q)) return false
+    return !Object.keys(filterOptions).some(key => query[`filter.${key}`] && String(saved[key]) !== query[`filter.${key}`])
+  }
   function replaceVisibleRow(saved) {
     const index = rows.value.findIndex(item => item.id === saved.id)
-    if (!keepOrder || index < 0 || !listLoaded.value) return false
+    if (index < 0 || !listLoaded.value || !keepOrder) return false
     const { query } = readListQuery(route.query, options.sortFields, filterOptions, defaultSort)
-    if (!(options.module === 'customers' ? saved.name : saved.title).includes(query.q)) return false
-    if (Object.keys(filterOptions).some(key => query[`filter.${key}`] && String(saved[key]) !== query[`filter.${key}`])) return false
+    if (!canKeepPosition(saved, query)) return false
     if (rows.value[index][query.sort] !== saved[query.sort] && (offset.value || rows.value.length > 1)) heldPosition.value = true
     rows.value[index] = saved
     return true

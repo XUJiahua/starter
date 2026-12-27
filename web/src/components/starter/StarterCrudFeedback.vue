@@ -28,7 +28,7 @@ import { t } from '@/starter/locale'
 import Feedback from './Feedback.vue'
 const props = defineProps({ crud: { type: Object, required: true }, singular: { type: String, required: true }, selection: Object })
 const selection = props.selection
-const copyError = computed(() => selection && ['copyFailed', 'contactFailed'].includes(props.crud.result.value?.kind))
+const copyError = computed(() => ['copyFailed', 'contactFailed'].includes(props.crud.result.value?.kind))
 const notice = computed(() => {
   const crud = props.crud, result = crud.result.value
   if (!result) return ''

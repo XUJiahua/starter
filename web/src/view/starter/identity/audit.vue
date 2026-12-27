@@ -42,7 +42,7 @@
     <template #actions="{ row }"><el-button @click="selected = row; opened = true">{{ t('identity.audit.detail') }}</el-button></template>
   </IdentityTable>
   <div class="identity-pager"><el-button :disabled="busy || !offset" @click="page(-25)">{{ t('common.previous') }}</el-button><el-button :disabled="busy || rows.length < 25" @click="page(25)">{{ t('common.next') }}</el-button></div>
-  <el-drawer v-model="opened" :title="t('identity.audit.detailTitle')" size="min(700px, 100vw)" class="starter-application">
+  <IdentityDrawer v-model="opened" :title="t('identity.audit.detailTitle')" size="min(700px, 100vw)">
     <dl v-if="selected" class="identity-audit-fields">
       <dt>{{ t('identity.audit.event') }}</dt><dd>{{ auditActionText(selected.action) }} <code>{{ selected.action }}</code></dd>
       <dt>{{ t('identity.audit.time') }}</dt><dd>{{ fullTime(selected.createdAt) }}<span class="identity-cell-sub">UTC {{ selected.createdAt }}</span></dd>
@@ -56,9 +56,10 @@
       <dt>{{ t('identity.audit.requestId') }}</dt><dd><EntityId :value="selected.requestId" /></dd>
       <dt>Trace ID</dt><dd><EntityId :value="selected.traceId" /></dd>
     </dl>
-  </el-drawer>
+  </IdentityDrawer>
 </PageContainer></template>
 <script setup>
+import IdentityDrawer from '@/components/starter/identity/IdentityDrawer.vue'
 import IdentityTable from '@/components/starter/identity/IdentityTable.vue'
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import PageContainer from '@/components/starter/PageContainer.vue'
@@ -150,7 +151,7 @@ onMounted(async () => {
 .identity-person-filter summary { min-block-size: 44px; display: flex; align-items: center; cursor: pointer; color: var(--starter-accent); font-weight: 600; }
 .identity-cell-title { display: block; line-height: 1.3; }
 .identity-cell-line { display: block; overflow-wrap: anywhere; }
-.identity-cell-sub { display: block; color: var(--starter-muted); font-size: .8125rem; overflow-wrap: anywhere; line-height: 1.3; }
+.identity-cell-sub { display: block; color: var(--starter-muted); font-size: var(--starter-font-caption); overflow-wrap: anywhere; line-height: 1.3; }
 .identity-audit-fields { display: grid; grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr); gap: .75rem 1rem; margin: 0; }
 .identity-audit-fields dt { color: var(--starter-muted); font-size: .875rem; }
 .identity-audit-fields dd { margin: 0; overflow-wrap: anywhere; min-inline-size: 0; }

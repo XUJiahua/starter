@@ -10,7 +10,7 @@
       <!-- Rules stay linked to the input for assistive tech and can be opened in place by anyone. -->
       <button type="button" class="starter-list-query-help" :aria-label="t('crud.searchRules')" :aria-expanded="rulesOpen" :aria-controls="helpId" @click="rulesOpen = !rulesOpen">?</button>
       <slot name="sort" />
-      <el-button v-if="active" :disabled="disabled" @click="emit('reset')">{{ t('common.reset') }}</el-button>
+      <el-button v-if="active" :disabled="disabled" @click="reset">{{ t('common.reset') }}</el-button>
       <p :id="helpId" :class="['starter-list-query-rules', { 'starter-visually-hidden': !rulesOpen }]">{{ help }}<template v-if="$slots.sort"> {{ t('workspace.shortcuts') }}</template></p>
     </div>
     <slot v-else name="sort" />
@@ -32,6 +32,10 @@ const { width, height } = useElementSize(search)
 const availableWidth = computed(() => width.value / Math.max(1, height.value / 44))
 const narrow = computed(() => availableWidth.value < (locale.value === 'zh-CN' ? 170 : 240))
 function onInput(value) { emit('update:modelValue', value); emit('input', value) }
+function reset() {
+  search.value?.focus()
+  emit('reset')
+}
 </script>
 <style scoped>
 .starter-list-query { display: grid; gap: .75rem; margin-block: 0 1rem; }

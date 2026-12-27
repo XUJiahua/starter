@@ -47,12 +47,13 @@ const appStore = useAppStore()
   flex-direction: column;
   background: radial-gradient(ellipse at 12% 88%, var(--starter-tint), transparent 64%), var(--starter-page);
 }
-.starter-login-header, .starter-login-brand, .starter-login-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-inline-size: 0; }
-.starter-login-header { padding: 1.25rem clamp(1rem, 4vw, 4rem); justify-content: space-between; }
-.starter-login-brand { font-weight: 700; font-size: 1.25rem; max-inline-size: 100%; }
-.starter-login-tools :deep(.starter-language) { display: flex; align-items: center; flex-wrap: wrap; gap: .625rem; }
+.starter-login-header, .starter-login-brand, .starter-login-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--starter-space); min-inline-size: 0; }
+.starter-login-header { padding: var(--starter-space-lg) clamp(var(--starter-space-md), 4vw, 4rem); justify-content: space-between; }
+.starter-login-header .starter-tools-disclosure { margin-inline-start: auto; }
+.starter-login-brand { font-weight: 700; font-size: var(--starter-font-brand); max-inline-size: 100%; }
+.starter-login-tools :deep(.starter-language) { display: flex; align-items: center; flex-wrap: wrap; gap: var(--starter-row-padding); }
 .starter-login-tools :deep(.starter-language select) { inline-size: auto; }
-.starter-entry-main { display: grid; place-items: center; grid-template-columns: minmax(0, 1fr); flex: 1; padding: 1rem var(--starter-gutter) clamp(2rem, 10vh, 7rem); }
+.starter-entry-main { display: grid; place-items: center; grid-template-columns: minmax(0, 1fr); flex: 1; padding: var(--starter-space-md) var(--starter-gutter) clamp(var(--starter-space-2xl), 10vh, 7rem); }
 .starter-entry-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -66,25 +67,24 @@ const appStore = useAppStore()
 .starter-entry-art {
   display: grid;
   place-items: center;
-  margin: .75rem;
+  margin: var(--starter-space-sm);
   border-radius: var(--starter-radius);
   background:
     radial-gradient(ellipse at 84% 25%, color-mix(in srgb, var(--starter-surface) 90%, transparent), transparent 58%),
     linear-gradient(140deg, var(--starter-tint), color-mix(in srgb, var(--starter-action) 24%, var(--starter-surface)));
 }
-.starter-entry-panel { min-inline-size: 0; padding: clamp(2rem, 5vw, 4.25rem); align-self: center; overflow-wrap: anywhere; }
-h1 { font-size: 1.875rem; line-height: 1.35; font-weight: 700; margin: 0 0 1.75rem; }
-h1:has(+ p) { margin-block-end: .5rem; }
-.starter-login-description { color: var(--starter-muted); margin: 0 0 1.875rem; }
+.starter-entry-panel { min-inline-size: 0; padding: clamp(var(--starter-space-2xl), 5vw, 4.25rem); align-self: center; overflow-wrap: anywhere; }
+h1 { font-size: var(--starter-font-entry); line-height: 1.35; font-weight: 700; margin: 0 0 var(--starter-space-xl); }
+h1:has(+ p) { margin-block-end: var(--starter-space); }
+.starter-login-description { color: var(--starter-muted); margin: 0 0 var(--starter-space-2xl); }
 @media (max-width: 50rem), (forced-colors: active) {
-  .starter-login-header { padding: .875rem var(--starter-gutter); }
-  .starter-login-brand { font-size: 1.125rem; }
-  .starter-entry-main { padding-block: 1rem 3rem; }
+  .starter-login-header { padding: var(--starter-card-gap) var(--starter-gutter); }
+  .starter-login-brand { font-size: var(--starter-font-section); }
+  .starter-entry-main { padding-block: var(--starter-space-md) 3rem; }
   .starter-entry-body { grid-template-columns: minmax(0, 1fr); max-inline-size: 30rem; }
   .starter-entry-art { display: none; }
-  .starter-entry-panel { padding: clamp(1.125rem, 6vw, 2rem); }
-  h1 { font-size: 1.625rem; }
-  .starter-login-description { margin-block-end: 1.25rem; }
+  .starter-entry-panel { padding: clamp(var(--starter-card-inset), 6vw, var(--starter-space-2xl)); }
+  .starter-login-description { margin-block-end: var(--starter-space-lg); }
 }
 @media (max-width: 50rem) and (min-height: 40rem) and (forced-colors: none) {
   .starter-entry-art { display: flex; justify-content: center; block-size: clamp(6.5rem, 16vh, 9rem); margin-block-end: 0; }

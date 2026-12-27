@@ -24,17 +24,17 @@ function set(key, value) { const next = { ...props.modelValue }; if (value === '
 </script>
 <style scoped>
 .identity-matrix { min-inline-size: 0; container-type: inline-size; }
-.identity-matrix h2 { font-size: 1.125rem; margin-block: 1.5rem .5rem; }
-.identity-matrix p { margin-block: .5rem 1rem; color: var(--starter-muted); }
+.identity-matrix h2 { font-size: var(--starter-font-section); margin-block: var(--starter-space-xl) var(--starter-space); }
+.identity-matrix p { margin-block: var(--starter-space) var(--starter-space-md); color: var(--starter-muted); }
 .identity-matrix-scroll { border: 1px solid var(--starter-border); border-radius: var(--starter-radius); }
 table { border-collapse: collapse; inline-size: 100%; table-layout: fixed; }
-th, td { text-align: start; padding: .75rem; vertical-align: top; overflow-wrap: anywhere; }
+th, td { text-align: start; padding: var(--starter-space-sm); vertical-align: top; overflow-wrap: anywhere; }
 th { font-weight: 600; }
-thead th { background: var(--starter-raised); font-size: .875rem; color: var(--starter-muted); }
+thead th { background: var(--starter-raised); font-size: var(--starter-font-small); color: var(--starter-muted); }
 tbody :is(th, td) { border-block-start: 1px solid var(--starter-border); }
 small { display: block; font-weight: normal; color: var(--starter-muted); margin-block-start: .35rem; overflow-wrap: anywhere; }
-.identity-management-grid { min-inline-size: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1rem; }
-.identity-management-grid > label { align-content: start; padding: .75rem; background: var(--starter-raised); border-radius: var(--starter-radius); overflow-wrap: anywhere; }
+.identity-management-grid { min-inline-size: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--starter-space-md); }
+.identity-management-grid > label { align-content: start; padding: var(--starter-space-sm); background: var(--starter-raised); border-radius: var(--starter-radius); overflow-wrap: anywhere; }
 .identity-management-grid span { color: var(--starter-text); font-weight: 600; }
 .identity-mobile-label { display: none; }
 .identity-matrix select.starter-native-field { inline-size: 100%; min-inline-size: 0; }
@@ -45,15 +45,15 @@ small { display: block; font-weight: normal; color: var(--starter-muted); margin
   tbody tr {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
-    gap: 1rem;
-    padding: .875rem;
+    gap: var(--starter-space-md);
+    padding: var(--starter-card-gap);
     border: 1px solid var(--starter-border);
     border-radius: var(--starter-radius);
   }
-  tbody tr + tr { margin-block-start: .75rem; }
+  tbody tr + tr { margin-block-start: var(--starter-space-sm); }
   tbody :is(th, td) { padding: 0; border: 0; min-inline-size: 0; }
   th { grid-column: 1 / -1; }
   td:empty { display: none; }
-  .identity-mobile-label { display: block; font-size: .875rem; margin-block-end: .25rem; }
+  .identity-mobile-label { display: block; font-size: var(--starter-font-small); margin-block-end: var(--starter-space-xs); }
 }
 </style>

@@ -5,7 +5,7 @@
     <HeaderFrame :inert="drawer" class="application-header">
       <div class="application-header-main">
       <IconAction id="application-navigation-trigger" ref="menuButton" :icon="MenuIcon" :label="drawer ? t('nav.close') : t('nav.open')" aria-controls="application-drawer" class="mobile-menu" :aria-expanded="drawer" @click="drawer = !drawer" />
-      <div class="application-identity-group"><router-link to="/starter" class="application-brand" :aria-label="applicationName"><ApplicationBrand /></router-link><PreviewVersion compact :paused="modalOpen || application.dirty || authBusy" /></div>
+      <div class="application-identity-group"><router-link to="/starter" class="application-brand" :aria-label="applicationName" :title="applicationName"><ApplicationBrand /></router-link><PreviewVersion compact :paused="modalOpen || application.dirty || authBusy" /></div>
       <label class="starter-control-label is-inline tenant-label"><span>{{ t('shell.space') }}</span><select class="starter-native-field tenant-select" :value="application.tenant" :aria-label="t('shell.space')" :disabled="!spaceOptions().length" @change="selectTenant($event.target.value, $event.target)"><option v-if="!spaceOptions().length" value="">{{ t('identity.account.title') }}</option><option v-else-if="!application.tenant && !application.context.capabilities.spaces.some(space => space.kind === 'platform')" value="" disabled>{{ t('shell.chooseTenant') }}</option><option v-for="space in spaceOptions()" :key="space.value" :value="space.value">{{ space.label }}</option></select></label>
       <div class="application-tools">
         <IconAction :icon="Refresh" :label="t('shell.refresh')" @click="refresh" />

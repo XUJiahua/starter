@@ -32,7 +32,8 @@ export function useWorkspaceSelection(crud, getColumns) {
   const workorders = options.module === 'workorders'
   const readable = row => validRecordId(row.id) && canAct(options.module, 'read', row)
   const writable = row => workorders && readable(row) && crud.canWrite(row)
-  const canChange = computed(() => workorders && canAct(options.module, 'update') && [...selected.values()].every(item => item.writable))
+  const canUpdate = computed(() => workorders && canAct(options.module, 'update'))
+  const canChange = computed(() => canUpdate.value && [...selected.values()].every(item => item.writable))
   const page = computed(() => crud.rows.value.filter(readable))
   const count = computed(() => page.value.filter(row => selected.has(row.id)).length)
   const all = computed(() => page.value.length > 0 && page.value.length === count.value)
@@ -193,5 +194,5 @@ export function useWorkspaceSelection(crud, getColumns) {
       if (!document.hidden && reason !== 'stopped' && current() && await proposal.verifyAccount() && current()) await crud.load()
     } finally { finish() }
   }
-  return reactive({ selected, readable, toggle, canChange, all, partial, page, clear, prepare, cancel, commit, prepared, status, setStatus, dismiss, phase, progress, report })
+  return reactive({ selected, readable, toggle, canUpdate, canChange, all, partial, page, clear, prepare, cancel, commit, prepared, status, setStatus, dismiss, phase, progress, report })
 }

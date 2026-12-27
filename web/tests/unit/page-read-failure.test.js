@@ -5,15 +5,16 @@ import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
 import { registrationBlock, validAgentId } from '../../src/starter/tunnel-install.js'
 import { slugError } from '../../src/starter/tunnel-domain.js'
-import { readPage } from '../../src/starter/records.js'
+import { invalidResponse, readPage } from '../../src/starter/records.js'
 
 // Execute the actual renderer load function, without the outer router's epoch
 // remount masking its local stale-record behavior. This is not a live E2E claim.
 const consumers = ['src/starter/crud.js']
 function listLoader(source, loadSource, scope) {
   const fetchSource = source.match(/async function fetchPage\(state\) \{[\s\S]*?\n {2}\}/)[0]
-  return vm.runInNewContext(fetchSource + '\n(' + loadSource + ')', Object.assign(scope, {
-    routeId: { value: '' }, detail: { value: null }, heldPosition: { value: false }, arrival: null, route: scope.route || {}
+  const keepSource = source.match(/function canKeepPosition\(saved, query\) \{[\s\S]*?\n {2}\}/)[0]
+  return vm.runInNewContext(fetchSource + '\n' + keepSource + '\n(' + loadSource + ')', Object.assign(scope, {
+    returning: null, routeId: { value: '' }, detail: { value: null }, heldPosition: { value: false }, arrival: null, route: scope.route || {}
   }))
 }
 test('returning to the list clears a pending detail loader even after its stale response ends', async () => {
@@ -49,7 +50,7 @@ for (const file of consumers) test(`R1 SP2 actual renderer load clears failed-pa
   const scope = { invalidResponse, available: ref(true), tenant: ref('alpha'), canRead: ref(true), loading: ref(false), failure: ref(null), detail: ref(null), isDetail: ref(false), requestId: 0,
     route: { query: { offset: '20' }, params: {} }, sortFields: ['id'], filterOptions: {}, filterValues: ref({}),
     offset: ref(0), searchText: ref(''), sortField: ref('id'), direction: ref('asc'), rows: ref(Array.from({ length: 20 }, (_, i) => ({ id: 'old-' + i }))), count: ref(null), hasMore: ref(true),
-    readListQuery: () => ({ offset: 20, query: { q: '', sort: 'id', direction: 'asc' } }), api: { list }, recordValue: row => row, options: { api: { list }, recordValue: row => row, sortFields: ['id'] }, listLoading: ref(false), listLoaded: ref(false), showList: ref(true), defaultSort: { sort: 'id', direction: 'asc' }, PAGE_SIZE: 20, listRequest: 0, returnFocusId: '', listCustomers: list, readPage, customerRecord: row => row }
+    readListQuery: () => ({ offset: 20, query: { q: '', sort: 'id', direction: 'asc' } }), api: { list }, recordValue: row => row, options: { api: { list }, recordValue: row => row, sortFields: ['id'] }, listLoading: ref(false), listLoaded: ref(false), showList: ref(true), defaultSort: { sort: 'id', direction: 'asc' }, PAGE_SIZE: 20, listRequest: 0, listCustomers: list, readPage, customerRecord: row => row }
   scope.readQuery = () => { scope.offset.value = 20; return scope.readListQuery() }
   const load = listLoader(source, loadSource, scope)
   await load()
@@ -68,7 +69,7 @@ test('shared list loader drops a stale response when a newer query starts first'
   const list = (tenant, offset, query) => new Promise(resolve => resolvers.push(() => resolve({ data: [{ id: query.q, tenantId: tenant }], meta: { limit: 20, offset: 0, hasMore: false } })))
   let q = 'old'
   const scope = { available: ref(true), tenant: ref('alpha'), canRead: ref(true), showList: ref(true), listLoading: ref(false), listLoaded: ref(false), failure: ref(null), rows: ref([]), count: ref(null), hasMore: ref(false),
-    isDetail: ref(false), returnFocusId: '', listRequest: 0, PAGE_SIZE: 20, readPage, recordValue: row => row, options: { api: { list }, recordValue: row => row },
+    isDetail: ref(false), listRequest: 0, PAGE_SIZE: 20, readPage, recordValue: row => row, options: { api: { list }, recordValue: row => row },
     readQuery: () => ({ offset: 0, query: { q, sort: 'id', direction: 'asc' } }) }
   const load = listLoader(source, loadSource, scope)
   const first = load(); q = 'new'; const second = load()
@@ -77,6 +78,34 @@ test('shared list loader drops a stale response when a newer query starts first'
   assert.deepEqual(scope.rows.value.map(row => row.id), ['new'])
   assert.equal(scope.listLoading.value, false)
   assert.equal(scope.failure.value, null)
+})
+
+for (const outcome of ['current', 'removed', 'still older']) test(`deep link reconciles an older generic list with one bounded read: ${outcome}`, async () => {
+  const source = await readFile(new URL('../../src/starter/crud.js', import.meta.url), 'utf8')
+  const loadSource = source.match(/async function loadList\(\) \{[\s\S]*?\n {2}\}/)[0]
+  const ref = value => ({ value })
+  const row = { id: 'target', tenantId: 'alpha', version: 2 }
+  let calls = 0
+  const list = async () => {
+    const stale = ++calls === 1 || outcome === 'still older'
+    const data = stale ? [{ ...row, version: 1 }] : outcome === 'current' ? [row] : []
+    return { data, meta: { limit: 20, offset: 0, hasMore: false, count: data.length, countCapped: false } }
+  }
+  const scope = { available: ref(true), tenant: ref('alpha'), canRead: ref(true), listLoading: ref(false), listLoaded: ref(false),
+    failure: ref(null), rows: ref([]), count: ref(null), hasMore: ref(false), listRequest: 0, PAGE_SIZE: 20, keepOrder: false,
+    readPage, invalidResponse, recordValue: value => value, options: { api: { list } }, readQuery: () => ({ offset: 0, query: {} }) }
+  const load = listLoader(source, loadSource, scope)
+  scope.detail.value = row
+  scope.routeId.value = row.id
+  await load()
+  assert.equal(calls, 2)
+  assert.equal(scope.detail.value.version, 2)
+  assert.equal(scope.rows.value.length, outcome === 'current' ? 1 : 0)
+  if (outcome === 'still older') assert.equal(scope.failure.value.err.invalidResponse, true)
+  else {
+    assert.equal(scope.failure.value, null)
+    assert.equal(scope.count.value.value, scope.rows.value.length)
+  }
 })
 
 test('drawer animation completion never steals focus from a field already being used', async () => {

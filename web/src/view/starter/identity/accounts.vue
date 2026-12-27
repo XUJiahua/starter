@@ -13,8 +13,8 @@
   >
     <template #account="{ row }">
       <button type="button" class="identity-cell-title identity-link" @click.stop="open(row)">{{ row.displayName || t('identity.common.noDisplayName') }}</button>
-      <span v-if="row.username && row.username !== row.displayName" class="identity-cell-sub">{{ row.username }}</span>
-      <span v-else-if="!row.username && !row.email" class="identity-cell-sub">{{ t('identity.accounts.noUsernameEmail') }}</span>
+      <span v-if="row.username" class="identity-cell-sub">{{ t('identity.common.username') }} <bdi>{{ row.username }}</bdi></span>
+      <span v-else-if="!row.email" class="identity-cell-sub">{{ t('identity.accounts.noUsernameEmail') }}</span>
     </template>
     <template #email="{ row }">
       {{ row.email || '—' }}<span v-if="row.email && row.emailUnverified"> {{ t('identity.common.unverifiedParen') }}</span>
@@ -26,7 +26,7 @@
   </IdentityTable>
   <div class="identity-pager"><el-button :disabled="busy || !offset" @click="page(-25)">{{ t('common.previous') }}</el-button><el-button :disabled="busy || rows.length < 25" @click="page(25)">{{ t('common.next') }}</el-button></div>
 
-  <el-drawer v-model="opened" :title="t('identity.accounts.detail')" size="min(760px, 100vw)" class="starter-application identity-drawer" :close-on-click-modal="false">
+  <IdentityDrawer v-model="opened" :title="t('identity.accounts.detail')" size="min(760px, 100vw)" class="identity-drawer" :close-on-click-modal="false">
     <template v-if="selected">
       <header class="identity-hero"><h2>{{ selected.displayName || t('identity.common.noDisplayName') }}</h2><div class="identity-badges"><StatusBadge :label="t(selected.enabled ? 'identity.accounts.accessEnabled' : 'identity.accounts.accessDisabled')" :tone="selected.enabled ? 'success' : 'danger'" /><StatusBadge v-if="selected.bare" :label="t('identity.accounts.bareDetail')" tone="warning" /><StatusBadge v-if="isSelf" :label="t('identity.accounts.you')" tone="info" /></div></header>
       <p v-if="error" role="alert" class="identity-alert">{{ error }}</p>
@@ -68,11 +68,12 @@
         </div>
       </IdentitySection>
     </template>
-  </el-drawer>
+  </IdentityDrawer>
   <el-dialog v-model="showPassword" :title="t('identity.once.heading')" width="min(35rem, calc(100vw - 1rem))" class="starter-application" :close-on-click-modal="false" @closed="oncePassword = ''"><OncePassword v-if="oncePassword" :password="oncePassword" :heading="false" :subject="t('identity.accounts.resetDone', { name: selected?.displayName || t('identity.accounts.thisAccount') })" /><template #footer><el-button @click="closePassword">{{ t('identity.once.saved') }}</el-button></template></el-dialog>
   <CreateLocalAccount v-model="creating" @created="created" />
 </PageContainer></template>
 <script setup>
+import IdentityDrawer from '@/components/starter/identity/IdentityDrawer.vue'
 import IdentityTable from '@/components/starter/identity/IdentityTable.vue'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import PageContainer from '@/components/starter/PageContainer.vue'

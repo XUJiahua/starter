@@ -22,7 +22,7 @@
       </template>
       <template #actions="{ row }"><el-button @click="open(row)">{{ t('common.edit') }}</el-button></template>
     </IdentityTable>
-    <el-drawer v-model="opened" :title="t('identity.providers.config')" size="min(720px, 100vw)" class="starter-application" :close-on-click-modal="false" @closed="clearSecret">
+    <IdentityDrawer v-model="opened" :title="t('identity.providers.config')" size="min(720px, 100vw)" :close-on-click-modal="false" @closed="clearSecret">
       <form @submit.prevent="save(false)">
         <p>{{ t('identity.providers.summary') }}</p>
         <label class="starter-control-label">{{ t('identity.tenants.name') }}<input v-model="form.name" class="starter-native-field" required maxlength="100"></label>
@@ -49,10 +49,11 @@
         <p v-if="error" role="alert">{{ error }}</p>
         <div class="identity-actions"><el-button @click="opened = false">{{ t('identity.common.close') }}</el-button><el-button native-type="submit" type="primary" :disabled="busy || requiresCheck && !check">{{ t('common.save') }}</el-button><el-button v-if="selected && !selected.enabled" :disabled="busy || !check" @click="save(true)">{{ t('identity.providers.saveEnable') }}</el-button><el-button v-if="selected?.enabled" type="danger" :disabled="busy" @click="disable">{{ t('identity.providers.disable') }}</el-button></div>
       </form>
-    </el-drawer>
+    </IdentityDrawer>
   </PageContainer>
 </template>
 <script setup>
+import IdentityDrawer from '@/components/starter/identity/IdentityDrawer.vue'
 import IdentityTable from '@/components/starter/identity/IdentityTable.vue'
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import PageContainer from '@/components/starter/PageContainer.vue'

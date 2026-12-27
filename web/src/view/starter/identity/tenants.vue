@@ -50,7 +50,7 @@
       </form>
     </el-dialog>
 
-    <el-drawer v-model="showDetail" :title="t('identity.tenants.detail')" size="min(700px, 100vw)" class="starter-application" :close-on-click-modal="false">
+    <IdentityDrawer v-model="showDetail" :title="t('identity.tenants.detail')" size="min(700px, 100vw)" :close-on-click-modal="false">
       <template v-if="selected">
         <h2>{{ selected.displayName }}</h2><p>{{ t('identity.tenants.idImmutable') }}</p>
         <p class="identity-break">{{ selected.id }} <el-button @click="copyId">{{ t('identity.tenants.copyId') }}</el-button></p>
@@ -70,7 +70,7 @@
         <el-button :disabled="busy" @click="appoint(true, true)">{{ t('identity.tenants.ownerSelf') }}</el-button>
         <p v-if="error" role="alert">{{ error }}</p><p v-if="notice" role="status">{{ notice }}</p>
       </template>
-    </el-drawer>
+    </IdentityDrawer>
     <CreateLocalAccount v-model="creatingAccount" @created="accountCreated" />
   </PageContainer>
 </template>
@@ -79,6 +79,7 @@
 let pendingCreate = false
 </script>
 <script setup>
+import IdentityDrawer from '@/components/starter/identity/IdentityDrawer.vue'
 import IdentityTable from '@/components/starter/identity/IdentityTable.vue'
 import { ref, reactive, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'

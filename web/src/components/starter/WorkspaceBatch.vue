@@ -10,10 +10,10 @@
       <div v-else class="starter-batch-actions">
         <el-button :icon="CopyDocument" :disabled="crud.busy.value" @click="selection.prepare('copy')">{{ t('workspace.copy') }}</el-button>
         <el-button :icon="Download" :disabled="crud.busy.value" @click="selection.prepare('export')">{{ t('workspace.export') }}</el-button>
-        <el-button v-if="canUpdate" ref="changeButton" :icon="EditPen" :disabled="crud.busy.value || !selection.canChange" @click="selection.prepare('change')">{{ t('workspace.change') }}</el-button>
+        <el-button v-if="selection.canUpdate" ref="changeButton" :icon="EditPen" :disabled="crud.busy.value || !selection.canChange" @click="selection.prepare('change')">{{ t('workspace.change') }}</el-button>
         <IconAction :icon="Close" :disabled="!!selection.phase" :label="t('workspace.clear')" @click="selection.clear" />
       </div>
-      <span v-if="canUpdate && !selection.canChange">{{ t('workspace.mixed') }}</span>
+      <span v-if="selection.canUpdate && !selection.canChange">{{ t('workspace.mixed') }}</span>
     </template>
   </div>
   <el-dialog :model-value="!!selection.prepared" :title="t('workspace.change')" append-to-body
@@ -43,7 +43,6 @@
 <script setup>
 import { computed, nextTick, ref, useId } from 'vue'
 import { Close, CopyDocument, Download, EditPen } from '@element-plus/icons-vue'
-import { canAct } from '@/starter/permissions'
 import { useModalPause } from '@/starter/presentation'
 import { t } from '@/starter/locale'
 import WorkspaceCheck from './WorkspaceCheck.vue'
@@ -52,7 +51,6 @@ const props = defineProps({ selection: { type: Object, required: true }, crud: {
 const formId = useId()
 const planId = useId()
 const changeButton = ref(null)
-const canUpdate = computed(() => props.crud.workspace.options.module === 'workorders' && canAct('workorders', 'update'))
 const writing = computed(() => props.selection.phase === 'writing')
 const changes = computed(() => props.selection.prepared?.rows.filter(row => row.status !== props.selection.status).length || 0)
 async function restoreChangeFocus() {

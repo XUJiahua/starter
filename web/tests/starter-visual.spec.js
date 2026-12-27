@@ -162,6 +162,8 @@ for (const width of [1440, 390, 320]) test(`real chrome, icons and about preserv
 })
 test('login about is static and available when authentication endpoints fail', async ({ page }) => {
   const unavailable = url => url.pathname.startsWith('/api/')
+  let challenges = 0
+  page.on('request', request => { if (new URL(request.url()).pathname === '/api/base/captcha') challenges++ })
   await page.route(unavailable, route => route.abort('failed'))
   await page.goto('/#/login')
   // Establish the login bootstrap boundary before measuring About's own work.
@@ -172,12 +174,21 @@ test('login about is static and available when authentication endpoints fail', a
   // Unknown provider configuration must not silently enable a local login.
   await expect(page.getByPlaceholder('请输入用户名')).toHaveCount(0)
   await expect(page.getByRole('alert').filter({ hasText: '暂时无法获取登录方式' })).toBeVisible()
+  expect(challenges).toBe(0)
   await page.unroute(unavailable)
+  const challenge = page.waitForResponse(response => new URL(response.url()).pathname === '/api/base/captcha')
   await page.getByRole('button', { name: '重试', exact: true }).press('Enter')
+  expect((await challenge).status()).toBe(200)
+  expect(challenges).toBe(1)
   await expect(page.getByPlaceholder('请输入用户名')).toHaveValue('')
   await expect(page.getByPlaceholder('请输入密码', { exact: true })).toHaveValue('')
   await expect(page.getByText('暂时无法获取登录方式', { exact: false })).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
   expect(page.url()).toBe(url)
+  await page.setViewportSize({ width: 320, height: 680 })
+  await page.locator('.starter-login-brand .application-name').evaluate(el => { el.textContent = '远泽电子产业园协同办公及业务管理平台' })
+  await openTools(page)
+  await expect(page.locator('.starter-login-tools select')).toBeInViewport({ ratio: 1 })
 })
 test('all actual consumers retain fields and keyboard-scrollable tables', async ({ page }, info) => {
   await login(page)

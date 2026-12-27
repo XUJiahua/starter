@@ -37,7 +37,7 @@ const save = () => run(async () => { await identityAPI(tenantURL(), 'patch', { d
 onMounted(reload)
 </script>
 <style scoped>
-form { max-inline-size: 40rem; display: grid; gap: 1rem; }
+form { max-inline-size: 40rem; display: grid; gap: var(--starter-space-md); }
 form > .el-button { justify-self: start; }
 small { color: var(--starter-muted); }
 .identity-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--starter-space); overflow-wrap: anywhere; }

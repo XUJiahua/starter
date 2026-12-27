@@ -15,8 +15,8 @@ import { t } from '@/starter/locale'
 defineProps({ kind: { type: String, required: true, validator: value => ['empty', 'no-results', 'disabled', 'forbidden'].includes(value) }, message: { type: String, default: '' } })
 </script>
 <style scoped>
-.starter-empty { display: grid; justify-items: center; text-align: center; gap: 1rem; padding: clamp(1.5rem, 6vh, 4rem) 1rem; }
+.starter-empty { display: grid; justify-items: center; text-align: center; gap: var(--starter-space-md); padding: clamp(var(--starter-space-xl), 6vh, 4rem) var(--starter-space-md); }
 .starter-empty p { max-inline-size: 36rem; margin: 0; overflow-wrap: anywhere; color: var(--starter-muted); }
-.starter-empty .el-icon { color: var(--starter-accent); background: var(--starter-tint); border-radius: 50%; font-size: 1.75rem; padding: 1rem; box-sizing: content-box; }
-.starter-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .75rem; }
+.starter-empty .el-icon { color: var(--starter-accent); background: var(--starter-tint); border-radius: 50%; font-size: var(--starter-font-heading); padding: var(--starter-space-md); box-sizing: content-box; }
+.starter-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--starter-space-sm); }
 </style>

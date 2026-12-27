@@ -61,7 +61,8 @@
       </el-form-item>
       <el-form-item class="mb-6">
         <!-- One message for the whole attempt, next to the action that produced it. -->
-        <p v-if="loginError" id="login-error" role="alert" class="starter-login-error">{{ loginError }}</p>
+        <p v-if="loginError || captchaError" id="login-error" role="alert" class="starter-login-error">{{ loginError || captchaError }}</p>
+        <el-button v-if="captchaError && !loginFormData.openCaptcha" native-type="button" @click="loginVerify">{{ t('common.retry') }}</el-button>
         <el-button
           class="starter-login-submit"
           type="primary"
@@ -118,7 +119,12 @@
   const loadingProviders = ref(true)
   async function loadProviders() {
     loadingProviders.value = true
-    try { const result = await getStarterProviders(); starterProviders.value = result.data.providers || []; allowLocal.value = result.data.allowLocalPasswordLogin === true }
+    try {
+      const result = await getStarterProviders()
+      starterProviders.value = result.data.providers || []
+      allowLocal.value = result.data.allowLocalPasswordLogin === true
+      if (allowLocal.value) loginVerify()
+    }
     catch { starterProviders.value = []; allowLocal.value = false }
     finally { loadingProviders.value = false }
   }
@@ -176,8 +182,10 @@
 
   // Captcha replies belong to the current auth attempt and latest refresh only.
   let captchaSeq = 0
+  const captchaError = ref('')
   const loginVerify = async () => {
     const current = ++captchaSeq
+    captchaError.value = ''
     try {
       const ele = await captcha()
       if (current !== captchaSeq) return
@@ -185,9 +193,8 @@
       picPath.value = ele.data?.picPath
       loginFormData.captchaId = ele.data?.captchaId
       loginFormData.openCaptcha = ele.data?.openCaptcha
-    } catch (err) { if (!err.stale && current === captchaSeq) loginError.value = errorText(err) }
+    } catch (err) { if (!err.stale && current === captchaSeq) captchaError.value = errorText(err) }
   }
-  loginVerify()
 
   // 登录相关操作
   const loginForm = ref(null)
@@ -247,13 +254,13 @@
 
 </script>
 <style scoped>
-.starter-captcha { display: flex; align-items: center; gap: .75rem; inline-size: 100%; flex-wrap: wrap; }
+.starter-captcha { display: flex; align-items: center; gap: var(--starter-space-sm); inline-size: 100%; flex-wrap: wrap; }
 .starter-captcha .starter-control { flex: 1 1 9rem; }
 .starter-captcha button { border: 1px solid var(--starter-input-border); background: var(--starter-raised); border-radius: var(--starter-control-radius); overflow: hidden; cursor: pointer; }
 .starter-captcha img { display: block; max-inline-size: 100%; }
-.starter-login-submit { inline-size: 100%; min-block-size: var(--el-component-size-large); margin-block-start: .5rem; }
-.starter-login-providers { display: grid; gap: .75rem; }
-.starter-entry-notice, .starter-login-error { flex-basis: 100%; margin-block-end: 1rem; padding: .75rem; border-radius: var(--starter-control-radius); line-height: 1.5; background: var(--starter-raised); }
+.starter-login-submit { inline-size: 100%; min-block-size: var(--el-component-size-large); margin-block-start: var(--starter-space); }
+.starter-login-providers { display: grid; gap: var(--starter-space-sm); }
+.starter-entry-notice, .starter-login-error { flex-basis: 100%; margin-block-end: var(--starter-space-md); padding: var(--starter-space-sm); border-radius: var(--starter-control-radius); line-height: 1.5; background: var(--starter-raised); }
 .starter-login-error, [role=alert] { color: var(--starter-danger); }
 .el-form-item:last-child { margin-block-end: 0; }
 </style>

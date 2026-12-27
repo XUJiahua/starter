@@ -37,6 +37,6 @@ async function submit() {
 onUnmounted(clear)
 </script>
 <style scoped>
-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--starter-space-md); }
 [role=alert] { color: var(--starter-danger); }
 </style>

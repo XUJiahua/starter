@@ -24,6 +24,14 @@
   --starter-mark-gold: #95771d;
   --starter-control-radius: .7rem;
   --starter-control-font: 1rem;
+  --starter-font-caption: .8125rem;
+  --starter-font-small: .875rem;
+  --starter-font-section: 1.125rem;
+  --starter-font-brand: 1.25rem;
+  --starter-font-icon: 1.375rem;
+  --starter-font-heading: 1.75rem;
+  --starter-font-entry: 1.875rem;
+  @media (max-width: 50rem), (forced-colors: active) { --starter-font-entry: 1.625rem; }
   --starter-gutter: clamp(.875rem, 2.2vw, 2rem);
   --starter-shadow: 0 2px 5px color-mix(in srgb, var(--starter-text) 4%, transparent);
   --starter-elevation: 0 1.5rem 4rem color-mix(in srgb, var(--starter-text) 9%, transparent);
@@ -35,7 +43,15 @@
   --starter-danger-solid-active: #6c1d24;
   --starter-danger-solid-text: #fff;
   --starter-radius: .75rem;
+  --starter-space-xs: .25rem;
   --starter-space: .5rem;
+  --starter-space-sm: .75rem;
+  --starter-space-md: 1rem;
+  --starter-space-lg: 1.25rem;
+  --starter-space-xl: 1.5rem;
+  --starter-space-2xl: 2rem;
+  --starter-card-gap: .875rem;
+  --starter-card-inset: 1.125rem;
   --starter-row-padding: .625rem;
   --starter-content-max: 80rem;
   /* One height and shape for inputs, selects and buttons; 44px minimum target. */

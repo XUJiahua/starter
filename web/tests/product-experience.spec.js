@@ -282,6 +282,98 @@ test('E+ projects keep the current record through split, table drawer and keyboa
   await page.getByRole('button', { name: '双栏', exact: true }).click()
   await expect(page.getByRole('complementary', { name: rows[1].title, exact: true })).toBeVisible()
   await expect(page.getByRole('searchbox')).toHaveValue('Site project')
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }))
+  await rowAction(page, rows[1].title, '复制 ID')
+  await expect(page.getByRole('alert').filter({ hasText: '无法自动复制' })).toContainText(rows[1].id)
+  const search = page.getByRole('searchbox')
+  await search.fill('no matching E+ project')
+  await search.press('Enter')
+  await expect(second).toHaveCount(0)
+  await page.locator('[role=search]').getByRole('button', { name: '重置', exact: true }).click()
+  await expect(search).toBeFocused()
+  await expect(search).toHaveValue('')
+})
+
+for (const moveFocus of [false, true]) test(`E+ returning before a project list arrives respects focus on ${moveFocus ? 'new search' : 'original row'}`, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 })
+  await login(page)
+  const { rows, path } = await createWorkspaceRows(page, 'projects', [{ title: 'Wait A' }, { title: 'Wait B' }])
+  const release = Promise.withResolvers()
+  await page.route(url => url.pathname === path, async route => {
+    const response = await route.fetch()
+    await release.promise
+    await route.fulfill({ response })
+  })
+  const search = page.getByRole('searchbox')
+  try {
+    await page.goto('/#/starter/projects/' + rows[1].id + '?tenant=alpha&q=Wait&sort=title&direction=asc')
+    await expect(page.getByRole('heading', { name: rows[1].title, exact: true })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(search).toBeVisible()
+    if (moveFocus) await search.focus()
+  } finally { release.resolve() }
+  const second = page.getByRole('link', { name: rows[1].title, exact: true }).filter({ visible: true })
+  await expect(second).toBeVisible()
+  await expect(moveFocus ? search : second).toBeFocused()
+})
+
+test('E+ an older project list arriving after the detail rechecks membership and order once', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 })
+  await login(page)
+  const { rows, path, headers } = await createWorkspaceRows(page, 'projects', [{ title: 'Race A' }, { title: 'Race B' }])
+  const target = path + '/' + rows[1].id
+  const edited = Promise.withResolvers(), release = Promise.withResolvers()
+  const title = 'Race B updated'
+  let lists = 0
+  await page.route(url => url.pathname === path, async route => {
+    if (++lists !== 1) return route.continue()
+    const response = await route.fetch()
+    const result = await page.request.patch(target, { headers, data: { title, version: rows[1].version } })
+    edited.resolve(result.status())
+    await release.promise
+    await route.fulfill({ response })
+  })
+  await page.route(url => url.pathname === target, async route => {
+    await edited.promise
+    await route.continue()
+  })
+  try {
+    await page.goto('/#/starter/projects/' + rows[1].id + '?tenant=alpha&q=Race&sort=title&direction=asc')
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeFocused()
+    expect(await edited.promise).toBe(200)
+  } finally { release.resolve() }
+  await expect.poll(() => lists).toBe(2)
+  await page.keyboard.press('Escape')
+  const updated = page.getByRole('link', { name: title, exact: true }).filter({ visible: true })
+  await expect(updated).toBeFocused()
+  await expect(page.getByRole('link', { name: rows[1].title, exact: true })).toHaveCount(0)
+  expect(lists).toBe(2)
+})
+
+test('E+ long brand leaves navigation usable and a reopened role starts at the top', async ({ page }) => {
+  await signIn(page, 'alice', '/starter/access?tenant=alpha')
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.locator('.application-brand .application-name').evaluate(element => {
+    element.textContent = '远泽电子产业园协同办公及业务管理平台'.repeat(4)
+    document.documentElement.style.fontSize = '28px'
+  })
+  await expect(page.locator('aside.application-sidebar')).toBeInViewport()
+  await page.evaluate(() => { document.documentElement.style.fontSize = '' })
+  await page.setViewportSize({ width: 320, height: 680 })
+  const add = page.getByRole('button', { name: '新建角色', exact: true })
+  await add.click()
+  const drawer = page.getByRole('dialog', { name: '新建角色' })
+  const heading = drawer.getByRole('heading', { name: '新建角色' })
+  await expect(heading).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  const preview = drawer.getByRole('button', { name: '预览影响' })
+  await expect(preview).toBeFocused()
+  await expect(preview).toBeInViewport({ ratio: 0.95 })
+  await page.keyboard.press('Escape')
+  await expect(drawer).toBeHidden()
+  await add.click()
+  await expect(heading).toBeFocused()
+  await expect(drawer.getByRole('textbox', { name: '角色名称' })).toBeInViewport()
 })
 
 test('E+ narrow audit filters retain local instants across resize and reset', async ({ page }) => {
