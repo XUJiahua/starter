@@ -60,6 +60,6 @@ const batchMessage = computed(() => {
 <style scoped>
 .starter-result-review { max-inline-size: 100%; overflow-wrap: anywhere; }
 .starter-result-review summary { cursor: pointer; }
-.starter-result-review ul { max-block-size: 35dvh; overflow: auto; padding-inline-start: 1.25rem; }
-.starter-result-review a { display: inline-block; padding-block: .5rem; }
+.starter-result-review ul { max-block-size: 35dvh; overflow: auto; padding-inline-start: var(--starter-space-lg); }
+.starter-result-review a { display: inline-block; padding-block: var(--starter-space-sm); }
 </style>

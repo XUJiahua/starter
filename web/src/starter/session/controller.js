@@ -101,8 +101,10 @@ export function createSessionController({ readToken, writeToken, changed = () =>
     if (state.status !== 'auth-unknown') throw new Error('当前没有需要恢复的未知会话')
     return runAuthentication(async signal => { await operation(signal); signal.logoutConfirmed() }, 'recoverLogout')
   }
-  function retryAuthentication() { if (!authentication && state.status === 'auth-unknown') state.status = 'unconfirmed' }
-  return { state, capture, credentialsCurrent, sameSession, current, invalidate, rejectAccount, accountCondition, rotate, authenticate: (operation) => runAuthentication(operation), endRevokedSession, recoverLogout, retryAuthentication,
+  return { state, capture, credentialsCurrent, sameSession, current, invalidate, rejectAccount, accountCondition, rotate, authenticate: (operation) => runAuthentication(operation), endRevokedSession, recoverLogout,
+    firstPasswordCondition() {
+      return state.status === 'password-change' && state.mode === 'local' && credentialsCurrent() ? confirmedAccount : ''
+    },
     loginCondition() {
       return ['unconfirmed', 'password-change'].includes(state.status) && credentialsCurrent() ? confirmedAccount : ''
     },

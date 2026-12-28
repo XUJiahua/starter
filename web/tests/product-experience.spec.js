@@ -925,6 +925,43 @@ test('E+ fault-injected-live failed focus refresh dismisses an unsubmitted visib
   expect(writes).toBe(0)
 })
 
+test('E+ fault-injected-live first password logout remains pinned and exclusive until recovery', async ({ page }) => {
+  const account = await freshAccount(page, { 'x-token': await loginToken(page.request) }, 'restricted')
+  await page.goto('/#/login')
+  await page.getByPlaceholder('请输入用户名').fill(account.username)
+  await page.getByPlaceholder('请输入密码', { exact: true }).fill(account.temporaryPassword)
+  await page.getByRole('button', { name: /^登\s*录$/ }).click()
+  const change = page.getByRole('button', { name: '修改密码并重新登录' })
+  const logout = page.getByRole('button', { name: '退出', exact: true })
+  await expect(change).toBeEnabled()
+  const exits = [], changes = []
+  page.on('request', request => {
+    if (request.url().endsWith('/auth/change-password')) changes.push(request.headers()['if-account-match'])
+  })
+  await page.route('**/auth/logout', async route => {
+    exits.push(route.request().headers()['if-account-match'])
+    if (exits.length === 1) await route.abort('failed')
+    else await route.continue()
+  })
+  await page.getByLabel('当前临时密码', { exact: true }).fill(account.temporaryPassword)
+  await page.getByLabel('新密码', { exact: true }).fill(fixturePassword())
+  await page.getByLabel('再次输入新密码', { exact: true }).fill(fixturePassword())
+  await logout.click()
+  await expect(page.getByRole('alert')).toContainText('退出结果未知')
+  await expect(change).toBeDisabled()
+  await page.locator('.identity-first-password form').evaluate(form => form.requestSubmit())
+  await logout.click()
+  await expect(page).toHaveURL(/#\/login/)
+  const match = 'local:gva:' + account.id
+  expect(exits).toEqual([match, match])
+  expect(changes).toEqual([])
+  await signIn(page, 'alice', '/starter/account?tenant=alpha')
+  await page.evaluate(() => { window.location.hash = '/change-password' })
+  await expect(page.getByRole('heading', { name: '我的账号' })).toBeVisible()
+  await expect(page).toHaveURL(/#\/starter\/account/)
+  await expect(change).toHaveCount(0)
+})
+
 for (const [switched, title] of [
   ['during', 'E+ fault-injected-live password cleanup never signs out a replacement session'],
   ['later', 'E+ fault-injected-live password recovery refuses a later session change'],
@@ -1354,6 +1391,30 @@ async function confirmBatch(page) {
   await dialog.getByRole('button', { name: '确认修改' }).click()
 }
 
+test('E+ fault-injected-live unverified 403 progress requires anonymous outcome review', async ({ page }) => {
+  await login(page)
+  const { path } = await createWorkspaceRows(page, 'workorders', ['A', 'B', 'C'].map(letter => ({
+    title: 'Damaged ' + letter, status: 'open', priority: 1, urgent: false
+  })))
+  await openBatch(page, 'Damaged')
+  const writes = []
+  await page.route('**' + path + '/batch/status', async route => {
+    writes.push((await route.fetch()).status())
+    await route.fulfill({ status: 403, json: { code: 403, progress: { updated: 1, skipped: 0, remaining: 0 } } })
+  })
+  await confirmBatch(page)
+  const alert = page.getByRole('alert').filter({ hasText: '保存结果未知' })
+  const create = page.getByRole('button', { name: '新建工单' })
+  await expect(alert).toBeVisible()
+  await expect(alert).not.toContainText(/Damaged|已修改/)
+  await expect(alert.getByRole('link')).toHaveCount(0)
+  await expect(create).toBeDisabled()
+  await alert.getByRole('button', { name: '结束未知提交核对' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '确定' }).click()
+  await expect(create).toBeEnabled()
+  expect(writes).toEqual([200])
+})
+
 test('E+ fault-injected-live unknown batch remains paused after a real permission change', async ({ page }) => {
   await login(page, 'local.bob')
   const { headers, path } = await createWorkspaceRows(page, 'workorders', ['A', 'B', 'C'].map(letter => ({
@@ -1379,13 +1440,19 @@ test('E+ fault-injected-live unknown batch remains paused after a real permissio
   await expect(create).toBeDisabled()
   await expect(alert.getByText('查看本次提交的 3 张工单')).toBeVisible()
   await expect(page.getByText(/请刷新权限后再提交/)).toHaveCount(0)
+  await page.getByRole('button', { name: '刷新权限并核对' }).click()
+  await alert.getByText('查看本次提交的 3 张工单').click()
+  await alert.getByRole('link', { name: 'Recovery B' }).click()
+  await expect(page.getByRole('heading', { name: 'Recovery B', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '关闭详情', exact: true }).click()
+  await expect(create).toBeDisabled()
   await json(page.request, tenantBase + '/members/' + member.id + '/assignments', admin, 'put', {
     memberVersion: member.version, assignmentVersion: member.assignmentVersion, roleIds: [role.id], reason: 'limit the workspace'
   })
-  await page.getByRole('button', { name: '刷新权限并核对' }).click()
+  await page.getByRole('button', { name: '刷新权限', exact: true }).click()
   // The new permissions still allow creating. Only the outcome check should
   // keep it disabled. No previous titles or detail links may cross the remount.
-  await expect(page.getByRole('link', { name: 'Recovery B' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Recovery B', exact: true })).toBeVisible()
   await expect(alert).toContainText('原清单已隐藏')
   await expect(alert.getByRole('link')).toHaveCount(0)
   await expect(alert).not.toContainText('Recovery')

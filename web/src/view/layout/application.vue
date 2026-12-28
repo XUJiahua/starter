@@ -55,7 +55,7 @@ import { routeTitle } from '@/starter/page-title'
 import AccountMenu from '@/components/starter/AccountMenu.vue'
 import LanguagePicker from '@/components/starter/LanguagePicker.vue'
 import { useAppStore } from '@/pinia'
-import { computed, onMounted, onUnmounted, nextTick, provide, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, nextTick, provide, ref, shallowReactive, watch } from 'vue'
 import { useEventListener, useMediaQuery } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import LayoutFrame from './frame.vue'
@@ -89,14 +89,21 @@ useModalPause(drawer)
 const accountName = computed(() => application.context?.account?.displayName || application.context?.username || t('identity.account.title'))
 const visiblePages = computed(() => navigationPages(pages, application.context, application.tenant))
 const location = computed(() => navigationLocation(pages, route.name, application.context, application.tenant))
-// A permission refresh remounts the page. Only an anonymous interruption
-// count may cross that boundary, and only while this same page remains readable.
-const interruption = shallowRef(null)
-provide('workspaceInterruption', interruption)
+// An unresolved command must stay paused while the user follows review
+// links. Keep anonymous progress by module, never its record names or IDs.
+const interruptions = shallowReactive(new Map())
+provide('workspaceInterruptions', interruptions)
 provide('sessionActions', { busy: authBusy, logout, unifiedLogout })
-watch([() => route.fullPath, () => application.tenant, () => epochs.sessionEpoch], () => { interruption.value = null }, { flush: 'sync' })
+watch([() => application.tenant, () => epochs.sessionEpoch], () => interruptions.clear(), { flush: 'sync' })
+watch(() => route.fullPath, () => {
+  for (const [module, report] of interruptions) {
+    if (report.kind !== 'uncertain') interruptions.delete(module)
+  }
+}, { flush: 'sync' })
 watch(() => application.context, () => {
-  if (interruption.value && !canAct(interruption.value.module, 'read')) interruption.value = null
+  for (const module of interruptions.keys()) {
+    if (!canAct(module, 'read')) interruptions.delete(module)
+  }
 })
 const compact = useMediaQuery('(min-width: 50.0625rem) and (max-width: 73rem)')
 const manualCollapse = ref(null)
@@ -128,8 +135,8 @@ async function logout() {
   if (application.dirty) { try { await confirmAction(t('shell.logoutConfirm'), t('shell.logout')) } catch { return } }
   authBusy.value = true; error.value = ''
   try {
-    session.retryAuthentication()
-    await session.authenticate(endStarterSession)
+    if (session.state.status === 'auth-unknown') await session.recoverLogout(endStarterSession)
+    else await session.authenticate(endStarterSession)
     clearContext(); await router.replace('/login')
   } catch (err) { error.value = err.code === 'account_changed' ? 'shell.accountChanged' : 'shell.logoutUnknown' }
   finally { authBusy.value = false }

@@ -22,10 +22,10 @@ export function useWorkspaceSelection(crud, getColumns) {
   const { options, recordValue, selecting, batchWriting } = crud.workspace
   const selected = reactive(new Map())
   const phase = ref(''), progress = ref(0), localReport = shallowRef(null)
-  const interruption = inject('workspaceInterruption', shallowRef(null))
+  const interruptions = inject('workspaceInterruptions', new Map())
   const report = computed({
-    get: () => localReport.value || (interruption.value?.module === options.module && canAct(options.module, 'read') ? interruption.value : null),
-    set: value => { localReport.value = value; interruption.value = null }
+    get: () => localReport.value || (canAct(options.module, 'read') && interruptions.get(options.module)) || null,
+    set: value => { localReport.value = value; interruptions.delete(options.module) }
   })
   // Permission changes remount the page. Restore the pause from anonymous
   // progress only. Record names and links belong to the original view.
@@ -94,7 +94,7 @@ export function useWorkspaceSelection(crud, getColumns) {
     // readSelection can catch the rejection. Explain why the operation stopped.
     if (!available && active === before && path === previous && ['checking', 'confirm'].includes(phase.value)) {
       selected.clear()
-      interruption.value = { module: options.module, kind: 'interrupted', failed: true }
+      interruptions.set(options.module, { kind: 'interrupted', failed: true })
     }
     cancel()
   }, { flush: 'sync' })
@@ -185,17 +185,17 @@ export function useWorkspaceSelection(crud, getColumns) {
       const skipped = done === undefined ? undefined : rows.length - changes.length + result.skipped
       const samePage = session.sameSession(proposal.stamp) && route.fullPath === proposal.path &&
         crud.tenant.value === tenant && canAct(options.module, 'read')
-      if (error?.response?.status === 403 && samePage) {
+      const uncertain = reason === 'uncertain'
+      if (error?.response?.status === 403) {
         // Never carry a previously readable record's ID, name or link across revocation.
-        interruption.value = { module: options.module, kind: 'revoked', failed: true, done, skipped, remaining }
+        if (samePage) interruptions.set(options.module, { kind: uncertain ? 'uncertain' : 'revoked', failed: true, done, skipped, remaining })
         selected.clear()
         return
       }
       // A network failure can mark the page unavailable without changing the
       // session. Keep its unknown outcome, but discard a departed view's data.
-      const uncertain = reason === 'uncertain'
       if (uncertain && samePage) {
-        interruption.value = { module: options.module, kind: 'uncertain', failed: true, done, skipped, remaining }
+        interruptions.set(options.module, { kind: 'uncertain', failed: true, done, skipped, remaining })
       }
       if (!inScope()) return
       localReport.value = {

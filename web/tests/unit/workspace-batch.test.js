@@ -158,9 +158,24 @@ test('the first refusal reports only a verified prefix, without a second command
   }
 })
 
+test('only documented pre-command refusals establish a rejection without progress', async () => {
+  for (const [status, key] of [[400, 'invalid_request'], [412, 'account_changed']]) {
+    const response = { status, data: { code: status, error: { key } } }
+    const submit = async () => { throw Object.assign(new Error(), { response }) }
+    const result = await applyStatus({ ...base, changes, submit })
+    assert.equal(result.reason, 'rejected')
+    assert.equal(result.done, undefined)
+    response.data.progress = null
+    assert.equal((await applyStatus({ ...base, changes, submit })).reason, 'uncertain')
+  }
+})
+
 test('lost and malformed replies never invent counts, name a failed row, or replay the command', async () => {
   for (const value of [null, { data: { updated: 3, skipped: -1, remaining: 1 } },
     { data: { updated: 1, skipped: 0, remaining: 2 } }, { data: rows[0] },
+    { status: 403 }, { status: 403, data: { code: 403, error: { key: 'forbidden' } } },
+    { status: 403, data: { code: 403, progress: { updated: 1, skipped: 0, remaining: 0 } } },
+    { status: 403, data: { code: 409, progress: { updated: 1, skipped: 0, remaining: 1 } } },
     { status: 500 }, { status: 409, data: { code: 409, progress: { updated: 2, skipped: 0, remaining: 1 } } }]) {
     let calls = 0
     const result = await applyStatus({ ...base, changes, submit: async () => {

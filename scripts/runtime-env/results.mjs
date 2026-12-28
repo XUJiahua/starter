@@ -21,6 +21,8 @@ const injectedTitles=new Set([
  'E+ long brand leaves navigation usable and a reopened role starts at the top',
  'E+ fault-injected-live committed 500 stops the work order batch without replay',
  'E+ fault-injected-live unknown batch remains paused after a real permission change',
+ 'E+ fault-injected-live unverified 403 progress requires anonymous outcome review',
+ 'E+ fault-injected-live first password logout remains pinned and exclusive until recovery',
  'E+ fault-injected-live permission refresh interrupts preflight without writing',
  'E+ fault-injected-live real revocation after preview preserves anonymous counts across remount',
  'E+ fault-injected-live second tab account change stops status confirmation',

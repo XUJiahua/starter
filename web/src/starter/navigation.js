@@ -42,6 +42,9 @@ export function installApplicationNavigation(router) {
   router.beforeEach(async (to) => {
     // A notice belongs only to the redirect it announced; every other navigation starts clean.
     if (!to.redirectedFrom) pendingNotice = ''
+    if (to.name === 'ChangePassword' && !session.firstPasswordCondition()) {
+      return { name: application.context && session.credentialsCurrent() ? 'StarterAccount' : 'Login', replace: true }
+    }
     if (!to.meta.starterBusiness && !application.location) return true
     const seq = ++navigationSeq
     if (to.meta.starterBusiness && (!application.context || session.state.status !== 'ready')) {

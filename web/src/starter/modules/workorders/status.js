@@ -65,7 +65,14 @@ export async function applyStatus({ changes, status, options, tenant, current, v
       const row = code === 409 ? changes[progress.done + progress.skipped] : undefined
       return { ...progress, reason: row ? 'conflict' : 'rejected', row, error }
     }
-    if (!progress && [400, 401, 403, 412].includes(code)) return { reason: 'rejected', error }
+    // A 403 may come after earlier commits. Without trustworthy counts it
+    // cannot prove how far the server got. Only recognize pre-command errors
+    // with their documented envelope and no execution progress.
+    const key = data?.error?.key
+    if (data && data.code === code && !Object.hasOwn(data, 'progress') &&
+        ((code === 400 && key === 'invalid_request') || (code === 412 && key === 'account_changed'))) {
+      return { reason: 'rejected', error }
+    }
     return { ...progress, reason: 'uncertain', error }
   }
 }
