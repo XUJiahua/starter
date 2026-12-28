@@ -100,6 +100,13 @@
         <AccountReference :value="selected.accountId" :peers="accountIds" />
         <p>{{ t('identity.members.previous', { names: roleNames(selected.roleIds) }) }}</p>
         <p>{{ t('identity.members.target', { names: roleNames(roleIds) }) }}</p>
+        <details v-if="reviewRoles.length" :key="selected.accountId" class="review-roles">
+          <summary>{{ t('identity.common.checkRoles') }}</summary>
+          <div v-for="role in reviewRoles" :key="role.id">
+            <strong>{{ roleLabel(role, roles) }}</strong>
+            <RoleReference :role="role" />
+          </div>
+        </details>
         <p v-if="!selected.enabled">{{ t('identity.members.pausedHint') }}</p>
         <p>{{ t('identity.members.saveHint') }}</p>
         <p v-if="error" role="alert">{{ error }}</p>
@@ -116,6 +123,7 @@
 import { t } from '@/starter/locale'
 import AccountReference from '@/components/starter/identity/AccountReference.vue'
 import RoleChoice from '@/components/starter/identity/RoleChoice.vue'
+import RoleReference from '@/components/starter/identity/RoleReference.vue'
 import IdentityDrawer from '@/components/starter/identity/IdentityDrawer.vue'
 import IdentityTable from '@/components/starter/identity/IdentityTable.vue'
 import StatusBadge from '@/components/starter/StatusBadge.vue'
@@ -135,6 +143,11 @@ const canManage = computed(() => canAct('members', 'manage')), canAssign = compu
 const grantable = role => Object.entries(role.permissions).every(([key, scope]) => scopeRank(scope) <= scopeRank(namespaceCapability()?.permissions[key]))
 const canChangeMember = computed(() => selected.value?.canChangeState === true)
 const accountIds = computed(() => rows.value.map(item => item.accountId))
+const reviewRoles = computed(() => {
+  if (!selected.value || !canReadAssignments.value) return []
+  const ids = new Set([...selected.value.roleIds, ...roleIds.value])
+  return roles.value.filter(role => ids.has(role.id))
+})
 function roleNames(ids = [], summary = false) {
   if (!ids.length) return t('identity.members.noRoles')
   const assigned = ids.map(id => roles.value.find(role => role.id === id))
@@ -173,6 +186,9 @@ onMounted(refresh)
 form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--starter-space-md); margin-block-start: var(--starter-space-md); }
 
 .identity-hero p, form p { margin: 0; color: var(--starter-muted); }
+.review-roles { overflow-wrap: anywhere; }
+.review-roles summary { cursor: pointer; width: fit-content; color: var(--starter-accent); min-block-size: max(44px, var(--starter-control-height)); align-content: center; }
+.review-roles > div { padding-block: var(--starter-space); border-block-start: 1px solid var(--starter-border); }
 p { overflow-wrap: anywhere; line-height: 1.6; }
 p[role="alert"] { color: var(--starter-danger); }
 h3 { margin-block: var(--starter-space-lg) var(--starter-space); font-size: var(--starter-font-section); }

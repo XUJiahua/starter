@@ -18,12 +18,12 @@ export function shortReference(value, peers = []) {
   const suffix = value.slice(-6)
   const collisions = peers.filter(other => other && other !== value && other.endsWith(suffix))
   if (!collisions.length) return '…' + suffix
-  // Some imports use the same prefix too. Skip common characters instead of
-  // expanding a whole UUID just to reach the first differing character.
-  let start = 0
-  while (start + 10 < value.length && collisions.every(other => other[start] === value[start])) start++
-  let end = start + 4
-  while (end + 6 < value.length && collisions.some(other => other.slice(start, end) === value.slice(start, end))) end++
-  const prefix = start ? '…' : ''
-  return prefix + (end + 6 < value.length ? value.slice(start, end) + '…' + suffix : value.slice(start))
+  const prefix = value.slice(0, 4)
+  const label = prefix + '…' + suffix
+  // Bound the length even if both ends match. The position is local to this
+  // visible group and independent of list order. Always verify the original.
+  const tied = collisions.filter(other => other.startsWith(prefix))
+  if (!tied.length) return label
+  const group = [...new Set([value, ...tied])].sort()
+  return label + ' (' + (group.indexOf(value) + 1) + ')'
 }

@@ -519,8 +519,10 @@ test('E+ fault-injected-live audit preserves the previous summary when a changed
   await expect(summary).toContainText('对象 ID first-record')
   await object.fill('second-record')
   await advanced.click()
+  const firstId = '12345678-1234-1234-1234-dededeabcdef'
+  const nextId = '98765432-1234-1234-1234-dededeabcdef'
   await page.route('**/starter/tenants/alpha/audit?*', route => {
-    if (new URL(route.request().url()).searchParams.get('resourceId') !== 'second-record') return route.continue()
+    if (!['second-record', nextId].includes(new URL(route.request().url()).searchParams.get('resourceId'))) return route.continue()
     return route.fulfill({ status: 503, json: { code: 503, msg: 'unavailable' } })
   })
   await search.click()
@@ -535,6 +537,24 @@ test('E+ fault-injected-live audit preserves the previous summary when a changed
   await expect(summary).toHaveCount(0)
   await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(page.getByText(/筛选条件已更改/)).toHaveCount(0)
+  await advanced.click()
+  await object.fill(firstId)
+  await search.click()
+  await expect(summary).toContainText('…abcdef')
+  await object.fill(nextId)
+  await advanced.click()
+  await search.click()
+  await expect(unavailable).toBeVisible()
+  await expect(summary).toContainText('1234…abcdef')
+  await expect(page.getByText(/筛选条件已更改/)).toContainText('9876…abcdef')
+  await expect(advanced.locator('xpath=ancestor::*[@inert]')).toHaveCount(1)
+  await page.getByRole('button', { name: '刷新权限', exact: true }).click()
+  await expect(unavailable).toHaveCount(0)
+  await page.locator('.audit-applied-id summary').press('Enter')
+  await expect(page.locator('.audit-applied-id code')).toBeVisible()
+  await expect(page.locator('.audit-applied-id code')).toHaveText(firstId)
+  await advanced.click()
+  await expect(object).toHaveValue(nextId)
 })
 
 test('E+ narrow account page keeps the complete ID and copy action in reach', async ({ page, context }) => {
@@ -639,6 +659,122 @@ test('E+ role choices and same-name accounts preserve the exact identities throu
   await drawer.getByRole('button', { name: '查看或修改原名' }).click()
   await expect(original).toHaveValue(role.name)
   await expect(original).toBeFocused()
+  await drawer.getByLabel('变更原因', { exact: true }).fill('role verification')
+  await drawer.getByRole('button', { name: '预览影响' }).click()
+  const impact = page.getByRole('dialog', { name: '角色变更影响预览' })
+  await impact.locator('summary', { hasText: '核对角色原名和 ID' }).press('Enter')
+  for (const value of [role.id, role.name]) await expect(impact.getByText(value, { exact: true })).toBeVisible()
+  await expect(impact.locator('.account-reference summary')).toHaveText(code)
+})
+
+test('E+ assignment previews distinguish a real role name matching a technical alias', async ({ page }) => {
+  const headers = await signIn(page, 'alice', '/starter/members?tenant=alpha')
+  const account = await freshAccount(page, headers, 'alias')
+  const a = await createRole(page.request, headers, 'gva:' + account.id)
+  const b = await createRole(page.request, headers, '自定义角色 …' + a.id.slice(-6), { 'customers.read': 'own' })
+  await json(page.request, tenantBase + '/members', headers, 'post', {
+    accountId: account.id, roleIds: [a.id], reason: 'technical role before'
+  })
+  await page.reload()
+  await page.getByRole('row').filter({ hasText: account.displayName }).getByRole('button', { name: '成员详情' }).click()
+  const drawer = page.getByRole('dialog', { name: '成员详情' })
+  const previous = drawer.locator(`input[value="${a.id}"]`)
+  await expect(previous).toBeChecked()
+  const firstName = await previous.locator('..').innerText()
+  expect(firstName.trim()).not.toBe(b.name)
+  await previous.uncheck()
+  await drawer.getByRole('checkbox', { name: b.name, exact: true }).check()
+  await drawer.getByLabel('变更原因', { exact: true }).fill('replace one role with the other')
+  await drawer.getByRole('button', { name: '预览分配影响' }).click()
+  const preview = page.getByRole('dialog', { name: '分配变更影响预览' })
+  await expect(preview.getByText('当前角色：' + firstName.trim(), { exact: true })).toBeVisible()
+  await expect(preview.getByText('目标角色：' + b.name, { exact: true })).toBeVisible()
+  await preview.locator('summary', { hasText: '核对角色原名和 ID' }).press('Enter')
+  for (const value of [a.id, a.name, b.id, b.name]) await expect(preview.getByText(value, { exact: true }).and(preview.locator('code'))).toBeVisible()
+  await preview.getByRole('button', { name: '确认保存分配' }).click()
+  await expect(preview).toBeHidden()
+  const members = await json(page.request, tenantBase + '/members', headers)
+  expect(members.find(member => member.accountId === account.id).roleIds).toEqual([b.id])
+})
+
+test('E+ first owner keeps a late search closed and scrolls to the active candidate', async ({ page }) => {
+  const headers = await signIn(page, 'operator', '/starter/platform/tenants?space=platform')
+  const stem = 'first.' + Date.now().toString(36)
+  for (let n = 0; n < 8; n++) {
+    const username = stem + n
+    await json(page.request, '/api/starter/platform/accounts', headers, 'post', { username, displayName: username, reason: 'owner choices' })
+  }
+  await page.getByRole('button', { name: '新建租户', exact: true }).first().click()
+  const dialog = page.getByRole('dialog', { name: '新建租户', exact: true })
+  const picker = dialog.getByRole('combobox')
+  const result = page.waitForResponse(r => new URL(r.url()).searchParams.get('q') === stem)
+  await picker.fill(stem)
+  await picker.press('Tab')
+  expect((await result).status()).toBe(200)
+  const items = dialog.locator('[role=option]')
+  await expect(items).toHaveCount(8)
+  await expect(picker).toHaveAttribute('aria-expanded', 'false')
+  for (let n = 0; n < 8; n++) await picker.press('ArrowDown')
+  await expect(items.last()).toHaveAttribute('aria-selected', 'true')
+  await expect(items.last()).toBeInViewport({ ratio: 0.95 })
+  const candidate = await items.last().innerText()
+  await picker.press('Enter')
+  await expect(dialog.locator('.identity-combobox-chip')).toContainText(candidate.match(/…[a-f0-9]{6}/)[0])
+})
+
+test('E+ fault-injected-live platform appointment keeps the confirmed tenant during version lookup', async ({ page }) => {
+  const headers = await signIn(page, 'operator', '/starter/platform/accounts?space=platform')
+  const base = '/api/starter/platform'
+  const { account } = await json(page.request, '/api/starter/me', headers)
+  const username = 'appoint.' + Date.now().toString(36)
+  const recipient = await json(page.request, base + '/accounts', headers, 'post', {
+    username, displayName: username, reason: 'two same-name tenants'
+  })
+  const create = () => json(page.request, base + '/tenants', headers, 'post', {
+    displayName: 'Harbor', initialOwnerAccountId: account.id, reason: 'appointment preview'
+  })
+  const a = await create(), b = await create()
+  expect(a.id).not.toBe(b.id)
+  expect(a.version).toBe(b.version)
+  await page.reload()
+  await page.getByRole('row').filter({ hasText: username }).getByRole('button', { name: '账号详情' }).click()
+  const drawer = page.getByRole('dialog', { name: '账号详情', exact: true })
+  const target = drawer.getByRole('combobox', { name: '租户', exact: true })
+  const reason = drawer.getByRole('textbox', { name: '操作原因', exact: true })
+  await target.selectOption(a.id)
+  await reason.fill('confirmed for the first tenant')
+  const options = await target.locator('option').filter({ hasText: 'Harbor' }).allTextContents()
+  let release, reached
+  const pending = new Promise(resolve => { release = resolve })
+  const waiting = new Promise(resolve => { reached = resolve })
+  // Delay the real read, keeping its exact body and status. Both versions are valid.
+  await page.route('**' + base + '/tenants/' + a.id, async route => {
+    const response = await route.fetch()
+    reached()
+    await pending
+    await route.fulfill({ response })
+  })
+  await drawer.getByRole('button', { name: '指派为租户所有者', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '确认平台指派', exact: true })
+  const confirmation = await dialog.innerText()
+  const saved = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/owners'))
+  await dialog.getByRole('button', { name: '确认指派', exact: true }).click()
+  await waiting
+  const locked = await target.isDisabled() && await reason.isDisabled()
+  try {
+    if (await target.isEnabled()) await target.selectOption(b.id)
+    if (await reason.isEnabled()) await reason.fill('a later edit')
+  } finally { release() }
+  const response = await saved
+  expect(new URL(response.url()).pathname).toBe(base + '/tenants/' + a.id + '/owners')
+  expect(response.status()).toBe(200)
+  expect(response.request().postDataJSON()).toEqual({ accountId: recipient.id, reason: 'confirmed for the first tenant', tenantVersion: a.version })
+  expect(locked).toBe(true)
+  expect(new Set(options).size).toBe(2)
+  expect(confirmation).toContain(username)
+  expect(confirmation).toContain(a.id)
+  const joined = await json(page.request, base + '/accounts/' + recipient.id + '/tenants', headers)
+  expect(joined).toMatchObject([{ tenantId: a.id, owner: true }])
 })
 
 test('E+ audit keeps event context visible and diagnostic identifiers available on demand', async ({ page }) => {

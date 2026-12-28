@@ -8,7 +8,7 @@ import { errorText } from './page'
 import { messages } from './locales/messages'
 import { locale, t } from './locale'
 import { auditActionCodes, auditActionGroupCodes } from './audit-groups'
-import { roleTitle, shortReference } from './identifiers'
+import { isOpaqueName, roleTitle, shortReference } from './identifiers'
 // Server reason codes (identityCode) map to actionable text in identity.error.<code>. Unknown codes fall back to the status text.
 export const identityErrorCodes = Object.freeze(['invalid_current_password', 'password_unchanged', 'password_policy', 'last_owner_or_admin', 'last_login_path', 'version_conflict', 'identity_already_linked', 'already_member', 'account_disabled', 'role_disabled', 'role_in_use', 'role_name_taken', 'unlink_last_login', 'self_reset', 'self_disable', 'tenant_id_taken', 'search_length', 'range_invalid', 'issuer_policy', 'endpoint_policy', 'issuer_mismatch', 'issuer_unreachable', 'issuer_immutable', 'connection_invalid', 'unified_logout_unsupported'])
 function identityMessage(prefix, code) { return typeof code === 'string' && Object.hasOwn(messages[locale.value], `${prefix}.${code}`) ? t(`${prefix}.${code}`) : '' }
@@ -57,7 +57,18 @@ export function roleLabel(role, roles) {
   const title = roleTitle(role.name)
   if (title === role.name) return title
   const code = shortReference(role.id, roles.map(item => item.id))
-  return title ? title + ' ' + code : t('identity.common.customRole', { code })
+  const base = title ? title + ' ' + code : t('identity.common.customRole', { code })
+  // A real user-defined name can be exactly the localized summary. Reserve
+  // all original names before assigning a presentation label.
+  const reserved = new Set(roles.map(item => item.name))
+  let label = base
+  for (let i = 2; reserved.has(label); i++) label = base + ' · ' + i
+  return label
+}
+export function tenantLabel(tenant, tenants) {
+  const { displayName, id } = tenant
+  const code = id.length > 18 || isOpaqueName(id) ? shortReference(id, tenants.map(item => item.id)) : id
+  return displayName && displayName !== id ? displayName + ' · ' + code : code
 }
 export function roleContext(role) {
   const count = Object.keys(role.permissions || {}).length

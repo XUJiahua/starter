@@ -10,10 +10,7 @@
       <button type="button" class="role-inspect" :aria-expanded="expanded" :aria-controls="detailsId" :aria-describedby="nameId" @click="expanded = !expanded">
         {{ t('identity.common.roleOriginal') }}<el-icon aria-hidden="true"><ArrowDown /></el-icon>
       </button>
-      <div v-show="expanded" :id="detailsId" class="role-data">
-        <EntityId :value="role.name" :copy-label="t('identity.account.copyRole')" />
-        <EntityId :value="role.id" :copy-label="t('identity.common.copyRoleId')" />
-      </div>
+      <RoleReference v-show="expanded" :id="detailsId" class="role-data" :role="role" />
     </template>
   </div>
 </template>
@@ -21,7 +18,7 @@
 <script setup>
 import { computed, ref, useId } from 'vue'
 import { ArrowDown } from '@element-plus/icons-vue'
-import EntityId from '../EntityId.vue'
+import RoleReference from './RoleReference.vue'
 import { hasRoleReference } from '@/starter/identifiers'
 import { roleContext, roleLabel } from '@/starter/identity'
 import { t } from '@/starter/locale'
@@ -56,5 +53,5 @@ label, .role-inspect { min-block-size: max(44px, var(--starter-control-height));
   border: 0; padding: 0; background: none; overflow-wrap: anywhere;
 }
 .role-inspect[aria-expanded=true] .el-icon { transform: rotate(180deg); }
-.role-data { grid-column: 1 / -1; container-type: inline-size; min-inline-size: 0; margin-block-start: var(--starter-space); }
+.role-data { grid-column: 1 / -1; margin-block-start: var(--starter-space); }
 </style>

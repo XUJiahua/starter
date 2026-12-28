@@ -55,12 +55,25 @@
         <fieldset class="identity-choices"><legend class="identity-sr">{{ t('identity.accounts.platformRoles') }}</legend><label v-for="role in platformRoles" :key="role.id" class="identity-choice"><input v-model="platformRoleIds" :value="role.id" type="checkbox" :disabled="isSelf">{{ platformRoleLabel(role) }}</label></fieldset>
         <div class="identity-buttons"><el-button :disabled="busy || isSelf" @click="savePlatformRoles">{{ t('identity.accounts.previewSave') }}</el-button></div>
         <h3 class="identity-subhead">{{ t('identity.accounts.joinTenant') }}</h3>
-        <div class="identity-inline"><label class="starter-control-label">{{ t('identity.accounts.tenant') }}<select v-model="tenantId" class="starter-native-field"><option value="" disabled>{{ t('identity.common.choose') }}</option><option v-for="tenant in tenants" :key="tenant.id" :value="tenant.id">{{ tenant.displayName }}</option></select></label><div class="identity-buttons"><el-button :disabled="busy || !tenantId" @click="join(false)">{{ t('identity.accounts.joinZero') }}</el-button><el-button :disabled="busy || !tenantId" @click="join(true)">{{ t('identity.accounts.joinOwner') }}</el-button></div></div>
+        <div class="identity-inline">
+          <label class="starter-control-label">
+            {{ t('identity.accounts.tenant') }}
+            <select v-model="tenantId" class="starter-native-field" :disabled="busy">
+              <option value="" disabled>{{ t('identity.common.choose') }}</option>
+              <option v-for="tenant in tenants" :key="tenant.id" :value="tenant.id">{{ tenantLabel(tenant, tenants) }}</option>
+            </select>
+          </label>
+          <div class="identity-buttons">
+            <el-button :disabled="busy || !tenantId" @click="join(false)">{{ t('identity.accounts.joinZero') }}</el-button>
+            <el-button :disabled="busy || !tenantId" @click="join(true)">{{ t('identity.accounts.joinOwner') }}</el-button>
+          </div>
+        </div>
+        <EntityId v-if="tenantId.length > 18" :value="tenantId" :reveal-label="t('identity.common.viewId')" :copy-label="t('identity.tenants.copyId')" />
       </IdentitySection>
 
       <IdentitySection :title="t('identity.accounts.security')" :description="t('identity.accounts.securitySummary')">
         <template #detail><p>{{ t('identity.accounts.securityDetail') }}</p></template>
-        <label class="starter-control-label identity-reason">{{ t('identity.accounts.reason') }}<input v-model="reason" class="starter-native-field" maxlength="500" required :placeholder="t('identity.accounts.reasonPlaceholder')"></label>
+        <label class="starter-control-label identity-reason">{{ t('identity.accounts.reason') }}<input v-model="reason" class="starter-native-field" maxlength="500" :disabled="busy" required :placeholder="t('identity.accounts.reasonPlaceholder')"></label>
         <div class="identity-actions-grid">
           <div><strong>{{ t(selected.enabled ? 'identity.accounts.disableTitle' : 'identity.accounts.enableTitle') }}</strong><p class="identity-hint">{{ t(selected.enabled ? 'identity.accounts.disableHint' : 'identity.accounts.enableHint') }}</p><el-button :type="selected.enabled ? 'danger' : 'primary'" plain :loading="busy" :disabled="selfDisable" :aria-describedby="selfDisable ? 'self-disable-reason' : undefined" @click="toggleAccount">{{ t(selected.enabled ? 'identity.accounts.disableAction' : 'identity.accounts.enableAction') }}</el-button><p v-if="selfDisable" id="self-disable-reason" class="identity-hint identity-self-note">{{ t('identity.error.self_disable') }}</p></div>
           <div v-if="selected.hasLocalPassword && localProvision() && canReset && !isSelf"><strong>{{ t('identity.accounts.resetTitle') }}</strong><p class="identity-hint">{{ t('identity.accounts.resetHint') }}</p><el-button :loading="busy" @click="resetPassword">{{ t('identity.accounts.resetAction') }}</el-button></div>
@@ -85,7 +98,7 @@ import OncePassword from '@/components/starter/identity/OncePassword.vue'
 import CreateLocalAccount from '@/components/starter/identity/CreateLocalAccount.vue'
 import { t } from '@/starter/locale'
 import { shortReference } from '@/starter/identifiers'
-import { accountLabel, identityAPI, useIdentityTask, localProvision, ownAccountId, refreshIdentity, platformRoleLabel } from '@/starter/identity'
+import { accountLabel, tenantLabel, identityAPI, useIdentityTask, localProvision, ownAccountId, refreshIdentity, platformRoleLabel } from '@/starter/identity'
 import { namespaceCapability } from '@/starter/permissions'
 import { getStarterProviders } from '@/api/starter/auth'
 import { confirmAction, useDirty } from '@/starter/page'
@@ -128,7 +141,34 @@ function closePassword() { oncePassword.value = ''; showPassword.value = false }
 const saveProfile = () => run(async () => { if (!reasonOK()) return; await identityAPI(`/platform/accounts/${selected.value.id}`, 'patch', { version: selected.value.version, enabled: selected.value.enabled, displayName: profileName.value, email: profileEmail.value, reason: reason.value }); await loadSelected(); await load(); reason.value = ''; notice.value = t('identity.accounts.noticeProfile') })
 async function unlink(item) { if (!reasonOK()) return; try { await confirmForAccount(t('identity.accounts.confirmUnlink'), t('identity.accounts.confirmUnlinkTitle'), { confirmButtonText: t('identity.accounts.unlinkButton'), cancelButtonText: t('identity.common.back') }) } catch { return } return run(async () => { await identityAPI(`/platform/accounts/${selected.value.id}/identities/${item.id}`, 'delete', { version: item.version, accountVersion: selected.value.version, reason: reason.value }); await loadSelected(); await load(); reason.value = ''; notice.value = t('identity.accounts.noticeUnlinked') }) }
 async function savePlatformRoles() { if (!reasonOK()) return; const names = platformRoles.value.filter(r => platformRoleIds.value.includes(r.id)).map(platformRoleLabel).join(t('identity.common.listSeparator')) || t('identity.common.none'); try { await confirmForAccount(t('identity.accounts.confirmRoles', { names }), t('identity.accounts.confirmRolesTitle'), { confirmButtonText: t('identity.accounts.saveRoles'), cancelButtonText: t('identity.accounts.backEdit') }) } catch { return } return run(async () => { const result = await identityAPI(`/platform/accounts/${selected.value.id}/assignments`, 'put', { roleIds: platformRoleIds.value, assignmentVersion: assignmentVersion.value, reason: reason.value }); assignmentVersion.value = result.data.assignmentVersion; reason.value = ''; notice.value = t('identity.accounts.noticeRoles') }) }
-async function join(owner) { if (!reasonOK()) return; try { await confirmForAccount(t(owner ? 'identity.tenants.confirmOwner' : 'identity.tenants.confirmMember'), t('identity.accounts.confirmJoinTitle'), { confirmButtonText: t('identity.common.confirmAppoint'), cancelButtonText: t('identity.common.back') }) } catch { return } return run(async () => { const tenant = (await identityAPI(`/platform/tenants/${encodeURIComponent(tenantId.value)}`)).data; await identityAPI(`/platform/tenants/${encodeURIComponent(tenantId.value)}/${owner ? 'owners' : 'members'}`, 'post', { accountId: selected.value.id, tenantVersion: tenant.version, reason: reason.value }); await loadSelected(); await load(); await refreshIdentity(); reason.value = ''; notice.value = t('identity.accounts.noticeJoined') }) }
+async function join(owner) {
+  const tenant = tenants.value.find(item => item.id === tenantId.value)
+  if (!tenant || busy.value || !reasonOK()) return
+  // The choice and the reason belong to the confirmation, including while the
+  // version read is pending. Never rebuild the write URL from the live select.
+  const path = `/platform/tenants/${encodeURIComponent(tenant.id)}`
+  const accountId = selected.value.id, confirmedReason = reason.value
+  const message = tenantLabel(tenant, tenants.value) + ' · ' + t(owner ? 'identity.tenants.confirmOwner' : 'identity.tenants.confirmMember')
+  try {
+    await confirmForAccount(message, t('identity.accounts.confirmJoinTitle'), {
+      confirmButtonText: t('identity.common.confirmAppoint'), cancelButtonText: t('identity.common.back')
+    })
+  } catch { return }
+  return run(async () => {
+    const { data: current } = await identityAPI(path)
+    if (!opened.value || selected.value.id !== accountId) return
+    if (current.id !== tenant.id || current.displayName !== tenant.displayName) {
+      error.value = t('identity.accounts.tenantChanged')
+      return
+    }
+    await identityAPI(`${path}/${owner ? 'owners' : 'members'}`, 'post', { accountId, tenantVersion: current.version, reason: confirmedReason })
+    await loadSelected()
+    await load()
+    await refreshIdentity()
+    reason.value = ''
+    notice.value = t('identity.accounts.noticeJoined')
+  })
+}
 watch(opened, value => { if (!value) { reason.value = ''; closePassword() } })
 onUnmounted(() => { oncePassword.value = '' })
 onMounted(refresh)

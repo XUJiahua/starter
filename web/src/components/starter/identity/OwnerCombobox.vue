@@ -23,7 +23,7 @@
   </div>
 </template>
 <script setup>
-import { ref, computed, onUnmounted, useId } from 'vue'
+import { ref, computed, nextTick, onUnmounted, useId } from 'vue'
 import { t } from '@/starter/locale'
 import { accountLabel, identityAPI, identityErrorText } from '@/starter/identity'
 import AccountReference from './AccountReference.vue'
@@ -45,7 +45,13 @@ function onInput() {
   if ([...q].length < 2 || [...q].length > 100) { searched.value = false; pending.value = false; return }
   pending.value = true
   timer = setTimeout(async () => {
-    try { const result = (await identityAPI(`/platform/accounts?q=${encodeURIComponent(q)}&limit=8&offset=0`)).data; if (mine !== seq) return; rows.value = result; searched.value = true; open.value = true }
+    try {
+      const result = await identityAPI(`/platform/accounts?q=${encodeURIComponent(q)}&limit=8&offset=0`)
+      if (mine !== seq) return
+      rows.value = result.data
+      searched.value = true
+      open.value = !!rows.value.length && document.activeElement === input.value
+    }
     catch (err) { if (mine === seq) { rows.value = []; error.value = identityErrorText(err) } }
     finally { if (mine === seq) pending.value = false }
   }, 250)
@@ -60,6 +66,9 @@ function move(delta) {
   if (!rows.value.length) return
   open.value = true
   active.value = (active.value + delta + rows.value.length) % rows.value.length
+  nextTick(() => {
+    if (open.value) document.getElementById(`${listId}-${active.value}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  })
 }
 function onKey(event) {
   if (event.key === 'ArrowDown') { event.preventDefault(); move(1) }
@@ -67,7 +76,7 @@ function onKey(event) {
   else if (event.key === 'Enter') { event.preventDefault(); if (open.value && active.value >= 0) pick(rows.value[active.value]) }
   else if (event.key === 'Escape' && open.value) { event.stopPropagation(); open.value = false }
 }
-const onBlur = () => { open.value = false }
+const onBlur = () => { open.value = false; active.value = -1 }
 function change() { emit('update:modelValue', null); setTimeout(() => input.value?.focus(), 0) }
 defineExpose({ focus: () => input.value?.focus() })
 onUnmounted(() => { clearTimeout(timer); seq++ })

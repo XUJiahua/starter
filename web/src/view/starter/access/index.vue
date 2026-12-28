@@ -28,10 +28,7 @@
           <el-button v-if="!showName" text type="primary" @click="revealName">
             {{ t(canManage && !builtin ? 'identity.common.roleNameEdit' : 'identity.common.roleOriginal') }}
           </el-button>
-          <template v-else>
-            <EntityId :value="current.name" :copy-label="t('identity.account.copyRole')" />
-            <EntityId :value="current.id" :copy-label="t('identity.common.copyRoleId')" />
-          </template>
+          <RoleReference v-else :role="current" />
         </div>
         <label v-if="showName" class="starter-control-label">{{ t('identity.roles.name') }}
           <input ref="nameInput" v-model="form.name" class="starter-native-field" required maxlength="100" :readonly="builtin || !canManage">
@@ -59,7 +56,7 @@
     <el-dialog v-model="previewing" :title="t('identity.roles.impact')" width="min(45rem, calc(100vw - 1rem))" class="starter-application" :close-on-click-modal="false">
       <template v-if="impact">
         <p>{{ t('identity.roles.summary', { before: previousName, after: impact.before.name === impact.after.name ? previousName : impact.after.name, state: t(impact.after.enabled ? 'identity.common.enabled' : 'identity.common.disabled') }) }}</p>
-        <EntityId v-if="hasRoleReference(impact.before.name)" :value="impact.before.name" :reveal-label="t('identity.common.roleOriginal')" :copy-label="t('identity.account.copyRole')" />
+        <RoleReference v-if="impact.before.id" :role="impact.before" :summary="t('identity.common.checkRoles')" />
         <ul class="role-changes">
           <li v-for="change in changes" :key="change.key">
             <span>
@@ -99,7 +96,7 @@ import IdentityDrawer from '@/components/starter/identity/IdentityDrawer.vue'
 import IdentityTable from '@/components/starter/identity/IdentityTable.vue'
 import StatusBadge from '@/components/starter/StatusBadge.vue'
 import AccountReference from '@/components/starter/identity/AccountReference.vue'
-import EntityId from '@/components/starter/EntityId.vue'
+import RoleReference from '@/components/starter/identity/RoleReference.vue'
 import { hasRoleReference } from '@/starter/identifiers'
 import { reactive, ref, computed, nextTick, onMounted } from 'vue'
 import PageContainer from '@/components/starter/PageContainer.vue'

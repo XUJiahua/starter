@@ -30,7 +30,16 @@ test('references stay short, distinguish visible collisions and ignore duplicate
   const ids = [id, id.replace('567890', '567891'), id.replace('567890', '567892')]
   const labels = ids.map(value => shortReference(value, ids))
   assert.equal(new Set(labels).size, ids.length)
-  assert.ok(labels.every(label => label.endsWith('abcdef') && label.length < 16))
+  assert.ok(labels.every(label => label.includes('abcdef') && label.length < 16))
   assert.deepEqual(labels, ids.map(value => shortReference(value, [...ids].reverse())))
   assert.notEqual(shortReference(id, ['ffffffff-89ab-cdef-1234-567890abcdef']), '…abcdef')
+})
+
+test('mixed prefix, suffix and length collisions never reveal a full machine ID', () => {
+  for (const ids of [[id, id.replace('567890', '567891'), 'f' + id.slice(1)], ['a'.repeat(32), 'a'.repeat(64)]]) {
+    const labels = ids.map(value => shortReference(value, ids))
+    assert.equal(new Set(labels).size, ids.length)
+    assert.ok(labels.every(label => label.length < 16))
+    assert.deepEqual(labels, ids.map(value => shortReference(value, [...ids, ...ids].reverse())))
+  }
 })

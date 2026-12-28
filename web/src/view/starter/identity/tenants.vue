@@ -10,7 +10,7 @@
       :headings="{ name: t('identity.tenants.name'), members: t('identity.tenants.members'), state: t('identity.common.status') }"
     >
       <template #empty><el-button type="primary" @click="openCreate">{{ t('identity.tenants.createFirst') }}</el-button></template>
-      <template #name="{ row }">{{ row.displayName }}</template>
+      <template #name="{ row }">{{ rows.some(other => other.id !== row.id && other.displayName === row.displayName) ? tenantLabel(row, rows) : row.displayName }}</template>
       <template #members="{ row }">{{ row.memberCount }}</template>
       <template #state="{ row }">
         <StatusBadge :label="t(row.enabled ? 'identity.common.enabled' : 'identity.common.disabled')" :tone="row.enabled ? 'success' : 'danger'" />
@@ -92,7 +92,7 @@ import EntityId from '@/components/starter/EntityId.vue'
 import { t } from '@/starter/locale'
 import { isOpaqueName } from '@/starter/identifiers'
 import { application } from '@/starter/context'
-import { identityAPI, useIdentityTask, accountLabel, localProvision, ownAccountId, refreshIdentity } from '@/starter/identity'
+import { identityAPI, useIdentityTask, accountLabel, tenantLabel, localProvision, ownAccountId, refreshIdentity } from '@/starter/identity'
 import { confirmAction, useDirty } from '@/starter/page'
 import { useModalPause } from '@/starter/presentation'
 const rows = ref([]), offset = ref(0), creating = ref(false), creatingAccount = ref(false), owner = ref(null), newBare = ref(false), showDetail = ref(false), selected = ref(null), detailName = ref(''), detailEnabled = ref(true), reason = ref(''), appointee = ref(null)
@@ -134,8 +134,23 @@ async function appoint(ownerRole, self) {
   if (!reason.value.trim()) { error.value = t('identity.common.needChangeReason'); return }
   const recipient = self ? accountLabel(application.context.account, []) : appointeePicker.value?.selectedLabel
   if (!recipient) return
-  try { await confirmAction(recipient + ' · ' + t(ownerRole ? 'identity.tenants.confirmOwner' : 'identity.tenants.confirmMember'), t(ownerRole ? 'identity.tenants.confirmOwnerTitle' : 'identity.tenants.confirmMemberTitle'), { confirmButtonText: t('identity.common.confirmAppoint'), cancelButtonText: t('identity.common.back') }) } catch { return }
-  return run(async () => { const id = selected.value.id; await identityAPI(`/platform/tenants/${encodeURIComponent(id)}/${ownerRole ? 'owners' : 'members'}`, 'post', { accountId: self ? ownAccountId() : appointee.value.id, tenantVersion: selected.value.version, reason: reason.value }); selected.value = (await identityAPI(`/platform/tenants/${encodeURIComponent(id)}`)).data; reason.value = ''; notice.value = t('identity.tenants.appointed'); await load(); await refreshIdentity() })
+  const { id, version } = selected.value
+  const data = { accountId: self ? ownAccountId() : appointee.value.id, tenantVersion: version, reason: reason.value }
+  const message = [recipient, tenantLabel(selected.value, rows.value), t(ownerRole ? 'identity.tenants.confirmOwner' : 'identity.tenants.confirmMember')].join(' · ')
+  try {
+    await confirmAction(message, t(ownerRole ? 'identity.tenants.confirmOwnerTitle' : 'identity.tenants.confirmMemberTitle'), {
+      confirmButtonText: t('identity.common.confirmAppoint'), cancelButtonText: t('identity.common.back')
+    })
+  } catch { return }
+  return run(async () => {
+    const path = `/platform/tenants/${encodeURIComponent(id)}`
+    await identityAPI(`${path}/${ownerRole ? 'owners' : 'members'}`, 'post', data)
+    selected.value = (await identityAPI(path)).data
+    reason.value = ''
+    notice.value = t('identity.tenants.appointed')
+    await load()
+    await refreshIdentity()
+  })
 }
 let alive = true
 onUnmounted(() => { alive = false })

@@ -73,7 +73,7 @@ code { display: block; font-size: 1rem; user-select: all; }
   color: var(--starter-accent);
 }
 .entity-reveal summary:hover { text-decoration: underline; }
-.entity-reveal[open] code { margin-block-end: var(--starter-space); }
+.entity-reveal[open] code { margin-block: .5rem var(--starter-space); }
 .full-value:has(.entity-reveal[open]) { align-items: start; }
 @container (max-width: 41rem) {
   .full-value.has-name { grid-template-columns: minmax(0, 1fr) fit-content(48%); row-gap: var(--starter-space); }

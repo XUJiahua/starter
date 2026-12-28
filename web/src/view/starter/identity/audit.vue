@@ -8,7 +8,10 @@
         <div ref="personControl" class="identity-person-control">
           <el-button aria-labelledby="audit-person-label audit-person-value" :aria-expanded="picking" aria-controls="audit-person-picker" @click="picking = !picking">
             <span id="audit-person-value">
-              <template v-if="actorPick">{{ personName(actorPick) }} <bdi>{{ actorPick.shortId }}</bdi></template>
+              <template v-if="actorPick">
+                <span class="actor-name" :title="personName(actorPick)">{{ personName(actorPick) }}</span>
+                <bdi>{{ actorPick.shortId }}</bdi>
+              </template>
               <template v-else>{{ t('identity.audit.allPeople') }}</template>
             </span>
           </el-button>
@@ -41,6 +44,10 @@
     <div class="identity-filter-actions"><el-button native-type="submit" type="primary" :disabled="busy">{{ t('identity.audit.query') }}</el-button><el-button :disabled="busy" @click="reset">{{ t('common.reset') }}</el-button></div>
   </form>
   <p v-if="activeSummary" class="audit-summary" role="status">{{ t('identity.audit.applied') }} · {{ activeSummary }}</p>
+  <EntityId
+    v-if="isOpaqueName(applied.resource)" class="audit-applied-id" :value="applied.resource"
+    :reveal-label="t('identity.audit.appliedObject')" :copy-label="t('identity.audit.copyObject')"
+  />
   <p v-if="!busy && changed" class="audit-summary pending">
     {{ t('identity.audit.pending') }}<template v-if="!wide && !expanded && advancedCount"> · {{ describeAdvanced(filter).join(' · ') }}</template>
   </p>
@@ -192,7 +199,8 @@ function describeAdvanced(f) {
   if (f.range?.[0]) parts.push(t('identity.audit.from') + ' ' + wallTime(f.range[0]).replace('T', ' '))
   if (f.range?.[1]) parts.push(t('identity.audit.to') + ' ' + wallTime(f.range[1]).replace('T', ' '))
   const id = f.resource.trim()
-  if (id) parts.push(t('identity.audit.objectId') + ' ' + (isOpaqueName(id) ? shortReference(id) : id))
+  const peers = [applied.value.resource, filter.resource.trim()]
+  if (id) parts.push(t('identity.audit.objectId') + ' ' + (isOpaqueName(id) ? shortReference(id, peers) : id))
   return parts
 }
 const advancedCount = computed(() => describeAdvanced(filter).length)
@@ -274,12 +282,14 @@ onMounted(async () => {
 }
 .identity-filter .identity-object { flex-basis: 9rem; }
 .identity-filter .identity-person { flex: 1 1 11rem; }
-.identity-person-control { display: flex; gap: .25rem; }
+.identity-person-control { display: flex; gap: .25rem; align-items: center; min-inline-size: 0; }
 .identity-person-control .el-button { margin: 0; max-inline-size: 100%; }
 .identity-person-control .el-button:first-child { min-inline-size: 0; height: auto; white-space: normal; }
 .identity-person-control :deep(.el-button > span) { min-inline-size: 0; }
-#audit-person-value { overflow-wrap: anywhere; line-height: 1.4; }
-#audit-person-value bdi { display: inline-block; max-inline-size: 100%; }
+#audit-person-value { display: flex; align-items: center; gap: var(--starter-space-xs); min-inline-size: 0; line-height: 1.4; }
+.actor-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#audit-person-value bdi { flex-shrink: 0; }
+.audit-applied-id { max-inline-size: 32rem; margin-block-end: var(--starter-space-md); }
 .identity-filter :deep(.el-date-editor) { inline-size: 100%; }
 .identity-filter-actions { display: flex; gap: .75rem; }
 .identity-filter-actions .el-button, .identity-person-filter .el-button { margin: 0; }

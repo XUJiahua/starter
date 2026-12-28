@@ -25,6 +25,7 @@ const injectedTitles=new Set([
  'E+ fault-injected-live second tab account change stops writes',
  'E+ fault-injected-live second tab account change stops CSV delivery',
  'E+ fault-injected-live role edits invalidate a pending preview before confirmation',
+ 'E+ fault-injected-live platform appointment keeps the confirmed tenant during version lookup',
  'E+ fault-injected-live failed focus refresh dismisses an unsubmitted visible password',
  'E+ fault-injected-live confirmed password change retries only the failed sign-out',
  'E+ fault-injected-live unknown password response clears the form and cannot be replayed after refresh',
