@@ -3,17 +3,18 @@
     <WorkspaceCheck class="starter-page-check" :selection="selection" :disabled="crud.busy.value">{{ t('workspace.selectPage') }}</WorkspaceCheck>
     <template v-if="selection.selected.size">
       <strong role="status">{{ t('workspace.selected', { count: selection.selected.size }) }}</strong>
+      <IconAction v-if="selection.phase !== 'checking'" class="starter-clear-selection" :icon="Close" :disabled="!!selection.phase" :label="t('workspace.clear')" @click="selection.clear" />
       <div v-if="selection.phase === 'checking'" class="starter-batch-actions">
-        <span role="status">{{ t('workspace.checking', { done: selection.progress, count: selection.selected.size }) }}</span>
+        <span role="status">{{ t(selection.progress === null ? 'workspace.checkingBatch' : 'workspace.checking', { done: selection.progress, count: selection.selected.size }) }}</span>
         <el-button @click="selection.cancel">{{ t('common.cancel') }}</el-button>
       </div>
       <div v-else class="starter-batch-actions">
         <el-button :icon="CopyDocument" :disabled="crud.busy.value" @click="selection.prepare('copy')">{{ t('workspace.copy') }}</el-button>
         <el-button :icon="Download" :disabled="crud.busy.value" @click="selection.prepare('export')">{{ t('workspace.export') }}</el-button>
         <el-button v-if="selection.canUpdate" ref="changeButton" :icon="EditPen" :disabled="crud.busy.value || !selection.canChange" @click="selection.prepare('change')">{{ t('workspace.change') }}</el-button>
-        <IconAction :icon="Close" :disabled="!!selection.phase" :label="t('workspace.clear')" @click="selection.clear" />
       </div>
-      <span v-if="selection.canUpdate && !selection.canChange">{{ t('workspace.mixed') }}</span>
+      <span v-if="selection.overLimit" role="status">{{ t('workspace.tooMany', { limit: crud.workspace.definition.statusChange.limit }) }}</span>
+      <span v-else-if="selection.canUpdate && !selection.canChange">{{ t('workspace.mixed') }}</span>
     </template>
   </div>
   <el-dialog :model-value="!!selection.prepared" :title="t('workspace.change')" append-to-body
@@ -65,6 +66,19 @@ useModalPause(computed(() => !!props.selection.prepared))
 .starter-batch, .starter-batch-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .375rem; }
 .starter-batch { border-radius: var(--starter-radius); background: var(--starter-tint); color: var(--starter-accent); margin-block-end: .875rem; padding: .25rem .375rem .25rem .875rem; gap: .5rem .875rem; }
 .starter-batch-actions { margin-inline-start: auto; justify-content: end; }
+@media (max-width: 50rem) {
+  .starter-batch { gap: var(--starter-space-xs) var(--starter-space); }
+  .starter-batch :deep(.starter-clear-selection) { margin-inline-start: auto; }
+}
+@media (max-width: 24rem) {
+  .starter-batch-actions { inline-size: 100%; }
+  .starter-batch-actions .el-button { flex: 1 1 auto; }
+}
+@media (max-width: 23rem) {
+  .starter-batch-actions .el-button { padding-inline: var(--starter-space-sm); }
+  .starter-batch-actions :deep(.el-icon) { display: none; }
+  .starter-batch-actions :deep(.el-icon + span) { margin-inline-start: 0; }
+}
 @media (min-width: 50.0625rem) {
   .starter-batch:not(.has-selection), .starter-batch .starter-page-check { display: none; }
 }

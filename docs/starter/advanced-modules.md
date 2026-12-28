@@ -23,7 +23,7 @@ starterctl advanced-check -manifest /absolute/release/tunnel.json
 可重复传入 `-manifest`，整个集合须同时通过；当前只有 tunnel，重复声明会拒绝。
 输出仅含公开声明和各文件 SHA256，不解析 secret 值，不执行声明。
 `tunnel` 是保留高级模块名，普通 CRUD 生成器与九文件安装器不能占用。
-安装器仍仅可生成原九文件、修改原五处接线；接线哈希随受审查的底座变化更新，
+安装器仍仅可生成原九文件、修改四处接线；接线哈希随受审查的底座变化更新，
 不接受任意文件、脚本、匿名路由或生命周期 hook。
 
 实施顺序为：声明验证 → 全量配置预检 → 显式离线迁移 → 最小 DB grants →

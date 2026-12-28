@@ -122,6 +122,17 @@ test('focus refresh retains dirty form and 503 preserves draft while locking sub
   await expect(page.getByRole('textbox', { name: '客户名称' })).toHaveValue('未保存客户')
   await expect(page.getByRole('dialog').getByRole('alert').filter({ hasText: '上下文暂不可用' })).toBeVisible()
   expect(await page.getByRole('dialog').locator('form').evaluate((form) => form.inert)).toBe(true)
+  let sent = false
+  await page.route('**/api/should-not-send', route => { sent = true; return route.fulfill({ json: { code: 0 } }) })
+  expect(await page.evaluate(async () => {
+    const { default: request } = await import('/src/api/starter/client.js')
+    try { await request({ url: '/should-not-send', method: 'post' }); return false } catch { return true }
+  })).toBe(true)
+  expect(sent).toBe(false)
+  await page.route('**/api/starter/capabilities', route => route.fulfill({ json: { code: 0, data: caps } }))
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect.poll(() => page.getByRole('dialog').locator('form').evaluate(form => form.inert)).toBe(false)
+  await expect(page.getByRole('textbox', { name: '客户名称' })).toHaveValue('未保存客户')
 })
 test('write-only projects create without issuing a list GET', async ({ page }) => {
   await context(page)
@@ -375,7 +386,10 @@ test('delayed logout completes before replacement password or SSO authentication
 test('failed logout locks business requests until explicit successful retry', async ({ page }) => {
   await context(page); await page.goto('/#/starter/projects?tenant=alpha')
   let attempts = 0
-  await page.route('**/api/starter/auth/logout', (route) => ++attempts === 1 ? route.abort('failed') : route.fulfill({ json: { code: 0 } }))
+  await page.route('**/api/starter/auth/logout', (route) => {
+    expect(route.request().headers()['if-account-match']).toBe('local:gva:' + me.account.id)
+    return ++attempts === 1 ? route.abort('failed') : route.fulfill({ json: { code: 0 } })
+  })
   await signOut(page)
   await expect(page.getByText('退出结果未知，已锁定操作，请重试退出。')).toBeVisible()
   let business = 0
@@ -707,4 +721,36 @@ test('E+ late account refusals cannot expire another view or a replacement login
   await expect(page).toHaveURL(/#\/login/)
   await expect(page.getByRole('alert').filter({ hasText: '账号或登录方式已变化' })).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('token'))).toBe('replacement')
+})
+
+test('confirmed identity pins bootstrap, governance, projects and binary requests', async ({ page }) => {
+  await context(page)
+  const held = Promise.withResolvers()
+  const requests = []
+  page.on('request', req => {
+    if (new URL(req.url()).pathname.startsWith('/api/starter/')) requests.push(req)
+  })
+  await page.route('**/api/starter/me', route => held.resolve(route), { times: 1 })
+  await page.goto('/#/starter/projects?tenant=alpha')
+  const initial = await held.promise
+  expect(initial.request().headers()['if-account-match']).toBeUndefined()
+  expect(requests.some(req => req.url().endsWith('/capabilities'))).toBe(false)
+  await initial.fulfill({ json: { code: 0, data: me } })
+  await expect(page.getByRole('heading', { name: '项目管理' })).toBeVisible()
+  await page.route('**/api/starter/platform/accounts', route => route.fulfill({ json: { code: 0, data: [] } }))
+  await page.route('**/api/starter/tenants/alpha/attachments/*/content', route => route.fulfill({ status: 412, json: { code: 412, error: { key: 'account_changed' } } }))
+  const result = await page.evaluate(async () => {
+    const { default: request } = await import('/src/api/starter/client.js')
+    await request({ url: '/starter/platform/accounts' })
+    try { await request({ url: '/starter/tenants/alpha/attachments/11111111-1111-4111-8111-111111111111/content', responseType: 'blob' }) }
+    catch (err) { return err.code }
+    return 'accepted'
+  })
+  expect(result).toBe('account_changed')
+  await expect(page).toHaveURL(/#\/login/)
+  for (const path of ['/capabilities', '/tenants/alpha/projects', '/platform/accounts', '/content']) {
+    const matching = requests.filter(req => new URL(req.url()).pathname.endsWith(path))
+    expect(matching.length).toBeGreaterThan(0)
+    for (const req of matching) expect(req.headers()['if-account-match']).toBe('local:gva:' + me.account.id)
+  }
 })

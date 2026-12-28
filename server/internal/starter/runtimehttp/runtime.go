@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/XUJiahua/starter/server/internal/starter/dbmetrics"
 	"github.com/XUJiahua/starter/server/internal/starter/requestmeta"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -30,20 +31,21 @@ type key struct {
 	Status        int
 }
 type Observer struct {
-	mu     sync.Mutex
-	values map[key]sample
-	token  string
-	log    *zap.Logger
+	database *dbmetrics.Metrics
+	mu       sync.Mutex
+	values   map[key]sample
+	token    string
+	log      *zap.Logger
 }
 
 var bounds = [...]float64{.01, .05, .1, .5, 1, 5}
 var parent = regexp.MustCompile(`^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$`)
 
-func New(token string, log *zap.Logger) (*Observer, error) {
+func New(token string, log *zap.Logger, database *dbmetrics.Metrics) (*Observer, error) {
 	if len(token) < 32 || len(token) > 256 || strings.TrimSpace(token) != token {
 		return nil, fmt.Errorf("observe token must contain 32..256 bytes without surrounding whitespace")
 	}
-	return &Observer{values: map[key]sample{}, token: token, log: log}, nil
+	return &Observer{database: database, values: map[key]sample{}, token: token, log: log}, nil
 }
 func randomID(n int) string {
 	b := make([]byte, n)
@@ -141,6 +143,7 @@ func (o *Observer) Register(e *gin.Engine, check func(context.Context) error) {
 			keys = append(keys, k)
 		}
 		sort.Slice(keys, func(i, j int) bool { return fmt.Sprint(keys[i]) < fmt.Sprint(keys[j]) })
+		o.writeDatabase(c.Writer)
 		fmt.Fprintf(c.Writer, "# TYPE starter_go_goroutines gauge\nstarter_go_goroutines %d\n", runtime.NumGoroutine())
 		fmt.Fprintln(c.Writer, "# TYPE starter_http_requests_total counter\n# TYPE starter_http_duration_seconds histogram")
 		for _, k := range keys {

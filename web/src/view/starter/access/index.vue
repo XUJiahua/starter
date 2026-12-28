@@ -36,10 +36,10 @@
         <label class="starter-control-label">{{ t('identity.roles.description') }}
           <textarea v-model="form.description" class="starter-native-field" maxlength="500" :readonly="builtin || !canManage" />
         </label>
-        <label class="role-enabled"><input v-model="form.enabled" type="checkbox" :disabled="readonlyMatrix">{{ t('identity.roles.enable') }}</label>
+        <label class="role-enabled"><input v-model="form.enabled" type="checkbox" :disabled="readonlyMatrix" :aria-describedby="readonlyMatrix ? reasonId : undefined">{{ t('identity.roles.enable') }}</label>
+        <p v-if="readonlyMatrix" :id="reasonId">{{ t(builtin ? 'identity.roles.builtinHint' : canManage && current?.heldByMe ? 'identity.roles.heldHint' : 'identity.matrix.readonly') }}</p>
         <RoleMatrix
           v-model="form.permissions" :catalog="catalog" :ceilings="ceilings" :readonly="readonlyMatrix"
-          :readonly-reason="builtin ? t('identity.roles.builtinHint') : current?.heldByMe ? t('identity.roles.heldHint') : ''"
         />
         <label v-if="!builtin && canManage" class="starter-control-label">{{ t('identity.common.changeReason') }}
           <input v-model="form.reason" class="starter-native-field" required maxlength="500">
@@ -98,7 +98,7 @@ import StatusBadge from '@/components/starter/StatusBadge.vue'
 import AccountReference from '@/components/starter/identity/AccountReference.vue'
 import RoleReference from '@/components/starter/identity/RoleReference.vue'
 import { hasRoleReference } from '@/starter/identifiers'
-import { reactive, ref, computed, nextTick, onMounted } from 'vue'
+import { reactive, ref, computed, nextTick, onMounted, useId } from 'vue'
 import PageContainer from '@/components/starter/PageContainer.vue'
 import RoleMatrix from '@/components/starter/identity/RoleMatrix.vue'
 import { identityAPI, tenantURL, useIdentityTask, refreshIdentity, permissionName, rangeName, roleLabel, roleContext } from '@/starter/identity'
@@ -110,6 +110,7 @@ const form = reactive({ name: '', description: '', enabled: true, permissions: {
 const { error, busy, notice, run } = useIdentityTask()
 const builtin = computed(() => !!current.value?.builtinKey), canManage = computed(() => canAct('roles', 'manage')), readonlyMatrix = computed(() => builtin.value || !!current.value?.heldByMe || !canManage.value), ceilings = computed(() => namespaceCapability()?.permissions || {})
 const nameInput = ref(null), showName = ref(true)
+const reasonId = useId()
 const previousName = computed(() => impact.value.before.name ? roleLabel(impact.value.before, roles.value) : t('identity.roles.newRole'))
 const affectedIds = computed(() => (impact.value.members || []).map(member => member.accountId))
 async function revealName() {

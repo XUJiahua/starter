@@ -24,12 +24,16 @@
     <main :inert="drawer" id="starter-main" ref="main" tabindex="-1" class="application-main">
       <p v-if="application.context?.externalSession?.checkMode === 'refresh' && !application.context.externalSession.renewalAvailable" role="status">{{ t('identity.account.noRenewal', { expiresAt: application.context.externalSession.expiresAt }) }}</p>
       <div v-if="application.notice" role="status"><Feedback kind="info" :message="application.notice" dismissible @dismiss="dismissNotice" /></div>
-      <el-alert v-if="application.error || error" :title="errorMessage" type="error" :closable="false" />
-      <section v-if="!application.context" class="starter-shell-state">
+      <!-- Recovery must remain operable while the protected page is inert. -->
+      <Feedback v-if="application.context && application.status === 'unavailable' && !error && ['shell.permissionUnavailable', 'shell.contextUnavailable'].includes(application.error?.key)" kind="error" :message="errorMessage">
+        <template #actions><el-button ref="recovery" :disabled="authBusy" @click="refresh">{{ t('shell.refreshReview') }}</el-button></template>
+      </Feedback>
+      <el-alert v-else-if="application.error || error" :title="errorMessage" type="error" :closable="false" />
+      <section v-if="!application.context || retrying" class="starter-shell-state">
         <el-icon aria-hidden="true"><Refresh /></el-icon>
         <h1>{{ t('nav.home') }}</h1>
-        <p role="status">{{ application.status === 'loading' ? t('shell.loading') : t('shell.unavailable') }}</p>
-        <el-button type="primary" @click="refresh">{{ t('common.retry') }}</el-button>
+        <p role="status">{{ retrying || application.status === 'loading' ? t('shell.loading') : t('shell.unavailable') }}</p>
+        <el-button type="primary" :disabled="retrying" @click="refresh">{{ t('common.retry') }}</el-button>
         <router-link to="/login">{{ t('common.signIn') }}</router-link>
       </section>
       <section v-else-if="blocked" class="starter-shell-state">
@@ -51,7 +55,7 @@ import { routeTitle } from '@/starter/page-title'
 import AccountMenu from '@/components/starter/AccountMenu.vue'
 import LanguagePicker from '@/components/starter/LanguagePicker.vue'
 import { useAppStore } from '@/pinia'
-import { computed, onMounted, onUnmounted, nextTick, provide, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, nextTick, provide, ref, shallowReactive, watch } from 'vue'
 import { useEventListener, useMediaQuery } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import LayoutFrame from './frame.vue'
@@ -85,14 +89,21 @@ useModalPause(drawer)
 const accountName = computed(() => application.context?.account?.displayName || application.context?.username || t('identity.account.title'))
 const visiblePages = computed(() => navigationPages(pages, application.context, application.tenant))
 const location = computed(() => navigationLocation(pages, route.name, application.context, application.tenant))
-// A permission refresh remounts the page. Only an anonymous interruption
-// count may cross that boundary, and only while this same page remains readable.
-const interruption = shallowRef(null)
-provide('workspaceInterruption', interruption)
+// An unresolved command must stay paused while the user follows review
+// links. Keep anonymous progress by module, never its record names or IDs.
+const interruptions = shallowReactive(new Map())
+provide('workspaceInterruptions', interruptions)
 provide('sessionActions', { busy: authBusy, logout, unifiedLogout })
-watch([() => route.fullPath, () => application.tenant, () => epochs.sessionEpoch], () => { interruption.value = null }, { flush: 'sync' })
+watch([() => application.tenant, () => epochs.sessionEpoch], () => interruptions.clear(), { flush: 'sync' })
+watch(() => route.fullPath, () => {
+  for (const [module, report] of interruptions) {
+    if (report.kind !== 'uncertain') interruptions.delete(module)
+  }
+}, { flush: 'sync' })
 watch(() => application.context, () => {
-  if (interruption.value && !canAct(interruption.value.module, 'read')) interruption.value = null
+  for (const module of interruptions.keys()) {
+    if (!canAct(module, 'read')) interruptions.delete(module)
+  }
 })
 const compact = useMediaQuery('(min-width: 50.0625rem) and (max-width: 73rem)')
 const manualCollapse = ref(null)
@@ -112,7 +123,23 @@ async function restoreNavigationFocus(event) {
 const focusMain = () => main.value?.focus()
 // The dismiss button is removed with the notice; keep keyboard users in the main region.
 function dismissNotice() { application.notice = ''; focusMain() }
-async function refresh() { try { await refreshContext() } catch { /* Store presents retry. */ } }
+const retrying = ref(false), recovery = ref(null)
+watch(recovery, button => {
+  if (button && (document.activeElement === document.body || document.activeElement?.closest('[inert]'))) button.$el.focus()
+}, { flush: 'post' })
+async function refresh() {
+  if (retrying.value) return
+  try {
+    if (application.context) await refreshContext()
+    else {
+      // Cold entry has no confirmed tenant or tab. Reuse the normal guard,
+      // including canonicalization of an unavailable requested tenant.
+      retrying.value = true
+      await router.replace({ path: route.path, query: route.query, hash: route.hash, force: true })
+    }
+  } catch { /* Store presents retry. */ }
+  finally { retrying.value = false }
+}
 // A cancelled switch (dirty draft kept) leaves the committed tenant in place; the native control is
 // reset to it so it never shows a tenant that is not active.
 async function selectTenant(tenant, control) {
@@ -124,8 +151,8 @@ async function logout() {
   if (application.dirty) { try { await confirmAction(t('shell.logoutConfirm'), t('shell.logout')) } catch { return } }
   authBusy.value = true; error.value = ''
   try {
-    session.retryAuthentication()
-    await session.authenticate(() => endStarterSession())
+    if (session.state.status === 'auth-unknown') await session.recoverLogout(endStarterSession)
+    else await session.authenticate(endStarterSession)
     clearContext(); await router.replace('/login')
   } catch (err) { error.value = err.code === 'account_changed' ? 'shell.accountChanged' : 'shell.logoutUnknown' }
   finally { authBusy.value = false }
@@ -145,7 +172,15 @@ async function unifiedLogout() {
     error.value = err?.response?.data?.identityCode === 'unified_logout_unsupported' ? 'shell.unifiedLogoutUnsupported' : 'shell.unifiedLogoutUnknown'
   }
 }
-watch(() => epochs.status, (status) => { if (status === 'expired') { cancelNavigationConfirmation(); clearContext(); router.replace('/login') } })
+watch(() => epochs.status, (status, previous) => {
+  if (status === 'expired') { cancelNavigationConfirmation(); clearContext(); router.replace('/login') }
+  if (previous !== 'unavailable' || status !== 'ready') return
+  // The shell already refreshed permissions. Only a stopped preflight is
+  // resolved here. An uncertain write still needs the user's explicit review.
+  for (const [module, report] of interruptions) {
+    if (report.kind === 'interrupted') interruptions.set(module, { kind: 'recovered' })
+  }
+})
 watch(() => epochs.viewEpoch, () => {
   cancelNavigationConfirmation()
   main.value?.scrollTo(0, 0)

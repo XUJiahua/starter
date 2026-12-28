@@ -7,7 +7,7 @@ const routes = [
     path: '/starter', component: () => import('@/view/layout/application.vue'), meta: { starterBusiness: true },
     children: [
       { path: '', name: 'StarterHome', component: () => import('@/view/starter/home.vue'), meta: { title: '工作台' } },
-      ...pages.map((page) => ({ path: page.path, name: page.name, component: page.component, meta: { title: page.title, view: page.view } })),
+      ...pages.map((page) => ({ path: page.path, name: page.name, component: page.component, meta: { title: page.title, view: page.view, module: page.module } })),
       { path: ':unknown(.*)', name: 'StarterNotFound', component: () => import('@/view/starter/home.vue'), meta: { title: '页面不存在' } }
     ]
   },

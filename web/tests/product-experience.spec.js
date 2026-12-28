@@ -50,6 +50,78 @@ async function login(page, username = 'alice') {
   await page.goto('/#/starter/customers?tenant=alpha')
   await expect(page.getByRole('heading', { name: '客户管理', exact: true })).toBeVisible()
 }
+test('E+ fault-injected-live cold retry restores the authorized work order link', async ({ page }) => {
+  await login(page, 'local.bob')
+  const { path } = await createWorkspaceRows(page, 'workorders', Array.from({ length: 21 }, (_, i) => ({
+    title: 'Retry ' + String(i).padStart(2, '0'), status: 'open', priority: 1, urgent: false
+  })))
+  const link = '/#/starter/workorders?tenant=alpha&q=Retry&sort=title&direction=asc&offset=20'
+  await page.goto(link)
+  const last = page.getByRole('link', { name: 'Retry 20', exact: true })
+  await expect(last).toBeVisible()
+  const reads = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.pathname.endsWith('/workorders')) reads.push([url.pathname, url.searchParams.get('offset')])
+  })
+  for (const endpoint of ['me', 'capabilities']) {
+    // Keep interception active while the router imports the page modules.
+    // Removing the last route on the 503 can stall a concurrent Vite request.
+    let injected = false
+    await page.route('**/starter/' + endpoint, route => {
+      if (injected) return route.continue()
+      injected = true
+      return route.fulfill({ status: 503, json: { code: 503 } })
+    })
+    // Enter from a fresh document so the tenant has not yet been resolved.
+    if (endpoint === 'me') await page.reload()
+    else {
+      await page.goto('about:blank')
+      await page.goto(link.replace('tenant=alpha', 'tenant=absent'))
+    }
+    const retry = page.getByRole('button', { name: '重试', exact: true })
+    await expect(retry).toBeVisible()
+    expect(injected).toBe(true)
+    expect(reads).toEqual([])
+    await retry.click()
+    await expect(last).toBeVisible()
+    await expect(page).toHaveURL(link)
+    expect(reads.splice(0)).toEqual([[path, '20']])
+    if (endpoint === 'capabilities') await expect(page.getByRole('status').filter({ hasText: 'absent' })).toBeVisible()
+  }
+})
+
+test('E+ fault-injected-live unrelated module changes keep the customer draft', async ({ page }) => {
+  await login(page)
+  const tab = page.getByRole('navigation', { name: '已打开页面' }).getByRole('link', { name: '客户管理', exact: true })
+  if (openPageTabs) await expect(tab).toBeVisible()
+  await page.getByRole('button', { name: '新建客户' }).click()
+  const draft = page.getByRole('dialog').getByRole('textbox', { name: '客户名称', exact: true })
+  await draft.fill('Keep this customer')
+  let removed = 'tunnel'
+  await page.route('**/starter/capabilities', async route => {
+    const response = await route.fetch()
+    const json = await response.json()
+    const modules = json.data.enabledModules
+    if (removed === 'tunnel' && !modules.includes(removed)) modules.push(removed)
+    else json.data.enabledModules = modules.filter(name => name !== removed)
+    await route.fulfill({ response, json })
+  })
+  const refresh = async () => {
+    const loaded = page.waitForResponse('**/starter/capabilities')
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await loaded
+  }
+  await refresh()
+  await expect(draft).toBeEnabled()
+  await expect(draft).toHaveValue('Keep this customer')
+  removed = 'customers'
+  await refresh()
+  await expect(draft).toHaveCount(0)
+  await expect(page.locator('.starter-shell-state')).toBeVisible()
+  if (openPageTabs) await expect(tab).toHaveCount(0)
+})
+
 test('PX04 read-only customer deep link refresh and new tab use real GET', async ({ page, context }) => {
   await login(page, 'reader')
   const link = page.getByRole('link', { name: 'Imported customer', exact: true })
@@ -925,6 +997,70 @@ test('E+ fault-injected-live failed focus refresh dismisses an unsubmitted visib
   expect(writes).toBe(0)
 })
 
+test('E+ first password recovery after another tab signs in leaves the replacement intact', async ({ page, context }) => {
+  const account = await freshAccount(page, { 'x-token': await loginToken(page.request) }, 'replaced')
+  await page.goto('/#/login')
+  await page.getByPlaceholder('请输入用户名').fill(account.username)
+  await page.getByPlaceholder('请输入密码', { exact: true }).fill(account.temporaryPassword)
+  await page.getByRole('button', { name: /^登\s*录$/ }).click()
+  await expect(page.getByRole('button', { name: '修改密码并重新登录' })).toBeEnabled()
+  const writes = []
+  page.on('request', request => {
+    if (/\/auth\/(logout|change-password)$/.test(request.url())) writes.push(request.method())
+  })
+  const peer = await context.newPage()
+  await signIn(peer, 'alice', '/login')
+  await peer.goto('/#/starter/account?tenant=alpha')
+  const accountTitle = peer.getByRole('heading', { name: '我的账号' })
+  await expect(accountTitle).toBeVisible()
+  await page.getByRole('button', { name: '退出', exact: true }).click()
+  await expect(page).toHaveURL(/#\/login/)
+  await expect(page.getByRole('alert')).toContainText('账号或登录方式已变化')
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.getByPlaceholder('请输入用户名')).toBeVisible()
+  await peer.reload()
+  await expect(accountTitle).toBeVisible()
+  expect(writes).toEqual([])
+  await peer.close()
+})
+
+test('E+ fault-injected-live first password logout remains pinned and exclusive until recovery', async ({ page }) => {
+  const account = await freshAccount(page, { 'x-token': await loginToken(page.request) }, 'restricted')
+  await page.goto('/#/login')
+  await page.getByPlaceholder('请输入用户名').fill(account.username)
+  await page.getByPlaceholder('请输入密码', { exact: true }).fill(account.temporaryPassword)
+  await page.getByRole('button', { name: /^登\s*录$/ }).click()
+  const change = page.getByRole('button', { name: '修改密码并重新登录' })
+  const logout = page.getByRole('button', { name: '退出', exact: true })
+  await expect(change).toBeEnabled()
+  const exits = [], changes = []
+  page.on('request', request => {
+    if (request.url().endsWith('/auth/change-password')) changes.push(request.headers()['if-account-match'])
+  })
+  await page.route('**/auth/logout', async route => {
+    exits.push(route.request().headers()['if-account-match'])
+    if (exits.length === 1) await route.abort('failed')
+    else await route.continue()
+  })
+  await page.getByLabel('当前临时密码', { exact: true }).fill(account.temporaryPassword)
+  await page.getByLabel('新密码', { exact: true }).fill(fixturePassword())
+  await page.getByLabel('再次输入新密码', { exact: true }).fill(fixturePassword())
+  await logout.click()
+  await expect(page.getByRole('alert')).toContainText('退出结果未知')
+  await expect(change).toBeDisabled()
+  await page.locator('.identity-first-password form').evaluate(form => form.requestSubmit())
+  await logout.click()
+  await expect(page).toHaveURL(/#\/login/)
+  const match = 'local:gva:' + account.id
+  expect(exits).toEqual([match, match])
+  expect(changes).toEqual([])
+  await signIn(page, 'alice', '/starter/account?tenant=alpha')
+  await page.evaluate(() => { window.location.hash = '/change-password' })
+  await expect(page.getByRole('heading', { name: '我的账号' })).toBeVisible()
+  await expect(page).toHaveURL(/#\/starter\/account/)
+  await expect(change).toHaveCount(0)
+})
+
 for (const [switched, title] of [
   ['during', 'E+ fault-injected-live password cleanup never signs out a replacement session'],
   ['later', 'E+ fault-injected-live password recovery refuses a later session change'],
@@ -1166,7 +1302,7 @@ test('E+ work order filters and version preflight never submit an obsolete selec
   } })
   expect(result.status()).toBe(200)
   const writes = []
-  page.on('request', req => { if (req.method() === 'PATCH') writes.push(req.url()) })
+  page.on('request', req => { if (req.method() === 'PATCH' || req.url().endsWith('/batch/status')) writes.push(req.url()) })
   await page.getByRole('button', { name: '修改状态', exact: true }).click()
   const alert = page.getByRole('alert').filter({ hasText: '选中的记录已变化' })
   await expect(alert).toBeVisible()
@@ -1187,10 +1323,9 @@ test('E+ fault-injected-live permission refresh interrupts preflight without wri
   await page.getByRole('checkbox', { name: '全选本页', exact: true }).check()
   await expect(page.getByText('已选 3 条')).toBeVisible()
   const requests = []
-  await page.route('**' + path + '/*', async route => {
-    requests.push(route.request().method())
-    if (requests.length === 2) await route.fulfill({ status: 403, json: { code: 403 } })
-    else await route.continue()
+  await page.route('**' + path + '/batch/*', async route => {
+    requests.push(new URL(route.request().url()).pathname)
+    await route.fulfill({ status: 403, json: { code: 403 } })
   })
   await page.getByRole('button', { name: '修改状态', exact: true }).click()
   const alert = page.getByRole('alert').filter({ hasText: '权限核对中断，未提交修改' })
@@ -1199,7 +1334,30 @@ test('E+ fault-injected-live permission refresh interrupts preflight without wri
   await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0)
   await alert.getByRole('button', { name: '刷新权限' }).click()
   await expect(page.getByRole('checkbox', { name: '全选本页', exact: true })).toBeEnabled()
-  expect(requests).toEqual(['GET', 'GET'])
+  expect(requests).toEqual([path + '/batch/preview'])
+
+  // An unavailable session is recovered outside the inert workspace. Once
+  // that succeeds the previous selection stays cleared, with no second retry.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.unroute('**' + path + '/batch/*')
+  await page.route('**' + path + '/batch/*', async route => {
+    requests.push(new URL(route.request().url()).pathname)
+    await route.fulfill({ status: 503, json: { code: 503 } })
+  })
+  const all = page.getByRole('checkbox', { name: '全选本页', exact: true })
+  await all.check()
+  await page.getByRole('button', { name: '修改状态', exact: true }).click()
+  const recovery = page.getByRole('button', { name: '刷新权限并核对' })
+  await expect(recovery).toBeFocused()
+  await recovery.press('Enter')
+  await expect(all).toBeEnabled()
+  await expect(all).toBeFocused()
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0)
+  await expect(page.getByText('权限已刷新，未提交修改。请重新选择。')).toBeVisible()
+  await expect(alert).toHaveCount(0)
+  await all.check()
+  await expect(page.getByText('已选 3 条')).toBeVisible()
+  expect(requests).toEqual([path + '/batch/preview', path + '/batch/preview'])
 })
 
 test('E+ table selection survives pagination and drawer navigation, with safe copy and CSV', async ({ page, context }) => {
@@ -1254,7 +1412,7 @@ for (const uncertain of [false, true]) test(`E+ ${uncertain ? 'fault-injected-li
   await expect(page.getByText('已选 4 条')).toBeVisible()
   const writes = []
   page.on('request', req => {
-    if (req.method() === 'PATCH' && req.url().includes(path + '/')) writes.push(req.postDataJSON())
+    if (req.method() === 'PATCH' || req.url().endsWith(path + '/batch/status')) writes.push(req.postDataJSON())
   })
   const change = page.getByRole('button', { name: '修改状态', exact: true })
   const dialog = page.getByRole('dialog', { name: '修改状态' })
@@ -1269,8 +1427,7 @@ for (const uncertain of [false, true]) test(`E+ ${uncertain ? 'fault-injected-li
   expect(writes).toHaveLength(0)
   const second = path + '/' + rows[1].id
   if (uncertain) {
-    await page.route('**' + second, async route => {
-      if (route.request().method() !== 'PATCH') return route.continue()
+    await page.route('**' + path + '/batch/status', async route => {
       const committed = await route.fetch()
       expect(committed.status()).toBe(200)
       await route.fulfill({ status: 500, json: { code: 500 } })
@@ -1281,23 +1438,106 @@ for (const uncertain of [false, true]) test(`E+ ${uncertain ? 'fault-injected-li
   }
   await dialog.getByRole('button', { name: '确认修改' }).click()
   const alert = page.getByRole('alert')
-  await expect(alert).toContainText('已修改 1 条，跳过 1 条，未执行 1 条。')
+  if (uncertain) await expect(alert).not.toContainText('已修改')
+  else await expect(alert).toContainText('已修改 1 条，跳过 1 条，未执行 1 条。')
   await expect(alert).toContainText(uncertain ? '保存结果未知' : '已被修改')
   const read = async row => (await (await page.request.get(path + '/' + row.id, { headers })).json()).data
   expect(await read(rows[0])).toMatchObject({ status: 'closed', version: 2, priority: 1 })
   expect(await read(rows[1])).toMatchObject(uncertain ? { status: 'closed', version: 2 } : { title: 'Batch B updated elsewhere', priority: 5, status: 'open', version: 2 })
-  expect(await read(rows[2])).toMatchObject({ status: 'open', version: 1 })
+  expect(await read(rows[2])).toMatchObject(uncertain ? { status: 'closed', version: 2 } : { status: 'open', version: 1 })
   expect(await read(rows[3])).toMatchObject({ status: 'closed', version: 1 })
   if (uncertain) {
     const create = page.getByRole('button', { name: '新建工单' })
     await expect(create).toBeDisabled()
     await page.getByRole('button', { name: '刷新数据', exact: true }).click()
     await expect(create).toBeDisabled()
-    await alert.getByRole('link', { name: '查看' }).click()
+    await alert.getByText('查看本次提交的 3 张工单').click()
+    await expect(alert.getByRole('link')).toHaveText(['Batch A', 'Batch B', 'Batch C'])
+    await alert.getByRole('link', { name: 'Batch B' }).click()
     await expect(page.getByRole('heading', { name: 'Batch B', exact: true })).toBeVisible()
     await expect(create).toBeDisabled()
   }
-  expect(writes.map(value => value.title)).toEqual(['Batch A', 'Batch B'])
+  expect(writes).toEqual([{ status: 'closed', items: rows.slice(0, 3).map(({ id, version }) => ({ id, version })) }])
+})
+
+test('E+ short mobile work order selection fits without a nested card scroller', async ({ page }) => {
+  await login(page)
+  await createWorkspaceRows(page, 'workorders', Array.from({ length: 21 }, (_, i) => ({
+    title: 'Compact ' + i, status: 'open', priority: 1, urgent: false
+  })))
+  await page.setViewportSize({ width: 375, height: 667 })
+  await page.goto('/#/starter/workorders?tenant=alpha&q=Compact')
+  const table = page.getByRole('button', { name: '表格', exact: true })
+  await table.click()
+  await page.getByRole('checkbox', { name: '全选本页' }).check()
+  const selected = page.getByText('已选 20 条', { exact: true })
+  const clear = page.getByRole('button', { name: '取消选择', exact: true })
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: width === 375 ? 667 : 640 })
+    const count = await selected.boundingBox()
+    const cancel = await clear.boundingBox()
+    expect(Math.abs(count.y + count.height / 2 - cancel.y - cancel.height / 2)).toBeLessThan(4)
+    const cards = page.locator('.starter-data-cards')
+    expect(await cards.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
+  }
+  await expect(table).toHaveAccessibleDescription('可批量选择')
+  await page.getByRole('button', { name: '下一页' }).press('Enter')
+  await expect(page.getByRole('status').filter({ hasText: '21–21' })).toBeVisible()
+  await clear.click()
+  await expect(selected).toBeHidden()
+})
+
+test('E+ role editor explains a disabled switch above the permission matrix', async ({ page }) => {
+  await login(page)
+  await page.goto('/#/starter/access?tenant=alpha')
+  const owner = page.getByRole('row').filter({ hasText: '内置' }).getByRole('button', { name: '查看 / 编辑' })
+  await owner.click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const drawer = page.getByRole('dialog', { name: '角色详情' })
+  const enable = drawer.getByRole('checkbox', { name: '启用角色' })
+  await expect(enable).toBeDisabled()
+  await expect(drawer.getByText('内置所有者不可编辑。')).toBeInViewport()
+  await expect(enable).toHaveAccessibleDescription('内置所有者不可编辑。')
+})
+
+test('E+ twenty cross-page status changes use one preview and one command', async ({ page }) => {
+  await login(page)
+  const { path, rows, headers } = await createWorkspaceRows(page, 'workorders', Array.from({ length: 21 }, (_, i) => ({
+    title: 'Dispatch ' + String(i).padStart(2, '0'), status: 'open', urgent: i % 2 === 0, priority: 3
+  })))
+  await page.goto('/#/starter/workorders?tenant=alpha&q=Dispatch&sort=title&direction=asc')
+  await page.getByRole('button', { name: '表格', exact: true }).click()
+  const all = page.getByRole('checkbox', { name: '全选本页', exact: true })
+  await all.check()
+  await page.getByRole('checkbox', { name: '选择“Dispatch 19”' }).uncheck()
+  await page.getByRole('button', { name: '下一页' }).press('Enter')
+  await expect(page.getByRole('link', { name: 'Dispatch 20' })).toBeFocused()
+  await all.check()
+  await expect(page.getByText('已选 20 条')).toBeVisible()
+  const requests = []
+  page.on('request', req => {
+    if (new URL(req.url()).pathname.startsWith('/api/starter/')) requests.push(req)
+  })
+  const reloaded = page.waitForResponse(res => res.request().method() === 'GET' && new URL(res.url()).pathname === path)
+  await confirmBatch(page)
+  await expect(page.getByText('已修改 20 条，跳过状态相同的 0 条。')).toBeVisible()
+  expect((await reloaded).status()).toBe(200)
+  const calls = requests.filter(req => new URL(req.url()).pathname.startsWith(path))
+  expect(calls.map(req => [req.method(), new URL(req.url()).pathname])).toEqual([
+    ['POST', path + '/batch/preview'], ['POST', path + '/batch/status'], ['GET', path]
+  ])
+  expect(requests.length).toBeLessThanOrEqual(7)
+  const selected = rows.filter((_, i) => i !== 19)
+  const items = selected.map(({ id, version }) => ({ id, version }))
+  expect(calls[0].postDataJSON()).toEqual({ items })
+  expect(calls[1].postDataJSON()).toEqual({ items, status: 'closed' })
+  for (const req of calls) expect(req.headers()['if-account-match']).toBe('local:' + rows[0].ownerId)
+  for (const [i, row] of rows.entries()) {
+    const saved = await json(page.request, path + '/' + row.id, headers)
+    expect(saved).toMatchObject({ title: row.title, priority: row.priority, urgent: row.urgent, ownerId: row.ownerId,
+      status: i === 19 ? 'open' : 'closed', version: i === 19 ? 1 : 2 })
+  }
 })
 
 async function openBatch(page, name) {
@@ -1314,7 +1554,128 @@ async function confirmBatch(page) {
   await dialog.getByRole('button', { name: '确认修改' }).click()
 }
 
-test('E+ fault-injected-live real revocation between writes preserves anonymous counts across remount', async ({ page }) => {
+test('E+ fault-injected-live unverified 403 progress requires anonymous outcome review', async ({ page }) => {
+  await login(page)
+  const { path } = await createWorkspaceRows(page, 'workorders', ['A', 'B', 'C'].map(letter => ({
+    title: 'Damaged ' + letter, status: 'open', priority: 1, urgent: false
+  })))
+  await openBatch(page, 'Damaged')
+  const writes = []
+  await page.route('**' + path + '/batch/status', async route => {
+    writes.push((await route.fetch()).status())
+    await route.fulfill({ status: 403, json: { code: 403, progress: { updated: 1, skipped: 0, remaining: 0 } } })
+  })
+  await confirmBatch(page)
+  const alert = page.getByRole('alert').filter({ hasText: '保存结果未知' })
+  const create = page.getByRole('button', { name: '新建工单' })
+  await expect(alert).toBeVisible()
+  await expect(alert).not.toContainText(/Damaged|已修改/)
+  await expect(alert.getByRole('link')).toHaveCount(0)
+  await expect(create).toBeDisabled()
+  await alert.getByRole('button', { name: '结束未知提交核对' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '确定' }).click()
+  await expect(create).toBeEnabled()
+  expect(writes).toEqual([200])
+})
+
+test('E+ fault-injected-live uncertain bulk changes allow read-only cross-page review', async ({ page }) => {
+  await login(page)
+  const { path } = await createWorkspaceRows(page, 'workorders', Array.from({ length: 21 }, (_, i) => ({
+    title: 'Cross ' + String(i).padStart(2, '0'), status: 'open', priority: 1, urgent: false
+  })))
+  await page.goto('/#/starter/workorders?tenant=alpha&q=Cross&sort=title&direction=asc')
+  await page.getByRole('button', { name: '表格', exact: true }).click()
+  await page.getByRole('checkbox', { name: '选择“Cross 19”' }).check()
+  await page.getByRole('button', { name: '下一页' }).click()
+  await page.getByRole('checkbox', { name: '选择“Cross 20”' }).check()
+  const writes = []
+  await page.route('**' + path + '/batch/status', async route => {
+    const committed = await route.fetch()
+    writes.push(committed.status())
+    await route.fulfill({ status: 503, json: { code: 503 } })
+  })
+  await confirmBatch(page)
+  await page.getByRole('button', { name: '刷新权限并核对' }).click()
+  const alert = page.getByRole('alert').filter({ hasText: '保存结果未知' })
+  const create = page.getByRole('button', { name: '新建工单' })
+  await expect(create).toBeDisabled()
+  await expect(page.getByRole('button', { name: '上一页', exact: true })).toBeEnabled()
+  await page.getByRole('button', { name: '上一页', exact: true }).press('Enter')
+  await expect(page.getByRole('link', { name: 'Cross 00', exact: true })).toBeFocused()
+  await expect(alert).toContainText('本次拟改为“已关闭”')
+  await expect(create).toBeDisabled()
+  await page.getByRole('link', { name: 'Cross 19', exact: true }).click()
+  await page.getByRole('button', { name: '下一条工单' }).click()
+  await expect(page.getByRole('heading', { name: 'Cross 20', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '编辑', exact: true }).filter({ visible: true }).first()).toBeDisabled()
+  await page.getByRole('button', { name: '关闭详情', exact: true }).click()
+  await expect(alert).toContainText('保存结果未知')
+  await expect(create).toBeDisabled()
+  expect(writes).toEqual([200])
+})
+
+test('E+ fault-injected-live unknown batch remains paused after a real permission change', async ({ page }) => {
+  await login(page, 'local.bob')
+  const { headers, path } = await createWorkspaceRows(page, 'workorders', ['A', 'B', 'C'].map(letter => ({
+    title: 'Recovery ' + letter, status: 'open', priority: 1, urgent: false
+  })))
+  const admin = { 'x-token': await loginToken(page.request, 'alice') }
+  const role = await createRole(page.request, admin, 'Own work orders without deletion', {
+    'workorders.read': 'own', 'workorders.create': 'own', 'workorders.update': 'own'
+  })
+  const me = await json(page.request, '/api/starter/me', headers)
+  const member = (await json(page.request, tenantBase + '/members', admin)).find(row => row.accountId === me.account.id)
+  await openBatch(page, 'Recovery')
+  const writes = []
+  await page.route('**' + path + '/batch/status', async route => {
+    const committed = await route.fetch()
+    writes.push(committed.status())
+    await route.fulfill({ status: 503, json: { code: 503 } })
+  })
+  await confirmBatch(page)
+  const alert = page.getByRole('alert').filter({ hasText: '保存结果未知' })
+  const create = page.getByRole('button', { name: '新建工单' })
+  await expect(alert).toBeVisible()
+  await expect(create).toBeDisabled()
+  await expect(alert.getByText('查看本次提交的 3 张工单')).toBeVisible()
+  await expect(page.getByText(/请刷新权限后再提交/)).toHaveCount(0)
+  await page.getByRole('button', { name: '刷新权限并核对' }).click()
+  const resolve = alert.getByRole('button', { name: '结束未知提交核对' })
+  await expect(resolve).toBeEnabled()
+  const buttonHeight = await resolve.evaluate(button => button.offsetHeight)
+  await alert.getByText('查看本次提交的 3 张工单').click()
+  await expect(alert.getByRole('link', { name: 'Recovery B' })).toBeVisible()
+  expect(await resolve.evaluate(button => button.offsetHeight)).toBe(buttonHeight)
+  await alert.getByRole('link', { name: 'Recovery B' }).click()
+  await expect(page.getByRole('heading', { name: 'Recovery B', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '关闭详情', exact: true }).click()
+  await expect(create).toBeDisabled()
+  await json(page.request, tenantBase + '/members/' + member.id + '/assignments', admin, 'put', {
+    memberVersion: member.version, assignmentVersion: member.assignmentVersion, roleIds: [role.id], reason: 'limit the workspace'
+  })
+  await page.getByRole('button', { name: '刷新权限', exact: true }).click()
+  // The new permissions still allow creating. Only the outcome check should
+  // keep it disabled. No previous titles or detail links may cross the remount.
+  await expect(page.getByRole('link', { name: 'Recovery B', exact: true })).toBeVisible()
+  await expect(alert).toContainText('原清单已隐藏')
+  await expect(alert.getByRole('link')).toHaveCount(0)
+  await expect(alert).not.toContainText('Recovery')
+  await expect(alert).not.toContainText('本次拟改为')
+  await expect(alert).toContainText('保存结果未知')
+  await expect(create).toBeDisabled()
+  const finish = alert.getByRole('button', { name: '结束未知提交核对' })
+  const dialog = page.getByRole('dialog', { name: '结束未知提交核对' })
+  await finish.click()
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await expect(create).toBeDisabled()
+  await finish.click()
+  await dialog.getByRole('button', { name: '确定' }).click()
+  await expect(create).toBeEnabled()
+  await expect(alert).toBeHidden()
+  expect(writes).toEqual([200])
+})
+
+test('E+ fault-injected-live real revocation after preview preserves anonymous counts across remount', async ({ page }) => {
   await login(page, 'local.bob')
   const { rows, headers, path } = await createWorkspaceRows(page, 'workorders', ['A', 'B', 'C'].map(letter => ({
     title: 'Revoke ' + letter, status: 'open', priority: 1, urgent: false
@@ -1325,17 +1686,14 @@ test('E+ fault-injected-live real revocation between writes preserves anonymous 
   const member = (await json(page.request, tenantBase + '/members', admin)).find(row => row.accountId === me.account.id)
   await openBatch(page, 'Revoke')
   const writes = []
-  // Only insert a barrier. Both PATCH responses and the subsequent capabilities
-  // fingerprint are the real server's response to a real assignment change.
-  await page.route('**' + path + '/*', async route => {
-    if (route.request().method() !== 'PATCH') return route.continue()
+  // Withdraw the role after preview and just before the command. The service
+  // tests additionally revoke between two committed revisions.
+  await page.route('**' + path + '/batch/status', async route => {
+    await json(page.request, tenantBase + '/members/' + member.id + '/assignments', admin, 'put', {
+      memberVersion: member.version, assignmentVersion: member.assignmentVersion, roleIds: [role.id], reason: 'withdraw edit permission'
+    })
     const response = await route.fetch()
     writes.push(response.status())
-    if (writes.length === 1) {
-      await json(page.request, tenantBase + '/members/' + member.id + '/assignments', admin, 'put', {
-        memberVersion: member.version, assignmentVersion: member.assignmentVersion, roleIds: [role.id], reason: 'withdraw edit permission'
-      })
-    }
     await route.fulfill({ response })
   })
   await confirmBatch(page)
@@ -1343,17 +1701,17 @@ test('E+ fault-injected-live real revocation between writes preserves anonymous 
   await expect(page.getByRole('link', { name: 'Revoke B' })).toBeVisible()
   await expect(page.getByRole('button', { name: '新建工单' })).toBeDisabled()
   await expect(page.getByRole('button', { name: '编辑“Revoke B”' })).toHaveCount(0)
-  await expect(alert).toContainText('已修改 1 条，跳过 0 条，未执行 1 条。')
+  await expect(alert).toContainText('已修改 0 条，跳过 0 条，未执行 2 条。')
   await expect(alert).not.toContainText('Revoke')
   await expect(alert.getByRole('link')).toHaveCount(0)
-  expect(writes).toEqual([200, 403])
+  expect(writes).toEqual([403])
   const statuses = await Promise.all(rows.map(row => json(page.request, path + '/' + row.id, headers)))
-  expect(statuses.map(row => row.status)).toEqual(['closed', 'open', 'open'])
+  expect(statuses.map(row => row.status)).toEqual(['open', 'open', 'open'])
   await page.getByRole('link', { name: 'Revoke B' }).click()
   await expect(alert).toHaveCount(0)
 })
 
-for (const write of [true, false]) test(`E+ fault-injected-live second tab account change stops ${write ? 'writes' : 'CSV delivery'}`, async ({ page, context }) => {
+for (const write of [true, false]) test(`E+ fault-injected-live second tab account change stops ${write ? 'status confirmation' : 'CSV delivery'}`, async ({ page, context }) => {
   await login(page)
   const { path, rows, headers } = await createWorkspaceRows(page, 'workorders', ['A', 'B', 'C'].map(letter => ({
     title: 'Isolate ' + letter, status: 'open', priority: 1, urgent: false
@@ -1366,23 +1724,23 @@ for (const write of [true, false]) test(`E+ fault-injected-live second tab accou
   const replacement = await loginToken(page.request, 'local.bob')
   const requests = [], downloads = []
   page.on('download', file => downloads.push(file.suggestedFilename()))
-  await page.route('**' + path + '/*', async route => {
-    if (route.request().method() !== (write ? 'PATCH' : 'GET')) return route.continue()
+  await page.route('**' + path + (write ? '/batch/*' : '/*'), async route => {
+    if (route.request().method() !== (write ? 'POST' : 'GET')) return route.continue()
     requests.push(route.request().method())
     const response = await route.fetch()
     if (requests.length === 1) await other.evaluate(token => localStorage.setItem('token', token), replacement)
     await route.fulfill({ response })
   })
   const confirmed = page.waitForResponse(res => res.url().endsWith('/api/starter/me') && res.request().headers()['x-token'] === replacement)
-  if (write) await confirmBatch(page)
+  if (write) await page.getByRole('button', { name: '修改状态', exact: true }).click()
   else await page.getByRole('button', { name: '导出 CSV' }).click()
   expect((await confirmed).status()).toBe(200)
   await expect(page.getByRole('dialog')).toBeHidden()
   await expect(page.getByText('已选 3 条')).toHaveCount(0)
   await expect(page.getByRole('link', { name: /^Isolate / })).toHaveCount(0)
   const fresh = await Promise.all(rows.map(row => json(page.request, path + '/' + row.id, headers)))
-  expect(fresh.map(row => row.version)).toEqual([write ? 2 : 1, 1, 1])
-  expect(requests).toEqual([write ? 'PATCH' : 'GET'])
+  expect(fresh.map(row => row.version)).toEqual([1, 1, 1])
+  expect(requests).toEqual([write ? 'POST' : 'GET'])
   expect(downloads).toEqual([])
 })
 

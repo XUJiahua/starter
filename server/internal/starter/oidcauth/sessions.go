@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
 	"github.com/XUJiahua/starter/server/internal/starter/identityadmin"
 	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
 	"github.com/XUJiahua/starter/server/internal/starter/oidcclient"
@@ -19,13 +20,10 @@ func (s *Service) live(ctx context.Context, tx *gorm.DB, hash string) (identitys
 	var i identitystore.ExternalIdentity
 	e := tx.WithContext(ctx).Table("starter_sessions s").Select("s.*").Joins("JOIN starter_accounts a ON a.id=s.account_id AND a.enabled=TRUE AND a.deleted_at IS NULL").Joins("JOIN starter_external_identities i ON i.id=s.external_identity_id AND i.account_id=s.account_id AND i.link_state='bound' AND i.provider_id=s.provider_id").Joins("JOIN starter_oidc_providers p ON p.id=s.provider_id AND p.issuer=i.issuer AND p.enabled=TRUE AND p.auth_revision=s.provider_auth_revision AND p.session_check_mode=s.oidc_check_mode").Where("s.auth_profile=?", s.profile).Where("s.token_hash=? AND s.kind='oidc' AND s.absolute_expires_at>?", hash, identitystore.Now()).Take(&row).Error
 	if e != nil {
-		if errors.Is(e, gorm.ErrRecordNotFound) {
-			return row, i, ErrUnauthenticated
-		}
-		return row, i, ErrUnavailable
+		return row, i, identitystore.LiveLookupError(e, ErrUnavailable)
 	}
 	if e := tx.WithContext(ctx).Where("id=? AND account_id=?", *row.ExternalIdentityID, row.AccountID).Take(&i).Error; e != nil {
-		return row, i, ErrUnauthenticated
+		return row, i, identitystore.LiveLookupError(e, ErrUnavailable)
 	}
 	return row, i, nil
 }
@@ -245,6 +243,12 @@ func (s *Service) refresh(ctx context.Context, original identitystore.Session) e
 	return nil
 }
 func (s *Service) Logout(ctx context.Context, raw string) error {
+	return s.LogoutIf(ctx, raw, nil)
+}
+
+// LogoutIf checks the actual row before deleting it. An absent session remains
+// an idempotent cleanup, even when the external provider is unavailable.
+func (s *Service) LogoutIf(ctx context.Context, raw string, condition identity.AccountMatch) error {
 	if !opaque.MatchString(raw) {
 		return nil
 	}
@@ -256,6 +260,9 @@ func (s *Service) Logout(ctx context.Context, raw string) error {
 		}
 		if e != nil {
 			return ErrUnavailable
+		}
+		if err := condition.Check(row.Kind, identity.GVA(row.AccountID)); err != nil {
+			return err
 		}
 		if e := tx.Where("token_hash=?", row.TokenHash).Delete(&identitystore.Session{}).Error; e != nil {
 			return e

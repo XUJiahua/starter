@@ -38,15 +38,26 @@ export function applicationTabPath(router, route) {
   return router.resolve({ path: route.path, query: { ...route.query, link: undefined } }).fullPath
 }
 export function installApplicationNavigation(router) {
-  watch(() => application.context?.capabilities.fingerprint, (now, before) => { if (before && now !== before) pruneApplicationTabs(router) })
+  watch([
+    () => application.context?.capabilities.fingerprint,
+    () => application.context?.capabilities.enabledModules.join(',')
+  ], ([now], [before]) => { if (before && now) pruneApplicationTabs(router) })
   router.beforeEach(async (to) => {
     // A notice belongs only to the redirect it announced; every other navigation starts clean.
     if (!to.redirectedFrom) pendingNotice = ''
+    if (to.name === 'ChangePassword' && !session.firstPasswordCondition()) {
+      return { name: application.context && session.credentialsCurrent() ? 'StarterAccount' : 'Login', replace: true }
+    }
     if (!to.meta.starterBusiness && !application.location) return true
     const seq = ++navigationSeq
     if (to.meta.starterBusiness && (!application.context || session.state.status !== 'ready')) {
       try { await refreshContext() }
-      catch { return session.state.status === 'expired' ? { name: 'Login', query: { redirect: to.fullPath } } : true }
+      catch {
+        if (session.state.status === 'expired') return { name: 'Login', query: { redirect: to.fullPath } }
+        // On first entry mount just the recovery shell. Keep an existing page
+        // at its last confirmed location if a later navigation cannot be checked.
+        return !application.context
+      }
     }
     const tenant = to.meta.starterBusiness ? chooseTenant(to) : ''
     if (to.meta.starterBusiness && to.query.tenant !== undefined && to.query.tenant !== tenant) {
@@ -73,8 +84,8 @@ export function installApplicationNavigation(router) {
     return true
   })
   router.afterEach((to, from, failure) => {
-    if (!failure && to.meta.starterBusiness) {
-      commitNavigation(to, proposals.get(to) ?? chooseTenant(to), applicationTabPath(router, to))
+    if (!failure && proposals.has(to)) {
+      commitNavigation(to, proposals.get(to), applicationTabPath(router, to))
     }
     // Set only on success; a cancelled or superseded navigation never leaves a pending notice behind.
     if (!failure) application.notice = pendingNotice

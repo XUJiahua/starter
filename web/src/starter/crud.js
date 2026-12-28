@@ -5,12 +5,14 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId,
 import { useRoute, useRouter } from 'vue-router'
 import { actionScope, canAct } from '@/starter/permissions'
 import { isUnknownMutation } from '@/starter/errors'
+import { useWriteOutcome } from './write-outcome'
 import { readPage, invalidResponse, validRecordId, ownerValue } from '@/starter/records'
 import { refreshContext } from '@/starter/context'
 import { usePageContext, confirmAction, useDirty, usePageLoader, errorText } from '@/starter/page'
 import { discardOptions, needsDrawerFocus, useModalPause } from '@/starter/presentation'
 import { readListQuery } from '@/starter/list-query'
 import { t } from '@/starter/locale'
+import { workspaceFor } from './modules'
 import { session } from '@/starter/session'
 
 export const PAGE_SIZE = 20
@@ -51,7 +53,8 @@ export function useCrudPage(options) {
   const split = useSplitViewport()
   // Only these modules can reconcile the server's exact query locally after a write.
   // For other pages, including generated modules, the server remains the source of list order.
-  const keepOrder = ['customers', 'workorders'].includes(options.module)
+  const definition = workspaceFor(options.module)
+  const keepOrder = !!definition.searchField
   const heldPosition = ref(false), selecting = ref(false), batchWriting = ref(false)
   const defaultSort = options.defaultSort || { sort: 'updatedAt', direction: 'desc' }
   const filterOptions = options.filterOptions || {}
@@ -59,7 +62,8 @@ export function useCrudPage(options) {
   const recordValue = (row) => options.recordValue(ownerValue(row))
   const rows = ref([]), offset = ref(0), hasMore = ref(false), count = ref(null), listLoading = ref(false), listLoaded = ref(false)
   const detail = ref(null), detailLoading = ref(false)
-  const failure = shallowRef(null), outcomeUnknown = ref(false), unknownRows = ref(null)
+  const failure = shallowRef(null), unknownRows = ref(null)
+  const { outcomeUnknown, singleUnknown, pauseSingle, pauseBatch, clearOutcome } = useWriteOutcome()
   const editorOpen = ref(false), editing = ref(null), form = ref({}), fieldErrors = ref([])
   const conflict = ref(false), comparison = ref(null), saving = ref(false)
   const result = ref(null) // { kind: 'created'|'saved'|'deleted', name, row }
@@ -73,6 +77,7 @@ export function useCrudPage(options) {
   const showList = computed(() => !isDetail.value || split.value)
   const loading = computed(() => listLoading.value || detailLoading.value || saving.value || selecting.value)
   const busy = computed(() => !available.value || loading.value || outcomeUnknown.value)
+  const canBrowse = computed(() => available.value && !listLoading.value && !saving.value && !selecting.value && !singleUnknown.value)
   const listQuery = () => Object.fromEntries(Object.entries(route.query).filter(([key]) => key !== 'tenant'))
   // Tenant first, then the list query in URL order, so list ↔ detail round trips return the same URL.
   const listLocation = computed(() => ({ name: options.routes.list, query: { tenant: tenant.value, ...listQuery() } }))
@@ -192,6 +197,9 @@ export function useCrudPage(options) {
       ? { id: previous, record: detail.value, origin: document.activeElement }
       : null
     if (key !== oldKey) {
+      // A pager may be removed or disabled during loading. Use the same
+      // guarded focus restoration as a return from detail, on the first row.
+      if (!id && document.activeElement?.closest('.starter-pager')) returning = { origin: document.activeElement }
       // Never make old rows actionable with the new query or page number, even for one render.
       rows.value = []; count.value = null; hasMore.value = false; listLoaded.value = false
       loadList()
@@ -259,7 +267,7 @@ export function useCrudPage(options) {
   function canStep(row, delta) {
     // A rapid next/previous may supersede a pending detail GET. Editing and
     // batch actions still wait for that GET to confirm the displayed version.
-    if (!row || !available.value || listLoading.value || selecting.value || saving.value || outcomeUnknown.value) return false
+    if (!row || !canBrowse.value) return false
     const index = rows.value.findIndex(r => r.id === row.id)
     if (index < 0) return false
     const adjacent = rows.value[index + delta]
@@ -364,10 +372,10 @@ export function useCrudPage(options) {
     count.value = null
   }
   // Keep the authorized page in its reading order until the user asks for the server order.
-  // The two workspaces search a single literal field and have only exact-match filters.
+  // Opt-in pages search a single literal field and use exact-match filters.
   function canKeepPosition(saved, query) {
     if (!keepOrder) return false
-    if (!(options.module === 'customers' ? saved.name : saved.title).includes(query.q)) return false
+    if (!saved[definition.searchField].includes(query.q)) return false
     return !Object.keys(filterOptions).some(key => query[`filter.${key}`] && String(saved[key]) !== query[`filter.${key}`])
   }
   function replaceVisibleRow(saved) {
@@ -397,7 +405,7 @@ export function useCrudPage(options) {
       return saved
     } catch (err) {
       failure.value = { err, read: false }; conflict.value = err.response?.status === 409; comparison.value = null
-      if (isUnknownMutation(err)) outcomeUnknown.value = true
+      if (isUnknownMutation(err)) pauseSingle()
       const field = err.response?.data?.error?.field
       if (options.fields.includes(field) && !fieldErrors.value.includes(field)) fieldErrors.value = [...fieldErrors.value, field]
       return null
@@ -446,7 +454,7 @@ export function useCrudPage(options) {
     try {
       const message = !editorOpen.value ? 'workspace.checkUnknown' : 'crud.closeUnknown'
       await confirmAction(t(message), t('crud.finishUnknown'))
-      outcomeUnknown.value = false; unknownRows.value = null
+      clearOutcome(); unknownRows.value = null
       return true
     } catch { return false }
   }
@@ -460,7 +468,7 @@ export function useCrudPage(options) {
   async function beforeEditorClose(done) { if (await closeEditor()) done() }
 
   return {
-    workspace: { options, recordValue, heldPosition, resort, canStep, step, filter, selecting, batchWriting, restoreEditorFocus },
+    workspace: { options, definition, recordValue, heldPosition, resort, canBrowse, canStep, step, filter, selecting, batchWriting, pauseBatch, restoreEditorFocus },
     // context
     hasTenant, tenant, available, contextError, capabilities, split,
     // list and detail

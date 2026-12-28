@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/XUJiahua/starter/server/config"
 	"github.com/XUJiahua/starter/server/internal/starter/buildmeta"
 	starterdb "github.com/XUJiahua/starter/server/internal/starter/dbopen"
 	"github.com/XUJiahua/starter/server/internal/starter/migrate"
@@ -55,7 +56,11 @@ func run() (err error) {
 		return fmt.Errorf("database pool unavailable")
 	}
 	defer sqlDB.Close()
-	sqlDB.SetMaxOpenConns(10)
+	poolSize := 10
+	if cfg.Server.Starter.RuntimeRole == config.Gateway {
+		poolSize++ // a dedicated session holds the gateway lock for its lifetime
+	}
+	sqlDB.SetMaxOpenConns(poolSize)
 	sqlDB.SetMaxIdleConns(5)
 	sqlDB.SetConnMaxLifetime(15 * time.Minute)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -75,11 +80,6 @@ func run() (err error) {
 	if err != nil {
 		return fmt.Errorf("runtime initialization failed")
 	}
-	if err = buildmeta.Register(application.Engine, os.Getenv("STARTER_PREVIEW_INSTANCE")); err != nil {
-		return err
-	}
-	server := &http.Server{Addr: cfg.Listen, Handler: application.Handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32768}
-	application.ConfigureServer(server)
 	defer func() {
 		closeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -87,6 +87,11 @@ func run() (err error) {
 			err = fmt.Errorf("tunnel shutdown incomplete")
 		}
 	}()
+	if err = buildmeta.Register(application.Engine, os.Getenv("STARTER_PREVIEW_INSTANCE")); err != nil {
+		return err
+	}
+	server := &http.Server{Addr: cfg.Listen, Handler: application.Handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32768}
+	application.ConfigureServer(server)
 	stop, cancelStop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancelStop()
 	done := make(chan error, 1)
@@ -98,15 +103,17 @@ func run() (err error) {
 			return fmt.Errorf("HTTP listener failed")
 		}
 		return nil
+	case <-application.OwnershipLost():
+		err = fmt.Errorf("gateway ownership lost")
 	case <-stop.Done():
-		application.Drain()
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if server.Shutdown(shutdown) != nil {
-			return fmt.Errorf("HTTP shutdown timed out")
-		}
-		return nil
 	}
+	application.Drain()
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if server.Shutdown(shutdown) != nil {
+		return fmt.Errorf("HTTP shutdown timed out")
+	}
+	return err
 }
 func main() {
 	if err := run(); err != nil {

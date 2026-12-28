@@ -109,7 +109,7 @@ def replace_once(text, old, new):
     return text.replace(old, new, 1)
 
 
-SUPPORTED_WIRING = {'server/internal/starter/modules/registry.go': '13567899c24281d2feaa818932071f5aa3e392def681ee25a2228b4cbacf5057', 'server/config/starter.go': '7ed184944ac90f98b599f476dd0ead7c8602e596aeb96f6697fd0bfe31cf1d23', 'server/cmd/starterd/config.go': '95b06dac7076767e8e231d867f3a8c2e6774e3a69221d0effd480eaffe0fdd37', 'web/src/starter/modules/index.js': 'c16e01b63357be94e6d870ff72d1daf2f404841499bd528ebe03a0d7211ba8ad', 'deploy/starter/runtime-grants.sql': '248a0748b283277461c127185346bf98045f6dedafc9417876087804b0c2a1dc'}
+SUPPORTED_WIRING = {'server/internal/starter/modules/registry.go': '5d3642600903ffd430f6a25cae0c616afd57929549cb3d219e00b3dc0d3c1873', 'server/cmd/starterd/config.go': 'c7dc72517474250a5ccfd0eac8c5a1ceccda25d1ec9d498841011b3c1b18c4be', 'web/src/starter/modules/index.js': 'efd81e7069f25570d953e89cd96638693008c3a96e1f84b63661ff50dd8c8594', 'deploy/starter/runtime-grants.sql': '248a0748b283277461c127185346bf98045f6dedafc9417876087804b0c2a1dc'}
 
 
 def wiring(repo, name, base=None):
@@ -119,21 +119,22 @@ def wiring(repo, name, base=None):
             raise ValueError("unknown public wiring structure; manual review required: " + path)
     # Only these finite current integration points are supported. No arbitrary code editor.
     edits = {}
+    # A valid module name may shadow a Go declaration (crud, strings, ...)
+    # or be a JavaScript keyword. Alias only the binding, never its ID or path.
+    alias = 'module' + name.capitalize()
     path = 'server/internal/starter/modules/registry.go'
     text = read(path).decode()
-    text = replace_once(text, '"github.com/XUJiahua/starter/server/internal/starter/modules/workorders"', '"github.com/XUJiahua/starter/server/internal/starter/modules/workorders"\n"github.com/XUJiahua/starter/server/internal/starter/modules/' + name + '"')
-    text = replace_once(text, 'name != "workorders" || seen[name]', f'(name != "workorders" && name != "{name}") || seen[name]')
-    text = replace_once(text, 'case "workorders":', f'case "{name}":\nroutes = append(routes, {name}.Routes({name}.New(db))...)\ncase "workorders":')
-    text = replace_once(text, 'catalog.Modules = append(catalog.Modules, workorders.Spec, tunnel.Spec)', f'catalog.Modules = append(catalog.Modules, workorders.Spec, tunnel.Spec, {name}.Spec)')
-    edits[path] = subprocess.check_output(['gofmt'], input=text.encode())
-    path = 'server/config/starter.go'
-    text = replace_once(read(path).decode(), 'name != "workorders" || seen[name]', f'(name != "workorders" && name != "{name}") || seen[name]')
+    prefix = 'github.com/XUJiahua/starter/server/internal/starter/modules'
+    text = replace_once(text, f'"{prefix}/workorders"', f'"{prefix}/workorders"\n{alias} "{prefix}/{name}"')
+    declaration = f'crud({alias}.Spec, {alias}.Record{{}}, {alias}.New, {alias}.Routes),'
+    text = replace_once(text, 'var installed = []declaration{', 'var installed = []declaration{\n' + declaration)
     edits[path] = subprocess.check_output(['gofmt'], input=text.encode())
     path = 'server/cmd/starterd/config.go'
     edits[path] = replace_once(read(path).decode(), 'Modules: []string{"workorders"}', f'Modules: []string{{"workorders", "{name}"}}').encode()
     path = 'web/src/starter/modules/index.js'
-    text = replace_once(read(path).decode(), 'collectPages([', f'collectPages([\n  {name},')
-    edits[path] = (f"import {name} from './{name}'\n" + text).encode()
+    text = replace_once(read(path).decode(), 'const installedModules = [', f'const installedModules = [\n  {alias},')
+    # A module directory can share its name with index.js or registry.js.
+    edits[path] = (f"import {alias} from './{name}/index.js'\n" + text).encode()
     path = 'deploy/starter/runtime-grants.sql'
     edits[path] = replace_once(read(path).decode(), 'COMMIT;', f'GRANT SELECT,INSERT,UPDATE,DELETE ON starter_{name} TO :"app_role";\nCOMMIT;').encode()
     return edits

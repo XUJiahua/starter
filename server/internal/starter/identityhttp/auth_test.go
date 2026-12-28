@@ -72,7 +72,10 @@ func TestCookiePrecedenceOriginAndRestrictedBoundary(t *testing.T) {
 	if got := request("GET", "/api/protected", restricted.Token, "", "", ""); got.Code != 401 {
 		t.Fatal("temporary session escaped restriction", got.Code)
 	}
-	change := request("POST", "/api/starter/auth/change-password", restricted.Token, "", "", `{"currentPassword":"temporary-test-password-123!","newPassword":"formal-test-password-456!"}`)
+	if got := request("POST", "/api/starter/auth/change-password", restricted.Token, "", "", "{}", "oidc:gva:"+restricted.AccountID); got.Code != 412 {
+		t.Fatal("wrong method accepted on first password change", got.Code)
+	}
+	change := request("POST", "/api/starter/auth/change-password", restricted.Token, "", "", `{"currentPassword":"temporary-test-password-123!","newPassword":"formal-test-password-456!"}`, "local:gva:"+restricted.AccountID)
 	if change.Code != 200 {
 		t.Fatal(change.Code, change.Body.String())
 	}
@@ -134,6 +137,26 @@ func TestCookiePrecedenceOriginAndRestrictedBoundary(t *testing.T) {
 	if got := request("GET", "/api/protected", formal.Token, "", "", ""); got.Code != 204 {
 		t.Fatal("invalid cookie selected local logout", got.Code)
 	}
+	const logoutPath = "/api/starter/auth/logout"
+	condition := "local:gva:" + formal.AccountID
+	for _, mismatch := range [][]string{{"oidc:gva:" + formal.AccountID}, {""}, {condition, condition}} {
+		out := request("POST", logoutPath, formal.Token, "", "", "", mismatch...)
+		if out.Code != 412 || out.Header().Get("Set-Cookie") != "" || !strings.Contains(out.Body.String(), "account_changed") {
+			t.Fatal("conditional logout changed or accepted the wrong session", out.Code)
+		}
+	}
+	if got := request("GET", "/api/protected", formal.Token, "", "", "", condition); got.Code != 204 {
+		t.Fatal("mismatch revoked local login")
+	}
+	for i := 0; i < 2; i++ {
+		if got := request("POST", logoutPath, formal.Token, "", "", "", condition); got.Code != 200 {
+			t.Fatal("conditional cleanup should be idempotent", got.Code)
+		}
+	}
+	if got := request("GET", "/api/protected", formal.Token, "", "", "", condition); got.Code != 401 {
+		t.Fatal("confirmed logout did not revoke local login")
+	}
+
 }
 
 func TestCaptchaAndRateBudgetsAreServerOwnedAndBounded(t *testing.T) {

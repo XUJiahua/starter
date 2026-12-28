@@ -1,6 +1,6 @@
 <template>
   <StarterEntry id="userLayout" class="starter-login" :title="t('common.signIn')" :description="applicationSubtitle">
-    <p v-if="epochs.accountChanged" role="alert" class="starter-entry-notice">{{ t('login.accountChanged') }}</p>
+    <p v-if="epochs.accountChanged && !replacedSession" role="alert" class="starter-entry-notice">{{ t('login.accountChanged') }}</p>
     <div v-if="replacedSession" role="alert" class="starter-entry-notice">
       <p>{{ t(passwordChanged ? 'identity.account.passwordChangedElsewhere' : 'login.accountChanged') }}</p>
       <el-button native-type="button" @click="reload">{{ t('identity.common.refresh') }}</el-button>
@@ -109,8 +109,9 @@
   const recoveryBusy = ref(false)
   const recoveryMessage = ref('')
   const passwordChanged = window.history.state?.passwordChanged === true && router.currentRoute.value.query.password === 'changed'
-  // Another tab may have signed in during cleanup. Never end its new session.
-  const replacedSession = ref(passwordChanged && !session.credentialsCurrent())
+  // Another tab can replace the session before first-password exit or cleanup.
+  // Public login requests are blocked in that stale tab until a fresh document.
+  const replacedSession = ref(!session.credentialsCurrent())
   const reload = () => window.location.reload()
   const logoutMessage = computed(() => router.currentRoute.value.query.loggedOut === '1' ? t('login.unifiedLoggedOut') : router.currentRoute.value.query.logout === 'failed' ? t('login.unifiedLogoutFailed') : '')
   const loginLocked = computed(() => replacedSession.value || recoveryBusy.value || ['auth-unknown', 'redirecting'].includes(epochs.status))
@@ -146,7 +147,7 @@
     if (loginLocked.value) return
     recoveryMessage.value = ''
     try {
-      await session.authenticate(async ({ logoutConfirmed }) => { await endStarterSession(); logoutConfirmed(); return { external: true } })
+      await session.authenticate(async signal => { await endStarterSession(signal); signal.logoutConfirmed(); return { external: true } })
       clearContext()
       window.location.assign(provider.loginUrl)
     }

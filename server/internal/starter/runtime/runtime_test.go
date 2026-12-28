@@ -34,3 +34,18 @@ func TestOnlyStarterRoutesRegistered(t *testing.T) {
 		}
 	}
 }
+
+func TestBusinessRegistrationDoesNotRequireProjects(t *testing.T) {
+	f := attachmentSetup(t)
+	suiteConfig.Starter.Projects = false
+	suiteConfig.Starter.Customers = true
+	suiteConfig.Starter.Attachments = true
+	suiteConfig.Starter.Modules = []string{"workorders"}
+	f.engine = Routers()
+	for _, name := range []string{"customers", "attachments", "workorders"} {
+		f.call(t, 0, "GET", "/starter/tenants/alpha/"+name, "", 200)
+	}
+	f.call(t, 0, "GET", "/starter/tenants/alpha/projects", "", 404)
+	f.call(t, 0, "GET", "/starter/me", "", 200)
+	f.call(t, 0, "GET", "/starter/capabilities", "", 200)
+}

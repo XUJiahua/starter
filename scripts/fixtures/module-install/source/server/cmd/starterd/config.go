@@ -15,6 +15,7 @@ import (
 	"github.com/XUJiahua/starter/server/config"
 	"github.com/XUJiahua/starter/server/internal/starter/httpinput"
 	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/modules"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 )
@@ -128,6 +129,10 @@ func readConfig(env func(string) string) (runtimeConfig, error) {
 		return r, fmt.Errorf("observe secret of 32..256 bytes is required")
 	}
 	r.Server = config.Server{System: config.System{DbType: r.Driver, RouterPrefix: "/api", DisableAutoMigrate: true}, Starter: config.Starter{Environment: "production", Projects: true, Operations: true, ObserveTokenEnv: "STARTER_OBSERVE_TOKEN", HeaderOnly: true, WebUI: true, Customers: true, Attachments: true, MemberManagement: true, Modules: []string{"workorders"}}}
+	r.Server.Starter.RuntimeRole = config.RuntimeRole(env("STARTER_RUNTIME_ROLE"))
+	if r.Server.Starter.RuntimeRole == config.Gateway {
+		r.Server.Starter.WebUI = false
+	}
 	if proxies := env("STARTER_TRUSTED_PROXIES"); proxies != "" {
 		for _, cidr := range strings.Split(proxies, ",") {
 			if _, _, err := net.ParseCIDR(cidr); err != nil {
@@ -196,7 +201,7 @@ func readConfig(env func(string) string) (runtimeConfig, error) {
 		}
 		edge.GatewayAdmissionMilliseconds = n
 	}
-	if err = r.Server.ValidateStarter(); err != nil {
+	if err = r.Server.ValidateStarter(modules.Names()...); err != nil {
 		return r, err
 	}
 	if r.Server.Starter.Auth.EffectiveMode() != "local" {

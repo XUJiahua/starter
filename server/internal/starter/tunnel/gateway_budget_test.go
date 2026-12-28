@@ -71,6 +71,14 @@ func TestGatewayAdmissionBudgetActualWSS(t *testing.T) {
 			if got := a.get(t, cookie); got != tc.want {
 				t.Fatalf("gateway response=%d want=%d", got, tc.want)
 			}
+			// The proxy can flush a bodyless 200 before the handler returns
+			// its credit. Join HTTP handlers without draining the module or
+			// closing the hijacked WSS connection.
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			if err := a.control.Config.Shutdown(ctx); err != nil {
+				t.Fatal("gateway handler did not finish", err)
+			}
 			wantChecks := int32(2)
 			if tc.slowInitial {
 				wantChecks = 1
@@ -85,8 +93,8 @@ func TestGatewayAdmissionBudgetActualWSS(t *testing.T) {
 			if forwarded.Load() != want {
 				t.Fatal("request reached target without the complete live fence")
 			}
-			if len(a.m.streams) != 0 || len(a.m.pending) != 0 {
-				t.Fatal("gateway admission credit retained")
+			if streams, pending := len(a.m.streams), len(a.m.pending); streams != 0 || pending != 0 {
+				t.Fatalf("gateway admission credit retained: streams=%d pending=%d", streams, pending)
 			}
 		})
 	}

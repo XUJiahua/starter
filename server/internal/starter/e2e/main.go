@@ -96,7 +96,7 @@ func main() {
 		cfg.System.DbType = "sqlite"
 		cfg.System.DisableAutoMigrate = true
 		must(migrate.Apply(context.Background(), db))
-		must(cfg.ValidateStarter())
+		must(cfg.ValidateStarter(modules.Names()...))
 		state, err := json.Marshal(map[string]string{"dsn": filepath.Join(root, "fixture.sqlite"), "root": root})
 		must(err)
 		must(os.WriteFile(statePath, state, 0600))
@@ -243,7 +243,7 @@ func main() {
 		_, err = ps.Save(testfixture.Actor(subject("operator")), check.ProviderID, providers.SaveInput{Name: "Keycloak", CheckID: check.CheckID, AllowJIT: true, DisplayNameClaim: "name", EmailClaim: "email", EmailVerifiedClaim: "email_verified", Reason: "disposable online governance fixture"}, false)
 		must(err)
 	}
-	must(cfg.ValidateStarter())
+	must(cfg.ValidateStarter(modules.Names()...))
 	gin.SetMode(gin.TestMode)
 	engine, err := runtime.New(db, cfg, zap.NewNop())
 	must(err)

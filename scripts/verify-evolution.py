@@ -44,17 +44,13 @@ def install_frontend(repo, lock):
     run(['corepack','pnpm','install','--frozen-lockfile'],cwd=repo/'web')
 
 def integrate(repo, name):
-    registry=repo/'server/internal/starter/modules/registry.go'
-    source=registry.read_text().replace('"github.com/XUJiahua/starter/server/internal/starter/modules/workorders"','"github.com/XUJiahua/starter/server/internal/starter/modules/workorders"\n"github.com/XUJiahua/starter/server/internal/starter/modules/'+name+'"')
-    source=source.replace('name != "workorders" || seen[name]','(name != "workorders" && name != "'+name+'") || seen[name]')
-    source=source.replace('case "workorders":','case "'+name+'":\nroutes=append(routes,'+name+'.Routes('+name+'.New(db))...)\ncase "workorders":')
-    source=source.replace('catalog.Modules = append(catalog.Modules, workorders.Spec, tunnel.Spec)','catalog.Modules = append(catalog.Modules, workorders.Spec, tunnel.Spec, '+name+'.Spec)')
-    registry.write_text(source)
-    for path in ['server/config/starter.go','server/cmd/starterd/config.go']:
-        p=repo/path;s=p.read_text().replace('name != "workorders" || seen[name]','(name != "workorders" && name != "'+name+'") || seen[name]').replace('Modules: []string{"workorders"}','Modules: []string{"workorders", "'+name+'"}');p.write_text(s)
-    p=repo/'web/src/starter/modules/index.js';p.write_text("import installedModule from './"+name+"'\n"+p.read_text().replace('collectPages([','collectPages([\n installedModule,'))
-    p=repo/'deploy/starter/runtime-grants.sql';p.write_text(p.read_text()+'\nGRANT SELECT,INSERT,UPDATE,DELETE ON starter_'+name+' TO :"app_role";\n')
-    run(['gofmt','-w','internal/starter/modules/registry.go','config/starter.go','cmd/starterd/config.go'],cwd=repo/'server')
+    # Apply the same reviewed static wiring as the current installer. The
+    # independent verifier and the evolved application tests remain separate.
+    spec = importlib.util.spec_from_file_location('installer', ROOT / 'scripts/module-install.py')
+    installer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(installer)
+    for path, data in installer.wiring(repo, name).items():
+        (repo/path).write_bytes(data)
 
 def harness(name):
     return '''package main

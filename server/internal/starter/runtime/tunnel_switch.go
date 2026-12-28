@@ -31,6 +31,7 @@ type tunnelInstance struct {
 // no module, so no worker, broker, lease or agent connection exists. Enabling
 // builds a fresh module; disabling drains and closes it. A module is single-use.
 type tunnelSwitch struct {
+	owner        *gatewayOwner
 	build        func(int64, bool) (*tunnel.Module, error)
 	console      http.Handler
 	noAgentBuild bool
@@ -89,6 +90,9 @@ func (s *tunnelSwitch) publish(i *tunnelInstance) error {
 		return errTunnelStopped
 	}
 	i.module.Start()
+	if err := s.owner.announce(true); err != nil {
+		return err
+	}
 	s.current = i
 	return nil
 }
@@ -99,6 +103,9 @@ func (s *tunnelSwitch) withdraw() *tunnelInstance {
 	defer s.mu.Unlock()
 	i := s.current
 	s.current = nil
+	if i != nil {
+		_ = s.owner.announce(false)
+	}
 	return i
 }
 
@@ -114,6 +121,21 @@ func closeModule(m *tunnel.Module) error {
 func (s *tunnelSwitch) Apply(in identityadmin.ModuleStateInput, commit func() error) error {
 	s.change.Lock()
 	defer s.change.Unlock()
+	// The request may have passed authentication before Drain, then queued
+	// behind another switch. Reject it before preparing or persisting anything.
+	s.mu.RLock()
+	stopped := s.stopped
+	s.mu.RUnlock()
+	if stopped {
+		return errTunnelStopped
+	}
+	if s.owner != nil {
+		select {
+		case <-s.owner.lost:
+			return errGatewayOwner
+		default:
+		}
+	}
 	if in.Enabled {
 		if s.Enabled() {
 			return commit()

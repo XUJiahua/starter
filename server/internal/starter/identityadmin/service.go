@@ -84,20 +84,24 @@ func (s *Service) effective(ctx context.Context, db *gorm.DB, tenant string) (ma
 	}
 	out := map[string]string{}
 	for _, r := range rows {
-		p, ok := s.catalog.Permission(r.PermissionKey)
-		if !ok {
-			continue
-		}
-		valid := false
-		for _, v := range p.Ranges {
-			valid = valid || v == r.DataRange
-		}
-		if valid && access.Rank(r.DataRange) > access.Rank(out[r.PermissionKey]) {
-			out[r.PermissionKey] = r.DataRange
-		}
+		s.includeRange(out, r.PermissionKey, r.DataRange)
 	}
 	return out, nil
 }
+
+func (s *Service) includeRange(out map[string]string, key, scope string) {
+	p, ok := s.catalog.Permission(key)
+	if !ok || access.Rank(scope) <= access.Rank(out[key]) {
+		return
+	}
+	for _, v := range p.Ranges {
+		if v == scope {
+			out[key] = scope
+			return
+		}
+	}
+}
+
 func (s *Service) require(ctx context.Context, db *gorm.DB, tenant string, keys ...string) (map[string]string, error) {
 	e, err := s.effective(ctx, db, tenant)
 	if err != nil {

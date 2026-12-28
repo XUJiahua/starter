@@ -149,9 +149,12 @@ func (f *logoutHTTPFixture) login() string {
 	return result.Token
 }
 
-func (f *logoutHTTPFixture) request(method, target, cookie, origin, body string) *httptest.ResponseRecorder {
+func (f *logoutHTTPFixture) request(method, target, cookie, origin, body string, conditions ...string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, target, strings.NewReader(body))
 	req.Header.Set("Origin", origin)
+	for _, v := range conditions {
+		req.Header.Add("If-Account-Match", v)
+	}
 	if cookie != "" {
 		req.Header.Set("Cookie", cookie)
 	}
@@ -185,13 +188,28 @@ func TestUnifiedLogoutHTTPRoutesClosedInputAndAtomicCallback(t *testing.T) {
 			t.Fatalf("%s: got %d want %d body=%s", tc.name, got.Code, tc.want, got.Body.String())
 		}
 	}
+	_, live, err := f.auth.Authenticate(context.Background(), token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/starter/auth/logout/unified", "/api/starter/auth/logout", "/api/starter/account"} {
+		method := "POST"
+		if path == "/api/starter/account" {
+			method = "GET"
+		}
+		mismatch := "oidc:gva:11111111-1111-4111-8111-111111111111"
+		got := f.request(method, path, sessionCookie, origin, "", mismatch)
+		if got.Code != 412 || got.Header().Get("Set-Cookie") != "" || !strings.Contains(got.Body.String(), "account_changed") || strings.Contains(got.Body.String(), live.AccountID) {
+			t.Fatal("conditional request accepted another account", path, got.Code)
+		}
+	}
 	var count int64
 	if err := f.db.Model(&identitystore.LogoutState{}).Count(&count).Error; err != nil || count != 0 {
 		t.Fatalf("rejected start created logout state: %d %v", count, err)
 	}
 
 	// Valid start: returns fixed IdP URL + credentials, creates server state, does not delete session.
-	started := f.request("POST", "/api/starter/auth/logout/unified", sessionCookie, origin, "")
+	started := f.request("POST", "/api/starter/auth/logout/unified", sessionCookie, origin, "", "oidc:gva:"+live.AccountID)
 	if started.Code != 200 {
 		t.Fatalf("start failed: %d %s", started.Code, started.Body.String())
 	}

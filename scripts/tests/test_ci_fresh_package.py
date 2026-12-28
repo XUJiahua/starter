@@ -60,6 +60,7 @@ class Preparation(unittest.TestCase):
  def test_real_transport_roundtrip_and_no_private_state(self):
   self.assertFalse((self.out/'private-key').exists());target=self.dir/'restored';self.invoke('unpack',target)
   self.assertEqual(self.git('rev-parse','HEAD',cwd=target/'application'),self.head)
+  self.assertEqual(self.git('rev-list','HEAD',cwd=target/'application'),self.git('rev-list','HEAD',cwd=self.repo))
   self.assertEqual((target/'release/starterd').stat().st_mode&0o777,0o755)
   self.assertEqual(json.loads((target/'report.json').read_text())['foundationCommit'],self.base)
  def test_foreign_program_rejected_even_with_updated_checksum(self):
@@ -76,8 +77,12 @@ class Preparation(unittest.TestCase):
   unsafe=self.dir/'shallow.bundle';self.git('bundle','create',str(unsafe),'HEAD',cwd=self.repo)
   target=self.dir/'unsafe-clone';subprocess.run(['git','clone','--no-checkout',str(unsafe),str(target)],check=True,capture_output=True)
   self.git('checkout','--detach',self.head,cwd=target)
-  rejected=subprocess.run(['git','merge-base','--is-ancestor',self.base,self.head],cwd=target,capture_output=True)
-  self.assertNotEqual(rejected.returncode,0,'original shallow bundle must fail foundation ancestry (Git versions differ in exit1/128)')
+  # Depending on commit times, merge-base can stop at the foundation
+  # without visiting its missing parent. Check that object directly.
+  self.assertEqual(self.git('rev-parse','HEAD^',cwd=target),self.base)
+  parent=self.git('rev-parse',self.base+'^')
+  missing=subprocess.run(['git','cat-file','-e',parent],cwd=target,capture_output=True)
+  self.assertNotEqual(missing.returncode,0,'shallow bundle must omit the foundation parent')
   with self.assertRaisesRegex(ValueError,'complete Git ancestry'):self.invoke('pack',self.fixture)
   self.assertFalse(self.out.exists())
  def test_corrupt_missing_extra_symlink_source_and_mode_rejected(self):

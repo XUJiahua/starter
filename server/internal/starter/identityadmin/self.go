@@ -3,11 +3,12 @@ package identityadmin
 import (
 	"context"
 	"encoding/json"
+	"regexp"
+	"time"
+
 	"github.com/XUJiahua/starter/server/internal/starter/access"
 	"github.com/XUJiahua/starter/server/internal/starter/identity"
 	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
-	"regexp"
-	"time"
 )
 
 type SelfView struct {
@@ -44,12 +45,21 @@ func (s *Service) tenantRoles(ctx context.Context, account string, names bool) (
  FROM starter_tenant_members m JOIN starter_tenants t ON t.id=m.tenant_id WHERE m.account_id=? ORDER BY t.display_name,t.id`, account).Scan(&out).Error; err != nil {
 		return nil, err
 	}
-	if names {
+	if names && len(out) > 0 {
+		var roles []struct{ TenantID, Name string }
+		if err := s.db.WithContext(ctx).Raw(`SELECT x.tenant_id,r.name
+ FROM starter_tenant_members m
+ JOIN starter_tenant_assignments x ON x.member_id=m.id AND x.tenant_id=m.tenant_id
+ JOIN starter_roles r ON r.id=x.role_id AND r.tenant_id=x.tenant_id
+ WHERE m.account_id=? ORDER BY x.tenant_id, r.builtin_key IS NULL, r.canonical_name`, account).Scan(&roles).Error; err != nil {
+			return nil, err
+		}
+		byTenant := map[string][]string{}
+		for _, r := range roles {
+			byTenant[r.TenantID] = append(byTenant[r.TenantID], r.Name)
+		}
 		for i := range out {
-			out[i].RoleNames = []string{}
-			if err := s.db.WithContext(ctx).Raw(`SELECT r.name FROM starter_tenant_assignments x JOIN starter_tenant_members m ON m.id=x.member_id JOIN starter_roles r ON r.id=x.role_id WHERE m.account_id=? AND x.tenant_id=? ORDER BY r.builtin_key IS NULL,r.canonical_name`, account, out[i].TenantID).Scan(&out[i].RoleNames).Error; err != nil {
-				return nil, err
-			}
+			out[i].RoleNames = append([]string{}, byTenant[out[i].TenantID]...)
 		}
 	}
 	return out, nil
@@ -82,7 +92,7 @@ func (s *Service) Self(ctx context.Context) (SelfView, error) {
 	}
 	var a identitystore.Account
 	if e := s.db.WithContext(ctx).Table("starter_accounts a").Select("a.*,"+emailUnverifiedSQL+" AS email_unverified").Where("a.id=? AND a.enabled=TRUE AND a.deleted_at IS NULL", id).Take(&a).Error; e != nil {
-		return out, identity.ErrUnauthenticated
+		return out, identitystore.LiveLookupError(e, identitystore.ErrUnavailable)
 	}
 	out.Account = a
 	out.AuthenticationMode = "local"
@@ -97,19 +107,20 @@ func (s *Service) Self(ctx context.Context) (SelfView, error) {
 	if out.Authentication == "oidc" {
 		var row identitystore.Session
 		if e := s.db.WithContext(ctx).Select("oidc_check_mode, refresh_cipher, provider_id, expires_at").Where("token_hash=? AND account_id=? AND kind='oidc'", identity.Authentication(ctx).SessionHash, id).Take(&row).Error; e != nil {
-			return out, identity.ErrUnauthenticated
+			return out, identitystore.LiveLookupError(e, identitystore.ErrUnavailable)
 		}
 		if row.OIDCCheckMode != nil {
 			unified := false
 			if row.ProviderID != nil {
 				var provider identitystore.Provider
-				if e := s.db.WithContext(ctx).Select("discovery_json").Where("id=? AND enabled=TRUE", *row.ProviderID).Take(&provider).Error; e == nil {
-					var discovery struct {
-						EndSessionEndpoint string `json:"end_session_endpoint"`
-					}
-					if json.Unmarshal([]byte(provider.DiscoveryJSON), &discovery) == nil && discovery.EndSessionEndpoint != "" {
-						unified = true
-					}
+				if e := s.db.WithContext(ctx).Select("discovery_json").Where("id=? AND enabled=TRUE", *row.ProviderID).Take(&provider).Error; e != nil {
+					return out, identitystore.LiveLookupError(e, identitystore.ErrUnavailable)
+				}
+				var discovery struct {
+					EndSessionEndpoint string `json:"end_session_endpoint"`
+				}
+				if json.Unmarshal([]byte(provider.DiscoveryJSON), &discovery) == nil && discovery.EndSessionEndpoint != "" {
+					unified = true
 				}
 			}
 			out.ExternalSession = &ExternalSessionView{CheckMode: *row.OIDCCheckMode, RenewalAvailable: row.RefreshCipher != nil && *row.RefreshCipher != "", UnifiedLogoutAvailable: unified, ExpiresAt: row.ExpiresAt}
@@ -138,18 +149,7 @@ func (s *Service) PlatformRoles(ctx context.Context) ([]identitystore.Role, erro
 	if _, e := s.require(ctx, s.db, "", "platform.assignments.read"); e != nil {
 		return out, e
 	}
-	var rows []identitystore.Role
-	if e := s.db.WithContext(ctx).Where("kind='platform'").Order("id").Find(&rows).Error; e != nil {
-		return out, e
-	}
-	for _, row := range rows {
-		r, e := s.role(s.db, "", row.ID)
-		if e != nil {
-			return nil, e
-		}
-		out = append(out, r)
-	}
-	return out, nil
+	return s.listRoles(ctx, "", nil)
 }
 
 type AuditView struct {

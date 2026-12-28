@@ -7,6 +7,7 @@ import (
 	"github.com/XUJiahua/starter/server/config"
 	starterdb "github.com/XUJiahua/starter/server/internal/starter/dbopen"
 	"github.com/XUJiahua/starter/server/internal/starter/migrate"
+	"github.com/XUJiahua/starter/server/internal/starter/modules"
 	"github.com/XUJiahua/starter/server/internal/starter/runtime"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -37,7 +38,7 @@ func run() error {
 	// Online providers live in the DB; only deployment trust settings use env.
 	cfg.Starter.Auth.Mode = os.Getenv("STARTER_AUTH_MODE")
 	cfg.Starter.OIDC.PublicBaseURL = os.Getenv("STARTER_PUBLIC_BASE_URL")
-	if err = cfg.ValidateStarter(); err != nil {
+	if err = cfg.ValidateStarter(modules.Names()...); err != nil {
 		return err
 	}
 	listen := os.Getenv("STARTER_LISTEN")

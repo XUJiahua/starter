@@ -79,3 +79,23 @@ export function allowedTabs(tabs, pages, context, resolve) {
     return !!page && canEnter(page, context, tenant)
   })
 }
+
+// Layout, local reconciliation and transfer are separate opt-ins. Adding a
+// generated page or a column called "status" never grants a batch operation.
+export function workspaceResolver(modules) {
+  const byId = new Map()
+  const fallback = Object.freeze({})
+  const internal = new Set(['id', 'tenantId', 'ownerId', 'owner', 'version', 'createdAt', 'updatedAt'])
+  for (const { id, workspace } of modules) {
+    if (!workspace) continue
+    const { transferFields, statusChange } = workspace
+    if (transferFields !== undefined && (!Array.isArray(transferFields) || !transferFields.length ||
+        transferFields.some(field => typeof field !== 'string' || !field || internal.has(field)) ||
+        new Set(transferFields).size !== transferFields.length)) throw Error('请明确可导出的业务字段')
+    if (statusChange !== undefined && (!transferFields?.includes('status') ||
+        !Number.isSafeInteger(statusChange.limit) || statusChange.limit < 1 ||
+        ['preview', 'plan', 'apply', 'label'].some(method => typeof statusChange[method] !== 'function'))) throw Error('批量状态操作声明不完整')
+    byId.set(id, Object.freeze(workspace))
+  }
+  return module => byId.get(module) || fallback
+}

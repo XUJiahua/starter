@@ -2,6 +2,7 @@
 package identityhttp
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -38,6 +39,12 @@ func respond(c *gin.Context, data any, e error) {
 	}
 	status, msg := 503, "服务暂不可用，请稍后重试"
 	switch {
+	case errors.Is(e, identity.ErrAccountChanged):
+		c.AbortWithStatusJSON(http.StatusPreconditionFailed, gin.H{
+			"code": http.StatusPreconditionFailed, "error": gin.H{"key": "account_changed"},
+			"msg": "账号或登录方式已变化，请重新确认登录",
+		})
+		return
 	case errors.Is(e, passwordauth.ErrInvalidCurrentPassword):
 		status, msg = 400, "当前密码不正确"
 	case errors.Is(e, passwordauth.ErrPasswordUnchanged):
@@ -121,12 +128,22 @@ func auditFilter(c *gin.Context) (identityadmin.AuditFilter, bool) {
 	return f, true
 }
 
+func self(a *identityadmin.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		v, err := a.Self(c.Request.Context())
+		respond(c, v, err)
+	}
+}
+
 // Register mounts identity governance. enabled is evaluated per request so an
 // online-toggled module appears or disappears without a restart.
-func Register(g *gin.RouterGroup, a *identityadmin.Service, p *providers.Service, searchLimit gin.HandlerFunc, enabled func() []string, log *zap.Logger) {
+func Register(g *gin.RouterGroup, a *identityadmin.Service, p *providers.Service, searchLimit gin.HandlerFunc, enabled func(context.Context) []string, log *zap.Logger) {
+	g.GET("/me", self(a))
 	g.GET("/capabilities", func(c *gin.Context) {
 		v, e := a.Capabilities(c.Request.Context())
-		v.EnabledModules = append([]string{}, enabled()...)
+		if e == nil {
+			v.EnabledModules = append([]string{}, enabled(c.Request.Context())...)
+		}
 		respond(c, v, e)
 	})
 	g.GET("/identity-catalog", func(c *gin.Context) { respond(c, a.Catalog(), nil) })

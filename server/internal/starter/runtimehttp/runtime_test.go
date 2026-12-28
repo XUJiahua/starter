@@ -15,7 +15,7 @@ import (
 func TestCorrelationMetricsAndRedaction(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	core, logs := observer.New(zap.InfoLevel)
-	o, e := New(strings.Repeat("s", 40), zap.New(core))
+	o, e := New(strings.Repeat("s", 40), zap.New(core), nil)
 	if e != nil {
 		t.Fatal(e)
 	}

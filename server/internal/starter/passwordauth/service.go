@@ -76,17 +76,11 @@ func (s *Service) Login(ctx context.Context, user, password string) (LoginResult
 	err = identitystore.Locked(ctx, s.db, func(tx *gorm.DB) error {
 		var current identitystore.PasswordCredential
 		if err := tx.Where("account_id=? AND username=? AND version=? AND password_hash=?", credential.AccountID, user, credential.Version, credential.PasswordHash).Take(&current).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrUnauthenticated
-			}
-			return ErrUnavailable
+			return identitystore.LiveLookupError(err, ErrUnavailable)
 		}
 		var a identitystore.Account
 		if err := tx.Where("id=? AND enabled=TRUE AND deleted_at IS NULL", credential.AccountID).Take(&a).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrUnauthenticated
-			}
-			return ErrUnavailable
+			return identitystore.LiveLookupError(err, ErrUnavailable)
 		}
 		now := identitystore.Now()
 		kind := "local"
@@ -141,10 +135,7 @@ func (s *Service) authenticateReference(ctx context.Context, hash string, restri
 
 	err := s.db.WithContext(ctx).Table("starter_sessions s").Select("s.*").Joins("JOIN starter_accounts a ON a.id=s.account_id AND a.enabled=TRUE AND a.deleted_at IS NULL").Where("s.token_hash=? AND s.kind IN ('local','password_change') AND s.expires_at>?", hash, identitystore.Now()).Take(&row).Error
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ctx, row, ErrUnauthenticated
-		}
-		return ctx, row, ErrUnavailable
+		return ctx, row, identitystore.LiveLookupError(err, ErrUnavailable)
 	}
 	if row.Kind != "local" && !restricted {
 		return ctx, identitystore.Session{}, ErrUnauthenticated
@@ -164,14 +155,14 @@ func (s *Service) ChangePassword(ctx context.Context, currentPassword, newPasswo
 	}
 	var session identitystore.Session
 	if err := s.db.WithContext(ctx).Where("token_hash=? AND kind IN ('local','password_change') AND expires_at>?", info.SessionHash, identitystore.Now()).Take(&session).Error; err != nil {
-		return ErrUnauthenticated
+		return identitystore.LiveLookupError(err, ErrUnavailable)
 	}
 	if identity.GVA(session.AccountID).Subject != p.Subject {
 		return ErrUnauthenticated
 	}
 	var c identitystore.PasswordCredential
 	if err := s.db.WithContext(ctx).Where("account_id=?", session.AccountID).Take(&c).Error; err != nil {
-		return ErrUnauthenticated
+		return identitystore.LiveLookupError(err, ErrUnavailable)
 	}
 	if len(currentPassword) < 12 || len(currentPassword) > 72 || bcrypt.CompareHashAndPassword([]byte(c.PasswordHash), []byte(currentPassword)) != nil {
 		return ErrInvalidCurrentPassword
@@ -193,7 +184,7 @@ func (s *Service) ChangePassword(ctx context.Context, currentPassword, newPasswo
 		}
 		var live identitystore.Session
 		if err := tx.Where("token_hash=? AND account_id=? AND kind=? AND expires_at>?", session.TokenHash, session.AccountID, session.Kind, identitystore.Now()).Take(&live).Error; err != nil {
-			return ErrUnauthenticated
+			return identitystore.LiveLookupError(err, ErrUnavailable)
 		}
 		now := identitystore.Now()
 		if c.MustChange && (c.TemporaryExpiresAt == nil || !c.TemporaryExpiresAt.After(now)) {
@@ -213,6 +204,12 @@ func (s *Service) ChangePassword(ctx context.Context, currentPassword, newPasswo
 	})
 }
 func (s *Service) Logout(ctx context.Context, raw string) error {
+	return s.LogoutIf(ctx, raw, nil)
+}
+
+// LogoutIf checks the actual row before deleting it. An absent session remains
+// an idempotent cleanup, even when the external provider is unavailable.
+func (s *Service) LogoutIf(ctx context.Context, raw string, condition identity.AccountMatch) error {
 	if !opaque.MatchString(raw) {
 		return nil
 	}
@@ -223,6 +220,9 @@ func (s *Service) Logout(ctx context.Context, raw string) error {
 				return nil
 			}
 			return ErrUnavailable
+		}
+		if err := condition.Check(row.Kind, identity.GVA(row.AccountID)); err != nil {
+			return err
 		}
 		if err := tx.Where("token_hash=?", row.TokenHash).Delete(&identitystore.Session{}).Error; err != nil {
 			return ErrUnavailable

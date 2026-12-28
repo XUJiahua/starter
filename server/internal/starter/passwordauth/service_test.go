@@ -176,3 +176,33 @@ func TestPasswordAuditFailureRollsBackCredentialAndSession(t *testing.T) {
 		t.Fatal("audit rollback changed password", e)
 	}
 }
+
+func TestChangePasswordStoreFailureDoesNotExpireCredentials(t *testing.T) {
+	db, s, _ := setup(t)
+	login, err := s.Login(context.Background(), "firstadmin", temporary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, _, err := s.Authenticate(context.Background(), login.Token, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fail string
+	if err := db.Callback().Query().Before("gorm:query").Register("unavailable", func(tx *gorm.DB) {
+		if fail != "" && tx.Statement.Schema != nil && tx.Statement.Schema.Table == fail {
+			tx.AddError(errors.New("temporary read failure"))
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"starter_sessions", "starter_password_credentials"} {
+		fail = table
+		if err := s.ChangePassword(ctx, temporary, changed); !errors.Is(err, ErrUnavailable) {
+			t.Errorf("%s unavailable, got %v", table, err)
+		}
+	}
+	fail = ""
+	if err := s.ChangePassword(ctx, temporary, changed); err != nil {
+		t.Fatal(err)
+	}
+}

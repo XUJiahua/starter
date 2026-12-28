@@ -48,6 +48,56 @@ HTTP 目标的 Agent 到应用这一段仍是明文。目标自身登录方式�
 [HTTP Demo](tunnel-http-demo.md)及隧道手册；受限浏览器不能直达公网 IdP 的 P6 场景
 仍为后续扩展，不是普通公网接入的前置条件。
 
+## 可选的独立网关
+
+默认只运行一个 `starterd`，不设 `STARTER_RUNTIME_ROLE` 或设为 `combined`。
+需要隔离 Agent 长连接、应用流量和后台探测时，可把同一版 `starterd` 分成
+一个 `core` 和一个 `gateway`。两个进程仍共用身份库和数据库容量。
+站点侧的 `starteredge` 保持不变。需要受审共享入口及其进程内退出联动时保留
+`combined`，拆分模式拒绝 `STARTER_SHARED_ENTRY_DIGESTS`。
+
+先按下文准备同一套 PostgreSQL、离线迁移、授权和认证设置。两个进程的
+`STARTER_PUBLIC_URL`、认证模式、密钥、受信代理与控制台地址须一致。
+只在各自私网监听，例如核心使用 `STARTER_LISTEN=127.0.0.1:8080`，网关使用
+`STARTER_LISTEN=127.0.0.1:8081`。运维令牌分别配置。网关需保留 Agent 发布目录或已核对的目录文件。
+为核心预留最多 10 个数据库连接，网关最多 11 个，其中 1 个为固定会话。
+必须直连 PostgreSQL 或保持后端会话绑定，禁止使用事务级或语句级连接池。
+数据库加固后需确认能读取 `pg_catalog.pg_locks`，网关还需能调用两个整数参数的
+`pg_try_advisory_lock` 和 `pg_advisory_unlock`。无需额外建表或放宽业务表授权。
+
+入口代理先匹配主机，再按完整路径段匹配。保持原始 Host、路径、查询串、Origin、
+Cookie、账号条件头和升级握手，沿用上文的 TLS 与 WSS 要求。拒绝其他主机，禁止
+故障时把请求转发到另一角色或自动重放写入。
+
+| 主机 | 路径 | 目标 |
+| --- | --- | --- |
+| 已配置应用域及自检主机 | 全部路径，包括 `/.well-known/starter-tunnel-check` | gateway |
+| 控制台 | `/api/starter/platform/modules` 及子路径 | gateway |
+| 控制台 | `/api/starter/tenants/:tenantID/tunnel` 及子路径，租户占一个路径段 | gateway |
+| 控制台 | `/api/starter/tunnel/agent/enroll`、`/api/starter/tunnel/agent/connect`、`/api/starter/tunnel/agent/catalog` | gateway |
+| 控制台 | 其他页面、登录、OIDC 回调、个人信息、治理和普通业务 | core |
+
+分别用控制台的规范 Host 直连两个私网监听器，检查 `/api/health`、
+`/readyz` 和带 `X-Starter-Observe-Token` 的 `/metrics`。前两项分别检查进程存活
+与该角色所需的库、迁移和权限。另从平台模块页确认启用决定、实际运行状态和
+入口自检结果。仅管理记录、未启用或恢复失败时，即使服务就绪也不会开放应用访问。
+
+### 切换、故障与回退
+
+1. 核对发布清单、入口规则、当前模块状态和回退配置。安排维护窗口，停止接入新流量，
+   排空并停止旧进程，确认旧连接已退出。切勿并行运行合并模式和拆分模式。
+2. 分别用 `STARTER_RUNTIME_ROLE=core` 和 `STARTER_RUNTIME_ROLE=gateway` 启动。
+   检查两个监听器，再按上表切流。验证普通登录与业务、模块状态、租户权限。
+   若已开放访问，还需验证 Agent 重连、应用访问与撤权。切换本身不改变启用决定。
+3. 独立网关从启动到关闭持有同库同安装的会话锁，模块停用时也拒绝第二个网关启动。
+   连接丢失时，监测循环检测到异常后拒绝新流量并关停网关。核心继续服务普通业务，
+   刷新能力时收起不可用的隧道入口。确认原进程已退出、数据库可用后再重启网关。
+   如果记录已启用而实际未运行，检查日志、域名与制品，必要时在平台模块页停用后重新自检及启用。
+4. 回退时同样先排空并停止两个进程，恢复原代理规则，用同一发行包启动单个
+   `combined`，复查入口、状态和连接。无需回滚库。会话锁只防独立网关重复启动，
+   无法隔离网络分区中的旧进程，也不约束合并模式或之前的版本。这里不提供无损迁移、
+   多副本调度或自动故障切换。
+
 ## 旧版隧道入口复核
 
 升级前备份数据库，记录旧部署真正生效的入口和目录版本，停用模块并停止 HTTP 进程。
@@ -159,7 +209,17 @@ owner 由部署 secret 隔离，不注入 HTTP 容器。运行账号按固定清
 
 指标标签只使用有界method、注册route pattern、status，无tenant/owner/URL参数。
 traceparent仅作为关联信息，不参与身份/权限。请求ID不接受客户端覆盖。
-指标是进程级counter/histogram，重启归零；不导出trace到外部collector。
+进程内计数器重启归零，仪表值按采集时刻读取。不会把 trace 发往外部采集器。
+数据库与治理指标不带账号、租户、操作名、表名或 SQL 标签，读取指标无需占用数据库连接。
+
+| 指标前缀 | 观察内容 | 排查方法 |
+| --- | --- | --- |
+| `starter_db_pool_` | `max_open_connections`、`open_connections`、`in_use_connections`、`idle_connections`、`waits_total`、`wait_seconds_total` | 使用数接近上限且等待持续增长时先检查连接占用、慢事务和数据库容量 |
+| `starter_governance_lock_` | `attempts_total`、`acquired_total`、`acquisition_failures_total`、`waiting`、`held`、`wait_seconds_total`、`held_seconds_total` | 等待锁的数量上升时，结合一段时间内持有秒数与成功取得锁的次数增量检查临界区耗时 |
+
+锁的等待从执行 PostgreSQL 单例行锁或 SQLite `BEGIN IMMEDIATE` 开始计时，排除连接池排队。
+取得锁后计时至事务提交或回滚结束。未取得锁的失败含取连接失败，业务拒绝或回滚仍计入已取得锁。
+同一应用实例内，HTTP 和后台任务经 `identitystore.Locked` 的调用共用计数。
 所有未知静态路径返回404，不将任意路径重写成index；CSP限制同源脚本/连接与禁止嵌入。
 
 ```bash

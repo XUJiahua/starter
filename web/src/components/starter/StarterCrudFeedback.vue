@@ -16,9 +16,18 @@
   <Feedback v-if="selection?.report" :kind="selection.report.failed ? 'error' : 'success'" :message="batchMessage" :dismissible="!crud.outcomeUnknown.value" @dismiss="selection.dismiss()">
     <template #actions>
       <el-button v-if="['changed', 'readFailed'].includes(selection.report.kind)" :disabled="crud.busy.value" @click="selection.dismiss(); crud.load()">{{ t('common.refresh') }}</el-button>
-      <el-button v-if="['denied', 'interrupted'].includes(selection.report.kind)" :disabled="crud.busy.value" @click="selection.dismiss(); crud.recoverReading()">{{ t('shell.refresh') }}</el-button>
+      <el-button v-if="crud.available.value && ['denied', 'interrupted'].includes(selection.report.kind)" :disabled="crud.busy.value" @click="selection.dismiss(); crud.recoverReading()">{{ t('shell.refresh') }}</el-button>
       <RouterLink v-if="selection.report.id && selection.report.id !== crud.routeId.value" :to="crud.detailLocation(selection.report)">{{ t('crud.viewRecord') }}</RouterLink>
-      <el-button v-if="batchUnknown" :disabled="!crud.available.value || crud.loading.value" @click="resolveBatch">{{ t('crud.finishUnknown') }}</el-button>
+      <details v-if="batchUnknown && selection.report.review?.length" class="starter-result-review">
+        <summary>{{ t('workspace.review', { count: selection.report.review.length }) }}</summary>
+        <ul>
+          <li v-for="item in selection.report.review" :key="item.id">
+            <RouterLink v-if="crud.available.value" :to="crud.detailLocation(item)">{{ item.name }}</RouterLink>
+            <span v-else>{{ item.name }}</span>
+          </li>
+        </ul>
+      </details>
+      <el-button v-if="batchUnknown && crud.available.value" class="starter-finish-review" :disabled="crud.loading.value" @click="resolveBatch">{{ t('crud.finishUnknown') }}</el-button>
     </template>
   </Feedback>
 </template>
@@ -44,6 +53,15 @@ async function resolveBatch() {
 const batchMessage = computed(() => {
   const report = selection.report
   const counts = report.failed && report.done !== undefined ? ' ' + t('workspace.counts', report) : ''
-  return t(`workspace.${report.kind}`, report) + counts
+  const key = report.kind === 'uncertain' && !report.review ? 'reviewAfterChange' : report.kind
+  const target = selection.reviewStatus ? ' ' + t('workspace.reviewStatus', { status: selection.reviewStatus }) : ''
+  return t(`workspace.${key}`, report) + counts + target
 })
 </script>
+<style scoped>
+.starter-result-review { max-inline-size: 100%; overflow-wrap: anywhere; }
+.starter-result-review summary { cursor: pointer; }
+.starter-result-review ul { max-block-size: 35dvh; overflow: auto; padding-inline-start: var(--starter-space-lg); }
+.starter-result-review a { display: inline-block; padding-block: var(--starter-space-sm); }
+.starter-finish-review { align-self: flex-start; }
+</style>

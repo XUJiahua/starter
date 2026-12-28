@@ -37,6 +37,13 @@ tenant/owner 或平台/租户治理权限及可授范围、Cookie 写操作 Orig
 生产不开放 Swagger UI 不影响将来离线发布定义。
 
 
+## 本人资料与登录状态
+
+`GET /starter/me` 与 `GET /starter/account` 读取同一份本人资料，均禁止缓存。
+缺少有效会话、账号或必要的身份绑定返回 401。无法从存储确认会话或取得资料时返回 503，
+不返回部分资料，也不将依赖故障当作会话过期。客户端暂停受保护操作，恢复前重新读取上下文，
+不自动重放写入。外部登录仍按 [OIDC 生命周期](oidc.md) 逐请求检查及处理续期失败。
+
 ## 当前 Starter capabilities v4
 
 `/starter/me` 与 `/starter/capabilities` 返回 `Cache-Control: no-store`。
@@ -69,10 +76,19 @@ capabilities format=starter-capabilities/v4，spaces 包含平台或租户空间
 - 匹配后仍逐请求执行成员、逐键权限与租户及负责人范围检查，并保留写入版本冲突 409 和事务审计。
   该条件不授予权限，无法区分同一账号使用同一方式建立的不同会话。未携带请求头的旧客户端
   保持原有行为。部署需让代理透传该条件并先更新服务端，旧服务端无法执行此检查。
-- 客户与内置工单工作区对 `/starter/tenants/:tenantID/{customers|workorders}` 的
-  GET、POST 及 `/:id` 的 GET、PATCH、DELETE 自动带上条件，包含批量检查和最后的列表回读。
-  412 时隔离旧页面，停止后续操作，保留新账号登录，不重试。没有新增路径、查询参数、
-  请求体字段、迁移或权限键。其他模块沿用原调用方式。
+- Starter 浏览器在首次进入时先确认 `/me`，再带上相同账号条件读取 capabilities。
+  本地登录已返回账号时也绑定首次读取和首次改密。临时密码会话的方式是 local，
+  此条件不解除它只能改密或退出的限制。后续刷新两项可并行，均带上已确认的条件。
+  首次改密页只在本次临时登录仍有账号条件时开放。退出结果未知时清空密码，
+  保留退出所需的原条件，只允许显式重试退出。重新加载后需再次登录以确认身份。
+  普通业务、平台和租户管理、账号、附件与下载等受保护请求默认绑定。
+  412 且 `error.key=account_changed` 时隔离旧页面，保留新凭据，不重放。
+  已离开视图的迟到业务响应仍按原有 epoch 规则丢弃。
+- 当前端已确认账号，普通退出和统一退出也携带条件。普通退出在删除实际会话前比对，
+  已不存在的会话仍可幂等清理，无需访问外部 IdP。统一退出在实时认证后、建立
+  一次性状态前比对。条件不匹配时均不清 Cookie。显式重试退出保留原条件。
+  尚未确认身份的登录前清理、公开入口、回调和机器认证保持既有协议。
+  该条件只能约束请求实际带到服务器的凭据，不能阻止已发出的请求在另一个标签页切换后完成。
 
 ## 当前产品查询与详情
 
@@ -88,6 +104,31 @@ HTTP路径、read/create/update/delete权限与身份边界不变；GET单条仍
 projects 和 attachments 列表同样提供有限查询与 meta：q 分别匹配 title/name，sort 为 id/title或name/createdAt/updatedAt，方向与边界同上。附件大小/摘要字段可读取但不接受任意查询列。GET详情、附件content及原版本/事务审计边界不变，未新增schema。
 
 生成模块采用 crud/v2、bundle/v5、generator/v5；有限 search/filter/sort 在声明时编译，enum/boolean过滤为 `filter.<field>=<raw value>`。每个过滤独立AND，字符串查询在声明列间OR，所有scope前置；无可搜索字段时拒绝非空q，无过滤字段时拒绝filter参数。生成静态list/detail/form及两语言字段/帮助/分组/caption，数据值不翻译。unknown结果（网络丢响应/不带稳定应用拒绝key的网关5xx）锁住原草稿，不自动重试；显式读取核对与人工确认结束后才能开启新草稿。
+
+## 工单批量改状态
+
+在已启用的工单模块下使用两个受保护的 POST 命令。生成器原有五个 CRUD 接口保持不变。
+两个命令都需要 `workorders.read` 与 `workorders.update` 的范围交集，浏览器均绑定已确认账号。
+正文上限 16 KiB，不接受查询参数。按选择顺序传入 `items`，长度 1 到 100，
+每项只有规范 UUID `id` 和正安全整数 `version`。重复记录、字段拼写变体、额外字段、
+无效状态或版本在开始前整体拒绝（400）。
+
+- `/api/starter/tenants/:tenantID/workorders/batch/preview` 只接收 `items`。
+  一次按授权范围查询，逐项核对版本。按原顺序返回数组，每项含 `id`、`version`、
+  `tenantId`、`ownerId`、`title` 和 `status`。范围外 404，旧版本 409，均不返回部分明细。
+  预检不锁定数据、不写审计、不授予后续权限。
+- `/api/starter/tenants/:tenantID/workorders/batch/status` 另外接收 `status`，
+  值为 `open`、`in_progress` 或 `closed`。例如
+  `{"items":[{"id":"11111111-1111-4111-8111-111111111111","version":3}],"status":"closed"}`。
+  确认时浏览器只提交确需修改的项目。服务端也会对版本匹配的同状态项跳过写入和审计。
+  每项单独开启事务并重新检查账号、成员、权限、范围和版本。仅更新状态、版本与更新时间，
+  同事务记录 `workorders.update`。成功的 `data` 包含 `updated`、`skipped` 与 `remaining: 0`。
+- 首个失败停止后续处理，之前已提交的修改保留。执行中止时返回对应 HTTP 错误、
+  `data: null` 及顶层 `progress`，包含已提交数 `updated`、已跳过数 `skipped`
+  和未尝试数 `remaining`。三者不含中止的那一项。身份中间件和输入校验拒绝无进度。
+  响应丢失、5xx 或进度无法核实时不得推断全部回滚，也不得自动重试。
+  403 也可能发生在部分提交之后。缺少可核实进度时仅提示人工核对，隐藏旧工单和链接。
+  已发送命令可能在页面关闭或切换账号后继续按原身份完成，需先人工核对。
 
 ## 隧道入口
 

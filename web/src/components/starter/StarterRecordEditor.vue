@@ -64,9 +64,10 @@ const summaryId = useId(), summaryEl = ref(null), formEl = ref(null)
 function focusFirst() {
   const form = formEl.value?.$el
   if (!needsDrawerFocus(form)) return
-  if (props.crud.editing.value && props.crud.workspace.options.module === 'customers') {
-    document.getElementById(props.fieldId('phone'))?.focus()
-    return
+  const preferred = props.crud.editing.value && props.crud.workspace.definition.editFocus
+  if (preferred) {
+    const field = document.getElementById(props.fieldId(preferred))
+    if (field && !field.disabled) { field.focus(); return }
   }
   form.querySelector('input:not([disabled]), textarea:not([disabled]), select:not([disabled])')?.focus()
 }

@@ -16,6 +16,18 @@ spec.loader.exec_module(installer)
 
 
 class InstallationTest(unittest.TestCase):
+    def test_valid_module_names_do_not_shadow_the_registry_or_javascript_keywords(self):
+        for name in ('crud', 'strings', 'installed', 'resolve', 'declaration', 'class', 'index', 'registry'):
+            with self.subTest(name=name):
+                edits = installer.wiring(FIXTURE, name)
+                alias = 'module' + name.capitalize()
+                registry = edits['server/internal/starter/modules/registry.go'].decode()
+                self.assertIn(f'{alias} "github.com/XUJiahua/starter/server/internal/starter/modules/{name}"', registry)
+                self.assertIn(f'crud({alias}.Spec, {alias}.Record{{}}, {alias}.New, {alias}.Routes)', registry)
+                frontend = edits['web/src/starter/modules/index.js'].decode()
+                self.assertIn(f"import {alias} from './{name}/index.js'", frontend)
+                self.assertIn(f'const installedModules = [\n  {alias},', frontend)
+
     def test_supported_wiring_matches_this_repository(self):
         # A downstream's installed wiring changes intentionally. Its pins still
         # describe the locked foundation, never the application's mutable files.
@@ -105,7 +117,7 @@ class InstallationTest(unittest.TestCase):
             # Routes and Catalog omissions independently cause diagnostic failure.
             path = repo / 'server/internal/starter/modules/registry.go'
             data = path.read_bytes()
-            for fragment in (b'routes = append(routes, qualitytasks.Routes(qualitytasks.New(db))...)', b', qualitytasks.Spec'):
+            for fragment in (b'moduleQualitytasks.Routes', b'moduleQualitytasks.Spec', b'moduleQualitytasks.Record{}'):
                 self.assertIn(fragment, data)
                 path.write_bytes(data.replace(fragment, b''))
                 self.assertEqual(installer.doctor(doctor), 1)

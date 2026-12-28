@@ -2,9 +2,13 @@ package runtime
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/XUJiahua/starter/server/internal/starter/attachments"
+	"github.com/XUJiahua/starter/server/internal/starter/customers"
 	"github.com/XUJiahua/starter/server/internal/starter/migrate"
+	"github.com/XUJiahua/starter/server/internal/starter/modules"
+	"github.com/XUJiahua/starter/server/internal/starter/pgcheck"
+	"github.com/XUJiahua/starter/server/internal/starter/projects"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel"
 )
 
@@ -33,37 +37,45 @@ func (r *Runtime) starterReady(ctx context.Context) error {
 	if db.Dialector.Name() != "postgres" {
 		return nil
 	}
-	tables := []string{"starter_platform_modules", "starter_accounts", "starter_password_credentials", "starter_tenants", "starter_tenant_members", "starter_roles", "starter_role_permissions", "starter_platform_assignments", "starter_tenant_assignments", "starter_oidc_providers", "starter_oidc_provider_checks", "starter_external_identities", "starter_sessions", "starter_oidc_flows", "starter_identity_audit_events", "starter_identity_settings", "starter_projects", "starter_audit_events"}
-	if r.Config.Starter.Customers {
-		tables = append(tables, "starter_customers")
+	crud := []string{"SELECT", "INSERT", "UPDATE", "DELETE"}
+	edit := []string{"SELECT", "INSERT", "UPDATE"}
+	grants := pgcheck.TableGrants{
+		"starter_identity_settings":     {"SELECT", "UPDATE"},
+		"starter_identity_audit_events": {"SELECT", "INSERT"},
+		"starter_audit_events":          {"SELECT", "INSERT"},
+		"starter_accounts":              edit,
+		"starter_tenants":               edit,
+		"starter_platform_modules":      edit,
+		"starter_oidc_providers":        edit,
+		"starter_password_credentials":  crud,
+		"starter_external_identities":   crud,
+		"starter_tenant_members":        crud,
+		"starter_roles":                 crud,
+		"starter_role_permissions":      crud,
+		"starter_platform_assignments":  crud,
+		"starter_tenant_assignments":    crud,
+		"starter_sessions":              crud,
+		"starter_oidc_flows":            crud,
+		"starter_oidc_logout_states":    crud,
+		"starter_oidc_provider_checks":  crud,
 	}
-	if r.Config.Starter.Attachments {
-		tables = append(tables, "starter_attachments", "starter_attachment_blobs")
+	cfg := r.Config.Starter
+	if cfg.Projects {
+		grants[projects.Project{}.TableName()] = crud
 	}
-	if len(r.Config.Starter.Modules) > 0 {
-		tables = append(tables, "starter_workorders")
+	if cfg.Customers {
+		grants[customers.Record{}.TableName()] = edit
+	}
+	if cfg.Attachments {
+		grants[attachments.Record{}.TableName()] = edit
+		grants[attachments.Blob{}.TableName()] = crud
+	}
+	tables, err := modules.Tables(cfg.Modules)
+	if err != nil {
+		return err
 	}
 	for _, table := range tables {
-		operations := []string{"SELECT", "INSERT", "UPDATE", "DELETE"}
-		switch table {
-		case "starter_identity_settings":
-			operations = []string{"SELECT", "UPDATE"}
-		// These stores are updated/soft-deleted; deployment grants intentionally
-		// exclude physical DELETE. Readiness must not demand excess privileges.
-		case "starter_platform_modules", "starter_oidc_providers", "starter_accounts", "starter_tenants", "starter_customers", "starter_attachments":
-			operations = []string{"SELECT", "INSERT", "UPDATE"}
-		case "starter_identity_audit_events", "starter_audit_events":
-			operations = []string{"SELECT", "INSERT"}
-		}
-		for _, operation := range operations {
-			var allowed bool
-			if e := db.Raw("SELECT has_table_privilege(current_user, ?, ?)", table, operation).Scan(&allowed).Error; e != nil {
-				return e
-			}
-			if !allowed {
-				return fmt.Errorf("runtime permission unavailable")
-			}
-		}
+		grants[table] = crud
 	}
-	return nil
+	return grants.Check(ctx, db)
 }
