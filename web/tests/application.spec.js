@@ -269,6 +269,31 @@ test('E+ closing another tab cannot reopen a link callback in progress', async (
   expect(calls).toHaveLength(1)
 })
 
+test('E+ an in-flight link can close its active account tab without returning', async ({ page }) => {
+  const { calls } = await pendingLink(page)
+  const tabs = page.getByRole('navigation', { name: '已打开页面' })
+  if (openPageTabs) {
+    const account = tabs.getByRole('link', { name: '我的账号', exact: true })
+    await expect(account).toHaveAttribute('aria-current', 'page')
+    await expect(account).toHaveAttribute('href', /starter\/account\?tenant=alpha$/)
+    await tabs.getByRole('button', { name: '关闭我的账号', exact: true }).click()
+  } else {
+    await page.evaluate(async () => {
+      const { default: router } = await import('/src/router/index.js')
+      const { application } = await import('/src/starter/context.js')
+      const { closeApplicationTab } = await import('/src/starter/navigation.js')
+      await closeApplicationTab(router, application.tabs.find(tab => tab.fullPath.startsWith('/starter/account')))
+    })
+  }
+  await expect(page).toHaveURL(/starter\?tenant=alpha$/)
+  const done = page.waitForResponse('**/account/external-login/complete')
+  await calls[0].fulfill({ json: { code: 0 } })
+  await done
+  await expect(page.getByRole('heading', { name: '工作台', exact: true })).toBeVisible()
+  await expect(tabs).toHaveCount(0)
+  expect(calls).toHaveLength(1)
+})
+
 test('browser Back and closing current tab keep dirty navigation atomic', async ({ page }) => {
   await context(page); await page.goto('/#/starter/projects?tenant=alpha')
   await page.getByRole('navigation', { name: '业务导航' }).getByRole('link', { name: '客户管理' }).click()

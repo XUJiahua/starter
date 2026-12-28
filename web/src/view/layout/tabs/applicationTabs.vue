@@ -1,21 +1,23 @@
 <template>
   <nav v-if="items.length" :aria-label="t('nav.tabs')" class="application-tabs" ref="scroller">
     <div v-for="item in items" :key="item.fullPath" class="application-tab">
-      <router-link :to="item.fullPath" custom v-slot="{ href, navigate }"><a :href="href" :aria-current="route.fullPath === item.fullPath ? 'page' : undefined" @click="navigate">{{ tabTitle(item) }}</a></router-link>
+      <router-link :to="item.fullPath" custom v-slot="{ href, navigate }"><a :href="href" :aria-current="currentPath === item.fullPath ? 'page' : undefined" @click="navigate">{{ tabTitle(item) }}</a></router-link>
       <IconAction :icon="Close" :label="t('nav.closeTab', { title: tabTitle(item) })" @click="emit('close', item)" />
     </div>
   </nav>
 </template>
 <script setup>
 import { t } from '@/starter/locale'
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { applicationTabPath } from '@/starter/navigation'
 import { routeTitle } from '@/starter/page-title'
 const router = useRouter()
 const tabTitle = item => routeTitle(router.resolve(item.fullPath))
 const route = useRoute()
+const currentPath = computed(() => applicationTabPath(router, route))
 const scroller = ref()
-watch(() => route.fullPath, async () => {
+watch(currentPath, async () => {
   await nextTick()
   const list = scroller.value, active = list?.querySelector('[aria-current="page"]')
   if (!active) return

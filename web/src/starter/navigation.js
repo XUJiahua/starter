@@ -31,6 +31,12 @@ export function cancelNavigationConfirmation() {
 export function pruneApplicationTabs(router, context = application.context) {
   application.tabs = allowedTabs(application.tabs, pages, context, (path) => router.resolve(path).name)
 }
+// A tab is a reusable destination. Saving, selecting and closing it must all
+// use the same address without the one-shot account link callback.
+export function applicationTabPath(router, route) {
+  if (route.name !== 'StarterAccount' || route.query.link !== 'ready') return route.fullPath
+  return router.resolve({ path: route.path, query: { ...route.query, link: undefined } }).fullPath
+}
 export function installApplicationNavigation(router) {
   watch(() => application.context?.capabilities.fingerprint, (now, before) => { if (before && now !== before) pruneApplicationTabs(router) })
   router.beforeEach(async (to) => {
@@ -68,11 +74,7 @@ export function installApplicationNavigation(router) {
   })
   router.afterEach((to, from, failure) => {
     if (!failure && to.meta.starterBusiness) {
-      // A tab is a reusable destination. It must never start a one-shot link callback.
-      const tabPath = to.name === 'StarterAccount' && to.query.link === 'ready'
-        ? router.resolve({ path: to.path, query: { ...to.query, link: undefined } }).fullPath
-        : to.fullPath
-      commitNavigation(to, proposals.get(to) ?? chooseTenant(to), tabPath)
+      commitNavigation(to, proposals.get(to) ?? chooseTenant(to), applicationTabPath(router, to))
     }
     // Set only on success; a cancelled or superseded navigation never leaves a pending notice behind.
     if (!failure) application.notice = pendingNotice
@@ -87,7 +89,7 @@ export function pageStatus(route) {
 }
 
 export async function closeApplicationTab(router, tab) {
-  if (tab.fullPath === router.currentRoute.value.fullPath) {
+  if (tab.fullPath === applicationTabPath(router, router.currentRoute.value)) {
     const next = application.tabs.find((item) => item.fullPath !== tab.fullPath)
     const location = next?.fullPath || { path: '/starter', query: { tenant: application.tenant } }
     const failure = await requestNavigation(router, location)
