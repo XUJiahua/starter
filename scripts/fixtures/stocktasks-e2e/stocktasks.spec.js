@@ -51,8 +51,17 @@ test('module contribution discovers stocktasks; explicit command grant preserves
     expect((await admin.request.get(endpoint + '/' + record.id, { headers: { 'x-token': adminToken } })).status()).toBe(404)
     expect((await admin.request.post(endpoint, { headers: { 'x-token': adminToken }, data: { stock: 99, enabled: false } })).status()).toBe(403)
     await admin.getByRole('navigation', { name: '业务导航' }).getByRole('link', { name: '角色与授权', exact: true }).click()
-    const roleRow = admin.getByRole('row').filter({ has: admin.getByRole('cell', { name: role.name, exact: true }) })
+    // The list shows the readable title and a short role reference. Verify
+    // the exact generated name and role ID in the real editor before granting.
+    const roleRow = admin.getByRole('row').filter({ has: admin.getByRole('cell', { name: /^Module reader / }) })
+    await expect(roleRow).toHaveCount(1)
+    await expect(roleRow).toContainText('…' + role.id.slice(-6))
+    await expect(roleRow).not.toContainText(role.name)
     await roleRow.getByRole('button', { name: '查看 / 编辑', exact: true }).click()
+    const details = admin.getByRole('dialog', { name: '角色详情', exact: true })
+    await details.getByRole('button', { name: '查看或修改原名', exact: true }).click()
+    await expect(details.getByRole('textbox', { name: '角色名称', exact: true })).toHaveValue(role.name)
+    await expect(details.getByText(role.id, { exact: true })).toBeVisible()
     const command = admin.getByRole('combobox', { name: 'stocktasks.activate', exact: true })
     await expect(command).toHaveValue('none')
     await command.selectOption('own')
@@ -65,6 +74,7 @@ test('module contribution discovers stocktasks; explicit command grant preserves
     await confirmation.getByRole('button', { name: '确认保存', exact: true }).click()
     const appliedResponse = await applied
     expect(appliedResponse.status()).toBe(200)
+    expect(appliedResponse.request().postDataJSON().name).toBe(role.name)
     expect(appliedResponse.request().postDataJSON().permissions['stocktasks.activate']).toBe('own')
     await testInfo.attach('stocktasks-role-ui-request', { body: Buffer.from(JSON.stringify({ actor: personas.subjects.manager, beneficiary: personas.subjects.alice, method: appliedResponse.request().method(), url: appliedResponse.url(), status: appliedResponse.status(), roleId: role.id, permission: 'stocktasks.activate', scope: 'own' })), contentType: 'application/json' })
     await expect(admin.getByRole('status').filter({ hasText: '角色已保存' })).toBeVisible()
