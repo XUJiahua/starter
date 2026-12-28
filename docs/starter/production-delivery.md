@@ -159,7 +159,17 @@ owner 由部署 secret 隔离，不注入 HTTP 容器。运行账号按固定清
 
 指标标签只使用有界method、注册route pattern、status，无tenant/owner/URL参数。
 traceparent仅作为关联信息，不参与身份/权限。请求ID不接受客户端覆盖。
-指标是进程级counter/histogram，重启归零；不导出trace到外部collector。
+进程内计数器重启归零，仪表值按采集时刻读取。不会把 trace 发往外部采集器。
+数据库与治理指标不带账号、租户、操作名、表名或 SQL 标签，读取指标无需占用数据库连接。
+
+| 指标前缀 | 观察内容 | 排查方法 |
+| --- | --- | --- |
+| `starter_db_pool_` | `max_open_connections`、`open_connections`、`in_use_connections`、`idle_connections`、`waits_total`、`wait_seconds_total` | 使用数接近上限且等待持续增长时先检查连接占用、慢事务和数据库容量 |
+| `starter_governance_lock_` | `attempts_total`、`acquired_total`、`acquisition_failures_total`、`waiting`、`held`、`wait_seconds_total`、`held_seconds_total` | 等待锁的数量上升时，结合一段时间内持有秒数与成功取得锁的次数增量检查临界区耗时 |
+
+锁的等待从执行 PostgreSQL 单例行锁或 SQLite `BEGIN IMMEDIATE` 开始计时，排除连接池排队。
+取得锁后计时至事务提交或回滚结束。未取得锁的失败含取连接失败，业务拒绝或回滚仍计入已取得锁。
+同一应用实例内，HTTP 和后台任务经 `identitystore.Locked` 的调用共用计数。
 所有未知静态路径返回404，不将任意路径重写成index；CSP限制同源脚本/连接与禁止嵌入。
 
 ```bash

@@ -15,6 +15,7 @@ import (
 
 	"github.com/XUJiahua/starter/server/config"
 	"github.com/XUJiahua/starter/server/internal/starter/buildmeta"
+	"github.com/XUJiahua/starter/server/internal/starter/dbmetrics"
 	"github.com/XUJiahua/starter/server/internal/starter/identityadmin"
 	"github.com/XUJiahua/starter/server/internal/starter/identityhttp"
 	"github.com/XUJiahua/starter/server/internal/starter/migrate"
@@ -105,6 +106,14 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 	if err := migrate.Check(context.Background(), db); err != nil {
 		return nil, err
 	}
+	var database *dbmetrics.Metrics
+	if cfg.Starter.Operations {
+		var err error
+		db, database, err = dbmetrics.Instrument(db)
+		if err != nil {
+			return nil, err
+		}
+	}
 	r := &Runtime{DB: db, Config: cfg, Log: log}
 	auth, admin, providerService, e := r.identityServices()
 	if e != nil {
@@ -192,7 +201,7 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 	var observer *runtimehttp.Observer
 	if cfg.Starter.Operations {
 		var err error
-		observer, err = runtimehttp.New(os.Getenv(cfg.Starter.ObserveTokenEnv), log)
+		observer, err = runtimehttp.New(os.Getenv(cfg.Starter.ObserveTokenEnv), log, database)
 		if err != nil {
 			return nil, err
 		}
