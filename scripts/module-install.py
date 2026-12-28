@@ -119,17 +119,21 @@ def wiring(repo, name, base=None):
             raise ValueError("unknown public wiring structure; manual review required: " + path)
     # Only these finite current integration points are supported. No arbitrary code editor.
     edits = {}
+    # A valid module name may shadow a Go declaration (crud, strings, ...)
+    # or be a JavaScript keyword. Alias only the binding, never its ID or path.
+    alias = 'module' + name.capitalize()
     path = 'server/internal/starter/modules/registry.go'
     text = read(path).decode()
-    text = replace_once(text, '"github.com/XUJiahua/starter/server/internal/starter/modules/workorders"', '"github.com/XUJiahua/starter/server/internal/starter/modules/workorders"\n"github.com/XUJiahua/starter/server/internal/starter/modules/' + name + '"')
-    declaration = f'crud({name}.Spec, {name}.Record{{}}, {name}.New, {name}.Routes),'
+    prefix = 'github.com/XUJiahua/starter/server/internal/starter/modules'
+    text = replace_once(text, f'"{prefix}/workorders"', f'"{prefix}/workorders"\n{alias} "{prefix}/{name}"')
+    declaration = f'crud({alias}.Spec, {alias}.Record{{}}, {alias}.New, {alias}.Routes),'
     text = replace_once(text, 'var installed = []declaration{', 'var installed = []declaration{\n' + declaration)
     edits[path] = subprocess.check_output(['gofmt'], input=text.encode())
     path = 'server/cmd/starterd/config.go'
     edits[path] = replace_once(read(path).decode(), 'Modules: []string{"workorders"}', f'Modules: []string{{"workorders", "{name}"}}').encode()
     path = 'web/src/starter/modules/index.js'
-    text = replace_once(read(path).decode(), 'const installedModules = [', f'const installedModules = [\n  {name},')
-    edits[path] = (f"import {name} from './{name}'\n" + text).encode()
+    text = replace_once(read(path).decode(), 'const installedModules = [', f'const installedModules = [\n  {alias},')
+    edits[path] = (f"import {alias} from './{name}'\n" + text).encode()
     path = 'deploy/starter/runtime-grants.sql'
     edits[path] = replace_once(read(path).decode(), 'COMMIT;', f'GRANT SELECT,INSERT,UPDATE,DELETE ON starter_{name} TO :"app_role";\nCOMMIT;').encode()
     return edits

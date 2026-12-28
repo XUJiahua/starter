@@ -97,7 +97,7 @@ def main():
         target=manager.call('switch',target,artifact=disabled['manifestPath'])
         assert 'stocktasks' not in http('/api/starter/capabilities',token=token)['data']['enabledModules']
         http(path,token=token,expected=404)
-        missing=variant('missing-registry','server/internal/starter/modules/registry.go',lambda text:text.replace('stocktasks.New, stocktasks.Routes)', 'stocktasks.New, nil)'))
+        missing=variant('missing-registry','server/internal/starter/modules/registry.go',lambda text:text.replace('moduleStocktasks.New, moduleStocktasks.Routes)', 'moduleStocktasks.New, nil)'))
         rejected=manager.call('reject-startup',target,artifact=missing['manifestPath'])
         assert rejected['status']=='passed' and rejected['failure']['exitCode']!=0
         report.pop('runtimeChecks',None)

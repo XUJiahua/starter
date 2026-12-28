@@ -32,6 +32,7 @@ PG另外运行两连接barrier混合快照反例和split-key mutant，无sleep�
 
 1. 在 Go `modules/registry.go` 的静态清单中用一条 `crud` 声明关联 Spec、Record、构造器与路由。配置校验和就绪检查使用同一清单，`starterd` 实际模块列表仍须显式启用。
 2. 前端modules/index.js导入静态descriptor，复用Layout/导航/上下文，不加全局auth例外。
+   安装器为 Go 和前端的导入使用独立别名，例如 `crud` 使用 `moduleCrud`，避免与注册函数或语言关键字重名。模块 ID、路径、权限键及生成文件保持原名。
 3. 追加SQL并明确新表runtime PG grant；离线迁移，不在HTTP startup写schema。
 4. 在线角色矩阵审阅新 key 与显式分配；默认新 key 无权，成员资格与测试 seed 本身不赋模块权限。
 5. 业务自定义动作在Spec列全部requiredKeys；一次AuthorizeAll返回交集Decision约束前读和写，UI用最终actions。
