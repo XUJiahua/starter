@@ -3,9 +3,9 @@
     <div class="identity-search-fields" @keydown.enter.stop.prevent="search(0)">
       <label class="starter-control-label">
         {{ t('identity.picker.query') }}
-        <input v-model="query" class="starter-native-field" minlength="2" maxlength="100" :placeholder="t('identity.picker.placeholder')" required @input="clearResults">
+        <input v-model="query" class="starter-native-field" minlength="2" maxlength="100" :placeholder="t('identity.picker.placeholder')" :disabled="disabled" required @input="clearResults">
       </label>
-      <el-button :loading="busy" @click="search(0)">{{ t('identity.picker.search') }}</el-button>
+      <el-button :disabled="disabled" :loading="busy" @click="search(0)">{{ t('identity.picker.search') }}</el-button>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="searched && !rows.length">{{ t('identity.picker.empty') }}</p>
@@ -14,7 +14,7 @@
         <label>
           <input
             type="radio" :name="group" :value="row.accountId || row.id"
-            :checked="modelValue?.id === (row.accountId || row.id)" :disabled="row.inTenant || row.enabled === false"
+            :checked="modelValue?.id === (row.accountId || row.id)" :disabled="disabled || row.inTenant || row.enabled === false"
             :aria-label="accountLabel(row, accountIds) + (row.inTenant ? ' · ' + t('identity.picker.inTenant') : '')"
             @change="pick(row)"
           >
@@ -24,8 +24,8 @@
       </li>
     </ul>
     <div v-if="searched && (offset || rows.length === 25)">
-      <el-button :disabled="busy || !offset" @click="search(offset - 25)">{{ t('common.previous') }}</el-button>
-      <el-button :disabled="busy || rows.length < 25" @click="search(offset + 25)">{{ t('common.next') }}</el-button>
+      <el-button :disabled="disabled || busy || !offset" @click="search(offset - 25)">{{ t('common.previous') }}</el-button>
+      <el-button :disabled="disabled || busy || rows.length < 25" @click="search(offset + 25)">{{ t('common.next') }}</el-button>
     </div>
     <div v-if="modelValue" class="selection">
       <strong>{{ t('identity.picker.selected') }}{{ accountLabel(modelValue) }}</strong>
@@ -41,7 +41,7 @@ import { accountLabel, identityAPI, tenantURL, useIdentityTask } from '@/starter
 import { shortReference } from '@/starter/identifiers'
 import AccountReference from './AccountReference.vue'
 
-const props = defineProps({ modelValue: { type: Object, default: null }, platform: Boolean })
+const props = defineProps({ modelValue: { type: Object, default: null }, platform: Boolean, disabled: Boolean })
 const emit = defineEmits(['update:modelValue'])
 const group = useId()
 const query = ref(''), rows = ref([]), searched = ref(false), offset = ref(0)

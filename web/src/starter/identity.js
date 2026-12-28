@@ -67,7 +67,7 @@ export function roleLabel(role, roles) {
 }
 export function tenantLabel(tenant, tenants) {
   const { displayName, id } = tenant
-  const code = id.length > 18 || isOpaqueName(id) ? shortReference(id, tenants.map(item => item.id)) : id
+  const code = isOpaqueName(id) ? shortReference(id, tenants.map(item => item.id)) : id
   return displayName && displayName !== id ? displayName + ' · ' + code : code
 }
 export function roleContext(role) {

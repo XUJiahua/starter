@@ -55,14 +55,14 @@
         <h2>{{ selected.displayName }}</h2><p>{{ t('identity.tenants.idImmutable') }}</p>
         <EntityId :value="selected.id" :reveal-label="isOpaqueName(selected.id) ? t('identity.common.viewId') : ''" :copy-label="t('identity.tenants.copyId')" />
         <form @submit.prevent="saveDetail">
-          <label class="starter-control-label">{{ t('identity.tenants.displayName') }}<input v-model="detailName" class="starter-native-field" required maxlength="100"></label>
-          <label><input v-model="detailEnabled" type="checkbox">{{ t('identity.tenants.enable') }}</label>
-          <label class="starter-control-label">{{ t('identity.common.changeReason') }}<input v-model="reason" class="starter-native-field" required maxlength="500"></label>
+          <label class="starter-control-label">{{ t('identity.tenants.displayName') }}<input v-model="detailName" class="starter-native-field" :disabled="busy" required maxlength="100"></label>
+          <label><input v-model="detailEnabled" type="checkbox" :disabled="busy">{{ t('identity.tenants.enable') }}</label>
+          <label class="starter-control-label">{{ t('identity.common.changeReason') }}<input v-model="reason" class="starter-native-field" :disabled="busy" required maxlength="500"></label>
           <el-button native-type="submit" :loading="busy">{{ t('identity.tenants.save') }}</el-button>
         </form>
         <h2>{{ t('identity.tenants.appoint') }}</h2>
         <p>{{ t('identity.tenants.appointHint') }}</p>
-        <AccountPicker ref="appointeePicker" v-model="appointee" platform />
+        <AccountPicker ref="appointeePicker" v-model="appointee" :disabled="busy" platform />
         <el-button :disabled="busy || !appointee" @click="appoint(false, false)">{{ t('identity.tenants.addSelected') }}</el-button>
         <el-button :disabled="busy || !appointee" @click="appoint(true, false)">{{ t('identity.tenants.ownerSelected') }}</el-button>
         <h3>{{ t('identity.tenants.self') }}</h3>

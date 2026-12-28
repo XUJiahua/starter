@@ -730,8 +730,9 @@ test('E+ fault-injected-live platform appointment keeps the confirmed tenant dur
   const recipient = await json(page.request, base + '/accounts', headers, 'post', {
     username, displayName: username, reason: 'two same-name tenants'
   })
+  const displayName = 'harbor-digital-sales-region'
   const create = () => json(page.request, base + '/tenants', headers, 'post', {
-    displayName: 'Harbor', initialOwnerAccountId: account.id, reason: 'appointment preview'
+    displayName, initialOwnerAccountId: account.id, reason: 'appointment preview'
   })
   const a = await create(), b = await create()
   expect(a.id).not.toBe(b.id)
@@ -743,7 +744,7 @@ test('E+ fault-injected-live platform appointment keeps the confirmed tenant dur
   const reason = drawer.getByRole('textbox', { name: '操作原因', exact: true })
   await target.selectOption(a.id)
   await reason.fill('confirmed for the first tenant')
-  const options = await target.locator('option').filter({ hasText: 'Harbor' }).allTextContents()
+  const options = await target.locator('option').filter({ hasText: displayName }).allTextContents()
   let release, reached
   const pending = new Promise(resolve => { release = resolve })
   const waiting = new Promise(resolve => { reached = resolve })
@@ -775,6 +776,59 @@ test('E+ fault-injected-live platform appointment keeps the confirmed tenant dur
   expect(confirmation).toContain(a.id)
   const joined = await json(page.request, base + '/accounts/' + recipient.id + '/tenants', headers)
   expect(joined).toMatchObject([{ tenantId: a.id, owner: true }])
+})
+
+test('E+ fault-injected-live tenant appointment keeps the picker locked through the final read', async ({ page }) => {
+  const headers = await signIn(page, 'operator', '/starter/platform/tenants?space=platform')
+  const base = '/api/starter/platform'
+  const username = 'member.' + Date.now().toString(36)
+  const person = await json(page.request, base + '/accounts', headers, 'post', {
+    username, displayName: username, reason: 'tenant appointment'
+  })
+  const { account } = await json(page.request, '/api/starter/me', headers)
+  const tenant = await json(page.request, base + '/tenants', headers, 'post', {
+    displayName: 'Selection lock', initialOwnerAccountId: account.id, reason: 'tenant appointment'
+  })
+  await page.reload()
+  await page.getByRole('row').filter({ hasText: tenant.displayName }).getByRole('button', { name: '租户详情' }).click()
+  const drawer = page.getByRole('dialog', { name: '租户详情', exact: true })
+  const query = drawer.getByLabel('显示名或邮箱', { exact: true })
+  const reason = drawer.getByLabel('变更原因', { exact: true })
+  await reason.fill('reviewed membership')
+  await query.fill(username)
+  await drawer.getByRole('button', { name: '搜索账号' }).click()
+  const candidate = drawer.getByRole('radio', { name: username })
+  await candidate.check()
+  await drawer.getByRole('button', { name: '加入所选账号（零角色）' }).click()
+  const dialog = page.getByRole('dialog', { name: '确认加入租户' })
+  await expect(dialog).toContainText(username)
+  await expect(dialog).toContainText(tenant.displayName)
+  let release, reached
+  const pending = new Promise(resolve => { release = resolve })
+  const waiting = new Promise(resolve => { reached = resolve })
+  // Hold the real read after a committed write. Do not allow a new draft to be silently cleared.
+  await page.route('**' + base + '/tenants/' + tenant.id, async route => {
+    const response = await route.fetch()
+    reached()
+    await pending
+    await route.fulfill({ response })
+  })
+  const saved = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/members'))
+  await dialog.getByRole('button', { name: '确认指派' }).click()
+  const response = await saved
+  expect(new URL(response.url()).pathname).toBe(base + '/tenants/' + tenant.id + '/members')
+  expect(response.status()).toBe(200)
+  expect(response.request().postDataJSON()).toEqual({ accountId: person.id, reason: 'reviewed membership', tenantVersion: tenant.version })
+  await waiting
+  try {
+    expect(await Promise.all([reason, query, candidate].map(input => input.isDisabled()))).toEqual([true, true, true])
+  } finally { release() }
+  await expect(reason).toBeEnabled()
+  await expect(reason).toHaveValue('')
+  await expect(query).toBeEnabled()
+  await expect(candidate).toBeEnabled()
+  const joined = await json(page.request, base + '/accounts/' + person.id + '/tenants', headers)
+  expect(joined).toMatchObject([{ tenantId: tenant.id, owner: false }])
 })
 
 test('E+ audit keeps event context visible and diagnostic identifiers available on demand', async ({ page }) => {
