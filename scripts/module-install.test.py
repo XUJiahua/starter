@@ -17,7 +17,7 @@ spec.loader.exec_module(installer)
 
 class InstallationTest(unittest.TestCase):
     def test_valid_module_names_do_not_shadow_the_registry_or_javascript_keywords(self):
-        for name in ('crud', 'strings', 'installed', 'resolve', 'declaration', 'class'):
+        for name in ('crud', 'strings', 'installed', 'resolve', 'declaration', 'class', 'index', 'registry'):
             with self.subTest(name=name):
                 edits = installer.wiring(FIXTURE, name)
                 alias = 'module' + name.capitalize()
@@ -25,7 +25,7 @@ class InstallationTest(unittest.TestCase):
                 self.assertIn(f'{alias} "github.com/XUJiahua/starter/server/internal/starter/modules/{name}"', registry)
                 self.assertIn(f'crud({alias}.Spec, {alias}.Record{{}}, {alias}.New, {alias}.Routes)', registry)
                 frontend = edits['web/src/starter/modules/index.js'].decode()
-                self.assertIn(f"import {alias} from './{name}'", frontend)
+                self.assertIn(f"import {alias} from './{name}/index.js'", frontend)
                 self.assertIn(f'const installedModules = [\n  {alias},', frontend)
 
     def test_supported_wiring_matches_this_repository(self):

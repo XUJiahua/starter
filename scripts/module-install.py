@@ -133,7 +133,8 @@ def wiring(repo, name, base=None):
     edits[path] = replace_once(read(path).decode(), 'Modules: []string{"workorders"}', f'Modules: []string{{"workorders", "{name}"}}').encode()
     path = 'web/src/starter/modules/index.js'
     text = replace_once(read(path).decode(), 'const installedModules = [', f'const installedModules = [\n  {alias},')
-    edits[path] = (f"import {alias} from './{name}'\n" + text).encode()
+    # A module directory can share its name with index.js or registry.js.
+    edits[path] = (f"import {alias} from './{name}/index.js'\n" + text).encode()
     path = 'deploy/starter/runtime-grants.sql'
     edits[path] = replace_once(read(path).decode(), 'COMMIT;', f'GRANT SELECT,INSERT,UPDATE,DELETE ON starter_{name} TO :"app_role";\nCOMMIT;').encode()
     return edits
