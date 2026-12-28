@@ -27,6 +27,11 @@ export function useWorkspaceSelection(crud, getColumns) {
     get: () => localReport.value || (interruption.value?.module === options.module && canAct(options.module, 'read') ? interruption.value : null),
     set: value => { localReport.value = value; interruption.value = null }
   })
+  // Permission changes remount the page. Restore the pause from anonymous
+  // progress only. Record names and links belong to the original view.
+  watch(() => report.value?.kind, kind => {
+    if (kind === 'uncertain') crud.outcomeUnknown.value = true
+  }, { immediate: true, flush: 'sync' })
   const prepared = shallowRef(null), status = ref('')
   const dismiss = () => { report.value = null }
   const setStatus = value => { status.value = value }
@@ -178,8 +183,9 @@ export function useWorkspaceSelection(crud, getColumns) {
       })
       const { done, reason, row, error, remaining } = result
       const skipped = done === undefined ? undefined : rows.length - changes.length + result.skipped
-      if (error?.response?.status === 403 && session.sameSession(proposal.stamp) && route.fullPath === proposal.path &&
-          crud.tenant.value === tenant && canAct(options.module, 'read')) {
+      const samePage = session.sameSession(proposal.stamp) && route.fullPath === proposal.path &&
+        crud.tenant.value === tenant && canAct(options.module, 'read')
+      if (error?.response?.status === 403 && samePage) {
         // Never carry a previously readable record's ID, name or link across revocation.
         interruption.value = { module: options.module, kind: 'revoked', failed: true, done, skipped, remaining }
         selected.clear()
@@ -187,10 +193,12 @@ export function useWorkspaceSelection(crud, getColumns) {
       }
       // A network failure can mark the page unavailable without changing the
       // session. Keep its unknown outcome, but discard a departed view's data.
-      if (!inScope()) return
       const uncertain = reason === 'uncertain'
-      if (uncertain) crud.outcomeUnknown.value = true
-      report.value = {
+      if (uncertain && samePage) {
+        interruption.value = { module: options.module, kind: 'uncertain', failed: true, done, skipped, remaining }
+      }
+      if (!inScope()) return
+      localReport.value = {
         kind: reason || 'completed', failed: !!reason, done, skipped, remaining,
         name: row && options.displayName(row), id: row?.id,
         review: uncertain ? changes.map(item => ({ id: item.id, name: options.displayName(item) })) : undefined

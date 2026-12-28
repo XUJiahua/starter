@@ -20,6 +20,7 @@ const injectedTitles=new Set([
  'E+ an older project list arriving after the detail rechecks membership and order once',
  'E+ long brand leaves navigation usable and a reopened role starts at the top',
  'E+ fault-injected-live committed 500 stops the work order batch without replay',
+ 'E+ fault-injected-live unknown batch remains paused after a real permission change',
  'E+ fault-injected-live permission refresh interrupts preflight without writing',
  'E+ fault-injected-live real revocation after preview preserves anonymous counts across remount',
  'E+ fault-injected-live second tab account change stops status confirmation',

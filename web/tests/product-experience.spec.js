@@ -1354,6 +1354,55 @@ async function confirmBatch(page) {
   await dialog.getByRole('button', { name: '确认修改' }).click()
 }
 
+test('E+ fault-injected-live unknown batch remains paused after a real permission change', async ({ page }) => {
+  await login(page, 'local.bob')
+  const { headers, path } = await createWorkspaceRows(page, 'workorders', ['A', 'B', 'C'].map(letter => ({
+    title: 'Recovery ' + letter, status: 'open', priority: 1, urgent: false
+  })))
+  const admin = { 'x-token': await loginToken(page.request, 'alice') }
+  const role = await createRole(page.request, admin, 'Own work orders without deletion', {
+    'workorders.read': 'own', 'workorders.create': 'own', 'workorders.update': 'own'
+  })
+  const me = await json(page.request, '/api/starter/me', headers)
+  const member = (await json(page.request, tenantBase + '/members', admin)).find(row => row.accountId === me.account.id)
+  await openBatch(page, 'Recovery')
+  const writes = []
+  await page.route('**' + path + '/batch/status', async route => {
+    const committed = await route.fetch()
+    writes.push(committed.status())
+    await route.fulfill({ status: 503, json: { code: 503 } })
+  })
+  await confirmBatch(page)
+  const alert = page.getByRole('alert').filter({ hasText: '保存结果未知' })
+  const create = page.getByRole('button', { name: '新建工单' })
+  await expect(alert).toBeVisible()
+  await expect(create).toBeDisabled()
+  await expect(alert.getByText('查看本次提交的 3 张工单')).toBeVisible()
+  await expect(page.getByText(/请刷新权限后再提交/)).toHaveCount(0)
+  await json(page.request, tenantBase + '/members/' + member.id + '/assignments', admin, 'put', {
+    memberVersion: member.version, assignmentVersion: member.assignmentVersion, roleIds: [role.id], reason: 'limit the workspace'
+  })
+  await page.getByRole('button', { name: '刷新权限并核对' }).click()
+  // The new permissions still allow creating. Only the outcome check should
+  // keep it disabled. No previous titles or detail links may cross the remount.
+  await expect(page.getByRole('link', { name: 'Recovery B' })).toBeVisible()
+  await expect(alert).toContainText('原清单已隐藏')
+  await expect(alert.getByRole('link')).toHaveCount(0)
+  await expect(alert).not.toContainText('Recovery')
+  await expect(alert).toContainText('保存结果未知')
+  await expect(create).toBeDisabled()
+  const finish = alert.getByRole('button', { name: '结束未知提交核对' })
+  const dialog = page.getByRole('dialog', { name: '结束未知提交核对' })
+  await finish.click()
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await expect(create).toBeDisabled()
+  await finish.click()
+  await dialog.getByRole('button', { name: '确定' }).click()
+  await expect(create).toBeEnabled()
+  await expect(alert).toBeHidden()
+  expect(writes).toEqual([200])
+})
+
 test('E+ fault-injected-live real revocation after preview preserves anonymous counts across remount', async ({ page }) => {
   await login(page, 'local.bob')
   const { rows, headers, path } = await createWorkspaceRows(page, 'workorders', ['A', 'B', 'C'].map(letter => ({

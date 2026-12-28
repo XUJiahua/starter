@@ -24,7 +24,11 @@
     <main :inert="drawer" id="starter-main" ref="main" tabindex="-1" class="application-main">
       <p v-if="application.context?.externalSession?.checkMode === 'refresh' && !application.context.externalSession.renewalAvailable" role="status">{{ t('identity.account.noRenewal', { expiresAt: application.context.externalSession.expiresAt }) }}</p>
       <div v-if="application.notice" role="status"><Feedback kind="info" :message="application.notice" dismissible @dismiss="dismissNotice" /></div>
-      <el-alert v-if="application.error || error" :title="errorMessage" type="error" :closable="false" />
+      <!-- Recovery must remain operable while the protected page is inert. -->
+      <Feedback v-if="application.context && application.status === 'unavailable' && !error && application.error?.key === 'shell.permissionUnavailable'" kind="error" :message="errorMessage">
+        <template #actions><el-button :disabled="authBusy" @click="refresh">{{ t('shell.refreshReview') }}</el-button></template>
+      </Feedback>
+      <el-alert v-else-if="application.error || error" :title="errorMessage" type="error" :closable="false" />
       <section v-if="!application.context" class="starter-shell-state">
         <el-icon aria-hidden="true"><Refresh /></el-icon>
         <h1>{{ t('nav.home') }}</h1>

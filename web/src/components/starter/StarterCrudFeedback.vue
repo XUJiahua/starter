@@ -22,11 +22,12 @@
         <summary>{{ t('workspace.review', { count: selection.report.review.length }) }}</summary>
         <ul>
           <li v-for="item in selection.report.review" :key="item.id">
-            <RouterLink :to="crud.detailLocation(item)">{{ item.name }}</RouterLink>
+            <RouterLink v-if="crud.available.value" :to="crud.detailLocation(item)">{{ item.name }}</RouterLink>
+            <span v-else>{{ item.name }}</span>
           </li>
         </ul>
       </details>
-      <el-button v-if="batchUnknown" :disabled="!crud.available.value || crud.loading.value" @click="resolveBatch">{{ t('crud.finishUnknown') }}</el-button>
+      <el-button v-if="batchUnknown && crud.available.value" :disabled="crud.loading.value" @click="resolveBatch">{{ t('crud.finishUnknown') }}</el-button>
     </template>
   </Feedback>
 </template>
@@ -52,7 +53,8 @@ async function resolveBatch() {
 const batchMessage = computed(() => {
   const report = selection.report
   const counts = report.failed && report.done !== undefined ? ' ' + t('workspace.counts', report) : ''
-  return t(`workspace.${report.kind}`, report) + counts
+  const key = report.kind === 'uncertain' && !report.review ? 'reviewAfterChange' : report.kind
+  return t(`workspace.${key}`, report) + counts
 })
 </script>
 <style scoped>
