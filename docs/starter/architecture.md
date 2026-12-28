@@ -7,6 +7,11 @@
 
 生产入口 server/cmd/starterd，本地 server/cmd/starterdev；internal/starter/runtime 组合服务、认证和 HTTP。没有 initialize/global/系统服务聚合器，离线 starterctl/startergen/starterverify 不作为 HTTP 工具暴露。技术栈与仓库 Go module 名称不变。
 
+默认采用模块化单体。可选的 [独立网关](production-delivery.md#可选的独立网关) 复用同一发行包和 PostgreSQL。
+核心负责页面、登录与普通业务。网关独占平台模块开关、隧道管理、Agent 和应用流量。
+两个角色各自验证访问者。核心只在能力查询时用库中启用决定与同一数据库会话持有的归属、运行标记决定是否显示隧道入口。
+标记不参与授权。网关退出不触发核心接管连接。
+
 五个身份概念：UUID 账号、可读 ID 租户、成员、角色（权限→范围）、分配。平台内置平台管理员，租户内置所有者和自定义角色；账号与租户在线创建，只有空库第一位平台管理员离线 init。详见 [身份设计](identity-design.md)。
 
 identitystore 持久化和统一锁；identityadmin 实现授权/生命周期保护/事务审计；passwordauth 验证密码和 opaque 会话；oidcauth/providers/oidcclient/oidchttp 组合成熟 OIDC/OAuth 库、在线 provider、加密及 SSRF 策略；identityhttp 是严格 DTO/Origin/会话边界。业务只接受 context，经 identity.FromContext 读 Principal，构造注入 DB，不依赖 HTTP claims、global 或生成工具。

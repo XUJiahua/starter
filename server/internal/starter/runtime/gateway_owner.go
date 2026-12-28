@@ -49,7 +49,11 @@ func claimGateway(db *gorm.DB) (*gatewayOwner, error) {
 	}
 	o := &gatewayOwner{conn: conn, lost: make(chan struct{})}
 	var acquired bool
-	if err = conn.QueryRowContext(ctx, claimSQL, gatewayKey).Scan(&acquired); err != nil || !acquired {
+	// A hardened database may allow taking the marker but reject its
+	// withdrawal. Check both operations before restoring the recorded state.
+	const acquire = claimSQL + ` AND pg_catalog.has_function_privilege(
+ 'pg_catalog.pg_advisory_unlock(integer,integer)', 'EXECUTE')`
+	if err = conn.QueryRowContext(ctx, acquire, gatewayKey).Scan(&acquired); err != nil || !acquired {
 		o.release()
 		return nil, errGatewayOwner
 	}

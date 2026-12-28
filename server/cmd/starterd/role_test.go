@@ -231,4 +231,26 @@ func TestRuntimeRoleCurrentSchemaAndExcessGrants(t *testing.T) {
 			}
 		})
 	}
+	// Only the owner of the built-in function may change its ACL. Exercise
+	// hardened deployments inside this disposable database when permitted.
+	var ownsUnlock bool
+	if err := owner.Raw(`SELECT pg_has_role(proowner, 'USAGE') FROM pg_proc
+ WHERE oid='pg_catalog.pg_advisory_unlock(integer,integer)'::regprocedure`).Scan(&ownsUnlock).Error; err != nil {
+		t.Fatal(err)
+	}
+	if ownsUnlock {
+		exec(owner, "REVOKE EXECUTE ON FUNCTION pg_catalog.pg_advisory_unlock(integer, integer) FROM PUBLIC")
+		c := cfg.Server
+		c.Starter.RuntimeRole = config.Gateway
+		working := open(address.String())
+		pool, err := working.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pool.Close()
+		if unsafe, err := starterruntime.NewApplication(working, c, zap.NewNop()); err == nil {
+			unsafe.Close(t.Context())
+			t.Fatal("gateway started without permission to withdraw the running marker")
+		}
+	}
 }

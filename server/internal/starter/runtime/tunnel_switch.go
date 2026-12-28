@@ -121,6 +121,21 @@ func closeModule(m *tunnel.Module) error {
 func (s *tunnelSwitch) Apply(in identityadmin.ModuleStateInput, commit func() error) error {
 	s.change.Lock()
 	defer s.change.Unlock()
+	// The request may have passed authentication before Drain, then queued
+	// behind another switch. Reject it before preparing or persisting anything.
+	s.mu.RLock()
+	stopped := s.stopped
+	s.mu.RUnlock()
+	if stopped {
+		return errTunnelStopped
+	}
+	if s.owner != nil {
+		select {
+		case <-s.owner.lost:
+			return errGatewayOwner
+		default:
+		}
+	}
 	if in.Enabled {
 		if s.Enabled() {
 			return commit()

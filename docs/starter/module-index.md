@@ -6,7 +6,7 @@
 | 功能 | Go 包 | Vue 页面或目录 | 浏览器测试入口 |
 | --- | --- | --- | --- |
 | 项目 | `projects` | `projects.vue` | `starter.spec.js` |
-| 工单 | `modules/workorders` | `generated/workorders.vue` | `generated.spec.js` |
+| 工单 | `modules/workorders`（含手写批量命令） | `generated/workorders.vue`、[工作区](../../web/src/starter/modules/workorders/workspace.js) | `generated.spec.js`、`product-experience.spec.js` |
 | [客户](customers.md) | `customers`、`customerimport` | `customers.vue` | `customers.spec.js` |
 | [私有附件](attachments.md) | `attachments`、`attachmentimport` | `attachments.vue` | `attachments.spec.js` |
 | [成员](members.md)与[角色](roles.md) | `identityadmin`、`identityhttp`、`access` | `members.vue`、`access/` | `members.spec.js`、`roles.spec.js` |

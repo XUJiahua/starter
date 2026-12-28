@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/XUJiahua/starter/server/config"
+	"github.com/XUJiahua/starter/server/internal/starter/identityadmin"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel"
 	"go.uber.org/zap"
 	"gorm.io/driver/postgres"
@@ -139,6 +140,18 @@ func TestSplitRuntimeOwnsOnlyItsRoutes(t *testing.T) {
 	}
 	check(edge, "POST", state, f.token, `{"enabled":true,"version":2,"reason":"open again"}`, 200)
 	edge.Drain()
+	// An already authenticated call queued behind a previous decision must not
+	// commit another switch once the gateway has begun shutting down.
+	for _, on := range []bool{true, false} {
+		committed := false
+		err := edge.toggle.Apply(identityadmin.ModuleStateInput{Enabled: on}, func() error {
+			committed = true
+			return nil
+		})
+		if !errors.Is(err, errTunnelStopped) || committed {
+			t.Fatal("draining gateway accepted a queued switch")
+		}
+	}
 	mustAdmin(t, edge.Close(t.Context()))
 	check(core, "GET", "/readyz", "", "", 200)
 	check(core, "GET", "/api/starter/me", f.token, "", 200)
