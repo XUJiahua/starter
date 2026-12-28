@@ -1449,6 +1449,19 @@ for (const uncertain of [false, true]) test(`E+ ${uncertain ? 'fault-injected-li
   expect(writes).toEqual([{ status: 'closed', items: rows.slice(0, 3).map(({ id, version }) => ({ id, version })) }])
 })
 
+test('E+ role editor explains a disabled switch above the permission matrix', async ({ page }) => {
+  await login(page)
+  await page.goto('/#/starter/access?tenant=alpha')
+  const owner = page.getByRole('row').filter({ hasText: '内置' }).getByRole('button', { name: '查看 / 编辑' })
+  await owner.click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const drawer = page.getByRole('dialog', { name: '角色详情' })
+  const enable = drawer.getByRole('checkbox', { name: '启用角色' })
+  await expect(enable).toBeDisabled()
+  await expect(drawer.getByText('内置所有者不可编辑。')).toBeInViewport()
+  await expect(enable).toHaveAccessibleDescription('内置所有者不可编辑。')
+})
+
 test('E+ twenty cross-page status changes use one preview and one command', async ({ page }) => {
   await login(page)
   const { path, rows, headers } = await createWorkspaceRows(page, 'workorders', Array.from({ length: 21 }, (_, i) => ({
