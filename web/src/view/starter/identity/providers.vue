@@ -2,8 +2,27 @@
   <PageContainer :title="t('identity.providers.title')" :notice="notice">
     <template #actions><el-button @click="reload">{{ t('identity.common.refresh') }}</el-button><el-button type="primary" @click="open()">{{ t('identity.providers.add') }}</el-button></template>
     <p v-if="error && !opened" role="alert">{{ error }}</p>
-    <el-table :data="rows" v-loading="busy" :empty-text="t('identity.providers.empty')"><el-table-column prop="name" :label="t('identity.tenants.name')" min-width="130" /><el-table-column prop="issuer" label="Issuer" min-width="200" /><el-table-column :label="t('identity.common.status')" width="110"><template #default="{ row }"><StatusBadge :label="t(row.enabled ? 'identity.common.enabled' : 'identity.common.disabled')" :tone="row.enabled ? 'success' : 'danger'" /></template></el-table-column><el-table-column :label="t('identity.providers.sessionCheck')" min-width="140"><template #default="{ row }">{{ t(row.sessionCheckMode === 'introspection' ? 'identity.providers.perRequest' : 'identity.providers.shortSession') }}</template></el-table-column><el-table-column :label="t('identity.providers.renewal')" min-width="210"><template #default="{ row }">{{ row.sessionCheckMode === 'introspection' ? t('identity.providers.notApplicable') : renewalText(row) }}</template></el-table-column><el-table-column :label="t('common.actions')" width="100" fixed="right"><template #default="{ row }"><el-button @click="open(row)">{{ t('common.edit') }}</el-button></template></el-table-column></el-table>
-    <el-drawer v-model="opened" :title="t('identity.providers.config')" size="min(720px, 100vw)" class="starter-application" :close-on-click-modal="false" @closed="clearSecret">
+    <IdentityTable
+      :rows="rows"
+      :busy="busy"
+      :label="t('identity.providers.title')"
+      :empty="t('identity.providers.empty')"
+      :headings="{ name: t('identity.tenants.name'), issuer: 'Issuer', state: t('identity.common.status'), verification: t('identity.providers.sessionCheck'), renewal: t('identity.providers.renewal') }"
+    >
+      <template #name="{ row }">{{ row.name }}</template>
+      <template #issuer="{ row }">{{ row.issuer }}</template>
+      <template #state="{ row }">
+        <StatusBadge :label="t(row.enabled ? 'identity.common.enabled' : 'identity.common.disabled')" :tone="row.enabled ? 'success' : 'danger'" />
+      </template>
+      <template #verification="{ row }">
+        {{ t(row.sessionCheckMode === 'introspection' ? 'identity.providers.perRequest' : 'identity.providers.shortSession') }}
+      </template>
+      <template #renewal="{ row }">
+        {{ row.sessionCheckMode === 'introspection' ? t('identity.providers.notApplicable') : renewalText(row) }}
+      </template>
+      <template #actions="{ row }"><el-button @click="open(row)">{{ t('common.edit') }}</el-button></template>
+    </IdentityTable>
+    <IdentityDrawer v-model="opened" :title="t('identity.providers.config')" size="min(720px, 100vw)" :close-on-click-modal="false" @closed="clearSecret">
       <form @submit.prevent="save(false)">
         <p>{{ t('identity.providers.summary') }}</p>
         <label class="starter-control-label">{{ t('identity.tenants.name') }}<input v-model="form.name" class="starter-native-field" required maxlength="100"></label>
@@ -30,10 +49,12 @@
         <p v-if="error" role="alert">{{ error }}</p>
         <div class="identity-actions"><el-button @click="opened = false">{{ t('identity.common.close') }}</el-button><el-button native-type="submit" type="primary" :disabled="busy || requiresCheck && !check">{{ t('common.save') }}</el-button><el-button v-if="selected && !selected.enabled" :disabled="busy || !check" @click="save(true)">{{ t('identity.providers.saveEnable') }}</el-button><el-button v-if="selected?.enabled" type="danger" :disabled="busy" @click="disable">{{ t('identity.providers.disable') }}</el-button></div>
       </form>
-    </el-drawer>
+    </IdentityDrawer>
   </PageContainer>
 </template>
 <script setup>
+import IdentityDrawer from '@/components/starter/identity/IdentityDrawer.vue'
+import IdentityTable from '@/components/starter/identity/IdentityTable.vue'
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import PageContainer from '@/components/starter/PageContainer.vue'
 import StatusBadge from '@/components/starter/StatusBadge.vue'

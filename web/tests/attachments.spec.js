@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { createHash } from 'node:crypto'
 
 async function signIn(page, username = 'alice') {
   await page.goto('/#/starter/projects?tenant=alpha')
@@ -32,6 +33,20 @@ test('mapped legacy bytes stay private; owner uploads, downloads, renames, revok
   await expect(row(page, 'Imported private.txt')).toBeVisible()
   await expect(row(page, 'Bob attachment.txt')).toHaveCount(0)
   await expect(row(page, 'Beta attachment.txt')).toHaveCount(0)
+  const preview = page.getByRole('complementary', { name: 'Imported private.txt', exact: true })
+  const checksum = createHash('sha256').update('Reviewed legacy attachment bytes\n').digest('hex')
+  const reveal = preview.locator('summary', { hasText: '查看校验值' })
+  await expect(reveal).toBeVisible()
+  expect(await preview.innerText()).not.toContain(checksum)
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await preview.getByRole('button', { name: '复制校验值', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(checksum)
+  await reveal.press('Enter')
+  await expect(preview.getByText(checksum, { exact: true })).toBeVisible()
+  await reveal.press('Enter')
+  await expect(preview.getByRole('button', { name: '重命名', exact: true })).toBeVisible()
+  await expect(preview.getByRole('button', { name: '下载', exact: true })).toBeVisible()
+  await expect(preview.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0)
   expect(await downloadedBytes(page, row(page, 'Imported private.txt'), 'Imported private.txt')).toBe('Reviewed legacy attachment bytes\n')
   // Uploads report progress while in flight, then their result.
   let release

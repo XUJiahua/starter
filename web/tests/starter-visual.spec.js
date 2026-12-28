@@ -82,7 +82,7 @@ for (const language of ['zh-CN', 'en-US']) test(`011 production shell keeps acco
     const trigger = page.getByRole('button', { name: /^(账号 |Account )/ })
     await trigger.focus(); await page.keyboard.press('Enter')
     await page.keyboard.press('Tab')
-    await expect(page.locator('.account-panel').getByRole('link', { name: '我的账号', exact: true })).toBeFocused()
+    await expect(page.locator('.account-panel').getByRole('link', { name: english ? 'My account' : '我的账号', exact: true })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(page.getByRole('combobox', { name: english ? 'Language' : '语言', exact: true })).toBeFocused()
     await page.keyboard.press('Tab')
@@ -161,7 +161,10 @@ for (const width of [1440, 390, 320]) test(`real chrome, icons and about preserv
   }
 })
 test('login about is static and available when authentication endpoints fail', async ({ page }) => {
-  await page.route(url => url.pathname.startsWith('/api/'), (route) => route.abort('failed'))
+  const unavailable = url => url.pathname.startsWith('/api/')
+  let challenges = 0
+  page.on('request', request => { if (new URL(request.url()).pathname === '/api/base/captcha') challenges++ })
+  await page.route(unavailable, route => route.abort('failed'))
   await page.goto('/#/login')
   // Establish the login bootstrap boundary before measuring About's own work.
   await page.waitForLoadState('networkidle')
@@ -170,6 +173,22 @@ test('login about is static and available when authentication endpoints fail', a
   await expect(page.getByRole('heading', { name: '登录', exact: true })).toBeVisible()
   // Unknown provider configuration must not silently enable a local login.
   await expect(page.getByPlaceholder('请输入用户名')).toHaveCount(0)
+  await expect(page.getByRole('alert').filter({ hasText: '暂时无法获取登录方式' })).toBeVisible()
+  expect(challenges).toBe(0)
+  await page.unroute(unavailable)
+  const challenge = page.waitForResponse(response => new URL(response.url()).pathname === '/api/base/captcha')
+  await page.getByRole('button', { name: '重试', exact: true }).press('Enter')
+  expect((await challenge).status()).toBe(200)
+  expect(challenges).toBe(1)
+  await expect(page.getByPlaceholder('请输入用户名')).toHaveValue('')
+  await expect(page.getByPlaceholder('请输入密码', { exact: true })).toHaveValue('')
+  await expect(page.getByText('暂时无法获取登录方式', { exact: false })).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(page.url()).toBe(url)
+  await page.setViewportSize({ width: 320, height: 680 })
+  await page.locator('.starter-login-brand .application-name').evaluate(el => { el.textContent = '远泽电子产业园协同办公及业务管理平台' })
+  await openTools(page)
+  await expect(page.locator('.starter-login-tools select')).toBeInViewport({ ratio: 1 })
 })
 test('all actual consumers retain fields and keyboard-scrollable tables', async ({ page }, info) => {
   await login(page)
@@ -177,6 +196,14 @@ test('all actual consumers retain fields and keyboard-scrollable tables', async 
     await page.goto('/#/starter' + (path ? '/' + path : ''))
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '关于应用', exact: true })).toBeVisible()
+    if (['projects', 'workorders', 'customers', 'attachments'].includes(path)) {
+      const mode = page.getByRole('group', { name: '列表布局', exact: true })
+      await expect(mode.getByRole('button', { name: '双栏' })).toHaveAttribute('aria-pressed', 'true')
+      await mode.getByRole('button', { name: '表格' }).click()
+      await expect(mode.getByRole('button', { name: '表格' })).toHaveAttribute('aria-pressed', 'true')
+      if (['projects', 'attachments'].includes(path)) await expect(page.getByRole('checkbox')).toHaveCount(0)
+      await mode.getByRole('button', { name: '双栏' }).click()
+    }
     for (const region of await page.locator('.starter-table-region, .table-region, .starter-data-region').all()) await expect(region).toHaveAttribute('tabindex', '0')
     await page.screenshot({ path: info.outputPath(`consumer-${path || 'home'}.png`), fullPage: true, animations: 'disabled' })
   }

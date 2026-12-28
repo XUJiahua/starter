@@ -52,7 +52,7 @@ try{
  browser=await chromium.launchPersistentContext(join(out,'profile'),{headless:false,locale:'zh-CN',executablePath:'/usr/bin/google-chrome',chromiumSandbox:true,env,viewport:{width:1280,height:900},args:['--force-renderer-accessibility','--ozone-platform=x11']})
  await browser.grantPermissions(['clipboard-read','clipboard-write'],{origin:target.origins.local})
  const page=browser.pages()[0]
- await page.goto(target.origins.local+'/#/starter/qualitytasks')
+ await page.goto(target.origins.local+'/#/starter/qualitytasks?tenant=alpha')
  await page.getByPlaceholder('请输入用户名').fill(personas.usernames.alice)
  await page.getByPlaceholder('请输入密码',{exact:true}).fill(personas.password)
  await page.getByRole('button',{name:/登\s*录/}).click()
@@ -65,7 +65,7 @@ try{
  await speech('Orca calibration')
  await page.locator('input').click();await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab');await speech('Orca reference field');await page.waitForTimeout(3000)
  await fs.writeFile(join(out,'native-label-calibration.json'),JSON.stringify({status:'passed',oracle:'real Orca SPEECH OUTPUT for native HTML label/input'}),{mode:0o600})
- await page.goto(target.origins.local+'/#/starter/qualitytasks')
+ await page.goto(target.origins.local+'/#/starter/qualitytasks?tenant=alpha')
  await page.getByRole('heading',{name:'产品质量任务管理'}).waitFor()
 
  const create=page.getByRole('button',{name:'新建产品质量任务'})

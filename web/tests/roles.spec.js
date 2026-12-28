@@ -21,6 +21,20 @@ test('real role matrix, first member, explicit binding and immediate revocation 
   for (const action of ['读取', '新建', '修改', '删除']) await page.getByRole('combobox', { name: `项目 · ${action}`, exact: true }).selectOption('own')
   const read = page.getByRole('combobox', { name: '项目 · 读取', exact: true })
   await expect(read.locator('option[value="tenant"]')).toHaveAttribute('disabled', '')
+  const viewport = page.viewportSize()
+  await page.setViewportSize({ width: 320, height: 720 })
+  await read.scrollIntoViewIfNeeded()
+  await expect(read).toHaveValue('own')
+  // Inspect the option itself. The parent select is intentionally editable.
+  await expect(read.locator('option[value="tenant"]')).toHaveJSProperty('disabled', true)
+  await read.press('End')
+  await expect(read).toHaveValue('own')
+  expect(await read.evaluate(field => {
+    const rect = field.getBoundingClientRect()
+    const matrix = field.closest('table')
+    return rect.left >= 0 && rect.right <= innerWidth && matrix.scrollWidth <= matrix.clientWidth
+  })).toBe(true)
+  await page.setViewportSize(viewport)
   await page.getByLabel('变更原因', { exact: true }).fill('create bounded role')
   await savePreview(page)
   const role = (await json(page.request, tenantBase + '/roles', headers)).find(r => r.name === 'Browser project owners')

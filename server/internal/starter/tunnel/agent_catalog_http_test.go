@@ -9,11 +9,13 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/XUJiahua/starter/server/internal/starter/routecontract"
@@ -298,6 +300,42 @@ func TestMachineCatalogDrainCancelsAndJoinsOriginalModuleRequest(t *testing.T) {
 	if len(a.m.enrollment) != 0 || len(a.m.deviceGate) != 0 {
 		t.Fatal("drain leaked original machine request slot")
 	}
+}
+
+func TestMachineCatalogCloseWaitsForSlotReturn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		root, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		m := &Module{
+			root: root, cancel: cancel, devices: NewConnections(),
+			closed: make(chan struct{}), enrollment: make(chan struct{}),
+		}
+		// Admit one request, but hold its slot return at the channel receive.
+		// The missing socket rejects the request after begin, without a database.
+		go func() { <-m.enrollment }()
+		synctest.Wait()
+		req := httptest.NewRequest(http.MethodGet, routecontract.TunnelCatalogPath, nil)
+		req.Header.Set("Authorization", "Bearer "+strings.Repeat("A", 43))
+		res := httptest.NewRecorder()
+		go m.agentCatalog(res, req)
+		synctest.Wait()
+		if res.Code != http.StatusServiceUnavailable {
+			t.Fatalf("unexpected socket rejection: %d", res.Code)
+		}
+
+		done := make(chan error, 1)
+		go func() { done <- m.Close(t.Context()) }()
+		synctest.Wait()
+		select {
+		case <-m.closed:
+			t.Error("module closed before the catalog slot was returned")
+		default:
+		}
+		m.enrollment <- struct{}{}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestMachineCatalogAndRegistrationShareFourActualShortRequests(t *testing.T) {

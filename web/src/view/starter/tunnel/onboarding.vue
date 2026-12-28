@@ -42,7 +42,7 @@
           <el-button v-if="!editing && !unknown" native-type="button" text :disabled="busy || !available" @click="reloadSaved">{{ t('tunnel.site.checkSaved') }}</el-button>
         </aside></template>
       </OnboardingSteps>
-      <section v-if="!saved && recent.length" class="tunnel-section" :aria-labelledby="`${id}-recent`"><h2 :id="`${id}-recent`">{{ t('tunnel.onboard.recent') }}</h2><ul class="tunnel-list"><li v-for="row in recent" :key="row.id"><RouterLink :to="{ name: 'StarterTunnelOnboarding', query: { tenant, setup: row.id } }"><strong>{{ row.applicationTitle }}</strong><br>{{ row.siteTitle }}</RouterLink><EntityId :value="row.applicationId" /></li></ul></section>
+      <section v-if="!saved && recent.length" class="tunnel-section" :aria-labelledby="`${id}-recent`"><h2 :id="`${id}-recent`">{{ t('tunnel.onboard.recent') }}</h2><ul class="tunnel-list"><li v-for="row in recent" :key="row.id"><RouterLink :to="{ name: 'StarterTunnelOnboarding', query: { tenant, setup: row.id } }"><strong>{{ row.applicationTitle }}</strong><br>{{ row.siteTitle }}</RouterLink><EntityId :value="row.applicationId" :reveal-label="t('identity.common.viewId')" /></li></ul></section>
     </template>
     <el-drawer v-model="editing" append-to-body destroy-on-close class="starter-application starter-record-editor tunnel-page tunnel-setup-drawer" size="min(36rem, 100vw)" :title="t('tunnel.onboard.edit')" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy" :before-close="beforeEditorClose" @opened="focusEditor" @closed="returnEditorFocus">
       <div v-if="!available" class="tunnel-notice" role="status"><p>{{ contextError || t('tunnel.onboard.rightsUnknown') }}</p><el-button native-type="button" :disabled="busy" @click="recoverContext">{{ t('tunnel.onboard.refresh') }}</el-button></div>
@@ -65,7 +65,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, w
 import { useRoute, useRouter } from 'vue-router'
 import PageContainer from '@/components/starter/PageContainer.vue'
 import StatusBadge from '@/components/starter/StatusBadge.vue'
-import { useModalPause, discardOptions } from '@/starter/presentation'
+import { useModalPause, discardOptions, needsDrawerFocus } from '@/starter/presentation'
 import EntityId from '@/components/starter/EntityId.vue'
 import { canAct } from '@/starter/permissions'
 import { usePageContext, usePageLoader, useDirty, errorText, confirmAction } from '@/starter/page'
@@ -96,7 +96,7 @@ async function recoverContext() {
   const stamp = session.capture()
   try { await refreshContext() } catch (err) { if (mounted && session.current(stamp)) error.value = errorText(err) }
 }
-function focusEditor() { if (!form.value?.contains(document.activeElement)) document.getElementById(`${id}-edit-title`)?.focus() }
+function focusEditor() { if (needsDrawerFocus(form.value)) document.getElementById(`${id}-edit-title`)?.focus() }
 function returnEditorFocus() { editInvoker.value?.$el?.focus() }
 async function beforeEditorClose(done) {
   if (busy.value) return

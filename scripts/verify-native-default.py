@@ -130,7 +130,7 @@ socket.onmessage=event=>{
 };
 """
   subprocess.run(['node','--input-type=module','-e',program,value['capabilities']['webSocketUrl'],target['origins']['local'],str(width),str(height)],check=True,stdout=subprocess.PIPE,stderr=logs[0])
- call('POST',prefix+'/url',{'url':target['origins']['local']+'/#/starter/qualitytasks'})
+ call('POST',prefix+'/url',{'url':target['origins']['local']+'/#/starter/qualitytasks?tenant=alpha'})
  wait('return !!document.querySelector("input[placeholder]")')
  fill('input[placeholder="请输入用户名"]',personas['usernames']['alice'])
  fill('input[placeholder="请输入密码"]',personas['password'])
@@ -218,8 +218,24 @@ socket.onmessage=event=>{
  # Row actions are in a per-record menu; the record page carries the visible Edit button.
  js('document.querySelector("a.starter-data-name").click()')
  wait('return !!document.querySelector("article.starter-detail-page")')
+ wait('return document.activeElement.matches("article.starter-detail-page h2")')
+ # Check the read-only badge separately from the form hint. A long enum key
+ # can extend past its own container even if the document itself still fits.
+ wait('return document.querySelector(".starter-detail-page .starter-status")?.textContent.includes("unexpected_native_key")')
+ js('document.querySelector(".starter-detail-page .starter-status").scrollIntoView({block:"center"})')
+ detail_bounds=js(r"""
+ const article=document.querySelector('.starter-detail-page'), badge=article.querySelector('.starter-status'), box=badge.getBoundingClientRect()
+ return {left:box.left,right:box.right,width:badge.clientWidth,scrollWidth:badge.scrollWidth,
+         articleFits:article.scrollWidth<=article.clientWidth,documentFits:document.documentElement.scrollWidth<=innerWidth}
+ """)
+ (root/'unknown-detail-native200-320.png').write_bytes(base64.b64decode(call('GET',prefix+'/screenshot')))
+ assert 0<=detail_bounds['left']<detail_bounds['right']<=320 and 0<detail_bounds['width']==detail_bounds['scrollWidth'], detail_bounds
+ assert detail_bounds['articleFits'] and detail_bounds['documentFits'], detail_bounds
  click_text('编辑')
  wait('return [...document.querySelectorAll("p")].some(p=>p.textContent.includes("unexpected_native_key"))')
+ wait('return document.querySelector("[role=dialog] .enum-hint")?.textContent.includes("unexpected_native_key")')
+ wait('return document.querySelector("[role=dialog]").getAnimations({subtree:true}).every(a=>a.playState!=="running" || !Number.isFinite(a.effect.getTiming().iterations))')
+ js('document.querySelector("[role=dialog] .enum-hint").scrollIntoView({block:"center"})')
  (root/'unknown-native200-320.png').write_bytes(base64.b64decode(call('GET',prefix+'/screenshot')))
  click_text('保存')
  wait('return [...document.querySelectorAll("[role=alert]")].some(n=>n.textContent.includes("当前任务的处理状态与异常说明"))')
@@ -227,8 +243,18 @@ socket.onmessage=event=>{
  js('const r=window.qualityUnknownRecord;fetch("/api/starter/tenants/alpha/qualitytasks/"+r.id,{method:"PATCH",headers:{"Content-Type":"application/json","x-token":localStorage.getItem("token")},body:JSON.stringify({title:r.title,status:"unexpected_native_key",priority:r.priority,urgent:r.urgent,version:r.version})}).then(res=>window.nativeUnknownRejected=res.status)')
  wait('return window.nativeUnknownRejected===400')
  (root/'error-native200-320.png').write_bytes(base64.b64decode(call('GET',prefix+'/screenshot')))
- fault_result=js('return {layer:"fault-injected-live",mutations:window.qualityMutations,serverRejection:window.nativeUnknownRejected,unknownHint:[...document.querySelectorAll("p")].find(p=>p.textContent.includes("unexpected_native_key"))?.textContent,viewport:innerWidth}')
+ # The document can fit while an unbroken enum key overflows the drawer.
+ fault_result=js(r"""
+ const hint=document.querySelector('[role="dialog"] .enum-hint'), box=hint.getBoundingClientRect()
+ return {layer:"fault-injected-live",mutations:window.qualityMutations,serverRejection:window.nativeUnknownRejected,
+         unknownHint:hint.textContent,viewport:innerWidth,
+         hintBounds:{left:box.left,right:box.right,width:hint.clientWidth,scrollWidth:hint.scrollWidth}}
+ """)
+ fault_result['detailBounds']=detail_bounds
  (root/'fault-result.json').write_text(json.dumps(fault_result,ensure_ascii=False,indent=2)+'\n')
+ bounds=fault_result['hintBounds']
+ assert 'unexpected_native_key' in fault_result['unknownHint'] and fault_result['viewport']==320, fault_result
+ assert 0<=bounds['left']<bounds['right']<=320 and 0<bounds['width']==bounds['scrollWidth'], bounds
  click_text('取消')
  wait('return ![...document.querySelectorAll("[role=dialog]")].some(d=>d.getBoundingClientRect().height)')
  # About uses native focus containment and real keyboard scrolling at textZoom=2.
@@ -269,11 +295,18 @@ socket.onmessage=event=>{
  js('[...document.querySelectorAll("button")].find(b=>b.textContent.includes("登") && b.textContent.includes("录")).click()')
  wait('return !!document.querySelector("#starter-main h1")')
  viewport(1280,720)
- call('POST',prefix+'/url',{'url':target['origins']['local']+'/#/starter/access'})
+ call('POST',prefix+'/url',{'url':target['origins']['local']+'/#/starter/access?tenant=alpha'})
  wait('return document.querySelector("#starter-main h1")?.textContent==="角色与授权" && !!document.querySelector("[aria-label=角色列表] tbody tr")')
- indices=js('return [...document.querySelectorAll("main button")].map((b,i)=>!b.disabled&&b.getAttribute("aria-disabled")!=="true"?i:null).filter(i=>i!==null)')
+ # Element Plus mounts the hidden drawer close button before the drawer opens.
+ # Exercise every initially enabled control when its owning surface is visible.
+ buttons=js('return [...document.querySelectorAll("main button")].map((b,index)=>({index,enabled:!b.disabled&&b.getAttribute("aria-disabled")!=="true",label:b.getAttribute("aria-label")||b.textContent.trim(),visible:!!b.getClientRects().length,drawer:!!b.closest(".el-drawer")})).filter(b=>b.enabled)')
  access=[]
- for index in indices:
+ for button in buttons:
+  index=button['index']
+  if not button['visible']:
+   assert button['label']=='关闭此对话框' and button['drawer'],button
+   click_text('新建角色')
+   wait('const b=document.querySelectorAll("main button")['+str(index)+'];return b?.getAttribute("aria-label")==="关闭此对话框" && b.getClientRects().length && !b.closest(".el-drawer").getAnimations().length')
   js('document.querySelectorAll("main button")[arguments[0]].focus()',index)
   native_key('Shift+Tab');time.sleep(.1);native_key('Tab');time.sleep(.15)
   item=js('const b=document.querySelectorAll("main button")[arguments[0]],r=b.getBoundingClientRect(),p=b.closest(".starter-viewport").getBoundingClientRect(),h=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {name:b.getAttribute("aria-label")||b.textContent.trim(),focus:b===document.activeElement,top:r.top,bottom:r.bottom,portTop:p.top,portBottom:p.bottom,viewportBottom:innerHeight,centreHitsButton:!!h&&b.contains(h)}',index)

@@ -212,7 +212,7 @@ export const tunnelEntries = [
   ['tunnel.site.owner', '所有者', 'Owner'],
   ['tunnel.site.new', '新建{kind}', 'New {kind}'],
   ['tunnel.site.edit', '编辑{kind}', 'Edit {kind}'],
-  ['tunnel.site.diagnosticResult', '关联标识 {id}。可达不等于业务健康。', 'Request ID {id}. Check application health separately.'],
+  ['tunnel.site.diagnosticResult', '可达不等于业务健康。', 'Check application health separately.'],
   ['tunnel.site.saved', '已保存。', 'Saved.'],
   ['tunnel.site.deleteImpact', '相关连接和访问将停止。', 'Related connections and access will stop.'],
   ['tunnel.site.confirmDelete', '确认删除{kind}“{name}”？{impact}', 'Delete {kind} “{name}”? {impact}'],

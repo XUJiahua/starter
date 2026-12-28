@@ -5,14 +5,14 @@
     <HeaderFrame :inert="drawer" class="application-header">
       <div class="application-header-main">
       <IconAction id="application-navigation-trigger" ref="menuButton" :icon="MenuIcon" :label="drawer ? t('nav.close') : t('nav.open')" aria-controls="application-drawer" class="mobile-menu" :aria-expanded="drawer" @click="drawer = !drawer" />
-      <div class="application-identity-group"><router-link to="/starter" class="application-brand" :aria-label="applicationName"><ApplicationBrand /></router-link><PreviewVersion compact :paused="modalOpen || application.dirty || authBusy" /></div>
-      <label class="starter-control-label is-inline tenant-label">{{ t('shell.space') }}<select class="starter-native-field tenant-select" :value="application.tenant" :aria-label="t('shell.space')" :disabled="!spaceOptions().length" @change="selectTenant($event.target.value, $event.target)"><option v-if="!spaceOptions().length" value="">我的账号</option><option v-else-if="!application.tenant && !application.context.capabilities.spaces.some(space => space.kind === 'platform')" value="" disabled>选择租户</option><option v-for="space in spaceOptions()" :key="space.value" :value="space.value">{{ space.label }}</option></select></label>
+      <div class="application-identity-group"><router-link to="/starter" class="application-brand" :aria-label="applicationName" :title="applicationName"><ApplicationBrand /></router-link><PreviewVersion compact :paused="modalOpen || application.dirty || authBusy" /></div>
+      <label class="starter-control-label is-inline tenant-label"><span>{{ t('shell.space') }}</span><select class="starter-native-field tenant-select" :value="application.tenant" :aria-label="t('shell.space')" :disabled="!spaceOptions().length" @change="selectTenant($event.target.value, $event.target)"><option v-if="!spaceOptions().length" value="">{{ t('identity.account.title') }}</option><option v-else-if="!application.tenant && !application.context.capabilities.spaces.some(space => space.kind === 'platform')" value="" disabled>{{ t('shell.chooseTenant') }}</option><option v-for="space in spaceOptions()" :key="space.value" :value="space.value">{{ space.label }}</option></select></label>
       <div class="application-tools">
         <IconAction :icon="Refresh" :label="t('shell.refresh')" @click="refresh" />
         <IconAction :icon="appStore.isDark ? Sunny : Moon" :label="appStore.isDark ? t('shell.light') : t('shell.dark')" @click="appStore.toggleTheme(!appStore.isDark)" />
         <AboutLicense />
       </div>
-      <AccountMenu v-if="application.context" :name="accountName" :busy="authBusy" :unified-logout-available="Boolean(application.context.externalSession?.unifiedLogoutAvailable)" @logout="logout" @unified-logout="unifiedLogout"><router-link :to="{ path: '/starter/account', query: route.query }">我的账号</router-link><LanguagePicker /></AccountMenu>
+      <AccountMenu v-if="application.context" :name="accountName" :busy="authBusy" :unified-logout-available="Boolean(application.context.externalSession?.unifiedLogoutAvailable)" @logout="logout" @unified-logout="unifiedLogout"><router-link :to="{ path: '/starter/account', query: route.query }">{{ t('identity.account.title') }}</router-link><LanguagePicker /></AccountMenu>
       </div>
     </HeaderFrame>
     </template>
@@ -22,14 +22,22 @@
     <template v-if="openPageTabs" #tabs><ApplicationTabs :inert="drawer" :items="application.tabs" @close="(tab) => closeApplicationTab(router, tab)" /></template>
     <el-drawer id="application-drawer" v-model="drawer" :title="t('nav.business')" direction="ltr" size="85%" class="starter-application application-drawer" @closed="restoreNavigationFocus"><ApplicationNav :active-name="location.activeName" :pages="visiblePages" :tenant="application.tenant" @navigate="drawer = false" /></el-drawer>
     <main :inert="drawer" id="starter-main" ref="main" tabindex="-1" class="application-main">
-      <p v-if="application.context?.externalSession?.checkMode === 'refresh' && !application.context.externalSession.renewalAvailable" role="status">本次外部登录未收到 refresh token，无法自动续期；会话于 {{ application.context.externalSession.expiresAt }} 到期后须重新登录。请联系管理员按身份提供方要求配置额外 scope 或离线访问参数。</p>
+      <p v-if="application.context?.externalSession?.checkMode === 'refresh' && !application.context.externalSession.renewalAvailable" role="status">{{ t('identity.account.noRenewal', { expiresAt: application.context.externalSession.expiresAt }) }}</p>
       <div v-if="application.notice" role="status"><Feedback kind="info" :message="application.notice" dismissible @dismiss="dismissNotice" /></div>
-      <el-alert v-if="application.error || error" :title="error ? t(error) : application.error?.key ? t(application.error.key) : ''" type="error" :closable="false" />
-      <template v-if="!application.context">
-        <h1>{{ t('nav.home') }}</h1><p>{{ application.status === 'loading' ? t('shell.loading') : t('shell.unavailable') }}</p>
-        <el-button @click="refresh">{{ t('common.retry') }}</el-button><router-link to="/login">{{ t('common.signIn') }}</router-link>
-      </template>
-      <template v-else-if="blocked"><h1>{{ routeTitle(route) }}</h1><el-result :title="blocked"><template #extra><router-link to="/starter">{{ t('shell.return') }}</router-link></template></el-result></template>
+      <el-alert v-if="application.error || error" :title="errorMessage" type="error" :closable="false" />
+      <section v-if="!application.context" class="starter-shell-state">
+        <el-icon aria-hidden="true"><Refresh /></el-icon>
+        <h1>{{ t('nav.home') }}</h1>
+        <p role="status">{{ application.status === 'loading' ? t('shell.loading') : t('shell.unavailable') }}</p>
+        <el-button type="primary" @click="refresh">{{ t('common.retry') }}</el-button>
+        <router-link to="/login">{{ t('common.signIn') }}</router-link>
+      </section>
+      <section v-else-if="blocked" class="starter-shell-state">
+        <el-icon aria-hidden="true"><Lock /></el-icon>
+        <h1>{{ routeTitle(route) }}</h1>
+        <p role="status">{{ blocked }}</p>
+        <router-link to="/starter">{{ t('shell.return') }}</router-link>
+      </section>
       <div v-else :inert="contentInert"><router-view v-slot="{ Component }"><component :is="Component" :key="epochs.viewEpoch" /></router-view></div>
 
     </main>
@@ -43,14 +51,15 @@ import { routeTitle } from '@/starter/page-title'
 import AccountMenu from '@/components/starter/AccountMenu.vue'
 import LanguagePicker from '@/components/starter/LanguagePicker.vue'
 import { useAppStore } from '@/pinia'
-import { computed, onMounted, onUnmounted, nextTick, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, nextTick, provide, ref, shallowRef, watch } from 'vue'
+import { useEventListener, useMediaQuery } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import LayoutFrame from './frame.vue'
 import HeaderFrame from './header/frame.vue'
 import PreviewVersion from '@/components/starter/PreviewVersion.vue'
 import IconAction from '@/components/starter/IconAction.vue'
 import AboutLicense from '@/components/starter/AboutLicense.vue'
-import { Refresh, Sunny, Moon, Expand, Fold } from '@element-plus/icons-vue'
+import { Lock, Refresh, Sunny, Moon, Expand, Fold } from '@element-plus/icons-vue'
 import MenuIcon from '@/components/starter/MenuIcon.vue'
 import { modalOpen, useModalPause } from '@/starter/presentation'
 import ApplicationTabs from './tabs/applicationTabs.vue'
@@ -61,16 +70,36 @@ import { pageStatus, requestNavigation, closeApplicationTab, cancelNavigationCon
 import { navigationPages, navigationLocation } from '@/starter/modules/registry'
 import { pages } from '@/starter/modules'
 import { epochs, session } from '@/starter/session'
+import { canAct } from '@/starter/permissions'
 import { endStarterSession, beginUnifiedLogout } from '@/api/starter/auth'
 import { confirmAction } from '@/starter/page'
 const appStore = useAppStore()
 const route = useRoute(); const router = useRouter()
-const collapsed = ref(false)
 const drawer = ref(false); const menuButton = ref(); const main = ref(); const error = ref(''); const authBusy = ref(false)
+const errorMessage = computed(() => {
+  const key = error.value || application.error?.key
+  if (route.name === 'StarterAccount' && ['shell.permissionUnavailable', 'shell.contextUnavailable'].includes(key)) return t('identity.account.unavailable')
+  return key ? t(key) : ''
+})
 useModalPause(drawer)
-const accountName = computed(() => application.context?.account?.displayName || application.context?.account?.id || '')
+const accountName = computed(() => application.context?.account?.displayName || application.context?.username || t('identity.account.title'))
 const visiblePages = computed(() => navigationPages(pages, application.context, application.tenant))
 const location = computed(() => navigationLocation(pages, route.name, application.context, application.tenant))
+// A permission refresh remounts the page. Only an anonymous interruption
+// count may cross that boundary, and only while this same page remains readable.
+const interruption = shallowRef(null)
+provide('workspaceInterruption', interruption)
+provide('sessionActions', { busy: authBusy, logout, unifiedLogout })
+watch([() => route.fullPath, () => application.tenant, () => epochs.sessionEpoch], () => { interruption.value = null }, { flush: 'sync' })
+watch(() => application.context, () => {
+  if (interruption.value && !canAct(interruption.value.module, 'read')) interruption.value = null
+})
+const compact = useMediaQuery('(min-width: 50.0625rem) and (max-width: 73rem)')
+const manualCollapse = ref(null)
+const collapsed = computed({
+  get: () => manualCollapse.value ?? compact.value,
+  set: value => { manualCollapse.value = value }
+})
 const blocked = computed(() => pageStatus(route))
 // Tunnel editors preserve focus during background refresh; their own guards lock writes.
 const contentInert = computed(() => epochs.status !== 'ready' || authBusy.value || (application.status !== 'ready' && !(application.status === 'refreshing' && location.value.current?.module === 'tunnel')))
@@ -91,16 +120,18 @@ async function selectTenant(tenant, control) {
   if (control) control.value = application.tenant
 }
 async function logout() {
+  if (authBusy.value) return
   if (application.dirty) { try { await confirmAction(t('shell.logoutConfirm'), t('shell.logout')) } catch { return } }
   authBusy.value = true; error.value = ''
   try {
     session.retryAuthentication()
     await session.authenticate(() => endStarterSession())
     clearContext(); await router.replace('/login')
-  } catch { error.value = 'shell.logoutUnknown' }
+  } catch (err) { error.value = err.code === 'account_changed' ? 'shell.accountChanged' : 'shell.logoutUnknown' }
   finally { authBusy.value = false }
 }
 async function unifiedLogout() {
+  if (authBusy.value || !application.context?.externalSession?.unifiedLogoutAvailable) return
   if (application.dirty) { try { await confirmAction(t('shell.unifiedLogoutConfirm'), t('shell.unifiedLogout')) } catch { return } }
   authBusy.value = true; error.value = ''
   try {
@@ -115,8 +146,15 @@ async function unifiedLogout() {
   }
 }
 watch(() => epochs.status, (status) => { if (status === 'expired') { cancelNavigationConfirmation(); clearContext(); router.replace('/login') } })
-watch(() => epochs.viewEpoch, cancelNavigationConfirmation)
+watch(() => epochs.viewEpoch, () => {
+  cancelNavigationConfirmation()
+  main.value?.scrollTo(0, 0)
+  main.value?.closest('.starter-viewport')?.scrollTo(0, 0)
+})
 const refreshExistingSpace = () => { if (application.context?.capabilities.spaces.length) refresh() }
+useEventListener(window, 'storage', event => {
+  if ((event.key === 'token' || event.key === null) && !session.credentialsCurrent() && !authBusy.value && session.allowsRequests()) refresh()
+})
 const beforeUnload = (event) => { if (application.dirty) { event.preventDefault(); event.returnValue = '' } }
 onMounted(() => { window.addEventListener('focus', refreshExistingSpace); window.addEventListener('beforeunload', beforeUnload) })
 onUnmounted(() => { cancelNavigationConfirmation(); window.removeEventListener('focus', refreshExistingSpace); window.removeEventListener('beforeunload', beforeUnload) })
@@ -132,8 +170,7 @@ onUnmounted(() => { cancelNavigationConfirmation(); window.removeEventListener('
 .application-brand { display: flex; align-items: center; gap: .5rem; font-size: 1.125rem; font-weight: 700; color: inherit; text-decoration: none; min-inline-size: 0; max-inline-size: 100%; }
 .tenant-label { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; min-inline-size: 0; max-inline-size: 100%; }
 .tenant-select { inline-size: 9rem; max-inline-size: 100%; }
-.application-main { min-inline-size: 0; padding: 1.75rem; }
-.application-main .starter-projects { max-width: none; margin: 0; padding: 0; }
+.application-main { min-inline-size: 0; flex: 1; }
 .skip-navigation { position: fixed; inset-block-start: -100px; z-index: 3000; background: var(--starter-surface); padding: .75rem; }
 .skip-navigation:focus { inset-block-start: 0; }
 .application-header .starter-icon-action.mobile-menu { display: none; }
@@ -148,6 +185,5 @@ onUnmounted(() => { cancelNavigationConfirmation(); window.removeEventListener('
   .application-tools { gap: 0; }
   .application-header .starter-icon-action.mobile-menu { display: inline-flex; }
   .application-brand span { font-size: 1rem; }
-  .application-main { padding: 1rem .75rem; }
 }
 </style>

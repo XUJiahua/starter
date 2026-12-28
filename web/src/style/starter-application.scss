@@ -1,15 +1,44 @@
+@use './starter-shell';
+@use './starter-pages';
+@use './starter-workspace';
 /* Starter-only semantic theme. Element Plus is themed through its public variables. */
 .starter-application {
-  --starter-page: #f5f7fb;
   --starter-surface: #fff;
-  --starter-raised: #f8faff;
-  --starter-text: #202e43;
-  --starter-muted: #5f6f85;
-  --starter-border: #dfe5ee;
-  --starter-input-border: #8290a4;
-  --starter-accent: #175dc5;
-  --starter-tint: #edf4ff;
-  --starter-focus: #175dc5;
+  --starter-page: #f7f8fc;
+  --starter-raised: #f7f8fc;
+  --starter-text: #1c2543;
+  --starter-muted: #5b6783;
+  --starter-border: #e1e5f0;
+  --starter-input-border: #bdc6dc;
+  --starter-accent: #4e40d8;
+  --starter-tint: #eeedff;
+  --starter-focus: #5044e1;
+  --starter-action: #5548ed;
+  --starter-glow: #b4b2ff;
+  --starter-hover: #4335c7;
+  --starter-mark-orange: #eb7217;
+  --starter-mark-jade: #008472;
+  --starter-mark-purple: #9450df;
+  --starter-mark-blue: #2163c2;
+  --starter-mark-teal: #138196;
+  --starter-mark-gold: #95771d;
+  --starter-control-radius: .7rem;
+  --starter-control-font: 1rem;
+  --starter-font-caption: .8125rem;
+  --starter-font-small: .875rem;
+  --starter-font-support: .9375rem;
+  --starter-font-section: 1.125rem;
+  --starter-font-group: 1.25rem;
+  --starter-font-name: 1.5rem;
+  --starter-font-brand: 1.25rem;
+  --starter-font-icon: 1.375rem;
+  --starter-font-heading: 1.75rem;
+  --starter-font-page: clamp(1.375rem, 2vw, var(--starter-font-heading));
+  --starter-font-entry: 1.875rem;
+  @media (max-width: 50rem), (forced-colors: active) { --starter-font-entry: 1.625rem; }
+  --starter-gutter: clamp(.875rem, 2.2vw, 2rem);
+  --starter-shadow: 0 2px 5px color-mix(in srgb, var(--starter-text) 4%, transparent);
+  --starter-elevation: 0 1.5rem 4rem color-mix(in srgb, var(--starter-text) 9%, transparent);
   --starter-success: #18734f;
   --starter-warning: #895916;
   --starter-danger: #a32c35;
@@ -18,15 +47,23 @@
   --starter-danger-solid-active: #6c1d24;
   --starter-danger-solid-text: #fff;
   --starter-radius: .75rem;
+  --starter-space-xs: .25rem;
   --starter-space: .5rem;
+  --starter-space-sm: .75rem;
+  --starter-space-md: 1rem;
+  --starter-space-lg: 1.25rem;
+  --starter-space-xl: 1.5rem;
+  --starter-space-2xl: 2rem;
+  --starter-group-gap: 2.625rem;
+  --starter-column-gap: clamp(2rem, 6vw, 6rem);
+  --starter-page-inset: clamp(0rem, 2vw - 1rem, 1rem);
+  --starter-card-gap: .875rem;
+  --starter-card-inset: 1.125rem;
   --starter-row-padding: .625rem;
   --starter-content-max: 80rem;
   /* One height and shape for inputs, selects and buttons; 44px minimum target. */
   --starter-control-height: 2.75rem;
-  --starter-control-radius: .5rem;
   --starter-control-padding-inline: .75rem;
-  --starter-control-font: var(--el-font-size-base);
-  --el-component-size: var(--starter-control-height);
   --el-border-radius-base: var(--starter-control-radius);
   --el-bg-color: var(--starter-surface);
   --el-bg-color-overlay: var(--starter-surface);
@@ -35,7 +72,12 @@
   --el-text-color-regular: var(--starter-text);
   --el-text-color-secondary: var(--starter-muted);
   --el-color-primary: var(--starter-accent);
+  --el-color-primary-light-3: color-mix(in srgb, var(--starter-accent) 78%, var(--starter-surface));
+  --el-color-primary-light-5: color-mix(in srgb, var(--starter-accent) 50%, var(--starter-surface));
+  --el-color-primary-light-7: color-mix(in srgb, var(--starter-accent) 30%, var(--starter-surface));
+  --el-color-primary-light-8: color-mix(in srgb, var(--starter-accent) 20%, var(--starter-surface));
   --el-color-primary-light-9: var(--starter-tint);
+  --el-color-primary-dark-2: var(--starter-hover);
   --el-border-color: var(--starter-input-border);
   --el-border-color-light: var(--starter-border);
   --el-border-color-lighter: var(--starter-border);
@@ -60,16 +102,22 @@
   accent-color: var(--starter-accent);
 }
 .dark .starter-application {
-  --starter-page: #111924;
-  --starter-surface: #1b2635;
-  --starter-raised: #202e41;
-  --starter-text: #edf2fa;
-  --starter-muted: #adbbcf;
-  --starter-border: #354458;
-  --starter-input-border: #8c9db4;
-  --starter-accent: #8ebaff;
-  --starter-tint: #223b5b;
-  --starter-focus: #8ebaff;
+  --starter-page: #151629;
+  --starter-raised: #23243a;
+  --starter-surface: #1b1c30;
+  --starter-text: #eef0ff;
+  --starter-muted: #b9bfd9;
+  --starter-border: #393c56;
+  --starter-input-border: #6b7291;
+  --starter-accent: #b5afff;
+  --starter-focus: #b5afff;
+  --starter-tint: #35325b;
+  --starter-mark-orange: #ffaf70;
+  --starter-mark-jade: #59d6bc;
+  --starter-mark-purple: #caa6ff;
+  --starter-mark-blue: #93baff;
+  --starter-mark-teal: #62c9e4;
+  --starter-mark-gold: #e9c872;
   --starter-success: #8bd5b6;
   --starter-warning: #f3cd8c;
   --starter-danger: #ffadb1;
@@ -94,8 +142,24 @@ html.dark:has(.starter-application) { color-scheme: dark; }
   :where(select, textarea, input:not([type='checkbox'], [type='radio'])) { background: var(--starter-surface); color: var(--starter-text); }
   .starter-button, .starter-page button:not([class]) { border: 1px solid var(--starter-input-border); border-radius: .5rem; background: var(--starter-surface); color: var(--starter-text); padding: .5rem .875rem; cursor: pointer; }
   .starter-page button:disabled { cursor: not-allowed; }
-  .el-button { margin-inline-start: 0; }
-  .el-button--primary { --el-button-bg-color: #175dc5; --el-button-border-color: #175dc5; --el-button-text-color: white; --el-button-hover-bg-color: #124da4; --el-button-hover-border-color: #124da4; --el-button-hover-text-color: white; }
+  .el-button {
+    margin-inline-start: 0; min-block-size: max(44px, var(--starter-control-height));
+    height: auto; line-height: 1.45; white-space: normal;
+    border-radius: var(--starter-control-radius); font-weight: 550;
+    > span { min-inline-size: 0; overflow-wrap: anywhere; white-space: normal; }
+  }
+  // Plain, text, and destructive confirmations keep their own semantic states.
+  .el-button--primary:not(.el-button--danger, .is-plain, .is-text, .is-link) {
+    --el-button-bg-color: var(--starter-action);
+    --el-button-border-color: var(--starter-action);
+    --el-button-text-color: white;
+    --el-button-hover-bg-color: var(--starter-hover);
+    --el-button-hover-border-color: var(--starter-hover);
+    --el-button-hover-text-color: white;
+    --el-button-active-bg-color: var(--starter-hover);
+    --el-button-active-border-color: var(--starter-hover);
+    --el-button-active-text-color: white;
+  }
   /* Semantic danger text stays theme-specific; solid buttons use an opaque
      text/background pair in every enabled state through public EP variables. */
   .el-button--danger:not(.is-link):not(.is-text):not(.is-plain) {
@@ -113,22 +177,22 @@ html.dark:has(.starter-application) { color-scheme: dark; }
   .starter-crud { max-inline-size: var(--starter-content-max); }
   .starter-crud-layout.has-detail { display: grid; grid-template-columns: minmax(0, 3fr) minmax(20rem, 2fr); gap: 1rem; align-items: start; }
   /* Field captions above or beside a control share one style. */
-  .starter-filter, .starter-control-label { display: grid; gap: .25rem; font-size: .875rem; color: var(--starter-muted); }
+  .starter-filter, .starter-control-label { display: grid; grid-template-columns: minmax(0, 1fr); gap: .375rem; min-inline-size: 0; font-size: .875rem; color: var(--starter-muted); }
   .starter-control-label.is-inline { display: flex; align-items: center; gap: .5rem; }
   /* Full-width editors keep a readable line length. */
   &.starter-record-editor .el-drawer__body > *, &.starter-record-editor .el-drawer__footer > * { max-inline-size: 48rem; margin-inline: auto; }
-  &.starter-record-editor .el-drawer__close-btn { min-inline-size: 44px; min-block-size: 44px; display: inline-flex; align-items: center; justify-content: center; }
   .starter-field-group { min-inline-size: 0; border: 0; border-block-start: 1px solid var(--starter-border); padding: .75rem 0 0; margin: 0 0 1rem; }
   .starter-field-group legend { font-weight: 650; padding-inline-end: .5rem; }
   .starter-detail-group { font-size: 1rem; margin: 1rem 0 .5rem; }
   .starter-long-text { white-space: pre-wrap; }
   .starter-field-help { flex-basis: 100%; margin: 0 0 .25rem; color: var(--starter-muted); font-size: .875rem; line-height: 1.5; }
+  &.starter-record-editor .enum-hint { flex-basis: 100%; min-inline-size: 0; overflow-wrap: anywhere; line-height: 1.5; }
   .starter-field-error { flex-basis: 100%; margin: .25rem 0 0; color: var(--starter-danger); font-size: .875rem; line-height: 1.5; }
   @media (min-width: 50.0625rem) { .starter-crud-narrow { display: none !important; } }
   .starter-visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .starter-page-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-block-end: 1.5rem; }
   .starter-page-intro { min-inline-size: 0; }
-  .starter-page-header h1 { font-size: 1.875rem; line-height: 1.4; font-weight: 700; margin: 0; }
+  .starter-page-header h1 { font-size: 1.45rem; line-height: 1.4; font-weight: 700; margin: 0; }
   .starter-page-header p { margin-block: .5rem 0; color: var(--starter-muted); max-inline-size: 60ch; }
   .starter-page-actions, .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
   .starter-page-actions { flex: none; max-inline-size: 100%; }
@@ -145,6 +209,7 @@ html.dark:has(.starter-application) { color-scheme: dark; }
 }
 @media (forced-colors: active) {
   .starter-application, .dark .starter-application { --starter-page: Canvas; --starter-surface: Canvas; --starter-raised: Canvas; --starter-text: CanvasText; --starter-muted: CanvasText; --starter-border: CanvasText; --starter-input-border: ButtonText; --starter-accent: LinkText; --starter-focus: Highlight; --starter-tint: Canvas; --starter-success: CanvasText; --starter-warning: CanvasText; --starter-danger: CanvasText; }
+  .starter-application, .dark .starter-application { --starter-action: ButtonFace; --starter-hover: ButtonFace; --starter-shadow: none; --starter-elevation: none; }
   .starter-application .el-button { border: 1px solid ButtonText; }
   .starter-application, .dark .starter-application { --starter-danger-solid: ButtonFace; --starter-danger-solid-hover: ButtonFace; --starter-danger-solid-active: ButtonFace; --starter-danger-solid-text: ButtonText; }
 }

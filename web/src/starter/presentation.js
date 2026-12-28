@@ -17,6 +17,16 @@ export function useModalPause(open) {
   onUnmounted(() => release?.())
 }
 
+// Element Plus parks focus on a hidden span until the drawer finishes opening.
+// Only replace that initial focus. A user can already be on a control or in another dialog.
+export function needsDrawerFocus(content) {
+  const drawer = content?.closest('[role="dialog"]')
+  if (!drawer) return false
+  const { activeElement: active, body } = drawer.ownerDocument
+  return active === body || active === drawer ||
+    (active?.matches('.el-drawer__sr-focus') && active.closest('[role="dialog"]') === drawer)
+}
+
 // Discard-changes confirmations: the destructive choice is a danger outline button and focus starts
 // on the safe "continue editing" choice, so Enter never discards input by accident.
 export function discardOptions(extra = {}) {

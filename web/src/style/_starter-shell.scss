@@ -1,0 +1,79 @@
+.starter-application.starter-layout {
+  .starter-layout-content { background: var(--starter-surface); }
+  .application-main { padding: var(--starter-gutter); background: var(--starter-surface); }
+  .application-main:has(.starter-workspace) { padding: 0; }
+  .application-sidebar, .starter-layout-header { background: var(--starter-page); }
+  .application-sidebar { display: flex; flex-direction: column; }
+  .application-sidebar .collapse-navigation { margin-block-start: auto; align-self: start; }
+  .application-brand .application-name {
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .application-nav { padding-inline: var(--starter-card-gap); }
+  .application-nav a { min-block-size: 3.125rem; font-size: 1rem; padding-block: var(--starter-row-padding); border-radius: var(--starter-control-radius); }
+  .application-nav a[aria-current] { background: color-mix(in srgb, var(--starter-accent) 13%, var(--starter-surface)); color: var(--starter-accent); border-color: transparent; }
+  .application-nav .el-icon { font-size: 1.2rem; }
+  .application-nav.collapsed a { justify-content: center; padding-inline: 0; }
+  .application-nav:not(.collapsed) > a { padding-inline-start: var(--starter-space-md); }
+  .application-nav-group { margin-block-start: var(--starter-space-md); }
+  @media (max-width: 50rem) {
+    .application-sidebar { display: none; }
+    .starter-layout-header { container-type: inline-size; }
+    .application-header { padding: var(--starter-space) var(--starter-space-sm); }
+    .application-header-main { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: var(--starter-space-xs); }
+    .application-identity-group { grid-area: 1 / 2 / 2 / 4; flex-wrap: wrap; }
+    .tenant-label { grid-area: 2 / 1 / 3 / 3; }
+    .tenant-select {
+      flex: 1; min-inline-size: 5rem; inline-size: 0;
+      padding-inline: var(--starter-space) 1.625rem; background-position: right .375rem center;
+    }
+    .application-tools { grid-area: 2 / 3 / 3 / 5; justify-self: end; }
+    .starter-account { grid-area: 1 / 4; justify-self: end; }
+  }
+  /* Use the space available at the current font size, including text-only zoom. */
+  @container (max-width: 25rem) {
+    // The select retains its accessible name when room is limited.
+    .tenant-label > span { display: none; }
+  }
+  @container (max-width: 19rem) {
+    .application-header { padding: .375rem; }
+    .application-header-main { grid-template-columns: auto minmax(0, 1fr) auto; }
+    .application-identity-group { grid-area: 1 / 2; justify-content: center; }
+    .application-identity > :first-child { display: none; }
+    .starter-account { grid-area: 1 / 3; }
+    .tenant-label { grid-area: 2 / 1 / 3 / -1; }
+    .application-tools { grid-area: 3 / 1 / 4 / -1; justify-self: stretch; justify-content: space-evenly; }
+    .starter-icon-action, .account-trigger { padding: 4px; min-block-size: 44px; inline-size: 44px; min-inline-size: 44px; block-size: 44px; }
+  }
+  // Reserve space for navigation even with a long brand and enlarged text.
+  @media (min-height: 38rem) {
+    .starter-layout-header { max-block-size: 60dvh; overflow: auto; }
+  }
+  // Keep navigation reachable while longer pages scroll independently.
+  @media (min-height: 38rem) and (min-width: 50.0625rem) {
+    block-size: 100dvh;
+    .starter-layout-body, .application-sidebar { min-block-size: 0; }
+    .application-sidebar { overflow: auto; }
+    .starter-layout-content { display: flex; flex-direction: column; min-block-size: 0; }
+    .application-main { flex: 1; min-block-size: 0; overflow: auto; }
+  }
+  /* Expanded navigation gives the existing global header a place above the business links.
+     Collapsed and mobile navigation keep all global controls in a natural-height top bar. */
+  @media (min-width: 50.0625rem) {
+    &:has(.application-sidebar:not(.collapsed)) {
+      display: grid; grid-template-columns: max(204px, 14.25rem) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
+      .starter-layout-body { display: contents; }
+      .starter-layout-header { grid-area: 1 / 1; border-inline-end: 1px solid var(--starter-border); }
+      .starter-layout-content { grid-area: 1 / 2 / 3; min-block-size: 0; }
+      .application-sidebar { grid-area: 2 / 1; inline-size: auto; }
+      .application-header { padding: var(--starter-card-inset) var(--starter-space-sm) var(--starter-space); }
+      .application-header-main { gap: var(--starter-row-padding) 0; }
+      .application-identity-group { flex-basis: 100%; padding-inline: var(--starter-row-padding); padding-block-end: var(--starter-card-gap); border-block-end: 1px solid var(--starter-border); }
+      .application-brand { font-size: var(--starter-font-brand); }
+      .tenant-label { inline-size: 100%; justify-content: space-between; padding-inline: var(--starter-space); }
+      .tenant-select { flex: 1 1 6rem; inline-size: 0; min-inline-size: 6rem; }
+      .application-tools { flex: 1 0 max(132px, 8.25rem); justify-content: space-around; gap: 0; }
+      .account-trigger { border-color: transparent; }
+    }
+  }
+  @media (forced-colors: active) { .application-nav a[aria-current] { border-color: Highlight; } }
+}

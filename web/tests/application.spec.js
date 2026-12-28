@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises'
 import { test, expect } from '@playwright/test'
 import { openPageTabs } from './helpers/shell.js'
 import { translate } from '../src/starter/locales/messages.js'
-const me = { account: { id: '11111111-1111-4111-8111-111111111111', displayName: 'Alice' }, authenticationMode: 'mixed' }
+const me = { account: { id: '11111111-1111-4111-8111-111111111111', displayName: 'Alice' }, authenticationMode: 'mixed', authentication: 'local' }
 const effective = (tenantId, actions) => ({ kind: 'tenant', tenantId, displayName: tenantId, permissions: {}, actions })
 const dataActions = Object.fromEntries(['projects', 'customers', 'attachments', 'workorders'].map((id) => [id, { read: 'own', create: 'own', update: 'own', delete: 'own' }]))
 const caps = { format: 'starter-capabilities/v4', fingerprint: 'fixture-effective-actions', spaces: [effective('alpha', { ...dataActions, members: { read: 'tenant', manage: 'tenant' } }), effective('beta', dataActions)], enabledModules: ['projects', 'customers', 'attachments', 'members', 'workorders'] }
@@ -34,10 +34,21 @@ for (const language of ['zh-CN', 'en-US']) test(`R1 ST1 captcha failures use saf
     else { await page.goto('/#/login'); opened = true }
     await expect(page.locator('html')).toHaveAttribute('lang', language)
     const safeId = !['network', 'invalid-id', 'long-id'].includes(failure)
-    const message = translate(language, failure === 'network' ? 'error.unknown' : 'error.internal') + (safeId ? ' ' + translate(language, 'error.reference', { id }) : '')
+    const message = translate(language, failure === 'network' ? 'login.verificationUnavailable' : 'error.internal') + (safeId ? ' ' + translate(language, 'error.reference', { id }) : '')
     await expect(page.getByRole('alert').filter({ hasText: message })).toBeVisible()
+    await expect(page.getByText(translate(language, 'error.unknown'), { exact: true })).toHaveCount(0)
     await expect(page.getByText(marker, { exact: false })).toHaveCount(0)
     if (!safeId) await expect(page.getByText(id, { exact: false })).toHaveCount(0)
+    if (failure === 'network') {
+      await page.unroute('**/api/base/captcha')
+      await page.route('**/api/base/captcha', route => route.fulfill({ json: { code: 0, data: { openCaptcha: false } } }))
+      const ready = page.waitForResponse('**/api/base/captcha')
+      await page.getByRole('button', { name: translate(language, 'common.retry'), exact: true }).click()
+      expect((await ready).status()).toBe(200)
+      await expect(page.getByRole('alert')).toHaveCount(0)
+      await expect(page.locator('input[autocomplete="username"]')).toHaveValue('')
+      await expect(page.locator('input[autocomplete="current-password"]')).toHaveValue('')
+    }
   }
   expect(authentication).toBe(0)
 })
@@ -53,7 +64,8 @@ test('R1 ST1 superseded and old-session captcha failures remain silent', async (
   })
   await page.goto('/#/login')
   const image = page.getByRole('img', { name: '请输入验证码', exact: true })
-  await image.click()
+  await expect(image).toBeVisible()
+  await page.getByRole('button', { name: '更换验证码' }).press('Enter')
   await expect.poll(() => Boolean(first)).toBe(true)
   await image.click()
   await expect.poll(() => Boolean(latest)).toBe(true)
@@ -202,6 +214,86 @@ test('320px with 200 percent text and dark theme retains task access', async ({ 
   await expect(page.getByRole('button', { name: '打开业务导航' })).toBeFocused()
 })
 
+async function closeCustomerTab(page) {
+  // The tabs bar is optional. Exercise its exported action with the same data.
+  if (openPageTabs) return page.getByRole('button', { name: '关闭客户管理', exact: true }).click()
+  await page.evaluate(async () => {
+    const { default: router } = await import('/src/router/index.js')
+    const { application } = await import('/src/starter/context.js')
+    const { closeApplicationTab } = await import('/src/starter/navigation.js')
+    await closeApplicationTab(router, application.tabs.find((t) => t.fullPath === router.currentRoute.value.fullPath))
+  })
+}
+
+async function pendingLink(page) {
+  await context(page)
+  await page.route('**/api/starter/me', route => route.fulfill({ json: { code: 0, data: { ...me, identities: [], username: 'alice' } } }))
+  const configured = { ...caps, enabledModules: [...caps.enabledModules, 'identity'] }
+  await page.route('**/api/starter/capabilities', route => route.fulfill({ json: { code: 0, data: configured } }))
+  await page.route('**/api/starter/auth/providers', route => route.fulfill({ json: { code: 0, data: { providers: [{ id: 'company', name: '企业' }] } } }))
+  const calls = []
+  await page.route('**/api/starter/account/external-login/complete', route => { calls.push(route) })
+  await page.goto('/#/starter/account?tenant=alpha&link=ready')
+  await expect.poll(() => calls.length).toBe(1)
+  return { calls, configured }
+}
+
+test('E+ remounting an unfinished link locks account changes without repeating completion', async ({ page }) => {
+  const { calls, configured } = await pendingLink(page)
+  configured.fingerprint = 'roles-changed'
+  await page.getByRole('button', { name: '刷新权限', exact: true }).click()
+  const locked = async () => {
+    await expect(page.getByText(/关联结果未知/)).toBeVisible()
+    for (const name of ['修改密码', '添加外部登录']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled()
+    await expect(page.getByRole('main').getByRole('button', { name: '退出登录', exact: true })).toBeEnabled()
+    expect(calls).toHaveLength(1)
+  }
+  await locked()
+  await calls[0].fulfill({ status: 503, json: { code: 503 } })
+  await expect(page).not.toHaveURL(/link=ready/)
+  await locked()
+  await page.reload()
+  await locked()
+})
+
+test('E+ closing another tab cannot reopen a link callback in progress', async ({ page }) => {
+  const { calls } = await pendingLink(page)
+  await page.getByRole('navigation', { name: '业务导航' }).getByRole('link', { name: '客户管理' }).click()
+  await expect(page.getByRole('button', { name: '新建客户' })).toBeVisible()
+  await closeCustomerTab(page)
+  await expect(page).toHaveURL(/starter\/account\?tenant=alpha$/)
+  await expect(page.getByRole('heading', { name: '我的账号' })).toBeVisible()
+  await calls[0].fulfill({ status: 503, json: { code: 503 } })
+  await page.reload()
+  await expect(page.getByRole('button', { name: '修改密码', exact: true })).toBeEnabled()
+  expect(calls).toHaveLength(1)
+})
+
+test('E+ an in-flight link can close its active account tab without returning', async ({ page }) => {
+  const { calls } = await pendingLink(page)
+  const tabs = page.getByRole('navigation', { name: '已打开页面' })
+  if (openPageTabs) {
+    const account = tabs.getByRole('link', { name: '我的账号', exact: true })
+    await expect(account).toHaveAttribute('aria-current', 'page')
+    await expect(account).toHaveAttribute('href', /starter\/account\?tenant=alpha$/)
+    await tabs.getByRole('button', { name: '关闭我的账号', exact: true }).click()
+  } else {
+    await page.evaluate(async () => {
+      const { default: router } = await import('/src/router/index.js')
+      const { application } = await import('/src/starter/context.js')
+      const { closeApplicationTab } = await import('/src/starter/navigation.js')
+      await closeApplicationTab(router, application.tabs.find(tab => tab.fullPath.startsWith('/starter/account')))
+    })
+  }
+  await expect(page).toHaveURL(/starter\?tenant=alpha$/)
+  const done = page.waitForResponse('**/account/external-login/complete')
+  await calls[0].fulfill({ json: { code: 0 } })
+  await done
+  await expect(page.getByRole('heading', { name: '工作台', exact: true })).toBeVisible()
+  await expect(tabs).toHaveCount(0)
+  expect(calls).toHaveLength(1)
+})
+
 test('browser Back and closing current tab keep dirty navigation atomic', async ({ page }) => {
   await context(page); await page.goto('/#/starter/projects?tenant=alpha')
   await page.getByRole('navigation', { name: '业务导航' }).getByRole('link', { name: '客户管理' }).click()
@@ -228,14 +320,7 @@ test('browser Back and closing current tab keep dirty navigation atomic', async 
   await page.getByRole('dialog', { name: '新建客户' }).getByRole('button', { name: '取消', exact: true }).click()
   // Cancelling a dirty editor asks before discarding the draft.
   await page.getByRole('dialog').filter({ has: page.getByRole('button', { name: '继续编辑', exact: true }) }).getByRole('button', { name: '离开', exact: true }).click()
-  // The tabs bar is optional (off by default); the same exported close action is exercised either way.
-  if (openPageTabs) await page.getByRole('button', { name: '关闭客户管理', exact: true }).click()
-  else await page.evaluate(async () => {
-    const { default: router } = await import('/src/router/index.js')
-    const { application } = await import('/src/starter/context.js')
-    const { closeApplicationTab } = await import('/src/starter/navigation.js')
-    await closeApplicationTab(router, application.tabs.find((t) => t.fullPath === router.currentRoute.value.fullPath))
-  })
+  await closeCustomerTab(page)
   await expect(page).toHaveURL(/starter\/projects/)
   if (openPageTabs) await expect(page.getByRole('navigation', { name: '已打开页面' }).getByRole('link', { name: '客户管理' })).toHaveCount(0)
   else await expect(page.getByRole('navigation', { name: '已打开页面' })).toHaveCount(0)
@@ -323,6 +408,34 @@ test('old bootstrap promise cannot overwrite a replacement login context', async
   await page.keyboard.press('Escape')
   await expect(page.getByText(/obsolete-account/)).toHaveCount(0)
   expect(await page.evaluate(() => localStorage.getItem('token'))).toBe('new-login')
+})
+
+test('record editor keeps footer focus while opening at 320px', async ({ page }) => {
+  await context(page)
+  await page.setViewportSize({ width: 320, height: 1000 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/#/starter/projects?tenant=alpha')
+  // Move focus during entry, independently of how quickly the driver issues its next command.
+  await page.evaluate(() => {
+    document.addEventListener('transitionrun', function enter({ target }) {
+      if (!target.matches('.starter-record-editor')) return
+      document.removeEventListener('transitionrun', enter)
+      Array.from(target.querySelectorAll('button')).find(button => button.textContent.trim() === '保存').focus()
+    })
+  })
+  await page.getByRole('button', { name: '新建项目' }).press('Enter')
+  const dialog = page.getByRole('dialog')
+  const save = dialog.getByRole('button', { name: '保存' })
+  await expect(save).toBeFocused()
+  await dialog.evaluate(async drawer => {
+    await Promise.allSettled([drawer, drawer.parentElement].flatMap(el => el.getAnimations().map(animation => animation.finished)))
+    await new Promise(resolve => requestAnimationFrame(resolve))
+  })
+  await expect(save).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(dialog.getByRole('button', { name: '取消' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(save).toBeFocused()
 })
 
 test('320px business form remains usable with 200 percent text', async ({ page }) => {
@@ -511,6 +624,7 @@ for (const failure of ['logout', 'password']) test(`login UI recovers unknown ${
   await recovery.fulfill({ json: { code: 0 } })
   await expect(page.getByRole('status').filter({ hasText: '已结束先前会话，请重新选择登录方式。' })).toBeVisible()
   await expect(retry).toHaveCount(0)
+  await expect(page.locator('#login-error')).toHaveCount(0)
   await expect(login).toBeEnabled(); await expect(sso).toBeEnabled()
   expect(calls).toEqual([...initial, 'logout-2', 'logout-3'])
 
@@ -525,6 +639,26 @@ for (const failure of ['logout', 'password']) test(`login UI recovers unknown ${
   }
 })
 
+test('late detail responses respect drawer navigation focus', async ({ page }) => {
+  await context(page)
+  const id = '11111111-1111-4111-8111-111111111111'
+  const pending = Promise.withResolvers()
+  await page.route('**/api/starter/tenants/alpha/customers/' + id, route => pending.resolve(route))
+  await page.goto('/#/starter/customers?tenant=alpha')
+  await page.getByRole('button', { name: '表格', exact: true }).click()
+  await page.goto('/#/starter/customers/' + id + '?tenant=alpha')
+  const held = await pending.promise
+  const drawer = page.getByRole('dialog')
+  await expect(drawer.getByRole('heading')).toBeFocused()
+  const close = drawer.getByRole('button', { name: '关闭详情' })
+  await close.focus()
+  await expect(close).toBeFocused()
+  const data = { id, tenantId: 'alpha', ownerId: me.account.id, name: 'Delayed customer', phone: '', version: 1 }
+  await held.fulfill({ json: { code: 0, data } })
+  await expect(drawer.getByRole('heading', { name: data.name })).toBeVisible()
+  await expect(close).toBeFocused()
+})
+
 test('returning from a pending detail keeps the shared list usable', async ({ page }) => {
   await context(page)
   const id = '11111111-1111-4111-8111-111111111111'
@@ -536,4 +670,41 @@ test('returning from a pending detail keeps the shared list usable', async ({ pa
   await held.fulfill({ status: 404, json: { code: 7, error: { key: 'not_found' } } })
   await expect(page.getByRole('button', { name: '新建客户', exact: true })).toBeEnabled()
   await expect(page.getByRole('button', { name: '刷新数据', exact: true })).toBeEnabled()
+})
+
+test('E+ late account refusals cannot expire another view or a replacement login', async ({ page }) => {
+  await context(page)
+  await page.goto('/#/starter/projects?tenant=alpha')
+  await expect(page.getByRole('heading', { name: '项目管理' })).toBeVisible()
+  const refusal = { status: 412, json: { code: 412, error: { key: 'account_changed' } } }
+  for (const replaceLogin of [false, true]) {
+    const waiting = Promise.withResolvers()
+    await page.route('**/api/starter/tenants/alpha/customers/*', route => waiting.resolve(route), { times: 1 })
+    const result = page.evaluate(async () => {
+      const { default: request } = await import('/src/api/starter/client.js')
+      try { await request({ url: '/starter/tenants/alpha/customers/11111111-1111-4111-8111-111111111111' }) }
+      catch (err) { return err.stale }
+      return false
+    })
+    const request = await waiting.promise
+    expect(request.request().headers()['if-account-match']).toBe('local:gva:' + me.account.id)
+    await page.evaluate(async replace => {
+      const { session } = await import('/src/starter/session/index.js')
+      if (!replace) return session.changeView()
+      const { clearContext, refreshContext } = await import('/src/starter/context.js')
+      await session.authenticate(async () => ({ token: 'replacement' }))
+      clearContext()
+      await refreshContext()
+    }, replaceLogin)
+    await request.fulfill(refusal)
+    expect(await result).toBe(true)
+    await expect(page.getByRole('heading', { name: '项目管理' })).toBeVisible()
+  }
+  // A change in actual authentication method also invalidates an old
+  // workspace, even if the two credentials happen to share one account ID.
+  await page.route('**/api/starter/me', route => route.fulfill({ json: { code: 0, data: { ...me, authentication: 'oidc' } } }))
+  await page.getByRole('button', { name: '刷新权限', exact: true }).click()
+  await expect(page).toHaveURL(/#\/login/)
+  await expect(page.getByRole('alert').filter({ hasText: '账号或登录方式已变化' })).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('token'))).toBe('replacement')
 })

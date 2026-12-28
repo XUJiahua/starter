@@ -34,12 +34,23 @@ try{
  const additionalIdentity=row=>[row.title,row.project,row.networkMode]
  const byTitle=([a],[b])=>a.localeCompare(b)
  assert.deepEqual(additional.map(additionalIdentity).sort(byTitle),[
+  ['E+ fault-injected-live Keycloak cookie replacement stops a confirmed batch before the next order','oidc','fault-injected-live'],
+  ['E+ fault-injected-live Keycloak cookie replacement stops a confirmed batch before the automatic list reload','oidc','fault-injected-live'],
+  ['E+ fault-injected-live Keycloak link completion is never replayed after the response is lost','oidc','fault-injected-live'],
+  ['E+ fault-injected-live Keycloak switch after account check rejects the first PATCH','oidc','fault-injected-live'],
+  ['E+ fault-injected-live Keycloak switch after account check rejects the first CSV read','oidc','fault-injected-live'],
   ['fault-injected-live committed membership create with gateway 502 keeps the form locked after reading','members','fault-injected-live'],
   ['fault-injected-live member state waits for row reload before the next audited action','members','fault-injected-live'],
   ['fault-injected-live committed role create with gateway 502 locks confirmation until manual resolution','roles','fault-injected-live'],
   ['R1 ST1 captcha failures use safe localized messages in zh-CN','frontend-integration','mocked'],
   ['R1 ST1 captcha failures use safe localized messages in en-US','frontend-integration','mocked'],
   ['R1 ST1 superseded and old-session captcha failures remain silent','frontend-integration','mocked'],
+  ['E+ late account refusals cannot expire another view or a replacement login','frontend-integration','mocked'],
+  ['record editor keeps footer focus while opening at 320px','frontend-integration','mocked'],
+  ['E+ remounting an unfinished link locks account changes without repeating completion','frontend-integration','mocked'],
+  ['E+ closing another tab cannot reopen a link callback in progress','frontend-integration','mocked'],
+  ['E+ an in-flight link can close its active account tab without returning','frontend-integration','mocked'],
+  ['late detail responses respect drawer navigation focus','frontend-integration','mocked'],
   ['leaving attachments while an upload is pending stops the remaining queue','attachments','fault-injected-live'],
   ['returning from a pending detail keeps the shared list usable','frontend-integration','mocked'],
   ['unknown upload locks new uploads and stops the remaining files until outcome review','attachments','fault-injected-live'],

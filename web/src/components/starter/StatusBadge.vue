@@ -3,7 +3,7 @@
 defineProps({ label: { type: String, required: true }, tone: { type: String, default: 'neutral', validator: (value) => ['neutral', 'info', 'success', 'warning', 'danger'].includes(value) } })
 </script>
 <style scoped>
-.starter-status { display: inline-flex; max-inline-size: 100%; padding: .25em .65em; border: 1px solid currentColor; border-radius: .375rem; color: var(--starter-muted); font-size: .875rem; line-height: 1.5; overflow-wrap: anywhere; min-inline-size: max-content; }
+.starter-status { display: inline-flex; max-inline-size: 100%; box-sizing: border-box; padding: .25em .7em; border: 1px solid transparent; border-radius: var(--starter-control-radius); background: color-mix(in srgb, currentColor 9%, var(--starter-surface)); color: var(--starter-muted); font-size: var(--starter-font-small); line-height: 1.5; overflow-wrap: anywhere; min-inline-size: 0; white-space: normal; }
 [data-tone="info"] { color: var(--starter-accent); }
 [data-tone="success"] { color: var(--starter-success); }
 [data-tone="warning"] { color: var(--starter-warning); }

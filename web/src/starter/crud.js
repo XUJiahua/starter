@@ -8,9 +8,10 @@ import { isUnknownMutation } from '@/starter/errors'
 import { readPage, invalidResponse, validRecordId, ownerValue } from '@/starter/records'
 import { refreshContext } from '@/starter/context'
 import { usePageContext, confirmAction, useDirty, usePageLoader, errorText } from '@/starter/page'
-import { discardOptions, useModalPause } from '@/starter/presentation'
+import { discardOptions, needsDrawerFocus, useModalPause } from '@/starter/presentation'
 import { readListQuery } from '@/starter/list-query'
 import { t } from '@/starter/locale'
+import { session } from '@/starter/session'
 
 export const PAGE_SIZE = 20
 const MAX_OFFSET = 100000
@@ -48,6 +49,10 @@ export function useCrudPage(options) {
   const { hasTenant, tenant, available, contextError, capabilities } = usePageContext()
   const route = useRoute(), router = useRouter()
   const split = useSplitViewport()
+  // Only these modules can reconcile the server's exact query locally after a write.
+  // For other pages, including generated modules, the server remains the source of list order.
+  const keepOrder = ['customers', 'workorders'].includes(options.module)
+  const heldPosition = ref(false), selecting = ref(false), batchWriting = ref(false)
   const defaultSort = options.defaultSort || { sort: 'updatedAt', direction: 'desc' }
   const filterOptions = options.filterOptions || {}
 
@@ -59,13 +64,14 @@ export function useCrudPage(options) {
   const conflict = ref(false), comparison = ref(null), saving = ref(false)
   const result = ref(null) // { kind: 'created'|'saved'|'deleted', name, row }
   const searchText = ref(''), sortField = ref(defaultSort.sort), direction = ref(defaultSort.direction), filterValues = ref(Object.fromEntries(Object.keys(filterOptions).map((field) => [field, ''])))
-  const detailHeading = ref(null), rowLinks = new Map()
-  let listRequest = 0, detailRequest = 0, targetTenant = '', originalForm = '', searchTimer = 0, returnFocusId = '', focusedDetailId = ''
+  const detailHeading = ref(null), rowLinks = { table: new Map(), card: new Map() }
+  let listRequest = 0, detailRequest = 0, targetTenant = '', originalForm = '', searchTimer = 0, focusedDetailId = ''
+  let returning = null
 
   const routeId = computed(() => typeof route.params.id === 'string' ? route.params.id : '')
   const isDetail = computed(() => !!routeId.value)
   const showList = computed(() => !isDetail.value || split.value)
-  const loading = computed(() => listLoading.value || detailLoading.value || saving.value)
+  const loading = computed(() => listLoading.value || detailLoading.value || saving.value || selecting.value)
   const busy = computed(() => !available.value || loading.value || outcomeUnknown.value)
   const listQuery = () => Object.fromEntries(Object.entries(route.query).filter(([key]) => key !== 'tenant'))
   // Tenant first, then the list query in URL order, so list ↔ detail round trips return the same URL.
@@ -85,7 +91,7 @@ export function useCrudPage(options) {
   // Fields whose saved value differs from my input, for the side-by-side conflict comparison.
   const conflictFields = computed(() => comparison.value ? Object.keys(form.value).filter((key) => JSON.stringify(form.value[key]) !== JSON.stringify(comparison.value[key])) : [])
   useModalPause(editorOpen)
-  useDirty(() => dirty.value)
+  useDirty(() => dirty.value || batchWriting.value)
 
   function readQuery() {
     const state = readListQuery(route.query, options.sortFields, filterOptions, defaultSort)
@@ -93,39 +99,106 @@ export function useCrudPage(options) {
     for (const field of Object.keys(filterOptions)) filterValues.value[field] = state.query[`filter.${field}`] || ''
     return state
   }
+  async function fetchPage(state) {
+    const target = tenant.value
+    const page = readPage(await options.api.list(target, state.offset, state.query), { limit: PAGE_SIZE, offset: state.offset })
+    page.rows = page.rows.map(recordValue)
+    if (page.rows.some(row => row.tenantId !== target)) throw invalidResponse()
+    return page
+  }
+  // A step across a page boundary resolves the destination ID before navigating. Hand that
+  // single authorized response to the route watcher instead of racing a second list request.
+  let arrival, stepTarget
   async function loadList() {
     const current = ++listRequest
-    if (!available.value || !tenant.value || !canRead.value || !showList.value) return
-    listLoading.value = true; failure.value = null
+    if (!available.value || !tenant.value || !canRead.value) return
+    listLoading.value = true; failure.value = null; heldPosition.value = false
     try {
       const state = readQuery()
-      const page = readPage(await options.api.list(tenant.value, state.offset, state.query), { limit: PAGE_SIZE, offset: state.offset })
+      const pending = arrival
+      arrival = null
+      let page = pending && pending.path === route.fullPath && session.current(pending.stamp) ? pending.page : await fetchPage(state)
       if (current !== listRequest) return
-      rows.value = page.rows.map(recordValue); hasMore.value = page.hasMore; count.value = page.count; listLoaded.value = true
+      // A deep link starts both reads. When the detail wins the race, only
+      // the server can confirm membership and order on a generic filtered page.
+      const observed = detail.value?.id === routeId.value ? detail.value : returning?.record
+      const behind = () => observed && page.rows.some(row => row.id === observed.id && row.version < observed.version)
+      if (behind() && !canKeepPosition(observed, state.query)) {
+        page = await fetchPage(state)
+        if (current !== listRequest) return
+        if (behind()) throw invalidResponse()
+      }
+      rows.value = page.rows; hasMore.value = page.hasMore; count.value = page.count; listLoaded.value = true
+      if (behind()) replaceVisibleRow(observed)
+      const item = page.rows.find(row => row.id === routeId.value)
+      if (item && detail.value?.id === item.id && item.version > detail.value.version) detail.value = item
     } catch (err) { if (current === listRequest) { rows.value = []; hasMore.value = false; count.value = null; failure.value = { err, read: true } } }
     finally { if (current === listRequest) listLoading.value = false }
-    if (current === listRequest && returnFocusId && !isDetail.value) { const id = returnFocusId; returnFocusId = ''; await nextTick(); rowLinks.get(id)?.focus() }
+    if (current === listRequest && returning) await restoreRowFocus()
   }
   async function loadDetail() {
     const current = ++detailRequest
+    const target = stepTarget
+    stepTarget = null
+    if (failure.value?.detail) failure.value = null
     if (!isDetail.value) { detail.value = null; detailLoading.value = false; focusedDetailId = ''; return }
     if (!available.value || !tenant.value || !canRead.value) return
+    const origin = target?.origin ?? document.activeElement
     const known = rows.value.find((row) => row.id === routeId.value)
-    if (known) detail.value = known; else { detail.value = null; detailLoading.value = true }
+    detail.value = known || null
+    detailLoading.value = true
     try {
       const value = recordValue((await options.api.get(tenant.value, routeId.value)).data)
-      if (current === detailRequest) detail.value = value
-    } catch (err) { if (current === detailRequest) { detail.value = null; failure.value = { err, read: true } } }
+      if (current !== detailRequest) return
+      if (value.id !== routeId.value || value.tenantId !== tenant.value) throw invalidResponse()
+      const visible = rows.value.find(row => row.id === value.id)
+      detail.value = visible && visible.version > value.version ? visible : value
+      if (visible && visible.version !== detail.value.version && !replaceVisibleRow(detail.value)) {
+        dropVisibleRow(value.id)
+        loadList()
+      }
+    } catch (err) {
+      if (current !== detailRequest) return
+      detail.value = null
+      if ([403, 404].includes(err.response?.status)) {
+        dropVisibleRow(routeId.value)
+        // Supersede even an in-flight list. An older response must never
+        // re-expose an unavailable record after the detail is closed.
+        if (available.value) loadList()
+        else { listRequest++; listLoading.value = false }
+      }
+      failure.value = { err, read: true, detail: true }
+    }
     finally { if (current === detailRequest) detailLoading.value = false }
     // Move focus only when a different record opens, never on a background reload of the same one.
-    if (current === detailRequest && detail.value && focusedDetailId !== detail.value.id) { focusedDetailId = detail.value.id; await nextTick(); detailHeading.value?.focus() }
+    if (current === detailRequest && detail.value && focusedDetailId !== detail.value.id) {
+      focusedDetailId = detail.value.id
+      await nextTick()
+      if (current !== detailRequest || editorOpen.value) return
+      // A slow read can finish after the user has moved to another action.
+      const active = document.activeElement
+      if (active !== origin && active !== document.body && !needsDrawerFocus(detailHeading.value)) return
+      if (target?.id === focusedDetailId && target.button?.isConnected) target.button.focus()
+      else detailHeading.value?.focus()
+    }
   }
   const load = () => Promise.all([loadList(), loadDetail()])
 
   // Query changes reload the list; id changes reload the detail. A shared-view module keeps this
   // component mounted across both, so stale responses are discarded by request sequence above.
-  watch(() => JSON.stringify([route.query, showList.value]), () => { if (showList.value) loadList() })
-  watch(routeId, (id, previous) => { if (!id && previous) returnFocusId = previous; loadDetail(); if (!id && previous && listLoaded.value && showList.value) nextTick(() => { if (returnFocusId === previous) { returnFocusId = ''; rowLinks.get(previous)?.focus() } }) })
+  const pageKey = computed(() => JSON.stringify(route.query))
+  watch([pageKey, routeId], ([key, id], [oldKey, previous]) => {
+    returning = key === oldKey && !id && previous
+      ? { id: previous, record: detail.value, origin: document.activeElement }
+      : null
+    if (key !== oldKey) {
+      // Never make old rows actionable with the new query or page number, even for one render.
+      rows.value = []; count.value = null; hasMore.value = false; listLoaded.value = false
+      loadList()
+    }
+    if (id !== previous) loadDetail()
+    if (returning && !listLoading.value) restoreRowFocus()
+  })
   // Only committed router changes reach this watcher. A cancelled dirty
   // navigation preserves the editor; an admitted one discards it even when
   // list and detail reuse this component. Keep uncertain-write locks intact.
@@ -147,12 +220,12 @@ export function useCrudPage(options) {
     }, { immediate: true })
     if (opened) stop()
   })
-  onBeforeUnmount(() => clearTimeout(searchTimer))
+  onBeforeUnmount(() => { clearTimeout(searchTimer); returning = null; listRequest++; detailRequest++ })
 
   function pushQuery(next, { replace = false } = {}) {
     const query = { tenant: tenant.value, ...next }
     for (const key of Object.keys(query)) if (query[key] === '' || query[key] === undefined) delete query[key]
-    const location = { name: isDetail.value ? options.routes.detail : options.routes.list, params: route.params, query }
+    const location = { name: options.routes.list, query }
     return replace ? router.replace(location) : router.push(location)
   }
   const currentQuery = () => {
@@ -170,7 +243,12 @@ export function useCrudPage(options) {
     if (applied && JSON.stringify(next) === JSON.stringify(applied)) return
     return pushQuery(next, { replace })
   }
+  function filter(field, value) {
+    filterValues.value[field] = value
+    return submitSearch()
+  }
   function sortBy(field, nextDirection) {
+    clearTimeout(searchTimer)
     const dir = nextDirection || (sortField.value === field && direction.value === 'asc' ? 'desc' : 'asc')
     sortField.value = field; direction.value = dir
     return pushQuery(currentQuery())
@@ -178,17 +256,86 @@ export function useCrudPage(options) {
   function page(delta) { return pushQuery({ ...listQuery(), offset: Math.max(0, Math.min(MAX_OFFSET, offset.value + delta)) || undefined }) }
   function resetQuery() { clearTimeout(searchTimer); return router.push({ name: options.routes.list, query: { tenant: tenant.value } }) }
   function closeDetail() { return router.push(listLocation.value) }
+  function canStep(row, delta) {
+    // A rapid next/previous may supersede a pending detail GET. Editing and
+    // batch actions still wait for that GET to confirm the displayed version.
+    if (!row || !available.value || listLoading.value || selecting.value || saving.value || outcomeUnknown.value) return false
+    const index = rows.value.findIndex(r => r.id === row.id)
+    if (index < 0) return false
+    const adjacent = rows.value[index + delta]
+    if (adjacent) return validRecordId(adjacent.id)
+    return delta < 0 ? offset.value > 0 : hasMore.value && offset.value + PAGE_SIZE <= MAX_OFFSET
+  }
+  async function step(row, delta, button) {
+    if (!canStep(row, delta)) return
+    const origin = document.activeElement
+    const index = rows.value.findIndex(r => r.id === row.id)
+    let destination = rows.value[index + delta]
+    let nextOffset = offset.value
+    const stamp = session.capture(), path = route.fullPath, request = listRequest
+    const current = () => session.current(stamp) && available.value && route.fullPath === path && request === listRequest
+    try {
+      let page
+      if (!destination) {
+        nextOffset = Math.max(0, offset.value + delta * PAGE_SIZE)
+        selecting.value = true
+        page = await fetchPage({ ...readListQuery(route.query, options.sortFields, filterOptions, defaultSort), offset: nextOffset })
+        if (!current()) return
+        const edge = delta < 0 ? offset.value - nextOffset - 1 : 0
+        destination = page.rows[edge]
+        if (!destination) { await loadList(); return }
+        // A held sort key can put the current record at the next page's
+        // boundary. Move past it, or re-anchor it at the end of the result.
+        if (destination.id === row.id) destination = page.rows[edge + delta] || destination
+      }
+      if (!validRecordId(destination.id)) throw invalidResponse()
+      const location = detailLocation(destination)
+      if (page) {
+        if (nextOffset) location.query.offset = String(nextOffset)
+        else delete location.query.offset
+        arrival = { stamp, page, path: router.resolve(location).fullPath }
+      }
+      stepTarget = { button, id: destination.id, origin }
+      await router.push(location)
+    } catch (err) { if (current()) failure.value = { err, read: true } }
+    finally { selecting.value = false; arrival = null; stepTarget = null }
+  }
   const dismissResult = () => { result.value = null }
   // Module-specific writes (for example upload) reuse the shared outcome handling.
   const setResult = (kind, row) => { result.value = { kind, name: options.displayName(row), row: validRecordId(row?.id) ? row : null } }
   const setSearchText = (value) => { searchText.value = value }
   const setDetailHeading = (el) => { detailHeading.value = el }
-  const rowLink = (id) => (el) => { if (el) rowLinks.set(id, el.$el || el); else rowLinks.delete(id) }
+  const rowLink = (id, layout) => (el) => {
+    if (el) rowLinks[layout].set(id, el.$el || el)
+    else rowLinks[layout].delete(id)
+  }
+  // Both layouts are mounted. Let CSS choose the visible link at return time, even after a resize.
+  function focusRow(id) {
+    const fallback = rows.value.find(row => validRecordId(row.id))?.id
+    const links = [rowLinks.table.get(id), rowLinks.card.get(id), rowLinks.table.get(fallback), rowLinks.card.get(fallback)]
+    links.find(link => link?.getClientRects().length)?.focus()
+  }
+  async function restoreRowFocus() {
+    const target = returning
+    await nextTick()
+    if (target !== returning || listLoading.value) return
+    returning = null
+    // A late list must not take focus away from a new task.
+    if (document.activeElement === document.body || document.activeElement === target.origin) focusRow(target.id)
+  }
+  async function restoreEditorFocus() {
+    await nextTick()
+    const id = editing.value?.id
+    if (!id || editorOpen.value || !available.value || tenant.value !== targetTenant) return
+    if (document.activeElement !== document.body && !document.activeElement?.closest('.starter-record-editor')) return
+    if (routeId.value === id) detailHeading.value?.focus()
+    else if (!isDetail.value && rows.value.some(row => row.id === id)) focusRow(id)
+  }
 
   // List or detail loading does not block opening the editor (buttons stay disabled meanwhile);
   // pending saves and unknown outcomes do.
   function openEditor(row = null) {
-    if (!available.value || saving.value || outcomeUnknown.value) return
+    if (!available.value || saving.value || selecting.value || outcomeUnknown.value) return
     editing.value = row ? { ...row } : null; targetTenant = tenant.value
     form.value = options.toForm(row); originalForm = JSON.stringify(form.value)
     failure.value = null; fieldErrors.value = []; conflict.value = false; comparison.value = null; unknownRows.value = null; editorOpen.value = true
@@ -199,19 +346,54 @@ export function useCrudPage(options) {
     fieldErrors.value = errors
     if (errors.length) return false
     const row = editing.value, target = targetTenant
-    const saved = await mutate(() => row ? options.api.update(target, row, values) : options.api.create(target, values), target)
+    const key = pageKey.value
+    const applyUpdate = keepOrder && row ? (saved) => {
+      recordValue(saved)
+      if (saved.tenantId !== target || saved.id !== row.id || saved.ownerId !== row.ownerId || saved.version !== row.version + 1) throw invalidResponse()
+      if (key !== pageKey.value || listLoading.value || !replaceVisibleRow(saved)) return false
+      if (routeId.value === saved.id) { detailRequest++; detailLoading.value = false; detail.value = saved }
+      return true
+    } : null
+    const saved = await mutate(() => row ? options.api.update(target, row, values) : options.api.create(target, values), target, { applyUpdate })
     // The notice names the record even when a write-only response carries no display fields.
     if (saved) result.value = { kind: row ? (options.savedResult || 'saved') : 'created', name: options.displayName({ ...row, ...values, ...saved }), row: validRecordId(saved.id) ? saved : null }
     return !!saved
   }
-  async function mutate(run, target, { reload = true } = {}) {
+  function dropVisibleRow(id) {
+    rows.value = rows.value.filter(row => row.id !== id)
+    count.value = null
+  }
+  // Keep the authorized page in its reading order until the user asks for the server order.
+  // The two workspaces search a single literal field and have only exact-match filters.
+  function canKeepPosition(saved, query) {
+    if (!keepOrder) return false
+    if (!(options.module === 'customers' ? saved.name : saved.title).includes(query.q)) return false
+    return !Object.keys(filterOptions).some(key => query[`filter.${key}`] && String(saved[key]) !== query[`filter.${key}`])
+  }
+  function replaceVisibleRow(saved) {
+    const index = rows.value.findIndex(item => item.id === saved.id)
+    if (index < 0 || !listLoaded.value || !keepOrder) return false
+    const { query } = readListQuery(route.query, options.sortFields, filterOptions, defaultSort)
+    if (!canKeepPosition(saved, query)) return false
+    if (rows.value[index][query.sort] !== saved[query.sort] && (offset.value || rows.value.length > 1)) heldPosition.value = true
+    rows.value[index] = saved
+    return true
+  }
+  function resort() {
+    if (offset.value && sortField.value === 'updatedAt' && direction.value === 'desc') {
+      return router.push({ ...listLocation.value, query: { ...route.query, offset: undefined } })
+    }
+    return load()
+  }
+  async function mutate(run, target, { reload = true, applyUpdate = null } = {}) {
     if (outcomeUnknown.value) return null
     result.value = null; saving.value = true; failure.value = null
     try {
       const response = await run()
       const saved = response?.data && typeof response.data === 'object' ? response.data : {}
+      const replaced = tenant.value === target && applyUpdate?.(saved)
       editorOpen.value = false
-      if (reload && tenant.value === target) await load()
+      if (reload && tenant.value === target && !replaced) await load()
       return saved
     } catch (err) {
       failure.value = { err, read: false }; conflict.value = err.response?.status === 409; comparison.value = null
@@ -237,7 +419,12 @@ export function useCrudPage(options) {
   async function compareCurrent() {
     if (!editing.value || !available.value || loading.value) return
     saving.value = true
-    try { comparison.value = recordValue((await options.api.get(targetTenant, editing.value.id)).data) } catch (err) { failure.value = { err, read: true } } finally { saving.value = false }
+    const row = editing.value
+    try {
+      const current = recordValue((await options.api.get(targetTenant, row.id)).data)
+      if (current.id !== row.id || current.tenantId !== targetTenant || current.ownerId !== row.ownerId) throw invalidResponse()
+      comparison.value = current
+    } catch (err) { failure.value = { err, read: true } } finally { saving.value = false }
   }
   // Keep my input and adopt the current version; the write is never replayed automatically.
   function keepMine() { if (!comparison.value) return; editing.value = { ...comparison.value }; comparison.value = null; conflict.value = false; failure.value = null }
@@ -255,7 +442,14 @@ export function useCrudPage(options) {
     try { unknownRows.value = readPage(await options.api.list(targetTenant, 0, { q, sort: options.sortFields.includes('createdAt') ? 'createdAt' : 'id', direction: 'desc' })).rows.map(recordValue) }
     catch (err) { failure.value = { err, read: true } } finally { saving.value = false }
   }
-  async function finishUnknown() { try { await confirmAction(t('crud.closeUnknown'), t('crud.finishUnknown')); outcomeUnknown.value = false; unknownRows.value = null; return true } catch { return false } }
+  async function finishUnknown() {
+    try {
+      const message = !editorOpen.value ? 'workspace.checkUnknown' : 'crud.closeUnknown'
+      await confirmAction(t(message), t('crud.finishUnknown'))
+      outcomeUnknown.value = false; unknownRows.value = null
+      return true
+    } catch { return false }
+  }
   // Closing the editor never silently drops input: unknown outcomes and unsaved changes are confirmed first.
   async function closeEditor() {
     if (outcomeUnknown.value && !await finishUnknown()) return false
@@ -266,6 +460,7 @@ export function useCrudPage(options) {
   async function beforeEditorClose(done) { if (await closeEditor()) done() }
 
   return {
+    workspace: { options, recordValue, heldPosition, resort, canStep, step, filter, selecting, batchWriting, restoreEditorFocus },
     // context
     hasTenant, tenant, available, contextError, capabilities, split,
     // list and detail

@@ -1,13 +1,21 @@
 // Framework-independent authority for JavaScript credential and response effects.
 export function createSessionController({ readToken, writeToken, changed = () => {} }) {
-  const state = { sessionEpoch: 0, viewEpoch: 0, mode: readToken() ? 'local' : 'cookie', status: 'unconfirmed' }
+  const state = { sessionEpoch: 0, viewEpoch: 0, mode: readToken() ? 'local' : 'cookie', status: 'unconfirmed', accountChanged: false }
   let authentication = null
+  let confirmedAccount = ''
   let observedToken = readToken()
   const saveToken = (token) => { writeToken(token); observedToken = readToken() }
   const capture = () => ({ sessionEpoch: state.sessionEpoch, viewEpoch: state.viewEpoch })
-  const sameSession = (stamp) => stamp.sessionEpoch === state.sessionEpoch
+  // Another tab can replace the local credential before its storage event is
+  // delivered. Never adopt that credential (or rotate/clear it) on an old view.
+  const credentialsCurrent = (token = readToken()) => token === observedToken
+  const sameSession = (stamp) => stamp.sessionEpoch === state.sessionEpoch && credentialsCurrent()
   const current = (stamp) => sameSession(stamp) && stamp.viewEpoch === state.viewEpoch
-  function isolate(status) {
+  const allowsRequests = () => ['unconfirmed', 'ready'].includes(state.status)
+  const accountChanged = () => Object.assign(new Error('当前账号已变化，请刷新后重试'), { code: 'account_changed' })
+  function isolate(status, changedAccount = false) {
+    confirmedAccount = ''
+    state.accountChanged = changedAccount
     state.sessionEpoch++
     state.viewEpoch++
     state.status = status
@@ -18,6 +26,17 @@ export function createSessionController({ readToken, writeToken, changed = () =>
     saveToken('')
     isolate('expired')
     return true
+  }
+  // A mismatch belongs to this tab's old view. The new credentials can
+  // already be in use elsewhere, so do not clear them or send a logout.
+  function rejectAccount(stamp) {
+    if (!sameSession(stamp)) return false
+    isolate('expired', true)
+    return true
+  }
+  function accountCondition() {
+    if (state.status !== 'ready' || !confirmedAccount || !credentialsCurrent()) throw accountChanged()
+    return confirmedAccount
   }
   function rotate(stamp, token) {
     if (!sameSession(stamp) || state.mode !== 'local' || !token) return false
@@ -30,8 +49,9 @@ export function createSessionController({ readToken, writeToken, changed = () =>
   }
   // A failed/timeout Cookie mutation may have executed remotely. Keep auth locked
   // until an explicit retry resolves it; never queue a replacement login behind it.
-  async function runAuthentication(operation, recoveringLogout = false) {
-    if (authentication || state.status === 'redirecting' || (state.status === 'auth-unknown' && !recoveringLogout)) throw new Error('认证变更结果未知或仍在进行，请先重试退出')
+  async function runAuthentication(operation, action = 'authenticate') {
+    if (authentication || state.status === 'redirecting' || (state.status === 'auth-unknown' && action !== 'recoverLogout')) throw new Error('认证变更结果未知或仍在进行，请先重试退出')
+    if (!credentialsCurrent()) throw accountChanged()
     isolate('auth-changing')
     let stamp = capture()
     authentication = Promise.resolve().then(() => operation({
@@ -48,24 +68,41 @@ export function createSessionController({ readToken, writeToken, changed = () =>
       state.sessionEpoch++
       state.status = result?.external ? 'redirecting' : result?.nextAction === 'changePassword' ? 'password-change' : 'unconfirmed'
       return result
-    } catch (err) { if (sameSession(stamp)) state.status = !recoveringLogout && err.response ? 'unconfirmed' : 'auth-unknown'; throw err }
+    } catch (err) {
+      if (stamp.sessionEpoch === state.sessionEpoch) {
+        state.status = action === 'authenticate' && err.response && credentialsCurrent() ? 'unconfirmed' : 'auth-unknown'
+        if (!credentialsCurrent()) throw accountChanged()
+      }
+      throw err
+    }
     finally { authentication = null; changed(state) }
+  }
+  // The server already revoked the password session. A failed cleanup, including
+  // a gateway response, must lead to the same explicit logout recovery as a timeout.
+  function endRevokedSession(operation) {
+    return runAuthentication(async () => { await operation() }, 'endRevokedSession')
   }
   // Recovery can only end the uncertain session. It cannot accept credentials or
   // start SSO, and even a known server refusal must leave authentication locked.
   async function recoverLogout(operation) {
     if (state.status !== 'auth-unknown') throw new Error('当前没有需要恢复的未知会话')
-    return runAuthentication(async ({ logoutConfirmed }) => { await operation(); logoutConfirmed() }, true)
+    return runAuthentication(async ({ logoutConfirmed }) => { await operation(); logoutConfirmed() }, 'recoverLogout')
   }
   function retryAuthentication() { if (!authentication && state.status === 'auth-unknown') state.status = 'unconfirmed' }
-  return { state, capture, sameSession, current, invalidate, rotate, authenticate: (operation) => runAuthentication(operation), recoverLogout, retryAuthentication,
+  return { state, capture, credentialsCurrent, sameSession, current, invalidate, rejectAccount, accountCondition, rotate, authenticate: (operation) => runAuthentication(operation), endRevokedSession, recoverLogout, retryAuthentication,
     changeView() { state.viewEpoch++; changed(state) },
     reconcile() {
-      if (readToken() === observedToken) return false
-      observedToken = readToken(); isolate('unconfirmed'); return true
+      // A storage or focus event is never confirmation of a failed logout.
+      if (authentication || !allowsRequests()) return false
+      const token = readToken()
+      if (credentialsCurrent(token)) return false
+      observedToken = token; state.mode = token ? 'local' : 'cookie'; isolate('unconfirmed'); return true
     },
-    allowsRequests() { return ['unconfirmed', 'ready'].includes(state.status) },
+    allowsRequests,
     token: readToken,
-    confirm() { state.status = 'ready'; changed(state) }
+    confirm({ authentication, principal }) {
+      confirmedAccount = authentication + ':' + principal.subject
+      state.status = 'ready'; changed(state)
+    }
   }
 }

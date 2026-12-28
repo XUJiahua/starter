@@ -3,55 +3,80 @@
      record opens; Escape in the panel returns to the list and focus goes back to the record's row link.
      Business fields are the default slot; system information is a collapsible group. -->
 <template>
+  <WorkspaceDetailHost :drawer="layout.inDrawer" :title="detailTitle" :close="crud.closeDetail" @opened="focusInDrawer">
   <component :is="split ? 'aside' : 'article'" :class="split ? 'starter-detail-panel' : 'starter-detail-page'" :aria-labelledby="headingId" @keydown.esc="onEscape">
-    <RouterLink v-if="!split" class="starter-detail-back" :to="crud.listLocation.value"><span aria-hidden="true">← </span>{{ backLabel }}</RouterLink>
-    <div class="starter-detail-head">
-      <!-- The page h1 stays the module title; the record name is the panel or page section heading and
-           is not repeated in the field list. -->
-      <h2 :id="headingId" :ref="crud.setDetailHeading" tabindex="-1">{{ record ? displayName(record) : loadingLabel }}</h2>
-      <IconAction v-if="split" :icon="Close" :label="t('crud.closeDetail')" @click="crud.closeDetail" />
+    <div class="starter-detail-navigation">
+      <span v-if="split">{{ detailTitle }}</span>
+      <RouterLink v-else class="starter-detail-back" :to="crud.listLocation.value"><span aria-hidden="true">← </span>{{ backLabel }}</RouterLink>
+      <div class="starter-detail-steps">
+        <IconAction :icon="ArrowLeft" :label="t('workspace.previous', { module: moduleLabel })" :disabled="!layout.canStep(-1)" @click="crud.workspace.step(record, -1, $event.currentTarget)" />
+        <span aria-live="polite">{{ layout.position }}<template v-if="layout.position && layout.total"> / {{ layout.total }}</template></span>
+        <IconAction :icon="ArrowRight" :label="t('workspace.next', { module: moduleLabel })" :disabled="!layout.canStep(1)" @click="crud.workspace.step(record, 1, $event.currentTarget)" />
+        <IconAction v-if="split && crud.isDetail.value" :icon="Close" :label="t('crud.closeDetail')" @click="crud.closeDetail" />
+      </div>
     </div>
-    <div v-if="!record" class="starter-data-skeleton" aria-hidden="true"><span v-for="n in 4" :key="n" /></div>
-    <template v-else>
+    <slot name="feedback" />
+    <div class="starter-detail-head" :class="{ 'has-long-title': record && displayName(record).length > 18 }">
+      <!-- Preserve the full record name as a single heading, including on small screens. -->
+      <RecordMark v-if="record" :id="record.id" :module="layout.module" />
+      <h2 :id="headingId" :ref="crud.setDetailHeading" tabindex="-1">{{ record ? displayName(record) : crud.error.value ? detailTitle : loadingLabel }}</h2>
+      <el-button v-if="record && crud.canWrite(record)" class="starter-detail-edit" aria-keyshortcuts="e" :icon="EditPen" :disabled="crud.busy.value" @click="crud.openEditor(record)">{{ editLabel || t('common.edit') }}</el-button>
+    </div>
+    <div v-if="!record && !crud.error.value" class="starter-data-skeleton" aria-hidden="true"><span v-for="n in 4" :key="n" /></div>
+    <template v-else-if="record">
       <slot :record="record" />
-      <details class="starter-detail-info">
-        <summary>{{ t('crud.recordInfo') }}</summary>
+      <dl class="starter-detail-fields starter-detail-owner">
+        <dt><el-icon aria-hidden="true"><User /></el-icon>{{ t('workspace.owner') }}</dt><dd><OwnerName :owner="record.owner" avatar /></dd>
+      </dl>
+      <details :key="record.id" class="starter-detail-info">
+        <summary>{{ t('crud.recordInfo') }}<RecordTime list :value="record.updatedAt" /></summary>
         <dl class="starter-detail-fields">
-          <dt>{{ t('common.owner') }}</dt><dd><OwnerName :owner="record.owner" /><EntityId :value="record.ownerId" /></dd>
-          <dt>{{ t('common.updatedAt') }}</dt><dd><RecordTime :value="record.updatedAt" /></dd>
-          <dt>{{ t('common.createdAt') }}</dt><dd><RecordTime :value="record.createdAt" /></dd>
-          <dt>{{ t('common.version') }}</dt><dd>{{ formatNumber(record.version, locale) }}</dd>
+          <dt><el-icon aria-hidden="true"><Clock /></el-icon>{{ t('common.updatedAt') }}</dt><dd><RecordTime :value="record.updatedAt" /></dd>
+          <dt><el-icon aria-hidden="true"><Calendar /></el-icon>{{ t('common.createdAt') }}</dt><dd><RecordTime :value="record.createdAt" /></dd>
+          <dt><el-icon aria-hidden="true"><CollectionTag /></el-icon>{{ t('common.version') }}</dt><dd>{{ formatNumber(record.version, locale) }}</dd>
           <dt>{{ t('common.id') }}</dt><dd><EntityId :value="record.id" /></dd>
+          <dt>{{ t('common.owner') }}</dt><dd><EntityId :value="record.ownerId" /></dd>
         </dl>
       </details>
       <FormActions v-if="$slots.actions"><slot name="actions" :record="record" /></FormActions>
     </template>
   </component>
+  </WorkspaceDetailHost>
 </template>
 <script setup>
 import { computed, useId } from 'vue'
-import { Close } from '@element-plus/icons-vue'
+import { ArrowLeft, ArrowRight, Calendar, Clock, Close, CollectionTag, EditPen, User } from '@element-plus/icons-vue'
 import { locale, t } from '@/starter/locale'
+import { needsDrawerFocus } from '@/starter/presentation'
 import { formatNumber } from '@/starter/format'
 import IconAction from './IconAction.vue'
 import EntityId from './EntityId.vue'
 import RecordTime from './RecordTime.vue'
 import OwnerName from './OwnerName.vue'
+import RecordMark from './RecordMark.vue'
+import WorkspaceDetailHost from './WorkspaceDetailHost.vue'
 import FormActions from './FormActions.vue'
 
-const props = defineProps({ crud: { type: Object, required: true }, displayName: { type: Function, required: true }, backLabel: { type: String, required: true }, loadingLabel: { type: String, required: true } })
+const props = defineProps({ crud: { type: Object, required: true }, layout: { type: Object, required: true }, moduleLabel: String, editLabel: String, displayName: { type: Function, required: true }, backLabel: { type: String, required: true }, loadingLabel: { type: String, required: true } })
 const headingId = useId()
+const detailTitle = computed(() => {
+  const module = props.moduleLabel || ''
+  return t('workspace.detail', { module: module.charAt(0).toUpperCase() + module.slice(1) })
+})
 const split = computed(() => props.crud.split.value)
-const record = computed(() => props.crud.detail.value)
+const record = computed(() => props.layout.record)
+function focusInDrawer() {
+  const heading = document.getElementById(headingId)
+  if (needsDrawerFocus(heading)) heading.focus()
+}
 // Escape closes only the panel, and never while a menu, popover or dialog inside it handles the key.
-function onEscape(event) { if (split.value && !event.defaultPrevented && !document.querySelector('.el-overlay:not([style*="display: none"])')) props.crud.closeDetail() }
+function onEscape(event) { if (props.crud.isDetail.value && !event.defaultPrevented && !document.querySelector('.el-overlay:not([style*="display: none"])')) props.crud.closeDetail() }
 </script>
 <style scoped>
 .starter-detail-panel, .starter-detail-page { background: var(--starter-surface); border: 1px solid var(--starter-border); border-radius: var(--starter-radius); padding: 1rem 1.25rem; min-inline-size: 0; }
 .starter-detail-panel { position: sticky; inset-block-start: 1rem; max-block-size: calc(100dvh - 2rem); overflow: auto; }
 .starter-detail-back { display: inline-flex; align-items: center; min-block-size: 44px; margin-block-end: .5rem; }
 .starter-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; margin-block-end: 1rem; }
-/* Long names are clamped here; the full value stays in the field list below. */
 .starter-detail-head h2 { margin: 0; overflow-wrap: anywhere; }
 .starter-detail-page .starter-detail-head h2 { font-size: 1.5rem; line-height: 1.35; }
 .starter-detail-head h2 { font-size: 1.25rem; line-height: 1.4; font-weight: 650; }

@@ -1,4 +1,5 @@
 import { application } from './context'
+export const scopeRank = scope => ({ own: 1, tenant: 2 })[scope] || 0
 export function namespaceCapability(tenant = application.tenant, context = application.context) {
   return context?.capabilities.spaces.find(space => tenant ? space.kind === 'tenant' && space.tenantId === tenant : space.kind === 'platform')
 }

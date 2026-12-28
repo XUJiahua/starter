@@ -17,6 +17,7 @@ export function spaceOptions(context = application.context) {
   return context?.capabilities.spaces.map(space => ({ value: space.kind === 'platform' ? '' : space.tenantId, label: spaceName(space) })) || []
 }
 function validate(me, capabilities) {
+  if (!['local', 'oidc'].includes(me?.authentication) || !me.account?.id) throw contextError('incompatible', 'shell.incompatible')
   if (typeof me?.account?.id !== 'string' || capabilities?.format !== 'starter-capabilities/v4' || typeof capabilities.fingerprint !== 'string' || !Array.isArray(capabilities.spaces) || !Array.isArray(capabilities.enabledModules) || capabilities.enabledModules.some(id => typeof id !== 'string' || !/^[a-z][a-z0-9]*$/.test(id)) || new Set(capabilities.enabledModules).size !== capabilities.enabledModules.length || capabilities.spaces.some(space => !['platform', 'tenant'].includes(space.kind) || typeof space.displayName !== 'string' || !space.actions || !space.permissions || space.kind === 'tenant' && !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/.test(space.tenantId))) throw contextError('incompatible', 'shell.incompatible')
   return { ...me, principal: { subject: `gva:${me.account.id}` }, capabilities }
 }
@@ -36,15 +37,15 @@ export function refreshContext() {
     if (!session.sameSession(stamp) || seq !== sequence) return
     const context = validate(me.data, caps.data)
     const previous = application.context
-    if (previous && previous.principal.subject !== context.principal.subject) {
-      session.invalidate(stamp); clearContext(); throw contextError('account_changed', 'shell.accountChanged')
+    if (previous && (previous.principal.subject !== context.principal.subject || previous.authentication !== context.authentication)) {
+      session.rejectAccount(stamp); clearContext(); throw contextError('account_changed', 'shell.accountChanged')
     }
     // Confirmed permission changes remove protected state; network errors do not.
     const reduced = previous && (previous.capabilities.fingerprint !== context.capabilities.fingerprint || previous.capabilities.enabledModules.join(',') !== context.capabilities.enabledModules.join(','))
     if (reduced) {
       session.changeView(); application.dirty = false
     }
-    application.context = context; application.status = 'ready'; application.error = ''; session.confirm()
+    application.context = context; application.status = 'ready'; application.error = ''; session.confirm(context)
     return context
   }).catch((err) => {
     if (session.sameSession(stamp) && seq === sequence) { application.status = 'unavailable'; application.error = err.code === 'incompatible' ? { key: 'shell.incompatible' } : err.code === 'account_changed' ? { key: 'shell.accountChanged' } : { key: 'shell.contextUnavailable' } }
@@ -62,7 +63,7 @@ export function chooseTenant(route) {
   if (platform) return ''
   return range.length === 1 ? range[0] : ''
 }
-export function commitNavigation(route, tenant) {
+export function commitNavigation(route, tenant, tabPath = route.fullPath) {
   const { view, changed } = nextView(application, route, tenant)
   if (changed) {
     session.changeView(); application.dirty = false
@@ -71,8 +72,8 @@ export function commitNavigation(route, tenant) {
   if (route.name !== 'StarterHome') {
     const key = `${route.path}:${tenant}`
     const tab = application.tabs.find(item => item.key === key)
-    if (tab) { tab.fullPath = route.fullPath; tab.title = route.meta.title }
-    else application.tabs.push({ key, fullPath: route.fullPath, title: route.meta.title })
+    if (tab) { tab.fullPath = tabPath; tab.title = route.meta.title }
+    else application.tabs.push({ key, fullPath: tabPath, title: route.meta.title })
   }
 }
 

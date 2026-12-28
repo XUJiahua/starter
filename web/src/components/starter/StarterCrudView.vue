@@ -3,44 +3,73 @@
      cell-<key> (list cells), query (extra filters), before-list (content above the list, e.g. upload), detail (business fields, own <dl>), detail-actions (extra buttons),
      editor (form fields), compare (conflict comparison of one record), unknown-row (unknown-write row). -->
 <template>
-  <PageContainer class="starter-crud" :title="title || t('crud.title', { module: moduleLabel })">
+  <PageContainer class="starter-crud starter-workspace" :data-module="layout.module" :title="title || t('crud.title', { module: moduleLabel })" @keydown="layout.onKeydown($event)">
+    <template v-if="layout.total" #title-suffix><span class="starter-result-count">{{ layout.total }}</span></template>
     <template #actions>
       <IconAction :icon="Refresh" :label="t('common.refresh')" :disabled="!crud.available.value || crud.loading.value" @click="crud.load" />
-      <slot name="create"><el-button type="primary" :disabled="crud.busy.value || !crud.canCreate.value" @click="crud.openEditor()">{{ t('crud.create', { module: singular }) }}</el-button></slot>
+      <div v-if="crud.canRead.value" role="group" class="starter-mode" :aria-label="t('workspace.layout')">
+        <button type="button" :aria-pressed="layout.directory" :disabled="crud.loading.value" @click="layout.switchMode('split')"><el-icon aria-hidden="true"><Postcard /></el-icon>{{ t('workspace.split') }}</button>
+        <button type="button" :aria-pressed="!layout.directory" :disabled="crud.loading.value" @click="layout.switchMode('table')"><el-icon aria-hidden="true"><Grid /></el-icon>{{ t('workspace.table') }}</button>
+      </div>
+      <slot name="create"><el-button type="primary" :icon="Plus" :disabled="crud.busy.value || !crud.canCreate.value" @click="crud.openEditor()"><span class="starter-create-label">{{ t('crud.create', { module: itemLabel }) }}</span></el-button></slot>
     </template>
-    <Feedback v-if="notice" kind="success" dismissible :message="notice" @dismiss="crud.dismissResult"><template v-if="crud.result.value?.row && crud.result.value.row.id !== crud.routeId.value" #actions><RouterLink :to="crud.detailLocation(crud.result.value.row)">{{ t('crud.viewRecord') }}</RouterLink></template></Feedback>
-    <Feedback v-if="crud.error.value && !crud.editorOpen.value" kind="error" :message="crud.error.value"><template #actions><el-button :disabled="crud.busy.value" @click="crud.load">{{ t('common.retry') }}</el-button><el-button v-if="crud.hasFilters.value || crud.failure.value?.err?.queryInvalid" :disabled="crud.loading.value" @click="crud.resetQuery">{{ t('common.reset') }}</el-button></template></Feedback>
-    <Feedback v-if="crud.outcomeUnknown.value && !crud.editorOpen.value" kind="error" :message="t('crud.unknown')"><template #actions><el-button @click="crud.finishUnknown">{{ t('crud.finishUnknown') }}</el-button></template></Feedback>
+    <StarterCrudFeedback v-if="!layout.inDrawer" :crud="crud" :singular="itemLabel" :selection="selection" />
     <EmptyState v-if="disabledMessage" kind="disabled" :message="disabledMessage" />
     <EmptyState v-else-if="!crud.hasTenant.value" kind="forbidden" :message="forbiddenMessage" />
     <Feedback v-else-if="!crud.canRead.value" kind="info" :message="t('crud.noRead', { module: moduleLabel })" />
-    <div v-else :class="['starter-crud-layout', { 'has-detail': crud.isDetail.value && crud.split.value }]">
-      <section v-if="crud.showList.value" class="starter-crud-list" :aria-label="moduleLabel">
+    <div v-else :class="['starter-crud-layout', { 'is-split': layout.sideBySide, 'is-directory': layout.directory, 'is-standard': !layout.customers && !layout.workorders }]">
+      <section v-if="crud.showList.value" :id="listId" :ref="setList" class="starter-crud-list" :aria-label="moduleLabel">
         <slot name="before-list" />
-        <StarterListQuery :searchable="searchable" :model-value="crud.searchText.value" @update:model-value="crud.setSearchText" :label="t('crud.search', { module: moduleLabel })" :placeholder="searchPlaceholder" :help="t('crud.searchHint')" :active="crud.hasFilters.value" @input="crud.scheduleSearch" @submit="crud.submitSearch" @reset="crud.resetQuery">
-          <slot name="query" />
-          <StarterSortSelect class="starter-crud-narrow" :fields="sortFields" :label="sortLabel" :sort="crud.sortField.value" :direction="crud.direction.value" @sort="crud.sortBy" />
+        <StarterListQuery :searchable="searchable" :model-value="crud.searchText.value" @update:model-value="crud.setSearchText" :label="t('crud.search', { module: moduleLabel })" :placeholder="searchPlaceholder" :help="t('crud.searchHint')" :active="crud.hasFilters.value" :disabled="crud.workspace.selecting.value" @input="crud.scheduleSearch" @submit="crud.submitSearch" @reset="crud.resetQuery">
+          <template #sort>
+            <StarterSortSelect compact :fields="sortFields" :label="sortLabel" :sort="crud.sortField.value" :direction="crud.direction.value" :disabled="crud.workspace.selecting.value" @sort="crud.sortBy" />
+          </template>
+          <template v-if="layout.workorders">
+            <select class="starter-native-field" :aria-label="sortLabel('status')" :value="crud.filterValues.value.status" :disabled="crud.busy.value" @change="crud.workspace.filter('status', $event.target.value)">
+              <option value="">{{ t('workspace.allStatuses') }}</option>
+              <option v-for="status in crud.workspace.options.filterOptions.status" :key="status" :value="status" :title="statusLabel({ status })">{{ statusLabel({ status }, true) }}</option>
+            </select>
+            <div class="starter-urgency" role="group" :aria-label="sortLabel('urgent')">
+              <button type="button" v-for="value in crud.workspace.options.filterOptions.urgent" :key="value"
+                :aria-pressed="crud.filterValues.value.urgent === value" :disabled="crud.busy.value"
+                @click="crud.workspace.filter('urgent', crud.filterValues.value.urgent === value ? '' : value)">
+                {{ t(value === 'true' ? 'workspace.onlyUrgent' : 'workspace.notUrgent') }}
+              </button>
+            </div>
+          </template>
+          <slot v-else name="query" />
         </StarterListQuery>
+        <div v-if="crud.workspace.heldPosition.value" class="starter-held"><span>{{ t('workspace.held') }}</span><el-button text :disabled="crud.busy.value" @click="crud.workspace.resort">{{ t('workspace.resort') }}</el-button></div>
+        <WorkspaceBatch v-if="selection && !layout.directory" :selection="selection" :crud="crud" :display-name="displayName" :status-label="statusLabel" />
         <EmptyState v-if="crud.listLoaded.value && !crud.listLoading.value && !crud.rows.value.length && !crud.error.value" :kind="crud.hasFilters.value ? 'no-results' : 'empty'">
-          <el-button v-if="crud.hasFilters.value" @click="crud.resetQuery">{{ t('common.reset') }}</el-button>
+          <el-button v-if="!searchable && crud.hasFilters.value" @click="crud.resetQuery">{{ t('common.reset') }}</el-button>
         </EmptyState>
-        <StarterDataTable v-else :rows="crud.rows.value" :columns="columns" :label="t('crud.table', { module: moduleLabel })" :sort-field="crud.sortField.value" :direction="crud.direction.value" :active-id="crud.routeId.value" :loading="crud.listLoading.value" :to="crud.detailLocation" :linkable="row => validRecordId(row.id)" :row-link="crud.rowLink" @sort="crud.sortBy">
+        <StarterDataTable v-else :rows="crud.rows.value" :columns="visibleColumns" :label="t('crud.table', { module: moduleLabel })" :sort-field="crud.workspace.heldPosition.value ? '' : crud.sortField.value" :direction="crud.direction.value" :active-id="layout.activeId || crud.routeId.value" :directory="layout.directory" :selected="layout.directory ? undefined : selection?.selected" :disabled="crud.workspace.selecting.value" :loading="crud.listLoading.value" :to="crud.detailLocation" :linkable="row => validRecordId(row.id)" :row-link="crud.rowLink" @sort="crud.sortBy">
+          <template v-if="selection && !layout.directory" #select="{ row }"><WorkspaceCheck :selection="selection" :row="row" :display-name="displayName" :disabled="crud.busy.value" /></template>
+          <template v-if="!layout.workorders" #mark="{ row }"><RecordMark :id="row.id" :module="layout.module" /></template>
+          <template v-if="selection" #cell-owner="{ row }"><OwnerName :owner="row.owner" avatar /></template>
+          <template v-if="layout.workorders && layout.directory" #cell-priority="{ row }"><span class="starter-priority">{{ t('workspace.priority') }} {{ row.priority }}</span></template>
+          <template v-if="layout.workorders && layout.directory" #cell-urgent="{ row }"><span v-if="row.urgent" class="starter-urgent">{{ t('workspace.urgent') }}</span><span v-else class="starter-visually-hidden">{{ t('common.no') }}</span></template>
           <template v-for="column in slotColumns" :key="column.key" #[`cell-${column.key}`]="{ row }"><slot :name="`cell-${column.key}`" :row="row" /></template>
           <template #cell-updatedAt="{ row }"><RecordTime list :value="row.updatedAt" /></template>
-          <template #actions="{ row }"><RecordMenu :name="displayName(row)" :disabled="crud.busy.value" :items="menuItems(row)" @select="key => onMenu(key, row)" /></template>
+          <template #actions="{ row }">
+            <IconAction v-if="selection && !layout.directory && crud.canWrite(row)" :icon="EditPen" :label="t('workspace.editRow', { name: displayName(row) })" :disabled="crud.busy.value" @click="crud.openEditor(row)" />
+            <RecordMenu :name="displayName(row)" :disabled="crud.busy.value" :items="menuItems(row)" @select="key => onMenu(key, row)" />
+          </template>
         </StarterDataTable>
-        <StarterPager v-if="crud.rows.value.length || crud.offset.value" :offset="crud.offset.value" :count="crud.rows.value.length" :has-more="crud.hasMore.value" :total="crud.count.value" :disabled="crud.busy.value" @page="crud.page" />
+        <StarterPager v-if="crud.rows.value.length || crud.offset.value" compact :offset="crud.offset.value" :count="crud.rows.value.length" :has-more="crud.hasMore.value" :total="crud.count.value" :disabled="crud.busy.value" @page="crud.page" />
       </section>
-      <StarterRecordDetail v-if="crud.isDetail.value" :crud="crud" :display-name="displayName" :back-label="t('crud.return', { module: moduleLabel })" :loading-label="t('crud.loading', { module: singular })">
+      <WorkspaceSplitter v-if="layout.sideBySide" :controls="listId" />
+      <StarterRecordDetail v-if="crud.isDetail.value || layout.record" :layout="layout" :module-label="itemLabel" :edit-label="editLabel" :crud="crud" :display-name="displayName" :back-label="t('crud.return', { module: moduleLabel })" :loading-label="t('crud.loading', { module: itemLabel })">
+        <template v-if="layout.inDrawer" #feedback><StarterCrudFeedback :crud="crud" :singular="itemLabel" :selection="selection" /></template>
         <template #default="{ record }"><slot name="detail" :record="record" /></template>
         <template #actions="{ record }">
-          <el-button v-if="crud.canWrite(record)" type="primary" :disabled="crud.busy.value" @click="crud.openEditor(record)">{{ editLabel || t('common.edit') }}</el-button>
           <slot name="detail-actions" :record="record" />
-          <el-button v-if="crud.canDelete(record)" type="danger" plain :disabled="crud.busy.value" @click="crud.destroy(record)">{{ deleteLabel || t('common.delete') }}</el-button>
+          <el-button v-if="crud.isDetail.value && crud.canDelete(record)" type="danger" plain :disabled="crud.busy.value" @click="crud.destroy(record)">{{ deleteLabel || t('common.delete') }}</el-button>
         </template>
       </StarterRecordDetail>
     </div>
-    <StarterRecordEditor :crud="crud" :title="crud.editing.value ? (editorTitle || t('crud.edit', { module: singular })) : t('crud.create', { module: singular })" :field-id="fieldId" :field-error="fieldError" :display-name="displayName" :size="editorSize">
+    <StarterRecordEditor :crud="crud" :title="crud.editing.value ? (editorTitle || t('crud.edit', { module: itemLabel })) : t('crud.create', { module: itemLabel })" :field-id="fieldId" :field-error="fieldError" :display-name="displayName" :size="editorSize">
       <slot name="editor" />
       <template #compare="{ record, changed }"><dl class="starter-detail-fields"><slot name="compare" :record="record" :changed="changed" /></dl></template>
     </StarterRecordEditor>
@@ -48,14 +77,17 @@
   </PageContainer>
 </template>
 <script setup>
-import { computed, useSlots } from 'vue'
-import { Refresh } from '@element-plus/icons-vue'
+import { computed, useId, useSlots } from 'vue'
+import { EditPen, Grid, Plus, Postcard, Refresh } from '@element-plus/icons-vue'
+import { useWorkspaceLayout } from '@/starter/workspace-layout'
+import { useWorkspaceSelection } from '@/starter/workspace-selection'
 import { validRecordId } from '@/starter/records'
 import { t } from '@/starter/locale'
 import PageContainer from './PageContainer.vue'
 import IconAction from './IconAction.vue'
 import RecordTime from './RecordTime.vue'
 import Feedback from './Feedback.vue'
+import StarterCrudFeedback from './StarterCrudFeedback.vue'
 import EmptyState from './EmptyState.vue'
 import StarterListQuery from './StarterListQuery.vue'
 import StarterSortSelect from './StarterSortSelect.vue'
@@ -64,6 +96,11 @@ import StarterPager from './StarterPager.vue'
 import RecordMenu from './RecordMenu.vue'
 import StarterRecordDetail from './StarterRecordDetail.vue'
 import StarterRecordEditor from './StarterRecordEditor.vue'
+import WorkspaceSplitter from './WorkspaceSplitter.vue'
+import WorkspaceBatch from './WorkspaceBatch.vue'
+import WorkspaceCheck from './WorkspaceCheck.vue'
+import RecordMark from './RecordMark.vue'
+import OwnerName from './OwnerName.vue'
 
 const props = defineProps({
   crud: { type: Object, required: true },
@@ -92,8 +129,24 @@ const props = defineProps({
 })
 const emit = defineEmits(['menu'])
 const slots = useSlots()
+const layout = useWorkspaceLayout(props.crud)
+const selection = layout.customers || layout.workorders ? useWorkspaceSelection(props.crud, () => props.columns) : undefined
+const itemLabel = computed(() => layout.workorders ? t('workspace.workOrder') : props.singular)
+const listId = useId()
+const setList = element => { layout.list = element }
+const statusValue = computed(() => props.columns.find(column => column.key === 'status')?.value)
+// Native selects do not wrap text. Keep the full generated label in the
+// record and confirmation summary, with a short option for the long state.
+function statusLabel(row, compact = false) {
+  return compact && row.status === 'open' ? t('workspace.openStatus') : statusValue.value(row)
+}
+const visibleColumns = computed(() => {
+  if (!selection || layout.directory) return props.columns
+  const columns = [...props.columns]
+  columns.splice(-1, 0, { key: 'owner', label: t('workspace.owner') })
+  return columns
+})
 const slotColumns = computed(() => props.columns.filter(column => slots[`cell-${column.key}`]))
-const notice = computed(() => props.crud.result.value ? t(`crud.${props.crud.result.value.kind}`, { module: props.singular, name: props.crud.result.value.name }) : '')
 const menuItems = row => [
   { key: 'edit', label: props.editLabel || t('common.edit'), disabled: !props.crud.canWrite(row) },
   ...props.extraMenu(row),

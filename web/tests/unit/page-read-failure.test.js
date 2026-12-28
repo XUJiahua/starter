@@ -5,17 +5,25 @@ import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
 import { registrationBlock, validAgentId } from '../../src/starter/tunnel-install.js'
 import { slugError } from '../../src/starter/tunnel-domain.js'
-import { readPage } from '../../src/starter/records.js'
+import { invalidResponse, readPage } from '../../src/starter/records.js'
+import { needsDrawerFocus } from '../../src/starter/presentation.js'
 
 // Execute the actual renderer load function, without the outer router's epoch
 // remount masking its local stale-record behavior. This is not a live E2E claim.
 const consumers = ['src/starter/crud.js']
+function listLoader(source, loadSource, scope) {
+  const fetchSource = source.match(/async function fetchPage\(state\) \{[\s\S]*?\n {2}\}/)[0]
+  const keepSource = source.match(/function canKeepPosition\(saved, query\) \{[\s\S]*?\n {2}\}/)[0]
+  return vm.runInNewContext(fetchSource + '\n' + keepSource + '\n(' + loadSource + ')', Object.assign(scope, {
+    returning: null, routeId: { value: '' }, detail: { value: null }, heldPosition: { value: false }, arrival: null, route: scope.route || {}
+  }))
+}
 test('returning to the list clears a pending detail loader even after its stale response ends', async () => {
   const source = await readFile(new URL('../../src/starter/crud.js', import.meta.url), 'utf8')
   const loadSource = source.match(/async function loadDetail\(\) \{[\s\S]*?\n {2}\}/)[0]
   const ref = value => ({ value })
   const response = Promise.withResolvers()
-  const scope = { detailRequest: 0, isDetail: ref(true), detail: ref(null), detailLoading: ref(false), focusedDetailId: '',
+  const scope = { document: { activeElement: null }, failure: ref(null), stepTarget: null, detailRequest: 0, isDetail: ref(true), detail: ref(null), detailLoading: ref(false), focusedDetailId: '',
     available: ref(true), tenant: ref('alpha'), canRead: ref(true), rows: ref([]), routeId: ref('pending'),
     options: { api: { get: () => response.promise } }, recordValue: row => row }
   const load = vm.runInNewContext('(' + loadSource + ')', scope)
@@ -37,14 +45,15 @@ for (const file of consumers) test(`R1 SP2 actual renderer load clears failed-pa
   const ref = value => ({ value })
   const failure = new Error('synthetic read failure')
   let mode = 'failure', calls = 0
-  const next = Array.from({ length: 20 }, (_, i) => ({ id: 'next-' + i }))
+  const invalidResponse = () => Object.assign(new Error('unexpected tenant'), { invalidResponse: true })
+  const next = Array.from({ length: 20 }, (_, i) => ({ id: 'next-' + i, tenantId: 'alpha' }))
   const list = async () => { calls++; if (mode === 'failure') throw failure; return { data: next, meta: { limit: 20, offset: 20, hasMore: true } } }
-  const scope = { available: ref(true), tenant: ref('alpha'), canRead: ref(true), loading: ref(false), failure: ref(null), detail: ref(null), isDetail: ref(false), requestId: 0,
+  const scope = { invalidResponse, available: ref(true), tenant: ref('alpha'), canRead: ref(true), loading: ref(false), failure: ref(null), detail: ref(null), isDetail: ref(false), requestId: 0,
     route: { query: { offset: '20' }, params: {} }, sortFields: ['id'], filterOptions: {}, filterValues: ref({}),
     offset: ref(0), searchText: ref(''), sortField: ref('id'), direction: ref('asc'), rows: ref(Array.from({ length: 20 }, (_, i) => ({ id: 'old-' + i }))), count: ref(null), hasMore: ref(true),
-    readListQuery: () => ({ offset: 20, query: { q: '', sort: 'id', direction: 'asc' } }), api: { list }, recordValue: row => row, options: { api: { list }, recordValue: row => row, sortFields: ['id'] }, listLoading: ref(false), listLoaded: ref(false), showList: ref(true), defaultSort: { sort: 'id', direction: 'asc' }, PAGE_SIZE: 20, listRequest: 0, returnFocusId: '', listCustomers: list, readPage, customerRecord: row => row }
+    readListQuery: () => ({ offset: 20, query: { q: '', sort: 'id', direction: 'asc' } }), api: { list }, recordValue: row => row, options: { api: { list }, recordValue: row => row, sortFields: ['id'] }, listLoading: ref(false), listLoaded: ref(false), showList: ref(true), defaultSort: { sort: 'id', direction: 'asc' }, PAGE_SIZE: 20, listRequest: 0, listCustomers: list, readPage, customerRecord: row => row }
   scope.readQuery = () => { scope.offset.value = 20; return scope.readListQuery() }
-  const load = vm.runInNewContext('(' + loadSource + ')', scope)
+  const load = listLoader(source, loadSource, scope)
   await load()
   assert.equal(calls, 1); assert.equal(scope.failure.value.err, failure)
   assert.equal(scope.rows.value.length, 0, 'previous-page rows must not be displayed as the failed requested page')
@@ -58,29 +67,65 @@ test('shared list loader drops a stale response when a newer query starts first'
   const loadSource = source.match(/async function loadList\(\) \{[\s\S]*?\n {2}\}/)[0]
   const ref = value => ({ value })
   const resolvers = []
-  const list = (tenant, offset, query) => new Promise(resolve => resolvers.push(() => resolve({ data: [{ id: query.q }], meta: { limit: 20, offset: 0, hasMore: false } })))
+  const list = (tenant, offset, query) => new Promise(resolve => resolvers.push(() => resolve({ data: [{ id: query.q, tenantId: tenant }], meta: { limit: 20, offset: 0, hasMore: false } })))
   let q = 'old'
   const scope = { available: ref(true), tenant: ref('alpha'), canRead: ref(true), showList: ref(true), listLoading: ref(false), listLoaded: ref(false), failure: ref(null), rows: ref([]), count: ref(null), hasMore: ref(false),
-    isDetail: ref(false), returnFocusId: '', listRequest: 0, PAGE_SIZE: 20, readPage, recordValue: row => row, options: { api: { list }, recordValue: row => row },
+    isDetail: ref(false), listRequest: 0, PAGE_SIZE: 20, readPage, recordValue: row => row, options: { api: { list }, recordValue: row => row },
     readQuery: () => ({ offset: 0, query: { q, sort: 'id', direction: 'asc' } }) }
-  const load = vm.runInNewContext('(' + loadSource + ')', scope)
+  const load = listLoader(source, loadSource, scope)
   const first = load(); q = 'new'; const second = load()
   resolvers[1](); await second
   resolvers[0](); await first
   assert.deepEqual(scope.rows.value.map(row => row.id), ['new'])
   assert.equal(scope.listLoading.value, false)
+  assert.equal(scope.failure.value, null)
+})
+
+for (const outcome of ['current', 'removed', 'still older']) test(`deep link reconciles an older generic list with one bounded read: ${outcome}`, async () => {
+  const source = await readFile(new URL('../../src/starter/crud.js', import.meta.url), 'utf8')
+  const loadSource = source.match(/async function loadList\(\) \{[\s\S]*?\n {2}\}/)[0]
+  const ref = value => ({ value })
+  const row = { id: 'target', tenantId: 'alpha', version: 2 }
+  let calls = 0
+  const list = async () => {
+    const stale = ++calls === 1 || outcome === 'still older'
+    const data = stale ? [{ ...row, version: 1 }] : outcome === 'current' ? [row] : []
+    return { data, meta: { limit: 20, offset: 0, hasMore: false, count: data.length, countCapped: false } }
+  }
+  const scope = { available: ref(true), tenant: ref('alpha'), canRead: ref(true), listLoading: ref(false), listLoaded: ref(false),
+    failure: ref(null), rows: ref([]), count: ref(null), hasMore: ref(false), listRequest: 0, PAGE_SIZE: 20, keepOrder: false,
+    readPage, invalidResponse, recordValue: value => value, options: { api: { list } }, readQuery: () => ({ offset: 0, query: {} }) }
+  const load = listLoader(source, loadSource, scope)
+  scope.detail.value = row
+  scope.routeId.value = row.id
+  await load()
+  assert.equal(calls, 2)
+  assert.equal(scope.detail.value.version, 2)
+  assert.equal(scope.rows.value.length, outcome === 'current' ? 1 : 0)
+  if (outcome === 'still older') assert.equal(scope.failure.value.err.invalidResponse, true)
+  else {
+    assert.equal(scope.failure.value, null)
+    assert.equal(scope.count.value.value, scope.rows.value.length)
+  }
 })
 
 test('drawer animation completion never steals focus from a field already being used', async () => {
   const source = await readFile(new URL('../../src/components/starter/StarterRecordEditor.vue', import.meta.url), 'utf8')
   const focusSource = source.match(/function focusFirst\(\) \{[^\n]*\}/)?.[0] || source.match(/function focusFirst\(\) \{[\s\S]*?\n\}/)?.[0]
   assert.ok(focusSource)
-  let focused = 0, inside = true
-  const form = { contains: () => inside, querySelector: () => ({ focus: () => { focused++ } }) }
-  const focusFirst = vm.runInNewContext('(' + focusSource + ')', { formEl: { value: { $el: form } }, document: { activeElement: {} } })
+  let focused = 0
+  const document = { body: {} }
+  const drawer = { ownerDocument: document }
+  const form = { closest: () => drawer, querySelector: () => ({ focus: () => { focused++ } }) }
+  const focusFirst = vm.runInNewContext('(' + focusSource + ')', { props: { crud: { editing: { value: null } } }, formEl: { value: { $el: form } }, document, needsDrawerFocus })
+  const anchor = owner => ({ matches: selector => selector === '.el-drawer__sr-focus', closest: () => owner })
+  document.activeElement = { matches: () => false, closest: () => drawer }
   focusFirst()
   assert.equal(focused, 0, 'an already active select must stay open when the drawer finishes its animation')
-  inside = false
+  document.activeElement = anchor({})
+  focusFirst()
+  assert.equal(focused, 0, 'another dialog owns its initial focus')
+  document.activeElement = anchor(drawer)
   focusFirst()
   assert.equal(focused, 1, 'a newly opened editor still receives initial field focus')
 })

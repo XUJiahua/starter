@@ -1,4 +1,4 @@
-import { json, fixturePassword, tenantBase } from './helpers/identity.js'
+import { json, fixturePassword, signIn, tenantBase } from './helpers/identity.js'
 import { sessionCookieName } from '../../scripts/runtime-env/identity-contract.mjs'
 import { signOut } from './helpers/account.js'
 import { test, expect } from './support/owned-browser.js'
@@ -99,6 +99,23 @@ test('external-only Keycloak browser login, scoped CRUD, CSRF rejection and logo
   await page.getByRole('link', { name: '成员管理', exact: true }).click()
   await expect(page.getByRole('heading', { name: '成员', exact: true })).toBeVisible()
   await json(page.request, tenantBase + '/members', { Origin: 'https://foreign.example' }, 'post', { accountId: '00000000-0000-0000-0000-000000000010', roleIds: [], reason: 'CSRF denied' }, 403)
+  await page.goto('/#/starter/account?tenant=alpha')
+  const security = page.getByRole('region', { name: '登录与安全' })
+  await expect(page.getByText('本次通过外部登录', { exact: true })).toBeVisible()
+  await expect(security.getByRole('button', { name: /修改密码|添加外部登录/ })).toHaveCount(0)
+  const profile = await json(page.request, '/api/starter/me', {})
+  expect(profile.externalSession).toBeTruthy()
+  const unified = security.getByRole('button', { name: '统一退出（退出身份提供方）', exact: true })
+  if (profile.externalSession.unifiedLogoutAvailable) {
+    await unified.click()
+    const confirmation = page.getByRole('dialog', { name: '统一退出（退出身份提供方）', exact: true })
+    await expect(confirmation.getByRole('button', { name: '取消' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(unified).toBeFocused()
+  } else {
+    await expect(unified).toHaveCount(0)
+    await expect(security.getByText(/不支持统一退出/)).toBeVisible()
+  }
   await signOut(page); await expect(page).toHaveURL(/#\/login/)
   await json(page.request, '/api/starter/me', { Cookie: `${cookieName}=${session.value}` }, 'get', undefined, 401)
 })
@@ -155,6 +172,44 @@ test('Keycloak cookie session uploads and downloads private attachments with Ori
   expect(await page.evaluate(() => localStorage.getItem('token') || '')).toBe('')
 })
 
+test('E+ fault-injected-live Keycloak link completion is never replayed after the response is lost', async ({ page, request }) => {
+  test.setTimeout(60000)
+  const admin = await administrator(request)
+  const [provider] = await json(request, '/api/starter/platform/providers', admin)
+  const headers = await signIn(page, 'local.bob', '/starter/account?tenant=alpha')
+  const before = await json(request, '/api/starter/me', headers)
+  expect(before.identities).toHaveLength(0)
+  let calls = 0
+  await page.route('**/account/external-login/complete', async route => {
+    calls++
+    if (calls === 1) {
+      const response = await route.fetch()
+      expect(response.status()).toBe(200)
+    }
+    await route.fulfill({ status: 503, json: { code: 503, msg: 'unavailable' } })
+  })
+  const link = page.getByRole('button', { name: '添加外部登录', exact: true })
+  await link.click()
+  const dialog = page.getByRole('dialog', { name: '添加外部登录', exact: true })
+  await dialog.getByRole('combobox', { name: '身份提供方', exact: true }).selectOption(provider.id)
+  await dialog.getByLabel('当前本地密码', { exact: true }).fill(fixturePassword())
+  await dialog.getByRole('button', { name: '添加外部登录', exact: true }).click()
+  await externalForm(page, 'oidc-bob')
+  await expect(page.getByText(/关联结果未知/)).toBeVisible()
+  await expect(page).not.toHaveURL(/link=ready/)
+  expect(calls).toBe(1)
+  await page.getByRole('button', { name: '刷新权限', exact: true }).click()
+  const details = page.getByRole('button', { name: '关联详情', exact: true })
+  await expect(details).toBeEnabled()
+  await page.reload()
+  await details.click()
+  await expect(page.getByRole('listitem').filter({ hasText: provider.issuer })).toBeVisible()
+  expect(calls).toBe(1)
+  const after = await json(request, '/api/starter/me', headers)
+  expect(after.account.id).toBe(before.account.id)
+  expect(after.identities.map(item => item.providerId)).toEqual([provider.id])
+})
+
 test('password and Keycloak share local role management; external roles grant nothing and local revocation is immediate', async ({ page, request, browser }) => {
   test.setTimeout(60000)
   const operator = await administrator(request)
@@ -172,16 +227,20 @@ test('password and Keycloak share local role management; external roles grant no
   page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/starter/account/external-login/complete') completionCalls++ })
   await page.goto('/#/starter/account?tenant=alpha')
   const provider = (await json(request, '/api/starter/platform/providers', operator))[0]
+  await expect(page.getByText('未关联', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '添加外部登录', exact: true }).click()
+  const linkDialog = page.getByRole('dialog', { name: '添加外部登录', exact: true })
+  await expect(linkDialog).toBeVisible()
   await page.getByRole('combobox', { name: '身份提供方', exact: true }).selectOption(provider.id)
   await page.getByLabel('当前本地密码', { exact: true }).fill('incorrect-current-password')
-  await page.getByRole('button', { name: '添加外部登录', exact: true }).click()
+  await linkDialog.getByRole('button', { name: '添加外部登录', exact: true }).click()
   await expect(page.getByRole('alert')).toHaveText('当前密码不正确')
   await expect(page).toHaveURL(/#\/starter\/account/)
   await expect(page.getByLabel('当前本地密码', { exact: true })).toHaveValue('incorrect-current-password')
   await expect(page.getByRole('combobox', { name: '身份提供方', exact: true })).toHaveValue(provider.id)
   expect((await json(request, '/api/starter/me', localHeaders)).account.id).toBe(before.account.id)
   await page.getByLabel('当前本地密码', { exact: true }).fill(fixturePassword())
-  await page.getByRole('button', { name: '添加外部登录', exact: true }).click()
+  await linkDialog.getByRole('button', { name: '添加外部登录', exact: true }).click()
   await externalForm(page, 'oidc-bob')
   await expect(page.getByText('外部登录已关联，账号与授权保持不变')).toBeVisible()
   const linked = await json(request, '/api/starter/me', localHeaders)
@@ -190,11 +249,13 @@ test('password and Keycloak share local role management; external roles grant no
   const identity = linked.identities.find(item => item.providerId === provider.id)
   expect(identity?.issuer).toBe(process.env.STARTER_E2E_KEYCLOAK_ISSUER)
   expect(identity?.displayName).toBeTruthy()
+  await page.getByRole('button', { name: '关联详情' }).click()
   await expect(page.getByRole('listitem').filter({ hasText: identity.issuer })).toContainText([identity.displayName, identity.email].join('来源邮箱'))
-  await expect(page.getByText('尚未关联外部登录方式。', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('未关联', { exact: true })).toHaveCount(0)
   expect(new URL(page.url()).hash).not.toContain('link=ready')
   expect(completionCalls).toBe(1)
   await page.reload()
+  await page.getByRole('button', { name: '关联详情' }).click()
   await expect(page.getByRole('listitem').filter({ hasText: identity.issuer })).toContainText([identity.displayName, identity.email].join('来源邮箱'))
   expect(completionCalls).toBe(1)
   await signOut(page)
@@ -232,4 +293,109 @@ test('password and Keycloak share local role management; external roles grant no
     await json(peer.request, '/api/starter/me', {}, 'get', undefined, 401)
   } finally { await accountState(process.env.STARTER_E2E_ACCESS_STATE, before.account.id, 1) }
   await context.close()
+})
+
+async function selectedOrders({ page, request, browser }, last, run) {
+  test.setTimeout(90000)
+  const admin = await administrator(request)
+  await oidcSignIn(page, 'oidc-alice')
+  const alice = await joinBare(page, request, admin, business())
+  const origin = new URL(page.url()).origin
+  const orders = tenantBase + '/workorders'
+  const records = []
+  for (const title of ['Cookie A', 'Cookie B']) {
+    records.push(await json(page.request, orders, { Origin: origin }, 'post', { title, status: 'open', priority: 1, urgent: false }))
+  }
+  const peerContext = await browser.newContext({ locale: 'zh-CN', baseURL: origin })
+  try {
+    const peer = await peerContext.newPage()
+    await oidcSignIn(peer, 'oidc-bob')
+    const bob = await joinBare(peer, request, admin, { ...business(), 'workorders.read': 'tenant', 'workorders.update': 'tenant' })
+    const replacement = (await peerContext.cookies()).find(cookie => cookie.name === cookieName)
+    expect(replacement?.httpOnly).toBe(true)
+    const capabilities = await json(peer.request, '/api/starter/capabilities', {})
+    const space = capabilities.spaces.find(item => item.tenantId === 'alpha')
+    expect(space.actions.workorders.update).toBe('tenant')
+    await page.bringToFront()
+    const requests = []
+    page.on('request', req => {
+      if (new URL(req.url()).pathname.startsWith(orders)) requests.push(req)
+    })
+    await page.goto('/#/starter/workorders?tenant=alpha&q=Cookie&sort=title&direction=asc')
+    await page.getByRole('button', { name: '表格', exact: true }).click()
+    await page.getByRole('checkbox', { name: last ? '选择“Cookie A”' : '全选本页', exact: true }).check()
+    await expect(page.getByText(last ? '已选 1 条' : '已选 2 条')).toBeVisible()
+    await run({ admin, alice, bob, peer, records, replacement, orders, requests })
+    expect(requests.length).toBeGreaterThan(0)
+    for (const req of requests) expect(req.headers()['if-account-match']).toBe('oidc:gva:' + alice.account.id)
+  } finally { await peerContext.close() }
+}
+
+for (const last of [false, true]) test(`E+ fault-injected-live Keycloak cookie replacement stops a confirmed batch before the ${last ? 'automatic list reload' : 'next order'}`, async ({ page, request, browser }) => {
+  await selectedOrders({ page, request, browser }, last, async ({ peer, records, replacement, orders }) => {
+    await page.getByRole('button', { name: '修改状态', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: '修改状态' })
+    await dialog.getByRole('combobox').selectOption('closed')
+    const writes = [], reloads = []
+    page.on('request', req => {
+      if (req.method() === 'GET' && new URL(req.url()).pathname === orders) reloads.push(req.method())
+    })
+    await page.route('**' + orders + '/*', async route => {
+      if (route.request().method() !== 'PATCH') return route.continue()
+      const response = await route.fetch()
+      writes.push(response.status())
+      // Both accounts are real authorized members. Change only the HttpOnly
+      // cookie, with no storage event and no focus refresh on the active tab.
+      if (writes.length === 1) await page.context().addCookies([replacement])
+      await route.fulfill({ response })
+    })
+    await dialog.getByRole('button', { name: '确认修改' }).click()
+    await expect(page).toHaveURL(/#\/login/)
+    expect(writes).toEqual([200])
+    expect(reloads).toEqual([])
+    const fresh = await Promise.all(records.map(row => json(peer.request, orders + '/' + row.id, {})))
+    expect(fresh.map(row => row.status)).toEqual(['closed', 'open'])
+  })
+})
+
+for (const write of [true, false]) test(write
+  ? 'E+ fault-injected-live Keycloak switch after account check rejects the first PATCH'
+  : 'E+ fault-injected-live Keycloak switch after account check rejects the first CSV read', async ({ page, request, browser }) => {
+  await selectedOrders({ page, request, browser }, false, async ({ admin, alice, bob, peer, records, replacement, orders, requests }) => {
+    if (write) {
+      await page.getByRole('button', { name: '修改状态', exact: true }).click()
+      await page.getByRole('dialog', { name: '修改状态' }).getByRole('combobox').selectOption('closed')
+    }
+    const downloads = []
+    page.on('download', () => downloads.push(true))
+    const start = requests.length
+    let swapped = false
+    // Finish the real probe as Alice, then replace only the HttpOnly cookie
+    // before the UI gets its positive response. The next request uses Bob.
+    await page.route('**/api/starter/me', async route => {
+      const response = await route.fetch()
+      expect(response.status()).toBe(200)
+      expect((await response.json()).data.account.id).toBe(alice.account.id)
+      await page.context().addCookies([replacement])
+      swapped = true
+      await route.fulfill({ response })
+    }, { times: 1 })
+    const first = page.waitForResponse(response => new URL(response.url()).pathname === orders + '/' + records[0].id)
+    await page.getByRole('button', { name: write ? '确认修改' : '导出 CSV', exact: true }).click()
+    const refused = await first
+    expect(swapped).toBe(true)
+    expect(refused.status()).toBe(412)
+    expect(await refused.json()).toMatchObject({ code: 412, error: { key: 'account_changed' } })
+    await expect(page).toHaveURL(/#\/login/)
+    await expect(page.getByRole('alert').filter({ hasText: '账号或登录方式已变化' })).toBeVisible()
+    expect(requests.slice(start).map(req => req.method())).toEqual([write ? 'PATCH' : 'GET'])
+    expect(downloads).toEqual([])
+    expect((await json(page.request, '/api/starter/me', {})).account.id).toBe(bob.account.id)
+    for (const row of records) {
+      const fresh = await json(peer.request, orders + '/' + row.id, {})
+      expect(fresh).toMatchObject({ status: 'open', version: row.version, ownerId: row.ownerId })
+      const events = await json(request, tenantBase + '/audit?resourceId=' + row.id, admin)
+      expect(events.map(event => event.action)).toEqual(['workorders.create'])
+    }
+  })
 })

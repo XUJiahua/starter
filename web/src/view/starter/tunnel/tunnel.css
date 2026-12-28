@@ -1,4 +1,4 @@
-.tunnel-page { min-inline-size: 0; }
+.tunnel-page { min-inline-size: 0; max-inline-size: var(--starter-content-max); margin-inline: auto; }
 .tunnel-page :where(p, h2, h3, dd, a, label, code) { overflow-wrap: anywhere; }
 .tunnel-page :where(h2, h3) { margin: 0; color: var(--starter-text); }
 .tunnel-page h2 { font-size: 1.2rem; }
@@ -7,13 +7,16 @@
 .tunnel-page :where(button, a, input:not(.el-input__inner), select):focus-visible { outline: 3px solid var(--el-color-primary); outline-offset: 3px; }
 .tunnel-page .el-button + .el-button { margin-inline-start: 0; }
 .tunnel-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
-.tunnel-list { list-style: none; padding: 0; margin-block: 1rem; display: grid; gap: 1rem; }
-.tunnel-card, .tunnel-editor { min-inline-size: 0; padding: clamp(.85rem, 3vw, 1.4rem); border: 1px solid var(--starter-border, var(--el-border-color)); border-radius: 12px; background: var(--starter-surface, var(--el-bg-color)); }
+.tunnel-list { list-style: none; padding: 0; margin-block: var(--starter-space-md); display: grid; grid-template-columns: minmax(0, 1fr); }
+.tunnel-card, .tunnel-editor { min-inline-size: 0; padding-block: var(--starter-space-lg); }
+.tunnel-list > li + li, .tunnel-section + .tunnel-section, .tunnel-editor { border-block-start: 1px solid var(--starter-border); }
+.tunnel-section + .tunnel-section { padding-block-start: var(--starter-space-xl); }
+.tunnel-editor { border-block-end: 1px solid var(--starter-border); }
 .tunnel-card > header, .tunnel-section-heading { display: flex; gap: 1rem; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; margin-block-end: 1rem; }
-.tunnel-card dl, .tunnel-summary { display: grid; grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr); gap: .6rem 1rem; margin-block: 1rem; }
-.tunnel-card dt, .tunnel-summary dt { color: var(--starter-muted); }
+.tunnel-card dl, .tunnel-summary { display: grid; grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr); gap: var(--starter-row-padding) var(--starter-space-md); margin-block: var(--starter-space-md); }
+.tunnel-card dt, .tunnel-summary dt { color: var(--starter-muted); font-size: var(--starter-font-small); }
 .tunnel-card dd, .tunnel-summary dd { margin: 0; min-inline-size: 0; }
-.tunnel-editor { display: grid; gap: 1rem; margin-block: 1rem; max-inline-size: 46rem; }
+.tunnel-editor { display: grid; gap: var(--starter-space-md); margin-block: var(--starter-space-md); max-inline-size: 46rem; }
 .tunnel-field { display: grid; gap: .4rem; min-inline-size: 0; }
 .tunnel-field > label { font-weight: 600; }
 .tunnel-field small, .tunnel-help { color: var(--starter-muted); line-height: 1.65; }
@@ -21,7 +24,7 @@
 .tunnel-checkbox input { inline-size: 1.25rem; }
 .tunnel-section { margin-block: 2rem; }
 .tunnel-back { display: inline-flex; align-items: center; min-block-size: 44px; gap: .3rem; }
-.tunnel-pagination { margin-block: 1rem; }
+.tunnel-pagination { margin-block: var(--starter-space-md); }
 .tunnel-status { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
 @media (max-width: 400px) {
   .tunnel-card dl, .tunnel-summary { grid-template-columns: minmax(0, 1fr); gap: .35rem; }
@@ -41,7 +44,7 @@
   .tunnel-page .el-input__wrapper:has(.el-input__inner:focus-visible), .tunnel-page :where(button, a, input, select):focus-visible { outline-color: Highlight; }
 }
 
-.tunnel-page fieldset { min-inline-size: 0; border: 1px solid var(--el-border-color); padding: 1rem; }
+.tunnel-page fieldset { min-inline-size: 0; border: 0; border-block-start: 1px solid var(--starter-border); padding: var(--starter-space-md) 0; }
 .tunnel-page select { max-inline-size: 100%; min-block-size: 48px; font: inherit; color: var(--starter-text); background: var(--starter-surface, var(--el-bg-color)); padding: .5rem; }
 .tunnel-page select:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
 
@@ -68,18 +71,19 @@
 .tunnel-onboarding-page { max-inline-size: 74rem; margin-inline: auto; }
 .tunnel-onboarding-page > .tunnel-back { margin-block-end: 1.25rem; }
 .tunnel-onboarding-page .starter-page-header { align-items: center; }
-.tunnel-create { margin-block-start: 0; }
+.tunnel-create { margin-block-start: 0; padding-block-start: 0; border: 0; }
 .tunnel-create .tunnel-field { grid-template-columns: minmax(0, 1fr); }
 .tunnel-create select { box-sizing: border-box; min-inline-size: 0; inline-size: 100%; }
 .tunnel-create fieldset, .tunnel-setup-edit-form fieldset { display: grid; gap: 1.25rem; border: 0; padding: 0; margin: 0; }
 .tunnel-create legend, .tunnel-setup-edit-form legend { margin-block-end: .75rem; font-weight: 600; }
 .tunnel-create > h2 { margin-block-end: .5rem; }
 .tunnel-request > summary { cursor: pointer; padding-block: .75rem; }
-.tunnel-request { margin-block: 1rem; color: var(--starter-muted); font-size: .875rem; }
+.tunnel-request { margin-block: var(--starter-space-md); color: var(--starter-muted); font-size: var(--starter-font-small); }
 .tunnel-task-grid { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; gap: 1.5rem; align-items: start; }
 .tunnel-main-task { display: grid; gap: 1rem; min-inline-size: 0; }
 .tunnel-onboarding-steps { margin-block: 0; }
 .tunnel-onboarding-steps .tunnel-card { margin: 0; }
+.tunnel-config-summary { padding: var(--starter-space-md); background: var(--starter-raised); border-radius: var(--starter-control-radius); }
 .tunnel-config-summary > header { align-items: center; gap: .5rem; margin: 0 0 1rem; }
 .tunnel-config-summary h2 { font-size: .95rem; }
 .tunnel-config-summary dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; margin: 0; font-size: .875rem; }
@@ -95,7 +99,7 @@
 .tunnel-connection-facts dt { font-size: .8rem; color: var(--starter-muted); margin-block-end: .5rem; }
 .tunnel-connection-facts dd { margin: 0; }
 .tunnel-connection-facts .starter-status { min-inline-size: 0; }
-.tunnel-health-note { font-size: .8rem; margin-block: 1rem; }
+.tunnel-health-note { font-size: var(--starter-font-caption); margin-block: var(--starter-space-md); }
 .tunnel-maintenance > header p { margin-block-end: 0; }
 .tunnel-maintenance-task { display: grid; gap: .75rem; margin-block-start: 1.5rem; padding-block-start: 1.25rem; border-block-start: 1px solid var(--starter-border); }
 .tunnel-maintenance-task p { margin: 0; font-size: .875rem; }

@@ -1,12 +1,24 @@
-<template><main class="starter-application identity-first-password"><h1>{{ t('identity.first.title') }}</h1><p>{{ t('identity.first.hint') }}</p><form @submit.prevent="submit"><label class="starter-control-label">{{ t('identity.first.current') }}<PasswordField v-model="currentPassword" :label="t('identity.first.current')" autocomplete="current-password" required /></label><label class="starter-control-label">{{ t('identity.account.newPassword') }}<PasswordField v-model="newPassword" :label="t('identity.account.newPassword')" required rules /></label><label class="starter-control-label">{{ t('identity.first.confirm') }}<PasswordField v-model="confirmation" :label="t('identity.first.confirm')" required /></label><p v-if="error" role="alert">{{ error }}</p><el-button native-type="submit" type="primary" :loading="busy" :disabled="unknown">{{ t('identity.account.changeSubmit') }}</el-button><el-button :disabled="busy" @click="logout">{{ t('identity.first.logout') }}</el-button></form></main></template>
+<template>
+  <StarterEntry class="identity-first-password" :title="t('identity.first.title')" :description="t('identity.first.hint')">
+    <form @submit.prevent="submit">
+      <label class="starter-control-label">{{ t('identity.first.current') }}<PasswordField v-model="currentPassword" :label="t('identity.first.current')" autocomplete="current-password" required /></label>
+      <label class="starter-control-label">{{ t('identity.account.newPassword') }}<PasswordField v-model="newPassword" :label="t('identity.account.newPassword')" required rules /></label>
+      <label class="starter-control-label">{{ t('identity.first.confirm') }}<PasswordField v-model="confirmation" :label="t('identity.first.confirm')" required /></label>
+      <p v-if="error" role="alert">{{ error }}</p>
+      <el-button native-type="submit" type="primary" :loading="busy" :disabled="unknown">{{ t('identity.account.changeSubmit') }}</el-button>
+      <el-button :disabled="busy" @click="logout">{{ t('identity.first.logout') }}</el-button>
+    </form>
+  </StarterEntry>
+</template>
 <script setup>
+import StarterEntry from '@/components/starter/StarterEntry.vue'
 import { ref, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import request from '@/api/starter/client'
 import { endStarterSession } from '@/api/starter/auth'
 import { session } from '@/starter/session'
 import { t } from '@/starter/locale'
-import { identityErrorText, passwordValid } from '@/starter/identity'
+import { finishPasswordChange, identityErrorText, passwordValid } from '@/starter/identity'
 import { isUnknownMutation } from '@/starter/errors'
 import { clearContext } from '@/starter/context'
 import PasswordField from '@/components/starter/identity/PasswordField.vue'
@@ -18,10 +30,17 @@ async function submit() {
   if (newPassword.value !== confirmation.value) { error.value = t('identity.first.mismatch'); return }
   if (!passwordValid(newPassword.value)) { error.value = t('identity.error.password_policy'); return }
   busy.value = true; error.value = ''
-  try { await request({ url: '/starter/auth/change-password', method: 'post', publicRequest: true, sessionOnly: true, data: { currentPassword: currentPassword.value, newPassword: newPassword.value } }); clear(); await session.authenticate(endStarterSession); clearContext(); await router.replace('/login?password=changed') }
+  try {
+    await request({ url: '/starter/auth/change-password', method: 'post', publicRequest: true, sessionOnly: true, data: { currentPassword: currentPassword.value, newPassword: newPassword.value } })
+    clear()
+    await finishPasswordChange(router)
+  }
   catch (err) { unknown.value = isUnknownMutation(err); error.value = unknown.value ? t('identity.first.changeUnknown') : identityErrorText(err) }
   finally { busy.value = false }
 }
 onUnmounted(clear)
 </script>
-<style scoped>.identity-first-password { max-inline-size: 32rem; margin: 3rem auto; padding: 1.5rem; }form { display: grid; gap: 1rem; }</style>
+<style scoped>
+form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--starter-space-md); }
+[role=alert] { color: var(--starter-danger); }
+</style>

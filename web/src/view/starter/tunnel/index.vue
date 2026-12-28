@@ -14,8 +14,8 @@
     <p v-else-if="!rows.length && !error">{{ t('tunnel.site.emptyList') }}</p>
     <ul v-if="rows.length" class="tunnel-list" role="list" :aria-label="t('tunnel.site.allowedSites')">
       <li v-for="row in rows" :key="row.id" class="tunnel-card">
-        <header><h2><RouterLink :to="detailLocation(row)">{{ row.title }}</RouterLink></h2><el-tag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? t('tunnel.setup.enabled') : t('tunnel.setup.unavailable') }}</el-tag></header>
-        <dl><dt>{{ t('tunnel.setup.identifier') }}</dt><dd><EntityId :value="row.id" /></dd><dt>{{ t('tunnel.site.updated') }}</dt><dd>{{ row.updatedAt }}</dd><dt>{{ t('tunnel.setup.version') }}</dt><dd>{{ row.version }}</dd></dl>
+        <header><h2><RouterLink :to="detailLocation(row)">{{ row.title }}</RouterLink></h2><StatusBadge :tone="row.enabled ? 'success' : 'neutral'" :label="row.enabled ? t('tunnel.setup.enabled') : t('tunnel.setup.unavailable')" /></header>
+        <dl><dt>{{ t('tunnel.setup.identifier') }}</dt><dd><EntityId :value="row.id" :reveal-label="t('identity.common.viewId')" /></dd><dt>{{ t('tunnel.site.updated') }}</dt><dd>{{ row.updatedAt }}</dd><dt>{{ t('tunnel.setup.version') }}</dt><dd>{{ row.version }}</dd></dl>
         <div class="tunnel-actions">
           <RouterLink class="tunnel-back" :to="detailLocation(row)" :aria-label="t('tunnel.site.viewName', { name: row.title })">{{ t('tunnel.site.view') }}</RouterLink>
           <el-button v-if="allowed('update', row)" :disabled="!available || !snapshotReady || loading || busy || !!editor" @click="edit(row, $event)">{{ t('tunnel.site.editSite') }}</el-button>
@@ -30,6 +30,7 @@
   </PageContainer>
 </template>
 <script setup>
+import StatusBadge from '@/components/starter/StatusBadge.vue'
 import { nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageContainer from '@/components/starter/PageContainer.vue'

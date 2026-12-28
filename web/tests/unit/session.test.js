@@ -26,6 +26,20 @@ test('ambiguous logout failure locks authentication until explicit retry', async
   await assert.rejects(s.authenticate(async () => ({ token: 'b' })), /结果未知/)
   s.retryAuthentication(); await s.authenticate(async () => ({}))
 })
+test('a confirmed password change leaves only explicit logout recovery after a gateway failure', async () => {
+  const { s, token } = fixture()
+  const gateway = Object.assign(Error('gateway'), { response: { status: 503 } })
+  await assert.rejects(s.endRevokedSession(async () => { throw gateway }), gateway)
+  assert.equal(s.state.status, 'auth-unknown')
+  assert.equal(s.allowsRequests(), false)
+  let replacements = 0
+  await assert.rejects(s.authenticate(async () => { replacements++ }))
+  await assert.rejects(s.endRevokedSession(async () => { replacements++ }))
+  assert.equal(replacements, 0)
+  await s.recoverLogout(async () => ({}))
+  assert.equal(token(), '')
+  assert.equal(s.state.status, 'unconfirmed')
+})
 
 test('accepted local credential rotation advances session without changing view', () => {
   const { s, token } = fixture(); const stamp=s.capture()
@@ -65,4 +79,58 @@ test('unknown-session recovery only unlocks after serialized successful logout',
  assert.equal(s.state.status,'unconfirmed');assert.equal(token(),'');assert.equal(replacements,0)
  await s.authenticate(async()=>{replacements++;return{token:'explicit'}})
  assert.equal(replacements,1);assert.equal(token(),'explicit')
+})
+
+test('storage changes and focus refresh cannot silently recover an uncertain logout', async () => {
+  let token = 'first'
+  const s = createSessionController({ readToken: () => token, writeToken: v => { token = v } })
+  await assert.rejects(s.authenticate(async () => { throw Error('timeout') }))
+  token = 'replacement'
+  assert.equal(s.reconcile(), false)
+  assert.equal(s.state.status, 'auth-unknown')
+  assert.equal(s.allowsRequests(), false)
+  let sent = false
+  await assert.rejects(s.recoverLogout(async () => { sent = true }), { code: 'account_changed' })
+  assert.equal(sent, false)
+  assert.equal(token, 'replacement')
+})
+
+test('a changed credential during authentication leaves an explicit recovery state and preserves the replacement', async () => {
+  let token = 'first'
+  const s = createSessionController({ readToken: () => token, writeToken: v => { token = v } })
+  const reply = Promise.withResolvers()
+  const login = s.authenticate(() => reply.promise)
+  token = 'replacement'
+  assert.equal(s.reconcile(), false)
+  assert.equal(s.state.status, 'auth-changing')
+  reply.resolve({ token: 'late' })
+  await assert.rejects(login, { code: 'account_changed' })
+  assert.equal(s.state.status, 'auth-unknown')
+  assert.equal(s.allowsRequests(), false)
+  assert.equal(token, 'replacement')
+})
+
+test('the account condition follows confirmed authentication, even when a local token coexists with an external cookie', async () => {
+  const { s, token } = fixture()
+  assert.throws(() => s.accountCondition(), { code: 'account_changed' })
+  s.confirm({ authentication: 'oidc', principal: { subject: 'gva:first' } })
+  const original = s.capture()
+  assert.equal(s.accountCondition(), 'oidc:gva:first')
+  s.changeView()
+  assert.equal(s.current(original), false)
+  assert.equal(s.accountCondition(), 'oidc:gva:first')
+  const active = s.capture()
+  assert.equal(s.rejectAccount(active), true)
+  assert.equal(s.state.status, 'expired')
+  assert.equal(s.state.accountChanged, true)
+  assert.equal(s.allowsRequests(), false)
+  assert.throws(() => s.accountCondition(), { code: 'account_changed' })
+  assert.equal(token(), 'a')
+  await s.authenticate(async () => ({ token: 'next' }))
+  assert.equal(s.state.accountChanged, false)
+  assert.throws(() => s.accountCondition(), { code: 'account_changed' })
+  s.confirm({ authentication: 'local', principal: { subject: 'gva:next' } })
+  assert.equal(s.rejectAccount(active), false)
+  assert.equal(token(), 'next')
+  assert.equal(s.accountCondition(), 'local:gva:next')
 })

@@ -51,6 +51,29 @@ capabilities format=starter-capabilities/v4，spaces 包含平台或租户空间
 角色用自身 version，分配用 memberVersion/assignmentVersion；预览列出变化及受影响成员，提交重新检查，不使用 Namespace revision/profile/generation。
 本地 opaque token 只通过 x-token；OIDC 外 Cookie 遵循 Origin、provider 能力检查和 live-account，无效不回退。见 identity-design.md 的 API 与页面约定。
 
+## 请求账号一致性条件
+
+多个标签页可能共用一个外部登录 Cookie。即使刚从 `/starter/me` 确认账号，在发出下一次
+请求时浏览器也可能已切换到另一名有权限的用户。需要连续操作的页面可将已确认的
+`authentication` 和 `account.id` 作为本次请求的附加条件。
+
+- 对使用 Starter 用户认证中间件的接口，可选请求头 `If-Account-Match` 是单个字符串，
+  格式为 `local:gva:<账号 UUID>` 或 `oidc:gva:<账号 UUID>`，分别为 46 或 45 个 ASCII 字符。
+  例如 `If-Account-Match: oidc:gva:11111111-1111-4111-8111-111111111111`。
+  使用实际认证方式，部署模式 `mixed` 不能作为取值。不要发送凭据、外部 sub、租户或角色。
+- 服务端先执行既有的 Cookie 优先级、写请求 Origin、有效会话及启用账号检查。
+  仅与本次已经认证的方式和主体精确比较。空值、多个值、逗号列表、通配符和不匹配的值
+  均返回 HTTP 412，响应包含 `code: 412` 和 `error.key: "account_changed"`。
+  响应不回显账号，不设置 Cookie，不进入业务处理，不写业务审计。
+  匿名或失效凭据仍为 401，Cookie 写请求 Origin 不符仍为 403。
+- 匹配后仍逐请求执行成员、逐键权限与租户及负责人范围检查，并保留写入版本冲突 409 和事务审计。
+  该条件不授予权限，无法区分同一账号使用同一方式建立的不同会话。未携带请求头的旧客户端
+  保持原有行为。部署需让代理透传该条件并先更新服务端，旧服务端无法执行此检查。
+- 客户与内置工单工作区对 `/starter/tenants/:tenantID/{customers|workorders}` 的
+  GET、POST 及 `/:id` 的 GET、PATCH、DELETE 自动带上条件，包含批量检查和最后的列表回读。
+  412 时隔离旧页面，停止后续操作，保留新账号登录，不重试。没有新增路径、查询参数、
+  请求体字段、迁移或权限键。其他模块沿用原调用方式。
+
 ## 当前产品查询与详情
 
 GET `/starter/tenants/:tenantID/customers` 保持data数组，顶层追加meta={limit,offset,hasMore,count,countCapped}，无total。
