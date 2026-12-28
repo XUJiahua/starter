@@ -16,7 +16,7 @@
   <Feedback v-if="selection?.report" :kind="selection.report.failed ? 'error' : 'success'" :message="batchMessage" :dismissible="!crud.outcomeUnknown.value" @dismiss="selection.dismiss()">
     <template #actions>
       <el-button v-if="['changed', 'readFailed'].includes(selection.report.kind)" :disabled="crud.busy.value" @click="selection.dismiss(); crud.load()">{{ t('common.refresh') }}</el-button>
-      <el-button v-if="['denied', 'interrupted'].includes(selection.report.kind)" :disabled="crud.busy.value" @click="selection.dismiss(); crud.recoverReading()">{{ t('shell.refresh') }}</el-button>
+      <el-button v-if="crud.available.value && ['denied', 'interrupted'].includes(selection.report.kind)" :disabled="crud.busy.value" @click="selection.dismiss(); crud.recoverReading()">{{ t('shell.refresh') }}</el-button>
       <RouterLink v-if="selection.report.id && selection.report.id !== crud.routeId.value" :to="crud.detailLocation(selection.report)">{{ t('crud.viewRecord') }}</RouterLink>
       <details v-if="batchUnknown && selection.report.review?.length" class="starter-result-review">
         <summary>{{ t('workspace.review', { count: selection.report.review.length }) }}</summary>
@@ -27,7 +27,7 @@
           </li>
         </ul>
       </details>
-      <el-button v-if="batchUnknown && crud.available.value" :disabled="crud.loading.value" @click="resolveBatch">{{ t('crud.finishUnknown') }}</el-button>
+      <el-button v-if="batchUnknown && crud.available.value" class="starter-finish-review" :disabled="crud.loading.value" @click="resolveBatch">{{ t('crud.finishUnknown') }}</el-button>
     </template>
   </Feedback>
 </template>
@@ -62,4 +62,5 @@ const batchMessage = computed(() => {
 .starter-result-review summary { cursor: pointer; }
 .starter-result-review ul { max-block-size: 35dvh; overflow: auto; padding-inline-start: var(--starter-space-lg); }
 .starter-result-review a { display: inline-block; padding-block: var(--starter-space-sm); }
+.starter-finish-review { align-self: flex-start; }
 </style>

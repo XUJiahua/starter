@@ -156,7 +156,15 @@ async function unifiedLogout() {
     error.value = err?.response?.data?.identityCode === 'unified_logout_unsupported' ? 'shell.unifiedLogoutUnsupported' : 'shell.unifiedLogoutUnknown'
   }
 }
-watch(() => epochs.status, (status) => { if (status === 'expired') { cancelNavigationConfirmation(); clearContext(); router.replace('/login') } })
+watch(() => epochs.status, (status, previous) => {
+  if (status === 'expired') { cancelNavigationConfirmation(); clearContext(); router.replace('/login') }
+  if (previous !== 'unavailable' || status !== 'ready') return
+  // The shell already refreshed permissions. Only a stopped preflight is
+  // resolved here. An uncertain write still needs the user's explicit review.
+  for (const [module, report] of interruptions) {
+    if (report.kind === 'interrupted') interruptions.set(module, { kind: 'recovered' })
+  }
+})
 watch(() => epochs.viewEpoch, () => {
   cancelNavigationConfirmation()
   main.value?.scrollTo(0, 0)

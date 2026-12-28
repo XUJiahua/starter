@@ -1236,6 +1236,26 @@ test('E+ fault-injected-live permission refresh interrupts preflight without wri
   await alert.getByRole('button', { name: '刷新权限' }).click()
   await expect(page.getByRole('checkbox', { name: '全选本页', exact: true })).toBeEnabled()
   expect(requests).toEqual([path + '/batch/preview'])
+
+  // An unavailable session is recovered outside the inert workspace. Once
+  // that succeeds the previous selection stays cleared, with no second retry.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.unroute('**' + path + '/batch/*')
+  await page.route('**' + path + '/batch/*', async route => {
+    requests.push(new URL(route.request().url()).pathname)
+    await route.fulfill({ status: 503, json: { code: 503 } })
+  })
+  const all = page.getByRole('checkbox', { name: '全选本页', exact: true })
+  await all.check()
+  await page.getByRole('button', { name: '修改状态', exact: true }).click()
+  await page.getByRole('button', { name: '刷新权限并核对' }).press('Enter')
+  await expect(all).toBeEnabled()
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0)
+  await expect(page.getByText('权限已刷新，未提交修改。请重新选择。')).toBeVisible()
+  await expect(alert).toHaveCount(0)
+  await all.check()
+  await expect(page.getByText('已选 3 条')).toBeVisible()
+  expect(requests).toEqual([path + '/batch/preview', path + '/batch/preview'])
 })
 
 test('E+ table selection survives pagination and drawer navigation, with safe copy and CSV', async ({ page, context }) => {
@@ -1441,7 +1461,12 @@ test('E+ fault-injected-live unknown batch remains paused after a real permissio
   await expect(alert.getByText('查看本次提交的 3 张工单')).toBeVisible()
   await expect(page.getByText(/请刷新权限后再提交/)).toHaveCount(0)
   await page.getByRole('button', { name: '刷新权限并核对' }).click()
+  const resolve = alert.getByRole('button', { name: '结束未知提交核对' })
+  await expect(resolve).toBeEnabled()
+  const buttonHeight = await resolve.evaluate(button => button.offsetHeight)
   await alert.getByText('查看本次提交的 3 张工单').click()
+  await expect(alert.getByRole('link', { name: 'Recovery B' })).toBeVisible()
+  expect(await resolve.evaluate(button => button.offsetHeight)).toBe(buttonHeight)
   await alert.getByRole('link', { name: 'Recovery B' }).click()
   await expect(page.getByRole('heading', { name: 'Recovery B', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '关闭详情', exact: true }).click()
