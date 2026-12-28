@@ -7,6 +7,7 @@ import (
 
 // Starter controls the downstream application boundary. The zero value is production.
 type Starter struct {
+	RuntimeRole      RuntimeRole   `mapstructure:"runtime-role" json:"runtime-role" yaml:"runtime-role"`
 	Tunnel           StarterTunnel `mapstructure:"tunnel" json:"tunnel" yaml:"tunnel"`
 	Operations       bool          `mapstructure:"operations" json:"operations" yaml:"operations"`
 	ObserveTokenEnv  string        `mapstructure:"observe-token-env" json:"observe-token-env" yaml:"observe-token-env"`
@@ -28,6 +29,9 @@ func (s Starter) IsProduction() bool { return s.Environment == "" || s.Environme
 // ValidateStarter accepts the compiled module IDs from the composition root.
 // Configuration cannot authorize an unregistered module.
 func (s Server) ValidateStarter(installed ...string) error {
+	if err := s.ValidateRuntimeRole(); err != nil {
+		return err
+	}
 	if ms := s.Starter.Tunnel.GatewayAdmissionMilliseconds; ms != 0 && (ms < 2000 || ms > 5000) {
 		return fmt.Errorf("tunnel gateway admission milliseconds must be zero or 2000..5000")
 	}

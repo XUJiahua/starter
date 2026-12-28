@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/XUJiahua/starter/server/config"
 	"github.com/XUJiahua/starter/server/internal/starter/migrate"
 	starterruntime "github.com/XUJiahua/starter/server/internal/starter/runtime"
 	"github.com/google/uuid"
@@ -126,16 +127,19 @@ func TestRuntimeRoleCurrentSchemaAndExcessGrants(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer application.Close(context.Background())
-	probe := func(path string, status int) {
-		t.Helper()
-		w := httptest.NewRecorder()
-		req := httptest.NewRequest("GET", path, nil)
-		req.Host = "127.0.0.1:18904"
-		application.Handler.ServeHTTP(w, req)
-		if w.Code != status {
-			t.Fatalf("%s status=%d, want %d", path, w.Code, status)
+	probeFor := func(t *testing.T, application *starterruntime.Application) func(string, int) {
+		return func(path string, status int) {
+			t.Helper()
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest("GET", path, nil)
+			req.Host = "127.0.0.1:18904"
+			application.Handler.ServeHTTP(w, req)
+			if w.Code != status {
+				t.Fatalf("%s status=%d, want %d", path, w.Code, status)
+			}
 		}
 	}
+	probe := probeFor(t, application)
 	probe("/", 404)
 	probe("/api/health", 200)
 	tableChecks := 0
@@ -169,6 +173,11 @@ func TestRuntimeRoleCurrentSchemaAndExcessGrants(t *testing.T) {
 	} {
 		t.Run(grant, func(t *testing.T) {
 			exec(owner, "GRANT "+grant+` TO "`+app+`"`)
+			// PostgreSQL's table-wide REVOKE also drops column grants. Restore
+			// the fixture's original lock-only privilege after this negative.
+			if grant == "UPDATE ON starter_tunnel_health_capacity" {
+				defer exec(owner, `GRANT UPDATE(id) ON starter_tunnel_health_capacity TO "`+app+`"`)
+			}
 			defer exec(owner, "REVOKE "+grant+` FROM "`+app+`"`)
 			if e := runtimeRole(context.Background(), runtime); e == nil {
 				t.Fatalf("accepted excess privilege: %s", grant)
@@ -177,5 +186,49 @@ func TestRuntimeRoleCurrentSchemaAndExcessGrants(t *testing.T) {
 	}
 	if e := runtimeRole(context.Background(), runtime); e != nil {
 		t.Fatal("revoking excess grants did not restore valid runtime")
+	}
+
+	probe("/readyz", 200)
+	// The same installation can be split without granting ownership. Readiness
+	// only depends on the workload served by this listener.
+	if e = application.Close(t.Context()); e != nil {
+		t.Fatal(e)
+	}
+	for _, role := range []config.RuntimeRole{config.Core, config.Gateway} {
+		t.Run(string(role), func(t *testing.T) {
+			c := cfg.Server
+			c.Starter.RuntimeRole = role
+			working := open(address.String())
+			pool, err := working.DB()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer pool.Close()
+			application, err := starterruntime.NewApplication(working, c, zap.NewNop())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer application.Close(context.Background())
+			probe := probeFor(t, application)
+			probe("/readyz", 200)
+			for _, tc := range []struct {
+				table  string
+				needed bool
+			}{
+				{"starter_workorders", role == config.Core},
+				{"starter_tunnel_applications", role == config.Gateway},
+				{"starter_identity_audit_events", true},
+			} {
+				exec(owner, "REVOKE INSERT ON "+tc.table+` FROM "`+app+`"`)
+				if tc.needed {
+					probe("/readyz", 503)
+				} else {
+					probe("/readyz", 200)
+				}
+				probe("/api/health", 200)
+				exec(owner, "GRANT INSERT ON "+tc.table+` TO "`+app+`"`)
+				probe("/readyz", 200)
+			}
+		})
 	}
 }

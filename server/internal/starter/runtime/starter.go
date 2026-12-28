@@ -1,8 +1,10 @@
 package runtime
 
 import (
+	"context"
 	"time"
 
+	"github.com/XUJiahua/starter/server/config"
 	"github.com/XUJiahua/starter/server/internal/starter/attachments"
 	"github.com/XUJiahua/starter/server/internal/starter/customers"
 	"github.com/XUJiahua/starter/server/internal/starter/identityhttp"
@@ -14,9 +16,19 @@ import (
 func (r *Runtime) registerStarter(engine *gin.Engine, businessRoutes []routecontract.Route) error {
 	auth, admin, providers := r.identity.auth, r.identity.admin, r.identity.providers
 
-	auth.Register(engine.Group(r.Config.System.RouterPrefix))
+	role := r.Config.Starter.RuntimeRole
+	if role != config.Gateway {
+		auth.Register(engine.Group(r.Config.System.RouterPrefix))
+	}
 	group := engine.Group(r.Config.System.RouterPrefix + "/starter")
 	group.Use(auth.Authentication(false))
+	if role != config.Core {
+		identityhttp.RegisterModules(group, admin, runtimeModules{r.toggle})
+	}
+	if role == config.Gateway {
+		routecontract.Register(group.Group(""), businessRoutes)
+		return nil
+	}
 	enabled := []string{"identity", "platform", "members", "roles", "tenant", "audit"}
 	if r.Config.Starter.Projects {
 		enabled = append(enabled, "projects")
@@ -28,14 +40,13 @@ func (r *Runtime) registerStarter(engine *gin.Engine, businessRoutes []routecont
 		enabled = append(enabled, "attachments")
 	}
 	enabled = append(enabled, r.Config.Starter.Modules...)
-	modulesNow := func() []string {
-		if r.toggle != nil && r.toggle.Enabled() {
+	modulesNow := func(ctx context.Context) []string {
+		if (r.toggle != nil && r.toggle.Enabled()) || (role == config.Core && gatewayRunning(ctx, r.DB)) {
 			return append(append([]string{}, enabled...), "tunnel")
 		}
 		return enabled
 	}
 	identityhttp.Register(group, admin, providers, identityhttp.NewLimiter(2*time.Second, 15).Middleware(), modulesNow, r.Log)
-	identityhttp.RegisterModules(group, admin, runtimeModules{r.toggle})
 	if r.Config.Starter.Projects {
 		projects.RegisterBusiness(group, projects.New(r.DB))
 	}

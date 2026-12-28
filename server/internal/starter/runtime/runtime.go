@@ -82,14 +82,40 @@ func (a *Application) Drain() {
 		a.toggle.Drain()
 	}
 }
+
+// OwnershipLost signals a fatal loss of the split gateway session. On all
+// other roles the nil channel disables the corresponding select case.
+func (a *Application) OwnershipLost() <-chan struct{} {
+	if a.toggle == nil || a.toggle.owner == nil {
+		return nil
+	}
+	return a.toggle.owner.lost
+}
+
 func (a *Application) Close(ctx context.Context) error {
 	if a.toggle != nil {
+		defer a.toggle.owner.release()
 		return a.toggle.Close(ctx)
 	}
 	return nil
 }
 
 func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Application, error) {
+	if err := cfg.ValidateRuntimeRole(); err != nil {
+		return nil, err
+	}
+	role := cfg.Starter.RuntimeRole
+	if (role == config.Core || role == config.Gateway) && db.Dialector.Name() != "postgres" {
+		return nil, fmt.Errorf("split deployment requires PostgreSQL")
+	}
+	if role == config.Gateway {
+		// Do not even construct ordinary business handlers or check their grants.
+		cfg.Starter.Projects = false
+		cfg.Starter.Customers = false
+		cfg.Starter.Attachments = false
+		cfg.Starter.WebUI = false
+		cfg.Starter.Modules = nil
+	}
 	if cfg.Starter.Tunnel.ConsoleURL != "" {
 		if cfg.Starter.Tunnel.AgentCatalogFile != "" && cfg.Starter.Tunnel.AgentBundleDirectory != "" {
 			return nil, fmt.Errorf("tunnel agent catalogue and single bundle are mutually exclusive")
@@ -98,8 +124,10 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 		if !dev && (cfg.System.RouterPrefix != "/api" || (cfg.Starter.Auth.EffectiveMode() != "local" && cfg.Starter.OIDC.PublicBaseURL != cfg.Starter.Tunnel.ConsoleURL+"/api")) {
 			return nil, fmt.Errorf("tunnel requires /api and matching control OIDC public base")
 		}
-		if e := tunnel.CheckSchema(context.Background(), db); e != nil {
-			return nil, e
+		if role != config.Core {
+			if e := tunnel.CheckSchema(context.Background(), db); e != nil {
+				return nil, e
+			}
 		}
 	}
 
@@ -120,7 +148,7 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 		return nil, fmt.Errorf("starter OIDC initialization failed")
 	}
 	r.identity = &applicationIdentity{auth: auth, admin: admin, providers: providerService}
-	if cfg.Starter.Tunnel.ConsoleURL != "" {
+	if role != config.Core && cfg.Starter.Tunnel.ConsoleURL != "" {
 		boundary := newGatewayAuthentication(auth)
 		options := tunnel.ModuleOptions{GatewayAdmissionMilliseconds: cfg.Starter.Tunnel.GatewayAdmissionMilliseconds, Build: agentmeta.Current(), Observe: func(event tunnel.ModuleEvent) {
 			if log != nil {
@@ -178,6 +206,13 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 			return nil, fmt.Errorf("invalid console origin")
 		}
 		r.toggle = newTunnelSwitch(build, console)
+		if role == config.Gateway {
+			owner, err := claimGateway(db)
+			if err != nil {
+				return nil, err
+			}
+			r.toggle.owner = owner
+		}
 		r.toggle.noAgentBuild = cfg.Starter.Tunnel.NoAgentBuild
 		if len(cfg.Starter.Tunnel.SharedEntryDigests) != 0 {
 			auth.OnLogout = r.toggle.RevokeSource
@@ -189,6 +224,7 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 		defer cancel()
 		if !success && r.toggle != nil {
 			r.toggle.Close(ctx)
+			r.toggle.owner.release()
 		}
 	}()
 	engine := gin.New()
@@ -236,6 +272,19 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 		webui.Register(engine, static)
 	}
 	app := &Application{Engine: engine, Handler: engine, toggle: r.toggle}
+	if role == config.Core {
+		console, err := tunnel.ConsoleOrigin(cfg.Starter.Tunnel.ConsoleURL)
+		if err != nil {
+			return nil, err
+		}
+		app.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.Host != console.Host {
+				http.NotFound(w, req)
+				return
+			}
+			engine.ServeHTTP(w, req)
+		})
+	}
 	if r.toggle != nil {
 		r.toggle.console = engine
 		app.Handler = r.toggle.Handler()
@@ -250,6 +299,14 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 				log.Error("tunnel_restore_failed", zap.Error(e))
 			}
 		}
+	}
+	if role == config.Gateway {
+		owner := r.toggle.owner
+		if !owner.check(context.Background()) {
+			return nil, errGatewayOwner
+		}
+		owner.watch(r.toggle)
+		app.Handler = owner.protect(app.Handler)
 	}
 	success = true
 	return app, nil

@@ -100,3 +100,39 @@ func TestPublicOriginMatchesBrowserHost(t *testing.T) {
 		}
 	}
 }
+
+func TestRuntimeRoleIsExplicitAndSplitIsPostgresOnly(t *testing.T) {
+	base := map[string]string{"STARTER_PUBLIC_URL": "https://console.example", "STARTER_DATABASE_DSN": "postgres://app:private@db.example/starter?sslmode=verify-full", "STARTER_OBSERVE_TOKEN": strings.Repeat("o", 40)}
+	for _, role := range []string{"bad", "Gateway", "core ", "", "combined", "core", "gateway"} {
+		base["STARTER_RUNTIME_ROLE"] = role
+		cfg, e := readConfig(func(k string) string { return base[k] })
+		valid := role == "" || role == "combined" || role == "core" || role == "gateway"
+		if valid != (e == nil) {
+			t.Fatalf("wrong role validation for %q: %v", role, e)
+		}
+		if !valid {
+			continue
+		}
+		if cfg.Server.Starter.WebUI != (role != "gateway") {
+			t.Fatalf("wrong UI ownership for %q", role)
+		}
+		if role == "core" || role == "gateway" {
+			base["STARTER_SHARED_ENTRY_DIGESTS"] = `{"app.example":"` + strings.Repeat("a", 64) + `"}`
+			if _, e := readConfig(func(k string) string { return base[k] }); e == nil {
+				t.Fatalf("%s accepted process-local shared sessions", role)
+			}
+			delete(base, "STARTER_SHARED_ENTRY_DIGESTS")
+			if _, e := readConfig(func(k string) string {
+				switch k {
+				case "STARTER_DATABASE_DRIVER":
+					return "sqlite"
+				case "STARTER_DATABASE_DSN":
+					return "/var/lib/starter/data.sqlite"
+				}
+				return base[k]
+			}); e == nil {
+				t.Fatalf("%s accepted SQLite", role)
+			}
+		}
+	}
+}

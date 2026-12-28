@@ -2,6 +2,7 @@
 package identityhttp
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -136,11 +137,13 @@ func self(a *identityadmin.Service) gin.HandlerFunc {
 
 // Register mounts identity governance. enabled is evaluated per request so an
 // online-toggled module appears or disappears without a restart.
-func Register(g *gin.RouterGroup, a *identityadmin.Service, p *providers.Service, searchLimit gin.HandlerFunc, enabled func() []string, log *zap.Logger) {
+func Register(g *gin.RouterGroup, a *identityadmin.Service, p *providers.Service, searchLimit gin.HandlerFunc, enabled func(context.Context) []string, log *zap.Logger) {
 	g.GET("/me", self(a))
 	g.GET("/capabilities", func(c *gin.Context) {
 		v, e := a.Capabilities(c.Request.Context())
-		v.EnabledModules = append([]string{}, enabled()...)
+		if e == nil {
+			v.EnabledModules = append([]string{}, enabled(c.Request.Context())...)
+		}
 		respond(c, v, e)
 	})
 	g.GET("/identity-catalog", func(c *gin.Context) { respond(c, a.Catalog(), nil) })
