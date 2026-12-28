@@ -8,16 +8,16 @@ cd "$(dirname "$0")/.."
 verify_part=all mode=full profile=full checks=- suites=-
 if [[ $# -eq 1 && $1 == --plan ]]; then
   exec node scripts/local-verification.mjs --plan
-elif [[ $# -eq 1 && $1 =~ ^--(quick|local)$ ]]; then
+elif [[ $# -eq 1 && $1 =~ ^--(quick|local)$ ]] || [[ $# -eq 3 && $1 == --local && $2 == --candidate ]]; then
   mode=${1#--}
   export GIT_NO_REPLACE_OBJECTS=1
-  selection=$(node scripts/local-verification.mjs "$1")
+  selection=$(node scripts/local-verification.mjs "$@")
   read -r head base profile suites checks <<< "$selection"
   [[ $head =~ ^[a-f0-9]{40}$ && $base =~ ^([a-f0-9]{40}|null)$ && $profile =~ ^(full|docs|pages|web|go-unit)$ && -n $checks ]] || exit 2
 elif [[ $# -eq 2 && $1 == --part && $2 =~ ^(core|e2e|generated)$ ]]; then
   verify_part=$2
 elif [[ $# -ne 0 ]]; then
-  echo 'usage: verify.sh [--plan | --quick | --local | --part core|e2e|generated]' >&2
+  echo 'usage: verify.sh [--plan | --quick | --local [--candidate FULL_HEAD_SHA] | --part core|e2e|generated]' >&2
   exit 2
 fi
 stage_budget=${STARTER_STAGE_BUDGET_SECONDS:-900}

@@ -136,6 +136,12 @@ symlink, mutate its packages or commit the symlink.
 
 1. 运行 `bash scripts/verify.sh --plan`，确认基点、工作区与 `local` 的范围，再用 `--quick`
    和具体失败复现获取首次反馈。工作区建议可能只覆盖正在编辑的文件，最终本地范围始终看整个分支。
+   quick 不是业务用例通过的证据；按当前切片优先使用现有最小入口：Go service 用
+   相关 package / test，权限规则用正向、拒绝、撤权用例，页面行为用前端 state / 相关浏览器 suite，
+   查询用真实数据库专项，生成器用相关生成与独立验证，执行器用现有脚本回归。
+   例如在 server 目录使用 `go test -race -count=1 ./internal/starter/projects`，
+   在根目录使用 `node --test scripts/local-verification.test.mjs`；浏览器、数据库与生成器专题继续
+   使用下文已有入口。只需当前切片相关的用例，不能以此替代最终范围。
    只有待核实的问题需要远端环境时才使用[部分 CI](#诊断用部分-cici-lanes)。
 2. 先看剩余 CPU、内存、磁盘与实际可用槽位。独立审查、已有页面体验走查、文档核对和远端 CI
    可以并行。共用构建锁、CPU 或有限槽的重任务串行，各分配不共用数据库、状态目录或会话。
@@ -145,7 +151,8 @@ symlink, mutate its packages or commit the symlink.
    `STARTER_STAGE_BUDGET_SECONDS` 默认 900 秒，可设为 1 至 99999 的整数。阶段结束若超出预算，
    输出 `overBudget` 和 `starter-budget/v1` 提示，检查该阶段的日志、缓存和资源争用再决定下一步。
    提示不杀进程、不重试、不改变退出码、用例截止或生产超时。父子阶段、并行任务耗时不要相加。
-4. 集中修复后按干净 SHA 运行本地验收和最终完整 CI。已有阶段成功仅对这一候选及其实际覆盖范围
+4. 按 [冻结流程](development-workflow.md#4-冻结候选与最终本地验收) 收敛后，
+   以记录的干净 SHA 运行适用本地验收和正式 CI。已有阶段成功仅对这一候选及其实际覆盖范围
    有效。独立审查和适用体验验收均须完成。保留失败、恢复尝试、清理结果和未执行项。
 
 - **先验证高风险接缝。** 涉及 systemd、UID/GID、文件权限、真实 WSS、TLS 或发布封装时，

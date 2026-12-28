@@ -225,8 +225,8 @@ node scripts/preview-setup.mjs --suite embedded,tunnel-oidc --http-demo --prepar
 ```bash
 bash scripts/verify.sh --plan
 bash scripts/verify.sh --quick
-# 集中修复并提交，确认工作区干净且最新提交不含诊断指令
-bash scripts/verify.sh --local
+# 按开发工作流冻结并记录完整候选 SHA，再执行：
+bash scripts/verify.sh --local --candidate '<已记录的完整 SHA>'
 ```
 
 1. `--plan` 只输出 JSON。开发时 `quick.scope` 优先取工作区和暂存区，干净时取整个分支。
@@ -236,9 +236,16 @@ bash scripts/verify.sh --local
    禁止指定更窄的 base、路径或套件。显式重定向 Git 仓库或索引、脏工作区、隐藏路径和诊断提交
    会被拒绝，结束时重新核对
    SHA、基点、范围和工作区。基线缺失、浅克隆、混合、空差异和无法可靠分类的变更默认完整。
+   full 档必须传入事先记录的完整 HEAD SHA（`--candidate FULL_HEAD_SHA`）；缺失、无效或
+   不匹配时在任何重阶段前失败，不自动降级。轻量档可不传，若传入也须匹配 HEAD。
+   `--plan`、`--quick` 和 `--part` 不接受该参数。候选成熟度及记录由负责人按
+   [冻结流程](development-workflow.md#4-冻结候选与最终本地验收) 确认，不由脚本判断。
 3. 下表按实际影响选择。自动选择是最低要求。负责人复核数据流与消费者，纯呈现文件中的
    业务、权限或安全语义变化同样升级为完整。受影响的专项、最小复现、体验验收和独立审查仍须完成。
    已在本次固定候选内完成的相同阶段只执行一次，无需在 `--local` 的 `full` 后再跑无参数入口。
+   无参数完整入口及 CI 分片保持原有语义，可用于受控诊断或人工显式升级；
+   当真实语义要求升级但选择器较窄时，先记录固定候选与升级理由，运行完整入口及适用专项，
+   结束时复核候选、基线和工作区。正常候选验收不得用底层入口跳过冻结记录。
 
 | 改动影响 | 最终本地验收 |
 | --- | --- |

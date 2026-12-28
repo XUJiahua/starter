@@ -44,7 +44,14 @@ function checkout(t){
   copyFileSync(new URL('../'+script,import.meta.url),path)
  }
  const stub=['#!/bin/bash','if [[ $1 == scripts/local-verification.mjs ]]; then exec "$REAL_NODE" "$@"; fi',
-  'echo "$*" >> "$COMMAND_LOG"','if [[ "$*" == *"run test:state"* ]]; then',
+  'echo "$*" >> "$COMMAND_LOG"',
+  'if [[ $0 == *verify-generated.sh ]]; then',
+  '  case $CHANGE_PIN in',
+  '    head) git commit --allow-empty -qm "changed during verification" ;;',
+  '    base) git update-ref refs/remotes/origin/main HEAD ;;',
+  '    dirty) echo change >> README.md ;;',
+  '  esac',
+  'fi','if [[ "$*" == *"run test:state"* ]]; then',
   '  if [[ $MODIFY == 1 ]]; then echo change >> ../README.md; fi',
   // Bash 3 uses whole-second timestamps. Cross two ticks for a one-second budget.
   '  if [[ $SLOW == 1 ]]; then sleep 2.05; fi',
@@ -94,7 +101,24 @@ test('local plan uses the branch, handles dirty work and refuses to finalize par
  assert.equal(whole.base,base);assert.equal(whole.head,head);assert.equal(whole.changedFiles,2)
  assert.equal(whole.local.profile,'full')
  assert.equal(whole.requiresFinalCI,true);assert.equal(whole.mergeEvidence,false)
- assert.deepEqual(run(['--local']).stages,run([]).stages)
+ const candidate=['--local','--candidate',head]
+ const refused=(args,status=1,pattern=/--candidate FULL_HEAD_SHA/)=>{
+  const result=run(args,{},status)
+  assert.match(result.stderr,pattern)
+  assert.equal(result.commands,'')
+  assert.deepEqual(result.stages,[])
+  assert.doesNotMatch(result.stderr,/"event":"start"/)
+ }
+ refused(['--local'])
+ for(const sha of ['',head.slice(0,12),'z'.repeat(40),base,'0'.repeat(40),head+'\n'])
+  refused(['--local','--candidate',sha])
+ for(const args of [['--local','--candidate'],['--local','--candidate',head,'--candidate',head],
+  ['--local','--part','core'],['--quick','--candidate',head],['--plan','--candidate',head],
+  ['--part','core','--candidate',head],['--quick','HEAD'],['--plan','--base',head]])
+  refused(args,2,/usage:/)
+ const confirmed=run(candidate),original=run([])
+ assert.deepEqual(confirmed.stages,original.stages)
+ assert.equal(confirmed.commands,original.commands)
  put('scripts/verify.sh.txt','untracked\n')
  put('scripts/preview-setup.mjs','staged\n');git('add','scripts/preview-setup.mjs')
  put('web/untracked\n$(touch unwanted).vue','test\n')
@@ -102,19 +126,33 @@ test('local plan uses the branch, handles dirty work and refuses to finalize par
  const quick=run(['--quick'])
  assert.ok(quick.stages.includes('verification-tests'));assert.ok(quick.stages.includes('test-state'))
  assert.ok(!quick.stages.includes('backend')&&!quick.stages.includes('e2e-dev-suites'))
- assert.equal(run(['--local'],{},1).commands,'')
+ refused(candidate,1,/clean final HEAD/)
  commit('diagnostic\n\nci-lanes: preview-manager')
  assert.deepEqual(plan().headDiagnosticJobs,['release','preview-manager'])
- assert.match(run(['--local'],{},1).stderr,/clean final HEAD/)
+ refused(['--local','--candidate',git('rev-parse','HEAD')],1,/clean final HEAD/)
  git('commit','--allow-empty','-qm','ci-lanes: unknown')
- run(['--local'],{},1)
+ refused(['--local','--candidate',git('rev-parse','HEAD')],1,/unknown ci-lanes job/)
  git('reset','--hard',base);put('README.md','guide\n');commit()
  assert.equal(plan().local.profile,'docs')
- git('update-index','--assume-unchanged',unit)
- assert.equal(plan().clean,false);run(['--local'],{},1)
- git('update-index','--no-assume-unchanged',unit)
+ for(const flag of ['assume-unchanged','skip-worktree']){
+  git('update-index','--'+flag,unit)
+  assert.equal(plan().clean,false);refused(['--local','--candidate',git('rev-parse','HEAD')],1,/clean final HEAD/)
+  git('update-index','--no-'+flag,unit)
+ }
  git('update-ref','-d',ref);assert.equal(plan().local.profile,'full')
- for(const args of [['--local','--part','core'],['--quick','HEAD'],['--plan','--base',head]])run(args,{},2)
+ refused(['--local'])
+})
+
+test('a confirmed full candidate must still match its pin after the final heavy stage',t=>{
+ const {git,put,commit,ref,base,run}=checkout(t)
+ put('server/auth.go','package auth\n')
+ const head=commit(),candidate=['--local','--candidate',head]
+ for(const change of ['head','base','dirty']){
+  git('reset','--hard',head);git('update-ref',ref,base)
+  const result=run(candidate,{CHANGE_PIN:change},1)
+  assert.equal(result.stages.at(-1),'generated')
+  assert.match(result.stderr,/local verification source changed/)
+ }
 })
 
 test('small profiles run real selections, check links and pin source even after the last stage',t=>{
@@ -122,6 +160,10 @@ test('small profiles run real selections, check links and pin source even after 
  const change=(path,value)=>{git('reset','--hard',base);put(path,value);commit()}
  change('README.md','[ok](web/src/starter/format.js)\n')
  assert.equal(run(['--local']).commands,'')
+ assert.equal(run(['--local','--candidate',git('rev-parse','HEAD')]).commands,'')
+ const stale=run(['--local','--candidate',base],{},1)
+ assert.match(stale.stderr,/--candidate FULL_HEAD_SHA/)
+ assert.equal(stale.commands,'');assert.deepEqual(stale.stages,[])
  change('README.md','[broken](absent.md)\n')
  assert.match(run(['--local'],{},1).stderr,/missing link/)
  change(page,view('New label'))

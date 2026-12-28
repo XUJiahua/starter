@@ -163,11 +163,19 @@ function main(){
       throw Error('local verification source changed')
     return
   }
-  if(args.length||!['--plan','--quick','--local'].includes(mode))throw Error('invalid verification mode')
+  const explicitCandidate=mode==='--local'&&args.length===2&&args[0]==='--candidate'
+  if((args.length&&!explicitCandidate)||!['--plan','--quick','--local'].includes(mode))
+    throw Error('invalid verification mode')
   if(mode==='--plan'){console.log(JSON.stringify(p,null,2));return}
   console.error(JSON.stringify(p))
   if(mode==='--local'){
     if(!p.clean||p.headDiagnosticJobs.length)throw Error('pin a clean final HEAD without ci-lanes first')
+    // A confirmed SHA prevents accidental full runs, not premature freeze decisions.
+    // The task owner records candidate readiness outside this checkout.
+    if(p.local.profile==='full'||explicitCandidate){
+      if(!explicitCandidate||!revision.test(args[1])||args[1]!==p.head)
+        throw Error('use --quick and focused reproduction until ready; record the final candidate and run --local --candidate FULL_HEAD_SHA (must match current HEAD)')
+    }
     if(p.local.profile==='docs')checkGuides(p)
     if(p.local.profile==='go-unit')requireNativeLinux()
   }

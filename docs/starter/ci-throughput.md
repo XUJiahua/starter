@@ -67,10 +67,14 @@ Its `requires` mirrors workflow needs for diagnostic `ci-lanes:` partial runs, w
 always fail starter-gate; see [testing](testing.md#诊断用部分-cici-lanes).
 
 Use `bash scripts/verify.sh --plan` for the local impact estimate and diagnostic
-PR jobs including dependencies. Run `--quick` plus the smallest failing case.
-Consolidate fixes, then run `--local` on a clean final SHA, applying the
-[impact matrix](operations.md#验证时机) and any stricter semantic requirement.
-The full path remains `bash scripts/verify.sh` plus applicable specialist checks.
+PR jobs including dependencies. In Draft, use `--quick` plus focused tests for
+the current slice; diagnostic success is feedback, not acceptance. Consolidate fixes
+and blocking review findings, then follow the [candidate freeze](development-workflow.md#4-冻结候选与最终本地验收)
+and [impact matrix](operations.md#验证时机); a full local selection requires the
+recorded final SHA via `--local --candidate FULL_HEAD_SHA`. Ready CI and local
+final acceptance can run in parallel against the same frozen candidate.
+The full entry and applicable specialist checks remain unchanged; no local stage
+is replaced by CI without a reviewed coverage study and delivery-contract change.
 Keep final-HEAD CI, independent source review and applicable UX acceptance.
 Compare first feedback, preparation, execution, cleanup and waits separately.
 Use elapsed wall time for overlapping runs. See [timing](testing.md#诊断与反馈效率).
