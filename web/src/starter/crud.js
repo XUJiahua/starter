@@ -8,7 +8,7 @@ import { isUnknownMutation } from '@/starter/errors'
 import { readPage, invalidResponse, validRecordId, ownerValue } from '@/starter/records'
 import { refreshContext } from '@/starter/context'
 import { usePageContext, confirmAction, useDirty, usePageLoader, errorText } from '@/starter/page'
-import { discardOptions, useModalPause } from '@/starter/presentation'
+import { discardOptions, needsDrawerFocus, useModalPause } from '@/starter/presentation'
 import { readListQuery } from '@/starter/list-query'
 import { t } from '@/starter/locale'
 import { session } from '@/starter/session'
@@ -143,6 +143,7 @@ export function useCrudPage(options) {
     if (failure.value?.detail) failure.value = null
     if (!isDetail.value) { detail.value = null; detailLoading.value = false; focusedDetailId = ''; return }
     if (!available.value || !tenant.value || !canRead.value) return
+    const origin = target?.origin ?? document.activeElement
     const known = rows.value.find((row) => row.id === routeId.value)
     detail.value = known || null
     detailLoading.value = true
@@ -174,6 +175,9 @@ export function useCrudPage(options) {
       focusedDetailId = detail.value.id
       await nextTick()
       if (current !== detailRequest || editorOpen.value) return
+      // A slow read can finish after the user has moved to another action.
+      const active = document.activeElement
+      if (active !== origin && active !== document.body && !needsDrawerFocus(detailHeading.value)) return
       if (target?.id === focusedDetailId && target.button?.isConnected) target.button.focus()
       else detailHeading.value?.focus()
     }
@@ -264,6 +268,7 @@ export function useCrudPage(options) {
   }
   async function step(row, delta, button) {
     if (!canStep(row, delta)) return
+    const origin = document.activeElement
     const index = rows.value.findIndex(r => r.id === row.id)
     let destination = rows.value[index + delta]
     let nextOffset = offset.value
@@ -290,7 +295,7 @@ export function useCrudPage(options) {
         else delete location.query.offset
         arrival = { stamp, page, path: router.resolve(location).fullPath }
       }
-      stepTarget = { button, id: destination.id }
+      stepTarget = { button, id: destination.id, origin }
       await router.push(location)
     } catch (err) { if (current()) failure.value = { err, read: true } }
     finally { selecting.value = false; arrival = null; stepTarget = null }

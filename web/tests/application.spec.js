@@ -565,6 +565,26 @@ for (const failure of ['logout', 'password']) test(`login UI recovers unknown ${
   }
 })
 
+test('late detail responses respect drawer navigation focus', async ({ page }) => {
+  await context(page)
+  const id = '11111111-1111-4111-8111-111111111111'
+  const pending = Promise.withResolvers()
+  await page.route('**/api/starter/tenants/alpha/customers/' + id, route => pending.resolve(route))
+  await page.goto('/#/starter/customers?tenant=alpha')
+  await page.getByRole('button', { name: '表格', exact: true }).click()
+  await page.goto('/#/starter/customers/' + id + '?tenant=alpha')
+  const held = await pending.promise
+  const drawer = page.getByRole('dialog')
+  await expect(drawer.getByRole('heading')).toBeFocused()
+  const close = drawer.getByRole('button', { name: '关闭详情' })
+  await close.focus()
+  await expect(close).toBeFocused()
+  const data = { id, tenantId: 'alpha', ownerId: me.account.id, name: 'Delayed customer', phone: '', version: 1 }
+  await held.fulfill({ json: { code: 0, data } })
+  await expect(drawer.getByRole('heading', { name: data.name })).toBeVisible()
+  await expect(close).toBeFocused()
+})
+
 test('returning from a pending detail keeps the shared list usable', async ({ page }) => {
   await context(page)
   const id = '11111111-1111-4111-8111-111111111111'

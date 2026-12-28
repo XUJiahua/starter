@@ -6,6 +6,7 @@ import vm from 'node:vm'
 import { registrationBlock, validAgentId } from '../../src/starter/tunnel-install.js'
 import { slugError } from '../../src/starter/tunnel-domain.js'
 import { invalidResponse, readPage } from '../../src/starter/records.js'
+import { needsDrawerFocus } from '../../src/starter/presentation.js'
 
 // Execute the actual renderer load function, without the outer router's epoch
 // remount masking its local stale-record behavior. This is not a live E2E claim.
@@ -22,7 +23,7 @@ test('returning to the list clears a pending detail loader even after its stale 
   const loadSource = source.match(/async function loadDetail\(\) \{[\s\S]*?\n {2}\}/)[0]
   const ref = value => ({ value })
   const response = Promise.withResolvers()
-  const scope = { failure: ref(null), stepTarget: null, detailRequest: 0, isDetail: ref(true), detail: ref(null), detailLoading: ref(false), focusedDetailId: '',
+  const scope = { document: { activeElement: null }, failure: ref(null), stepTarget: null, detailRequest: 0, isDetail: ref(true), detail: ref(null), detailLoading: ref(false), focusedDetailId: '',
     available: ref(true), tenant: ref('alpha'), canRead: ref(true), rows: ref([]), routeId: ref('pending'),
     options: { api: { get: () => response.promise } }, recordValue: row => row }
   const load = vm.runInNewContext('(' + loadSource + ')', scope)
@@ -112,12 +113,19 @@ test('drawer animation completion never steals focus from a field already being 
   const source = await readFile(new URL('../../src/components/starter/StarterRecordEditor.vue', import.meta.url), 'utf8')
   const focusSource = source.match(/function focusFirst\(\) \{[^\n]*\}/)?.[0] || source.match(/function focusFirst\(\) \{[\s\S]*?\n\}/)?.[0]
   assert.ok(focusSource)
-  let focused = 0, inside = true
-  const form = { contains: () => inside, querySelector: () => ({ focus: () => { focused++ } }) }
-  const focusFirst = vm.runInNewContext('(' + focusSource + ')', { props: { crud: { editing: { value: null } } }, formEl: { value: { $el: form } }, document: { activeElement: {} } })
+  let focused = 0
+  const document = { body: {} }
+  const drawer = { ownerDocument: document }
+  const form = { closest: () => drawer, querySelector: () => ({ focus: () => { focused++ } }) }
+  const focusFirst = vm.runInNewContext('(' + focusSource + ')', { props: { crud: { editing: { value: null } } }, formEl: { value: { $el: form } }, document, needsDrawerFocus })
+  const anchor = owner => ({ matches: selector => selector === '.el-drawer__sr-focus', closest: () => owner })
+  document.activeElement = { matches: () => false, closest: () => drawer }
   focusFirst()
   assert.equal(focused, 0, 'an already active select must stay open when the drawer finishes its animation')
-  inside = false
+  document.activeElement = anchor({})
+  focusFirst()
+  assert.equal(focused, 0, 'another dialog owns its initial focus')
+  document.activeElement = anchor(drawer)
   focusFirst()
   assert.equal(focused, 1, 'a newly opened editor still receives initial field focus')
 })

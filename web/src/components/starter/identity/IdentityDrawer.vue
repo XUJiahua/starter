@@ -19,11 +19,10 @@ const heading = ref(null)
 const content = ref(null)
 
 function focusStart() {
-  // A retained drawer can reopen on a different account or role.
-  if (!needsDrawerFocus(content.value)) return
-  const body = content.value.closest('.el-drawer__body')
-  if (body) body.scrollTop = 0
-  heading.value?.focus({ preventScroll: true })
+  // Start a reopened account or role at the top, even if Close is already focused.
+  const body = content.value?.closest('.el-drawer__body')
+  if (body && !body.contains(document.activeElement)) body.scrollTop = 0
+  if (needsDrawerFocus(content.value)) heading.value?.focus({ preventScroll: true })
 }
 
 function revealFocus({ target }) {
