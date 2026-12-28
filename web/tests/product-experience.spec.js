@@ -1339,8 +1339,11 @@ test('E+ fault-injected-live permission refresh interrupts preflight without wri
   const all = page.getByRole('checkbox', { name: '全选本页', exact: true })
   await all.check()
   await page.getByRole('button', { name: '修改状态', exact: true }).click()
-  await page.getByRole('button', { name: '刷新权限并核对' }).press('Enter')
+  const recovery = page.getByRole('button', { name: '刷新权限并核对' })
+  await expect(recovery).toBeFocused()
+  await recovery.press('Enter')
   await expect(all).toBeEnabled()
+  await expect(all).toBeFocused()
   await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0)
   await expect(page.getByText('权限已刷新，未提交修改。请重新选择。')).toBeVisible()
   await expect(alert).toHaveCount(0)
@@ -1449,6 +1452,34 @@ for (const uncertain of [false, true]) test(`E+ ${uncertain ? 'fault-injected-li
   expect(writes).toEqual([{ status: 'closed', items: rows.slice(0, 3).map(({ id, version }) => ({ id, version })) }])
 })
 
+test('E+ short mobile work order selection fits without a nested card scroller', async ({ page }) => {
+  await login(page)
+  await createWorkspaceRows(page, 'workorders', Array.from({ length: 21 }, (_, i) => ({
+    title: 'Compact ' + i, status: 'open', priority: 1, urgent: false
+  })))
+  await page.setViewportSize({ width: 375, height: 667 })
+  await page.goto('/#/starter/workorders?tenant=alpha&q=Compact')
+  const table = page.getByRole('button', { name: '表格', exact: true })
+  await table.click()
+  await page.getByRole('checkbox', { name: '全选本页' }).check()
+  const selected = page.getByText('已选 20 条', { exact: true })
+  const clear = page.getByRole('button', { name: '取消选择', exact: true })
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: width === 375 ? 667 : 640 })
+    const count = await selected.boundingBox()
+    const cancel = await clear.boundingBox()
+    expect(Math.abs(count.y + count.height / 2 - cancel.y - cancel.height / 2)).toBeLessThan(4)
+    const cards = page.locator('.starter-data-cards')
+    expect(await cards.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
+  }
+  await expect(table).toHaveAccessibleDescription('可批量选择')
+  await page.getByRole('button', { name: '下一页' }).press('Enter')
+  await expect(page.getByRole('status').filter({ hasText: '21–21' })).toBeVisible()
+  await clear.click()
+  await expect(selected).toBeHidden()
+})
+
 test('E+ role editor explains a disabled switch above the permission matrix', async ({ page }) => {
   await login(page)
   await page.goto('/#/starter/access?tenant=alpha')
@@ -1472,8 +1503,8 @@ test('E+ twenty cross-page status changes use one preview and one command', asyn
   const all = page.getByRole('checkbox', { name: '全选本页', exact: true })
   await all.check()
   await page.getByRole('checkbox', { name: '选择“Dispatch 19”' }).uncheck()
-  await page.getByRole('button', { name: '下一页' }).click()
-  await expect(page.getByRole('link', { name: 'Dispatch 20' })).toBeVisible()
+  await page.getByRole('button', { name: '下一页' }).press('Enter')
+  await expect(page.getByRole('link', { name: 'Dispatch 20' })).toBeFocused()
   await all.check()
   await expect(page.getByText('已选 20 条')).toBeVisible()
   const requests = []
@@ -1539,6 +1570,42 @@ test('E+ fault-injected-live unverified 403 progress requires anonymous outcome 
   expect(writes).toEqual([200])
 })
 
+test('E+ fault-injected-live uncertain bulk changes allow read-only cross-page review', async ({ page }) => {
+  await login(page)
+  const { path } = await createWorkspaceRows(page, 'workorders', Array.from({ length: 21 }, (_, i) => ({
+    title: 'Cross ' + String(i).padStart(2, '0'), status: 'open', priority: 1, urgent: false
+  })))
+  await page.goto('/#/starter/workorders?tenant=alpha&q=Cross&sort=title&direction=asc')
+  await page.getByRole('button', { name: '表格', exact: true }).click()
+  await page.getByRole('checkbox', { name: '选择“Cross 19”' }).check()
+  await page.getByRole('button', { name: '下一页' }).click()
+  await page.getByRole('checkbox', { name: '选择“Cross 20”' }).check()
+  const writes = []
+  await page.route('**' + path + '/batch/status', async route => {
+    const committed = await route.fetch()
+    writes.push(committed.status())
+    await route.fulfill({ status: 503, json: { code: 503 } })
+  })
+  await confirmBatch(page)
+  await page.getByRole('button', { name: '刷新权限并核对' }).click()
+  const alert = page.getByRole('alert').filter({ hasText: '保存结果未知' })
+  const create = page.getByRole('button', { name: '新建工单' })
+  await expect(create).toBeDisabled()
+  await expect(page.getByRole('button', { name: '上一页', exact: true })).toBeEnabled()
+  await page.getByRole('button', { name: '上一页', exact: true }).press('Enter')
+  await expect(page.getByRole('link', { name: 'Cross 00', exact: true })).toBeFocused()
+  await expect(alert).toContainText('本次拟改为“已关闭”')
+  await expect(create).toBeDisabled()
+  await page.getByRole('link', { name: 'Cross 19', exact: true }).click()
+  await page.getByRole('button', { name: '下一条工单' }).click()
+  await expect(page.getByRole('heading', { name: 'Cross 20', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '编辑', exact: true }).filter({ visible: true }).first()).toBeDisabled()
+  await page.getByRole('button', { name: '关闭详情', exact: true }).click()
+  await expect(alert).toContainText('保存结果未知')
+  await expect(create).toBeDisabled()
+  expect(writes).toEqual([200])
+})
+
 test('E+ fault-injected-live unknown batch remains paused after a real permission change', async ({ page }) => {
   await login(page, 'local.bob')
   const { headers, path } = await createWorkspaceRows(page, 'workorders', ['A', 'B', 'C'].map(letter => ({
@@ -1585,6 +1652,7 @@ test('E+ fault-injected-live unknown batch remains paused after a real permissio
   await expect(alert).toContainText('原清单已隐藏')
   await expect(alert.getByRole('link')).toHaveCount(0)
   await expect(alert).not.toContainText('Recovery')
+  await expect(alert).not.toContainText('本次拟改为')
   await expect(alert).toContainText('保存结果未知')
   await expect(create).toBeDisabled()
   const finish = alert.getByRole('button', { name: '结束未知提交核对' })

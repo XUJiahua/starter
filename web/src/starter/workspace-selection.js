@@ -30,12 +30,13 @@ export function useWorkspaceSelection(crud, getColumns) {
   // Permission changes remount the page. Restore the pause from anonymous
   // progress only. Record names and links belong to the original view.
   watch(() => report.value?.kind, kind => {
-    if (kind === 'uncertain') crud.outcomeUnknown.value = true
+    if (kind === 'uncertain') crud.workspace.pauseBatch()
   }, { immediate: true, flush: 'sync' })
   const prepared = shallowRef(null), status = ref('')
   const dismiss = () => { report.value = null }
   const setStatus = value => { status.value = value }
   const { statusChange, transferFields } = crud.workspace.definition
+  const reviewStatus = computed(() => report.value?.targetStatus && statusChange.label({ status: report.value.targetStatus }, false, getColumns()))
   const readable = row => validRecordId(row.id) && canAct(options.module, 'read', row)
   const writable = row => !!statusChange && readable(row) && crud.canWrite(row)
   const canUpdate = computed(() => !!statusChange && canAct(options.module, 'update'))
@@ -201,6 +202,7 @@ export function useWorkspaceSelection(crud, getColumns) {
       localReport.value = {
         kind: reason || 'completed', failed: !!reason, done, skipped, remaining,
         name: row && options.displayName(row), id: row?.id,
+        targetStatus: uncertain ? status.value : undefined,
         review: uncertain ? changes.map(item => ({ id: item.id, name: options.displayName(item) })) : undefined
       }
       selected.clear()
@@ -209,5 +211,5 @@ export function useWorkspaceSelection(crud, getColumns) {
       if (!document.hidden && reason !== 'stopped' && current() && await proposal.verifyAccount() && current()) await crud.load()
     } finally { finish() }
   }
-  return reactive({ selected, readable, toggle, canUpdate, canChange, overLimit, all, partial, page, clear, prepare, cancel, commit, prepared, status, setStatus, dismiss, phase, progress, report })
+  return reactive({ selected, readable, toggle, canUpdate, canChange, overLimit, all, partial, page, clear, prepare, cancel, commit, prepared, status, setStatus, dismiss, phase, progress, report, reviewStatus })
 }

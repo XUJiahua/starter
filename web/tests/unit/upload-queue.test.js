@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { readFile } from 'node:fs/promises'
 import { isUnknownMutation } from '../../src/starter/errors.js'
+import { useWriteOutcome } from '../../src/starter/write-outcome.js'
 
 // Run the actual queue and shared mutation handler together, controlling only transport and context.
 async function queueHarness(upload) {
@@ -13,7 +14,7 @@ async function queueHarness(upload) {
     uploadViewActive: true, session: { capture: () => ({}), current: () => scope.uploadViewActive },
     reactive: x => x, fileProblem: () => '', t: x => x, errorText: () => 'upload failed', api: { uploadAttachment: upload },
     result: ref(null), saving: ref(false), failure: ref(null), editorOpen: ref(false), conflict: ref(false), comparison: ref(null),
-    outcomeUnknown: ref(false), fieldErrors: ref([]), options: { fields: ['name'] }, isUnknownMutation, tenant: ref('alpha'), load: async () => {} }
+    ...useWriteOutcome(), fieldErrors: ref([]), options: { fields: ['name'] }, isUnknownMutation, tenant: ref('alpha'), load: async () => {} }
   const mutate = vm.runInNewContext('(' + shared.match(/async function mutate\(run, target,[\s\S]*?\n {2}\}/)[0] + ')', scope)
   scope.crud = { tenant: scope.tenant, available: ref(true), canCreate: ref(true), outcomeUnknown: scope.outcomeUnknown,
     failure: scope.failure, load: scope.load, setResult: () => {}, mutate }
@@ -28,6 +29,7 @@ for (const failure of [new Error('response lost'), { response: { status: 500 } }
   await pick(files)
   assert.equal(calls, 1)
   assert.equal(scope.outcomeUnknown.value, true)
+  assert.equal(scope.singleUnknown.value, true)
   assert.equal(scope.uploading.value, false)
 })
 

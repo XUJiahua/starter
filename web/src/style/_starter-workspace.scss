@@ -1,7 +1,7 @@
 .starter-application.starter-layout:has(.starter-workspace) {
   /* Keep pagination outside the list scroller. On short viewports or with large
      text, allow the entire page to flow so every control remains reachable. */
-  @media (min-height: 38rem) {
+  @media (min-height: 44rem), (min-width: 50.0625rem) and (min-height: 38rem) {
     block-size: 100dvh;
     .starter-layout-body, .application-sidebar { min-block-size: 0; }
     .application-sidebar { overflow: auto; }
@@ -33,6 +33,7 @@
     button { border: 1px solid transparent; display: inline-flex; align-items: center; justify-content: center; gap: .5rem; padding: 0 1rem; background: transparent; color: var(--starter-muted); border-radius: var(--starter-control-radius); }
     button[aria-pressed="true"] { color: var(--starter-accent); background: var(--starter-surface); box-shadow: 0 1px 4px color-mix(in srgb, var(--starter-text) 15%, transparent); font-weight: 600; }
     button:not([disabled]):hover { color: var(--starter-accent); }
+    small { font-size: var(--starter-font-small); font-weight: 400; }
     .el-icon { font-size: 1.125rem; }
   }
   .starter-crud-layout { min-inline-size: 0; }
@@ -217,6 +218,7 @@
     .starter-page-actions { gap: .375rem; }
     .starter-page-actions .el-button { padding-inline: .625rem; }
     .starter-mode button { padding-inline: .625rem; }
+    .starter-mode button:has(small) { flex-direction: column; gap: 0; line-height: 1.2; }
     .starter-mode .el-icon { display: none; }
     .starter-crud-list, .is-directory .starter-crud-list { padding: .875rem; }
     .starter-list-query-input { flex-basis: 7rem; }

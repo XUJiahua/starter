@@ -54,7 +54,8 @@ const batchMessage = computed(() => {
   const report = selection.report
   const counts = report.failed && report.done !== undefined ? ' ' + t('workspace.counts', report) : ''
   const key = report.kind === 'uncertain' && !report.review ? 'reviewAfterChange' : report.kind
-  return t(`workspace.${key}`, report) + counts
+  const target = selection.reviewStatus ? ' ' + t('workspace.reviewStatus', { status: selection.reviewStatus }) : ''
+  return t(`workspace.${key}`, report) + counts + target
 })
 </script>
 <style scoped>

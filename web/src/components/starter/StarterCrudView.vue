@@ -9,7 +9,11 @@
       <IconAction :icon="Refresh" :label="t('common.refresh')" :disabled="!crud.available.value || crud.loading.value" @click="crud.load" />
       <div v-if="crud.canRead.value" role="group" class="starter-mode" :aria-label="t('workspace.layout')">
         <button type="button" :aria-pressed="layout.directory" :disabled="crud.loading.value" @click="layout.switchMode('split')"><el-icon aria-hidden="true"><Postcard /></el-icon>{{ t('workspace.split') }}</button>
-        <button type="button" :aria-pressed="!layout.directory" :disabled="crud.loading.value" @click="layout.switchMode('table')"><el-icon aria-hidden="true"><Grid /></el-icon>{{ t('workspace.table') }}</button>
+        <button type="button" :aria-pressed="!layout.directory" :disabled="crud.loading.value" :aria-labelledby="tableId" :aria-describedby="selection ? batchHintId : undefined" @click="layout.switchMode('table')">
+          <el-icon aria-hidden="true"><Grid /></el-icon>
+          <span :id="tableId">{{ t('workspace.table') }}</span>
+          <small v-if="selection" :id="batchHintId">{{ t('workspace.batchHint') }}</small>
+        </button>
       </div>
       <slot name="create"><el-button type="primary" :icon="Plus" :disabled="crud.busy.value || !crud.canCreate.value" @click="crud.openEditor()"><span class="starter-create-label">{{ t('crud.create', { module: itemLabel }) }}</span></el-button></slot>
     </template>
@@ -44,7 +48,7 @@
             <RecordMenu :name="displayName(row)" :disabled="crud.busy.value" :items="menuItems(row)" @select="key => onMenu(key, row)" />
           </template>
         </StarterDataTable>
-        <StarterPager v-if="crud.rows.value.length || crud.offset.value" compact :offset="crud.offset.value" :count="crud.rows.value.length" :has-more="crud.hasMore.value" :total="crud.count.value" :disabled="crud.busy.value" @page="crud.page" />
+        <StarterPager v-if="crud.rows.value.length || crud.offset.value" compact :offset="crud.offset.value" :count="crud.rows.value.length" :has-more="crud.hasMore.value" :total="crud.count.value" :disabled="!crud.workspace.canBrowse.value || crud.detailLoading.value" @page="crud.page" />
       </section>
       <WorkspaceSplitter v-if="layout.sideBySide" :controls="listId" />
       <StarterRecordDetail v-if="crud.isDetail.value || layout.record" :layout="layout" :module-label="itemLabel" :edit-label="editLabel" :crud="crud" :display-name="displayName" :back-label="t('crud.return', { module: moduleLabel })" :loading-label="t('crud.loading', { module: itemLabel })">
@@ -64,7 +68,7 @@
   </PageContainer>
 </template>
 <script setup>
-import { computed, useId, useSlots } from 'vue'
+import { computed, useId, useSlots, watch } from 'vue'
 import { EditPen, Grid, Plus, Postcard, Refresh } from '@element-plus/icons-vue'
 import { useWorkspaceLayout } from '@/starter/workspace-layout'
 import { useWorkspaceSelection } from '@/starter/workspace-selection'
@@ -121,8 +125,18 @@ const definition = props.crud.workspace.definition
 const directoryCells = computed(() => layout.directory ? definition.directoryCells : undefined)
 const selection = definition.transferFields ? useWorkspaceSelection(props.crud, () => props.columns) : undefined
 const itemLabel = computed(() => definition.singular ? t(definition.singular) : props.singular)
-const listId = useId()
+const listId = useId(), tableId = useId(), batchHintId = useId()
 const setList = element => { layout.list = element }
+// The shell's recovery button goes away after a stopped preflight. Only
+// restore selection focus if the user hasn't moved to another control.
+let lastRecovery
+watch([() => selection?.report, props.crud.busy], ([report, busy]) => {
+  if (busy || report?.kind !== 'recovered' || report === lastRecovery) return
+  lastRecovery = report
+  if (document.activeElement !== document.body) return
+  const checks = layout.list?.querySelectorAll('.starter-check input:enabled') || []
+  Array.from(checks).find(input => input.getClientRects().length)?.focus()
+}, { flush: 'post' })
 const statusLabel = (row, compact = false) => definition.statusChange?.label(row, compact, props.columns)
 const visibleColumns = computed(() => {
   if (!selection || layout.directory) return props.columns
