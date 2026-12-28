@@ -94,8 +94,8 @@ func NewApplication(db *gorm.DB, cfg config.Server, log *zap.Logger) (*Applicati
 			return nil, fmt.Errorf("tunnel agent catalogue and single bundle are mutually exclusive")
 		}
 		dev := cfg.Starter.Environment == "development" && cfg.System.RouterPrefix == "" && strings.HasPrefix(cfg.Starter.Tunnel.ConsoleURL, "http://127.0.0.1:")
-		if !cfg.Starter.Projects || !dev && (cfg.System.RouterPrefix != "/api" || (cfg.Starter.Auth.EffectiveMode() != "local" && cfg.Starter.OIDC.PublicBaseURL != cfg.Starter.Tunnel.ConsoleURL+"/api")) {
-			return nil, fmt.Errorf("tunnel requires projects, /api and matching control OIDC public base")
+		if !dev && (cfg.System.RouterPrefix != "/api" || (cfg.Starter.Auth.EffectiveMode() != "local" && cfg.Starter.OIDC.PublicBaseURL != cfg.Starter.Tunnel.ConsoleURL+"/api")) {
+			return nil, fmt.Errorf("tunnel requires /api and matching control OIDC public base")
 		}
 		if e := tunnel.CheckSchema(context.Background(), db); e != nil {
 			return nil, e

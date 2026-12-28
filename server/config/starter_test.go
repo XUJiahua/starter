@@ -7,15 +7,17 @@ func TestStarterFailClosedProfiles(t *testing.T) {
 	if !safe.Starter.IsProduction() {
 		t.Fatal("zero profile must be production")
 	}
-	if err := safe.ValidateStarter(); err != nil {
+	if err := safe.ValidateStarter("workorders"); err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {
 		name   string
 		change func(*Server)
 	}{
-		{"customers require projects", func(s *Server) { s.Starter.Customers = true }},
-		{"attachments require projects", func(s *Server) { s.Starter.Attachments = true }},
+		{"operations without token", func(s *Server) { s.Starter.Operations = true }},
+		{"web without prefix", func(s *Server) { s.Starter.WebUI = true }},
+		{"unknown module", func(s *Server) { s.Starter.Modules = []string{"other"} }},
+		{"duplicate module", func(s *Server) { s.Starter.Modules = []string{"workorders", "workorders"} }},
 		{"schema dialect", func(s *Server) { s.System.DbType = "mysql" }},
 		{"schema automigrate", func(s *Server) {
 			s.Starter.Environment = "development"
@@ -38,7 +40,7 @@ func TestStarterFailClosedProfiles(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := safe
 			tc.change(&s)
-			if s.ValidateStarter() == nil {
+			if s.ValidateStarter("workorders") == nil {
 				t.Fatal("unsafe configuration accepted")
 			}
 		})
@@ -47,7 +49,14 @@ func TestStarterFailClosedProfiles(t *testing.T) {
 
 func TestStarterOpaqueAuthenticationDoesNotRequireLegacyJWT(t *testing.T) {
 	s := Server{System: System{DbType: "sqlite", DisableAutoMigrate: true}}
-	if err := s.ValidateStarter(); err != nil {
+	if err := s.ValidateStarter("workorders"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestIndependentBusinessSwitches(t *testing.T) {
+	cfg := Server{System: System{DbType: "sqlite", DisableAutoMigrate: true, RouterPrefix: "/api"}, Starter: Starter{Operations: true, ObserveTokenEnv: "TEST_TOKEN", WebUI: true, Customers: true, Attachments: true, MemberManagement: true, Modules: []string{"workorders"}}}
+	if err := cfg.ValidateStarter("workorders"); err != nil {
 		t.Fatal(err)
 	}
 }

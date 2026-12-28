@@ -79,7 +79,10 @@ def main():
         http(path,'HEAD',token=token,expected=404)
         sql(f'REVOKE SELECT,INSERT,UPDATE,DELETE ON starter_stocktasks FROM {app}',role=owner,database=db)
         http(path,token=token,expected=500)
+        http('/readyz',expected=503)
+        http('/api/health')
         sql(f'GRANT SELECT,INSERT,UPDATE,DELETE ON starter_stocktasks TO {app}',role=owner,database=db)
+        http('/readyz')
         manager.call('browser',target,worktree=worktree,suite='downstream',personas=str(personas),evidence=str(manager.directory/'browser'),expected=4)
         # Separate committed variant Sources use the same immutable Build and Process lifecycle.
         # Compilation must succeed; only an actual launched nonzero exit proves missing-registry rejection.
@@ -94,11 +97,11 @@ def main():
         target=manager.call('switch',target,artifact=disabled['manifestPath'])
         assert 'stocktasks' not in http('/api/starter/capabilities',token=token)['data']['enabledModules']
         http(path,token=token,expected=404)
-        missing=variant('missing-registry','server/internal/starter/modules/registry.go',lambda text:text.replace('routes = append(routes, stocktasks.Routes(stocktasks.New(db))...)',''))
+        missing=variant('missing-registry','server/internal/starter/modules/registry.go',lambda text:text.replace('stocktasks.New, stocktasks.Routes)', 'stocktasks.New, nil)'))
         rejected=manager.call('reject-startup',target,artifact=missing['manifestPath'])
         assert rejected['status']=='passed' and rejected['failure']['exitCode']!=0
         report.pop('runtimeChecks',None)
-        report.update(status='runtime-passed',runtime={'readiness':{'command':'shared Environment artifact container','host':'127.0.0.1','origin':base,'probeURL':base+'/readyz','status':200},'embeddedUI':True,'sourceHash':artifact['sourceHash'],'buildId':artifact['buildId'],'artifactSHA256':artifact['files']['starterd'],'datasetId':dataset['datasetId'],'variants':{'disabled':disabled,'missingRegistry':missing,'startupRejection':rejected},'databaseRole':app,'ownsSchema':False,'commands':['offline install/init; explicit disposable owner SQL fixtures; runtime-grants','starterd embedded release','new key default-deny then reviewed local role grant; read+activate one Decision, stale409, transactional audit and rollback','foreign tenant404; undeclared404; HEAD404','missing runtime grant500; missing config404/not advertised; missing registry startup rejection','embedded browser navigation/CRUD/tenant/read-only/write-only']})
+        report.update(status='runtime-passed',runtime={'readiness':{'command':'shared Environment artifact container','host':'127.0.0.1','origin':base,'probeURL':base+'/readyz','status':200},'embeddedUI':True,'sourceHash':artifact['sourceHash'],'buildId':artifact['buildId'],'artifactSHA256':artifact['files']['starterd'],'datasetId':dataset['datasetId'],'variants':{'disabled':disabled,'missingRegistry':missing,'startupRejection':rejected},'databaseRole':app,'ownsSchema':False,'commands':['offline install/init; explicit disposable owner SQL fixtures; runtime-grants','starterd embedded release','new key default-deny then reviewed local role grant; read+activate one Decision, stale409, transactional audit and rollback','foreign tenant404; undeclared404; HEAD404','missing runtime grant500, readiness503, health200 and restored readiness200; missing config404/not advertised; missing registry startup rejection','embedded browser navigation/CRUD/tenant/read-only/write-only']})
         (out/'report.json').write_text(json.dumps(report,indent=2)+'\n');print(out/'report.json')
     finally:
         try:

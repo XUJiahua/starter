@@ -36,10 +36,9 @@ func (r *Runtime) registerStarter(engine *gin.Engine, businessRoutes []routecont
 	}
 	identityhttp.Register(group, admin, providers, identityhttp.NewLimiter(2*time.Second, 15).Middleware(), modulesNow, r.Log)
 	identityhttp.RegisterModules(group, admin, runtimeModules{r.toggle})
-	if !r.Config.Starter.Projects {
-		return nil
+	if r.Config.Starter.Projects {
+		projects.RegisterBusiness(group, projects.New(r.DB))
 	}
-	projects.RegisterBusiness(group, projects.New(r.DB))
 	if r.Config.Starter.Customers {
 		customers.Register(group, customers.New(r.DB))
 	}

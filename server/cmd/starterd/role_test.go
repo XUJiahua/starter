@@ -138,8 +138,19 @@ func TestRuntimeRoleCurrentSchemaAndExcessGrants(t *testing.T) {
 	}
 	probe("/", 404)
 	probe("/api/health", 200)
+	tableChecks := 0
+	if err := runtime.Callback().Row().After("gorm:row").Register("count_probe_grants", func(tx *gorm.DB) {
+		if strings.Contains(tx.Statement.SQL.String(), "has_table_privilege") {
+			tableChecks++
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
 	probe("/readyz", 200)
-	for _, table := range []string{"starter_identity_audit_events", "starter_audit_events", "starter_customers", "starter_attachments", "starter_tunnel_applications", "starter_tunnel_health_samples"} {
+	if tableChecks < 1 || tableChecks > 2 {
+		t.Errorf("readiness made %d table privilege round trips", tableChecks)
+	}
+	for _, table := range []string{"starter_identity_audit_events", "starter_audit_events", "starter_customers", "starter_attachments", "starter_workorders", "starter_oidc_logout_states", "starter_tunnel_applications", "starter_tunnel_health_samples"} {
 		exec(owner, "REVOKE INSERT ON "+table+` FROM "`+app+`"`)
 		probe("/readyz", 503)
 		probe("/api/health", 200)

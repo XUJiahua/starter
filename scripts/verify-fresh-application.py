@@ -100,7 +100,7 @@ def main():
     # Reviewable, finite installation diff. No Layout/guard/boundary exceptions.
     run(['git','add','.'],cwd=repo)
     paths=run(['git','diff','--cached','--name-only'],cwd=repo).splitlines()
-    allowed={'server/config/starter.go','server/internal/starter/modules/registry.go','server/cmd/starterd/config.go','web/src/starter/modules/index.js','deploy/starter/runtime-grants.sql'}
+    allowed={'server/internal/starter/modules/registry.go','server/cmd/starterd/config.go','web/src/starter/modules/index.js','deploy/starter/runtime-grants.sql'}
     generated={str(p.relative_to(candidate/'files')) for p in (candidate/'files').rglob('*') if p.is_file()}
     contributions={'web/tests/modules/stocktasks/'+name for name in ['suite.json','fixture.json','stocktasks.spec.js']}
     assert set(paths)==allowed|generated|contributions, paths

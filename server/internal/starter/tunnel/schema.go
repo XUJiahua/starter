@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/XUJiahua/starter/server/internal/starter/pgcheck"
 	"gorm.io/gorm"
 )
 
@@ -66,9 +67,8 @@ func CheckSchema(ctx context.Context, db *gorm.DB) error {
 		if e := db.WithContext(ctx).Raw("SELECT has_function_privilege(current_user, ?, 'EXECUTE')", quotaLockFunction).Scan(&allowed).Error; e != nil || !allowed {
 			return ErrSchema
 		}
-	}
-	for table, columns := range schemaColumns {
-		if db.Dialector.Name() == "postgres" {
+		grants := pgcheck.TableGrants{}
+		for table := range schemaColumns {
 			privileges := []string{"SELECT", "INSERT", "UPDATE"}
 			switch table {
 			case "starter_tunnel_entries", "starter_tunnel_agent_catalog":
@@ -84,14 +84,13 @@ func CheckSchema(ctx context.Context, db *gorm.DB) error {
 			case "starter_tunnel_enrollments", "starter_tunnel_tickets", "starter_tunnel_sessions", "starter_tunnel_logout_pending":
 				privileges = append(privileges, "DELETE")
 			}
-			// PostgreSQL comma privilege lists mean ANY privilege, not ALL. Check each.
-			for _, privilege := range privileges {
-				var allowed bool
-				if e := db.WithContext(ctx).Raw("SELECT has_table_privilege(current_user, CAST(? AS regclass), ?)", table, privilege).Scan(&allowed).Error; e != nil || !allowed {
-					return ErrSchema
-				}
-			}
+			grants[table] = privileges
 		}
+		if grants.Check(ctx, db) != nil {
+			return ErrSchema
+		}
+	}
+	for table, columns := range schemaColumns {
 		rows, e := db.WithContext(ctx).Raw("SELECT " + strings.Join(columns, ",") + " FROM " + table + " LIMIT 0").Rows()
 		if e != nil {
 			return ErrSchema

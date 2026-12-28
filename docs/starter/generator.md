@@ -30,7 +30,7 @@ PG另外运行两连接barrier混合快照反例和split-key mutant，无sleep�
 
 安装审阅候选后显式提交并接线：
 
-1. Go modules/registry.go的Routes与Catalog同时注册Spec，config接受新模块，starterd真实模块列表显式启用。
+1. 在 Go `modules/registry.go` 的静态清单中用一条 `crud` 声明关联 Spec、Record、构造器与路由。配置校验和就绪检查使用同一清单，`starterd` 实际模块列表仍须显式启用。
 2. 前端modules/index.js导入静态descriptor，复用Layout/导航/上下文，不加全局auth例外。
 3. 追加SQL并明确新表runtime PG grant；离线迁移，不在HTTP startup写schema。
 4. 在线角色矩阵审阅新 key 与显式分配；默认新 key 无权，成员资格与测试 seed 本身不赋模块权限。
@@ -60,7 +60,7 @@ git -C /absolute/downstream apply /absolute/new-plan/installation.patch
 python3 scripts/module-install.py doctor --repo /absolute/downstream --plan /absolute/new-plan/plan.json
 ```
 
-plan核对受验候选完整hash、28+14+12查询项通过、相同source commit、所有tracked source hash、当前有限公共接线形状、迁移追加及文件冲突；未知结构要求人工审阅。plan/doctor都不连接DB、执行SQL/seed/role或改变源文件。patch仅新增候选九文件与五处明确接线；本工具没有apply引擎，git apply前应核source commit/hash并审阅。doctor检查完整allowlist/source hash，并从计划原commit重算受支持五处接线的预期hash，拒绝空清单、其他模块路径与伪造接线hash；缺项/漂移返回非零。`generated`、`installed`、`authorized`是三个独立状态：安装通过仍将DB/授权标unknown。显式迁移、PG权限和在线业务角色与范围审阅及live验证仍属operator；membership与Catalog不构成授权。
+plan核对受验候选完整hash、28+14+12查询项通过、相同source commit、所有tracked source hash、当前有限公共接线形状、迁移追加及文件冲突；未知结构要求人工审阅。plan/doctor都不连接DB、执行SQL/seed/role或改变源文件。patch仅新增候选九文件与四处明确接线；本工具没有apply引擎，git apply前应核source commit/hash并审阅。doctor检查完整allowlist/source hash，并从计划原commit重算受支持四处接线的预期hash，拒绝空清单、其他模块路径与伪造接线hash；缺项/漂移返回非零。`generated`、`installed`、`authorized`是三个独立状态：安装通过仍将DB/授权标unknown。显式迁移、PG权限和在线业务角色与范围审阅及live验证仍属operator；membership与Catalog不构成授权。
 
 可选 `fields[].enumTones` 只把真实enum key映射到 `neutral|info|success|warning|danger`；允许部分声明，缺项统一neutral，非enum连空map也拒绝。不接受颜色/CSS/class/HTML/表达式，不影响值验证、存储、排序或权限。生成页直接消费公共StatusBadge、PageContainer、IconAction及Starter作用域tokens；未知值仍显示原值且不会选成合法项。示例workorders/qualitytasks显式声明色调，inventory保持无枚举的第二种形状。
 

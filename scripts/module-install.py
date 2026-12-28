@@ -109,7 +109,7 @@ def replace_once(text, old, new):
     return text.replace(old, new, 1)
 
 
-SUPPORTED_WIRING = {'server/internal/starter/modules/registry.go': '13567899c24281d2feaa818932071f5aa3e392def681ee25a2228b4cbacf5057', 'server/config/starter.go': '7ed184944ac90f98b599f476dd0ead7c8602e596aeb96f6697fd0bfe31cf1d23', 'server/cmd/starterd/config.go': '95b06dac7076767e8e231d867f3a8c2e6774e3a69221d0effd480eaffe0fdd37', 'web/src/starter/modules/index.js': 'c16e01b63357be94e6d870ff72d1daf2f404841499bd528ebe03a0d7211ba8ad', 'deploy/starter/runtime-grants.sql': '248a0748b283277461c127185346bf98045f6dedafc9417876087804b0c2a1dc'}
+SUPPORTED_WIRING = {'server/internal/starter/modules/registry.go': '717b130c68a06b46b1499df189b16728b2037659c845ad383beb3eed3d8fc21a', 'server/cmd/starterd/config.go': 'f0c2e0a7c1e6f1251bd9f56b92c819ae8c1ea1444c31c3abf670380ef3cb43ae', 'web/src/starter/modules/index.js': 'c16e01b63357be94e6d870ff72d1daf2f404841499bd528ebe03a0d7211ba8ad', 'deploy/starter/runtime-grants.sql': '248a0748b283277461c127185346bf98045f6dedafc9417876087804b0c2a1dc'}
 
 
 def wiring(repo, name, base=None):
@@ -122,12 +122,8 @@ def wiring(repo, name, base=None):
     path = 'server/internal/starter/modules/registry.go'
     text = read(path).decode()
     text = replace_once(text, '"github.com/XUJiahua/starter/server/internal/starter/modules/workorders"', '"github.com/XUJiahua/starter/server/internal/starter/modules/workorders"\n"github.com/XUJiahua/starter/server/internal/starter/modules/' + name + '"')
-    text = replace_once(text, 'name != "workorders" || seen[name]', f'(name != "workorders" && name != "{name}") || seen[name]')
-    text = replace_once(text, 'case "workorders":', f'case "{name}":\nroutes = append(routes, {name}.Routes({name}.New(db))...)\ncase "workorders":')
-    text = replace_once(text, 'catalog.Modules = append(catalog.Modules, workorders.Spec, tunnel.Spec)', f'catalog.Modules = append(catalog.Modules, workorders.Spec, tunnel.Spec, {name}.Spec)')
-    edits[path] = subprocess.check_output(['gofmt'], input=text.encode())
-    path = 'server/config/starter.go'
-    text = replace_once(read(path).decode(), 'name != "workorders" || seen[name]', f'(name != "workorders" && name != "{name}") || seen[name]')
+    declaration = f'crud({name}.Spec, {name}.Record{{}}, {name}.New, {name}.Routes),'
+    text = replace_once(text, 'var installed = []declaration{', 'var installed = []declaration{\n' + declaration)
     edits[path] = subprocess.check_output(['gofmt'], input=text.encode())
     path = 'server/cmd/starterd/config.go'
     edits[path] = replace_once(read(path).decode(), 'Modules: []string{"workorders"}', f'Modules: []string{{"workorders", "{name}"}}').encode()

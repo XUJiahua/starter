@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 )
 
 // Starter controls the downstream application boundary. The zero value is production.
@@ -24,7 +25,9 @@ type Starter struct {
 
 func (s Starter) IsProduction() bool { return s.Environment == "" || s.Environment == "production" }
 
-func (s Server) ValidateStarter() error {
+// ValidateStarter accepts the compiled module IDs from the composition root.
+// Configuration cannot authorize an unregistered module.
+func (s Server) ValidateStarter(installed ...string) error {
 	if ms := s.Starter.Tunnel.GatewayAdmissionMilliseconds; ms != 0 && (ms < 2000 || ms > 5000) {
 		return fmt.Errorf("tunnel gateway admission milliseconds must be zero or 2000..5000")
 	}
@@ -50,27 +53,15 @@ func (s Server) ValidateStarter() error {
 		return fmt.Errorf("current schema requires standard table names (no prefix/singular)")
 	}
 
-	if s.Starter.Operations && (!s.Starter.Projects || s.Starter.ObserveTokenEnv == "") {
-		return fmt.Errorf("operations requires projects and observe-token-env")
+	if s.Starter.Operations && s.Starter.ObserveTokenEnv == "" {
+		return fmt.Errorf("operations requires observe-token-env")
 	}
-	if s.Starter.WebUI && (!s.Starter.Projects || s.System.RouterPrefix != "/api") {
-		return fmt.Errorf("web-ui requires projects and /api router prefix")
-	}
-	if s.Starter.Customers && !s.Starter.Projects {
-		return fmt.Errorf("starter.customers requires starter.projects")
-	}
-	if s.Starter.Attachments && !s.Starter.Projects {
-		return fmt.Errorf("starter.attachments requires starter.projects")
-	}
-	if s.Starter.MemberManagement && !s.Starter.Projects {
-		return fmt.Errorf("starter.member-management requires starter.projects")
-	}
-	if len(s.Starter.Modules) > 0 && !s.Starter.Projects {
-		return fmt.Errorf("starter.modules requires starter.projects for shared membership discovery")
+	if s.Starter.WebUI && s.System.RouterPrefix != "/api" {
+		return fmt.Errorf("web-ui requires /api router prefix")
 	}
 	seen := map[string]bool{}
 	for _, name := range s.Starter.Modules {
-		if name != "workorders" || seen[name] {
+		if !slices.Contains(installed, name) || seen[name] {
 			return fmt.Errorf("unknown or duplicate starter module: %s", name)
 		}
 		seen[name] = true

@@ -54,6 +54,12 @@ projects 服务从 context 取得 Principal 和 read/update 交集 Decision，�
 API 及查询契约见 [接口契约](starter-contract.md)，实现位置和测试见 [模块索引](module-index.md)。
 生成/安装流程见 [离线生成](generator.md)。
 
+每个已安装 CRUD 模块在静态清单中同时声明权限、数据表、服务与路由。
+权限目录包含未启用模块，HTTP 路由与数据库表权限检查只选择已启用项。
+内置业务开关相互独立。PostgreSQL 下 `/readyz` 在核对迁移后将各表所需操作逐项绑定、合并查询，
+隧道另查其表权限与专用约束。任何缺项使服务暂时未就绪，恢复权限后重新检查；
+`/api/health` 只表示进程存活。检查不会自行改表或增加权限。
+
 ## 可选边缘隧道
 
 平台在 `starter_platform_modules` 保存后缀、验证结果、控制台地址和启停状态。

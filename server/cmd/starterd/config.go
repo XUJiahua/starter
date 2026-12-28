@@ -15,6 +15,7 @@ import (
 	"github.com/XUJiahua/starter/server/config"
 	"github.com/XUJiahua/starter/server/internal/starter/httpinput"
 	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
+	"github.com/XUJiahua/starter/server/internal/starter/modules"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel"
 	"github.com/XUJiahua/starter/server/internal/starter/tunnel/agentmeta"
 )
@@ -196,7 +197,7 @@ func readConfig(env func(string) string) (runtimeConfig, error) {
 		}
 		edge.GatewayAdmissionMilliseconds = n
 	}
-	if err = r.Server.ValidateStarter(); err != nil {
+	if err = r.Server.ValidateStarter(modules.Names()...); err != nil {
 		return r, err
 	}
 	if r.Server.Starter.Auth.EffectiveMode() != "local" {

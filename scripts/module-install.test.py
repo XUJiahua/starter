@@ -105,7 +105,7 @@ class InstallationTest(unittest.TestCase):
             # Routes and Catalog omissions independently cause diagnostic failure.
             path = repo / 'server/internal/starter/modules/registry.go'
             data = path.read_bytes()
-            for fragment in (b'routes = append(routes, qualitytasks.Routes(qualitytasks.New(db))...)', b', qualitytasks.Spec'):
+            for fragment in (b'qualitytasks.Routes', b'qualitytasks.Spec', b'qualitytasks.Record{}'):
                 self.assertIn(fragment, data)
                 path.write_bytes(data.replace(fragment, b''))
                 self.assertEqual(installer.doctor(doctor), 1)
