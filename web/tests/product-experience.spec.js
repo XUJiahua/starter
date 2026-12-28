@@ -50,6 +50,70 @@ async function login(page, username = 'alice') {
   await page.goto('/#/starter/customers?tenant=alpha')
   await expect(page.getByRole('heading', { name: '客户管理', exact: true })).toBeVisible()
 }
+test('E+ fault-injected-live cold retry restores the authorized work order link', async ({ page }) => {
+  await login(page, 'local.bob')
+  const { path } = await createWorkspaceRows(page, 'workorders', Array.from({ length: 21 }, (_, i) => ({
+    title: 'Retry ' + String(i).padStart(2, '0'), status: 'open', priority: 1, urgent: false
+  })))
+  const link = '/#/starter/workorders?tenant=alpha&q=Retry&sort=title&direction=asc&offset=20'
+  await page.goto(link)
+  const last = page.getByRole('link', { name: 'Retry 20', exact: true })
+  await expect(last).toBeVisible()
+  const reads = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.pathname.endsWith('/workorders')) reads.push([url.pathname, url.searchParams.get('offset')])
+  })
+  for (const endpoint of ['me', 'capabilities']) {
+    await page.route('**/starter/' + endpoint, route => route.fulfill({ status: 503, json: { code: 503 } }), { times: 1 })
+    // Enter from a fresh document so the tenant has not yet been resolved.
+    if (endpoint === 'me') await page.reload()
+    else {
+      await page.goto('about:blank')
+      await page.goto(link.replace('tenant=alpha', 'tenant=absent'))
+    }
+    const retry = page.getByRole('button', { name: '重试', exact: true })
+    await expect(retry).toBeVisible()
+    expect(reads).toEqual([])
+    await retry.click()
+    await expect(last).toBeVisible()
+    await expect(page).toHaveURL(link)
+    expect(reads.splice(0)).toEqual([[path, '20']])
+    if (endpoint === 'capabilities') await expect(page.getByRole('status').filter({ hasText: 'absent' })).toBeVisible()
+  }
+})
+
+test('E+ fault-injected-live unrelated module changes keep the customer draft', async ({ page }) => {
+  await login(page)
+  const tab = page.getByRole('navigation', { name: '已打开页面' }).getByRole('link', { name: '客户管理', exact: true })
+  if (openPageTabs) await expect(tab).toBeVisible()
+  await page.getByRole('button', { name: '新建客户' }).click()
+  const draft = page.getByRole('dialog').getByRole('textbox', { name: '客户名称', exact: true })
+  await draft.fill('Keep this customer')
+  let removed = 'tunnel'
+  await page.route('**/starter/capabilities', async route => {
+    const response = await route.fetch()
+    const json = await response.json()
+    const modules = json.data.enabledModules
+    if (removed === 'tunnel' && !modules.includes(removed)) modules.push(removed)
+    else json.data.enabledModules = modules.filter(name => name !== removed)
+    await route.fulfill({ response, json })
+  })
+  const refresh = async () => {
+    const loaded = page.waitForResponse('**/starter/capabilities')
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await loaded
+  }
+  await refresh()
+  await expect(draft).toBeEnabled()
+  await expect(draft).toHaveValue('Keep this customer')
+  removed = 'customers'
+  await refresh()
+  await expect(draft).toHaveCount(0)
+  await expect(page.locator('.starter-shell-state')).toBeVisible()
+  if (openPageTabs) await expect(tab).toHaveCount(0)
+})
+
 test('PX04 read-only customer deep link refresh and new tab use real GET', async ({ page, context }) => {
   await login(page, 'reader')
   const link = page.getByRole('link', { name: 'Imported customer', exact: true })
@@ -923,6 +987,33 @@ test('E+ fault-injected-live failed focus refresh dismisses an unsubmitted visib
   await expect(current).toHaveAttribute('type', 'password')
   await expect(current).toHaveValue('')
   expect(writes).toBe(0)
+})
+
+test('E+ first password recovery after another tab signs in leaves the replacement intact', async ({ page, context }) => {
+  const account = await freshAccount(page, { 'x-token': await loginToken(page.request) }, 'replaced')
+  await page.goto('/#/login')
+  await page.getByPlaceholder('请输入用户名').fill(account.username)
+  await page.getByPlaceholder('请输入密码', { exact: true }).fill(account.temporaryPassword)
+  await page.getByRole('button', { name: /^登\s*录$/ }).click()
+  await expect(page.getByRole('button', { name: '修改密码并重新登录' })).toBeEnabled()
+  const writes = []
+  page.on('request', request => {
+    if (/\/auth\/(logout|change-password)$/.test(request.url())) writes.push(request.method())
+  })
+  const peer = await context.newPage()
+  await signIn(peer, 'alice', '/login')
+  await peer.goto('/#/starter/account?tenant=alpha')
+  const accountTitle = peer.getByRole('heading', { name: '我的账号' })
+  await expect(accountTitle).toBeVisible()
+  await page.getByRole('button', { name: '退出', exact: true }).click()
+  await expect(page).toHaveURL(/#\/login/)
+  await expect(page.getByRole('alert')).toContainText('账号或登录方式已变化')
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.getByPlaceholder('请输入用户名')).toBeVisible()
+  await peer.reload()
+  await expect(accountTitle).toBeVisible()
+  expect(writes).toEqual([])
+  await peer.close()
 })
 
 test('E+ fault-injected-live first password logout remains pinned and exclusive until recovery', async ({ page }) => {

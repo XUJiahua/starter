@@ -1,6 +1,8 @@
 // Reporting classification never changes test selection or assertions.
 const mockedProjects=new Set(['frontend-integration','presentation'])
 const injectedTitles=new Set([
+ 'E+ fault-injected-live cold retry restores the authorized work order link',
+ 'E+ fault-injected-live unrelated module changes keep the customer draft',
  'fault-injected-live member state waits for row reload before the next audited action',
  'fault-injected-live tunnel keyboard focus canonical navigation and lost registration response',
  '008-B fault-injected-live delayed login chrome still opens the mobile language control',

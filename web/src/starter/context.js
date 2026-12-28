@@ -6,7 +6,8 @@ import { validRecordId } from './records'
 import { nextView } from './modules/registry'
 // Errors carry a stable code; the message follows the interface language.
 const contextError = (code, key) => Object.assign(new Error(t(key)), { code })
-export const application = reactive({ context: null, tenant: '', status: 'initial', error: '', location: '', view: '', dirty: false, tabs: [], notice: '' })
+const initialState = () => ({ context: null, tenant: '', status: 'initial', error: '', location: '', view: '', module: '', dirty: false, tabs: [], notice: '' })
+export const application = reactive(initialState())
 let pending = null
 let sequence = 0
 export function tenantRange(context = application.context) {
@@ -28,7 +29,7 @@ function validate(me, capabilities) {
 }
 export function clearContext() {
   sequence++; pending = null
-  Object.assign(application, { context: null, tenant: '', status: 'initial', error: '', location: '', view: '', dirty: false, tabs: [], notice: '' })
+  Object.assign(application, initialState())
 }
 export function refreshContext() {
   if (session.reconcile()) clearContext()
@@ -52,9 +53,10 @@ export function refreshContext() {
     if (previous && (previous.principal.subject !== context.principal.subject || previous.authentication !== context.authentication)) {
       session.rejectAccount(stamp); clearContext(); throw contextError('account_changed', 'shell.accountChanged')
     }
-    // Confirmed permission changes remove protected state; network errors do not.
-    const reduced = previous && (previous.capabilities.fingerprint !== context.capabilities.fingerprint || previous.capabilities.enabledModules.join(',') !== context.capabilities.enabledModules.join(','))
-    if (reduced) {
+    // A gateway can go online or offline independently of the active editor.
+    // Invalidate on permission changes or a change to this page's own module.
+    const enabled = ctx => ctx.capabilities.enabledModules.includes(application.module)
+    if (previous && (previous.capabilities.fingerprint !== context.capabilities.fingerprint || enabled(previous) !== enabled(context))) {
       session.changeView(); application.dirty = false
     }
     application.context = context; application.status = 'ready'; application.error = ''; session.confirm(context)
@@ -80,7 +82,7 @@ export function commitNavigation(route, tenant, tabPath = route.fullPath) {
   if (changed) {
     session.changeView(); application.dirty = false
   }
-  application.location = route.fullPath; application.view = view; application.tenant = tenant
+  application.location = route.fullPath; application.view = view; application.tenant = tenant; application.module = route.meta.module || ''
   if (route.name !== 'StarterHome') {
     const key = `${route.path}:${tenant}`
     const tab = application.tabs.find(item => item.key === key)

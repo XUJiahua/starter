@@ -25,15 +25,15 @@
       <p v-if="application.context?.externalSession?.checkMode === 'refresh' && !application.context.externalSession.renewalAvailable" role="status">{{ t('identity.account.noRenewal', { expiresAt: application.context.externalSession.expiresAt }) }}</p>
       <div v-if="application.notice" role="status"><Feedback kind="info" :message="application.notice" dismissible @dismiss="dismissNotice" /></div>
       <!-- Recovery must remain operable while the protected page is inert. -->
-      <Feedback v-if="application.context && application.status === 'unavailable' && !error && application.error?.key === 'shell.permissionUnavailable'" kind="error" :message="errorMessage">
-        <template #actions><el-button :disabled="authBusy" @click="refresh">{{ t('shell.refreshReview') }}</el-button></template>
+      <Feedback v-if="application.context && application.status === 'unavailable' && !error && ['shell.permissionUnavailable', 'shell.contextUnavailable'].includes(application.error?.key)" kind="error" :message="errorMessage">
+        <template #actions><el-button ref="recovery" :disabled="authBusy" @click="refresh">{{ t('shell.refreshReview') }}</el-button></template>
       </Feedback>
       <el-alert v-else-if="application.error || error" :title="errorMessage" type="error" :closable="false" />
-      <section v-if="!application.context" class="starter-shell-state">
+      <section v-if="!application.context || retrying" class="starter-shell-state">
         <el-icon aria-hidden="true"><Refresh /></el-icon>
         <h1>{{ t('nav.home') }}</h1>
-        <p role="status">{{ application.status === 'loading' ? t('shell.loading') : t('shell.unavailable') }}</p>
-        <el-button type="primary" @click="refresh">{{ t('common.retry') }}</el-button>
+        <p role="status">{{ retrying || application.status === 'loading' ? t('shell.loading') : t('shell.unavailable') }}</p>
+        <el-button type="primary" :disabled="retrying" @click="refresh">{{ t('common.retry') }}</el-button>
         <router-link to="/login">{{ t('common.signIn') }}</router-link>
       </section>
       <section v-else-if="blocked" class="starter-shell-state">
@@ -123,7 +123,23 @@ async function restoreNavigationFocus(event) {
 const focusMain = () => main.value?.focus()
 // The dismiss button is removed with the notice; keep keyboard users in the main region.
 function dismissNotice() { application.notice = ''; focusMain() }
-async function refresh() { try { await refreshContext() } catch { /* Store presents retry. */ } }
+const retrying = ref(false), recovery = ref(null)
+watch(recovery, button => {
+  if (button && (document.activeElement === document.body || document.activeElement?.closest('[inert]'))) button.$el.focus()
+}, { flush: 'post' })
+async function refresh() {
+  if (retrying.value) return
+  try {
+    if (application.context) await refreshContext()
+    else {
+      // Cold entry has no confirmed tenant or tab. Reuse the normal guard,
+      // including canonicalization of an unavailable requested tenant.
+      retrying.value = true
+      await router.replace({ path: route.path, query: route.query, hash: route.hash, force: true })
+    }
+  } catch { /* Store presents retry. */ }
+  finally { retrying.value = false }
+}
 // A cancelled switch (dirty draft kept) leaves the committed tenant in place; the native control is
 // reset to it so it never shows a tenant that is not active.
 async function selectTenant(tenant, control) {
