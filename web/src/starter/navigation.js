@@ -67,7 +67,13 @@ export function installApplicationNavigation(router) {
     return true
   })
   router.afterEach((to, from, failure) => {
-    if (!failure && to.meta.starterBusiness) commitNavigation(to, proposals.get(to) ?? chooseTenant(to))
+    if (!failure && to.meta.starterBusiness) {
+      // A tab is a reusable destination. It must never start a one-shot link callback.
+      const tabPath = to.name === 'StarterAccount' && to.query.link === 'ready'
+        ? router.resolve({ path: to.path, query: { ...to.query, link: undefined } }).fullPath
+        : to.fullPath
+      commitNavigation(to, proposals.get(to) ?? chooseTenant(to), tabPath)
+    }
     // Set only on success; a cancelled or superseded navigation never leaves a pending notice behind.
     if (!failure) application.notice = pendingNotice
     pendingNotice = ''

@@ -63,7 +63,7 @@ export function chooseTenant(route) {
   if (platform) return ''
   return range.length === 1 ? range[0] : ''
 }
-export function commitNavigation(route, tenant) {
+export function commitNavigation(route, tenant, tabPath = route.fullPath) {
   const { view, changed } = nextView(application, route, tenant)
   if (changed) {
     session.changeView(); application.dirty = false
@@ -72,8 +72,8 @@ export function commitNavigation(route, tenant) {
   if (route.name !== 'StarterHome') {
     const key = `${route.path}:${tenant}`
     const tab = application.tabs.find(item => item.key === key)
-    if (tab) { tab.fullPath = route.fullPath; tab.title = route.meta.title }
-    else application.tabs.push({ key, fullPath: route.fullPath, title: route.meta.title })
+    if (tab) { tab.fullPath = tabPath; tab.title = route.meta.title }
+    else application.tabs.push({ key, fullPath: tabPath, title: route.meta.title })
   }
 }
 

@@ -214,6 +214,61 @@ test('320px with 200 percent text and dark theme retains task access', async ({ 
   await expect(page.getByRole('button', { name: '打开业务导航' })).toBeFocused()
 })
 
+async function closeCustomerTab(page) {
+  // The tabs bar is optional. Exercise its exported action with the same data.
+  if (openPageTabs) return page.getByRole('button', { name: '关闭客户管理', exact: true }).click()
+  await page.evaluate(async () => {
+    const { default: router } = await import('/src/router/index.js')
+    const { application } = await import('/src/starter/context.js')
+    const { closeApplicationTab } = await import('/src/starter/navigation.js')
+    await closeApplicationTab(router, application.tabs.find((t) => t.fullPath === router.currentRoute.value.fullPath))
+  })
+}
+
+async function pendingLink(page) {
+  await context(page)
+  await page.route('**/api/starter/me', route => route.fulfill({ json: { code: 0, data: { ...me, identities: [], username: 'alice' } } }))
+  const configured = { ...caps, enabledModules: [...caps.enabledModules, 'identity'] }
+  await page.route('**/api/starter/capabilities', route => route.fulfill({ json: { code: 0, data: configured } }))
+  await page.route('**/api/starter/auth/providers', route => route.fulfill({ json: { code: 0, data: { providers: [{ id: 'company', name: '企业' }] } } }))
+  const calls = []
+  await page.route('**/api/starter/account/external-login/complete', route => { calls.push(route) })
+  await page.goto('/#/starter/account?tenant=alpha&link=ready')
+  await expect.poll(() => calls.length).toBe(1)
+  return { calls, configured }
+}
+
+test('E+ remounting an unfinished link locks account changes without repeating completion', async ({ page }) => {
+  const { calls, configured } = await pendingLink(page)
+  configured.fingerprint = 'roles-changed'
+  await page.getByRole('button', { name: '刷新权限', exact: true }).click()
+  const locked = async () => {
+    await expect(page.getByText(/关联结果未知/)).toBeVisible()
+    for (const name of ['修改密码', '添加外部登录']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled()
+    await expect(page.getByRole('main').getByRole('button', { name: '退出登录', exact: true })).toBeEnabled()
+    expect(calls).toHaveLength(1)
+  }
+  await locked()
+  await calls[0].fulfill({ status: 503, json: { code: 503 } })
+  await expect(page).not.toHaveURL(/link=ready/)
+  await locked()
+  await page.reload()
+  await locked()
+})
+
+test('E+ closing another tab cannot reopen a link callback in progress', async ({ page }) => {
+  const { calls } = await pendingLink(page)
+  await page.getByRole('navigation', { name: '业务导航' }).getByRole('link', { name: '客户管理' }).click()
+  await expect(page.getByRole('button', { name: '新建客户' })).toBeVisible()
+  await closeCustomerTab(page)
+  await expect(page).toHaveURL(/starter\/account\?tenant=alpha$/)
+  await expect(page.getByRole('heading', { name: '我的账号' })).toBeVisible()
+  await calls[0].fulfill({ status: 503, json: { code: 503 } })
+  await page.reload()
+  await expect(page.getByRole('button', { name: '修改密码', exact: true })).toBeEnabled()
+  expect(calls).toHaveLength(1)
+})
+
 test('browser Back and closing current tab keep dirty navigation atomic', async ({ page }) => {
   await context(page); await page.goto('/#/starter/projects?tenant=alpha')
   await page.getByRole('navigation', { name: '业务导航' }).getByRole('link', { name: '客户管理' }).click()
@@ -240,14 +295,7 @@ test('browser Back and closing current tab keep dirty navigation atomic', async 
   await page.getByRole('dialog', { name: '新建客户' }).getByRole('button', { name: '取消', exact: true }).click()
   // Cancelling a dirty editor asks before discarding the draft.
   await page.getByRole('dialog').filter({ has: page.getByRole('button', { name: '继续编辑', exact: true }) }).getByRole('button', { name: '离开', exact: true }).click()
-  // The tabs bar is optional (off by default); the same exported close action is exercised either way.
-  if (openPageTabs) await page.getByRole('button', { name: '关闭客户管理', exact: true }).click()
-  else await page.evaluate(async () => {
-    const { default: router } = await import('/src/router/index.js')
-    const { application } = await import('/src/starter/context.js')
-    const { closeApplicationTab } = await import('/src/starter/navigation.js')
-    await closeApplicationTab(router, application.tabs.find((t) => t.fullPath === router.currentRoute.value.fullPath))
-  })
+  await closeCustomerTab(page)
   await expect(page).toHaveURL(/starter\/projects/)
   if (openPageTabs) await expect(page.getByRole('navigation', { name: '已打开页面' }).getByRole('link', { name: '客户管理' })).toHaveCount(0)
   else await expect(page.getByRole('navigation', { name: '已打开页面' })).toHaveCount(0)
@@ -551,6 +599,7 @@ for (const failure of ['logout', 'password']) test(`login UI recovers unknown ${
   await recovery.fulfill({ json: { code: 0 } })
   await expect(page.getByRole('status').filter({ hasText: '已结束先前会话，请重新选择登录方式。' })).toBeVisible()
   await expect(retry).toHaveCount(0)
+  await expect(page.locator('#login-error')).toHaveCount(0)
   await expect(login).toBeEnabled(); await expect(sso).toBeEnabled()
   expect(calls).toEqual([...initial, 'logout-2', 'logout-3'])
 

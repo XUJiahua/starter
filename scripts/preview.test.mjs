@@ -457,6 +457,18 @@ test('default-product fault cases retain explicit serialized classification with
  assert.ok(uploads.every(row=>row.networkMode==='fault-injected-live'))
 })
 
+test('E+ fault cases retain explicit classification in both browser suites',async()=>{
+ const {caseResults}=await import('./runtime-env/results.mjs')
+ for(const projectName of ['product-experience','oidc']){
+  const source=await fs.readFile('web/tests/'+projectName+'.spec.js','utf8')
+  // Include the two literal titles selected by a conditional in a parameterized test.
+  const titles=[...source.matchAll(/'(E\+ fault-injected-live [^'\n]+)'/g)].map(match=>match[1])
+  assert.ok(titles.length>0)
+  const specs=titles.map(title=>({title,tests:[{projectName,results:[]}]}))
+  for(const row of caseResults({specs}))assert.equal(row.networkMode,'fault-injected-live',row.title)
+ }
+})
+
 test('upload fault regressions retain fault provenance while workspace navigation stays live',async()=>{
  const {caseResults}=await import('./runtime-env/results.mjs')
  const source=await fs.readFile('web/tests/attachments.spec.js','utf8')

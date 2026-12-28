@@ -2,7 +2,7 @@
   <StarterEntry id="userLayout" class="starter-login" :title="t('common.signIn')" :description="applicationSubtitle">
     <p v-if="epochs.accountChanged" role="alert" class="starter-entry-notice">{{ t('login.accountChanged') }}</p>
     <div v-if="replacedSession" role="alert" class="starter-entry-notice">
-      <p>{{ t('identity.account.passwordChangedElsewhere') }}</p>
+      <p>{{ t(passwordChanged ? 'identity.account.passwordChangedElsewhere' : 'login.accountChanged') }}</p>
       <el-button native-type="button" @click="reload">{{ t('identity.common.refresh') }}</el-button>
     </div>
     <div v-else-if="epochs.status === 'auth-unknown' || recoveryBusy" role="alert" class="starter-entry-notice">
@@ -17,9 +17,9 @@
       <p role="alert">{{ t('login.unavailable') }}</p>
       <el-button @click="loadProviders">{{ t('common.retry') }}</el-button>
     </div>
-    <p v-if="!allowLocal && loginError" role="alert" class="starter-login-error">{{ loginError }}</p>
+    <p v-if="!replacedSession && !allowLocal && loginError" role="alert" class="starter-login-error">{{ loginError }}</p>
     <el-form
-      v-if="allowLocal" ref="loginForm"
+      v-if="!replacedSession && allowLocal" ref="loginForm"
       label-position="top"
       :model="loginFormData"
       :rules="rules"
@@ -77,7 +77,7 @@
         >{{ t('login.submit') }}</el-button>
       </el-form-item>
     </el-form>
-    <div v-if="starterProviders.length" class="starter-login-providers">
+    <div v-if="!replacedSession && starterProviders.length" class="starter-login-providers">
       <el-divider>{{ t('login.sso') }}</el-divider>
       <el-button v-for="provider in starterProviders" :key="provider.id" :disabled="loginLocked" @click="startSSO(provider)">
         {{ t('login.provider', { provider: provider.name }) }}
@@ -110,19 +110,23 @@
   const recoveryMessage = ref('')
   const passwordChanged = window.history.state?.passwordChanged === true && router.currentRoute.value.query.password === 'changed'
   // Another tab may have signed in during cleanup. Never end its new session.
-  const replacedSession = passwordChanged && !session.credentialsCurrent()
+  const replacedSession = ref(passwordChanged && !session.credentialsCurrent())
   const reload = () => window.location.reload()
   const logoutMessage = computed(() => router.currentRoute.value.query.loggedOut === '1' ? t('login.unifiedLoggedOut') : router.currentRoute.value.query.logout === 'failed' ? t('login.unifiedLogoutFailed') : '')
-  const loginLocked = computed(() => recoveryBusy.value || ['auth-unknown', 'redirecting'].includes(epochs.status))
+  const loginLocked = computed(() => replacedSession.value || recoveryBusy.value || ['auth-unknown', 'redirecting'].includes(epochs.status))
   const retryEndSession = async () => {
     if (recoveryBusy.value || epochs.status !== 'auth-unknown') return
     recoveryBusy.value = true
     recoveryMessage.value = ''
+    loginError.value = ''
     try {
       await session.recoverLogout(endStarterSession)
       clearContext()
       recoveryMessage.value = t('login.recovered')
-    } catch (err) { loginError.value = err.response?.status === 401 ? credentialsMessage() : errorText(err) }
+    } catch (err) {
+      if (err.code === 'account_changed') replacedSession.value = true
+      else loginError.value = err.response?.status === 401 ? credentialsMessage() : errorText(err)
+    }
     finally { recoveryBusy.value = false }
   }
   const loadingProviders = ref(true)
@@ -137,7 +141,7 @@
     catch { starterProviders.value = []; allowLocal.value = false }
     finally { loadingProviders.value = false }
   }
-  onMounted(() => { if (!replacedSession) loadProviders() })
+  onMounted(() => { if (!replacedSession.value) loadProviders() })
   const startSSO = async (provider) => {
     if (loginLocked.value) return
     recoveryMessage.value = ''

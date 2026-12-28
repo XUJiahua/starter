@@ -217,6 +217,7 @@ onMounted(async () => {
   // Mark this history entry before the request. A reload or permission change
   // can remount this component even before the identity read has completed.
   if (state?.linkAttempted || !canLink.value) {
+    unknown.value = true
     error.value = t('identity.account.linkUnknown')
     return
   }
@@ -229,10 +230,13 @@ onMounted(async () => {
     await refreshIdentity()
   })
   if (!session.sameSession(stamp) || router.currentRoute.value !== callback) return
+  // A permission change can dispose the task and discard a late response.
+  // Without an explicit success or refusal the replacement view stays locked.
+  const unconfirmed = !linked && (unknown.value || !error.value)
   await router.replace({
     path: '/starter/account',
     query: { tenant: application.tenant || undefined },
-    state: { linkAttempted: false, linkResult: { accountId, linked, unknown: unknown.value, error: error.value } }
+    state: { linkAttempted: false, linkResult: { accountId, linked, unknown: unconfirmed, error: error.value } }
   })
 })
 onUnmounted(clear)

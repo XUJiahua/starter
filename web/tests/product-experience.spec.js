@@ -632,9 +632,11 @@ test('E+ fault-injected-live failed focus refresh dismisses an unsubmitted visib
   expect(writes).toBe(0)
 })
 
-for (const switched of [false, true]) test(switched
-  ? 'E+ fault-injected-live password cleanup never signs out a replacement session'
-  : 'E+ fault-injected-live confirmed password change retries only the failed sign-out', async ({ page }) => {
+for (const [switched, title] of [
+  ['during', 'E+ fault-injected-live password cleanup never signs out a replacement session'],
+  ['later', 'E+ fault-injected-live password recovery refuses a later session change'],
+  ['', 'E+ fault-injected-live confirmed password change retries only the failed sign-out']
+]) test(title, async ({ page }) => {
   const admin = { 'x-token': await loginToken(page.request) }
   const account = await freshAccount(page, admin, 'cleanup')
   const first = await json(page.request, '/api/base/login', {}, 'post', { username: account.username, password: account.temporaryPassword })
@@ -647,18 +649,25 @@ for (const switched of [false, true]) test(switched
     if (request.url().endsWith('/auth/logout')) exits++
   })
   await page.route('**/auth/logout', async route => {
-    if (switched) await page.evaluate(token => localStorage.setItem('token', token), admin['x-token'])
+    if (switched === 'during') await page.evaluate(token => localStorage.setItem('token', token), admin['x-token'])
     await route.fulfill({ status: 503, json: { code: 503 } })
-  }, { times: 1 })
+  }, { times: switched ? 1 : 2 })
   await page.getByLabel('当前密码', { exact: true }).fill(fixturePassword())
   await page.getByLabel('新密码', { exact: true }).fill('browser-new-password')
   await page.getByRole('button', { name: '修改密码并重新登录' }).click()
   await expect(page).toHaveURL(/#\/login/)
   await json(page.request, '/api/starter/me', previous, 'get', undefined, 401)
   expect([changes, exits]).toEqual([1, 1])
+  const retry = page.getByRole('button', { name: '重试结束会话' })
+  if (switched === 'later') {
+    await expect(retry).toBeEnabled()
+    await page.evaluate(token => localStorage.setItem('token', token), admin['x-token'])
+    await retry.click()
+  }
   if (switched) {
     await expect(page.getByRole('alert')).toContainText('其他页面已切换会话')
-    await expect(page.getByRole('button', { name: '重试结束会话' })).toHaveCount(0)
+    await expect(retry).toHaveCount(0)
+    await expect(page.getByPlaceholder('请输入用户名')).toHaveCount(0)
     await page.getByRole('button', { name: '刷新', exact: true }).click()
     await expect(page.getByPlaceholder('请输入用户名')).toBeVisible()
     expect(await page.evaluate(token => localStorage.getItem('token') === token, admin['x-token'])).toBe(true)
@@ -669,10 +678,15 @@ for (const switched of [false, true]) test(switched
   await expect(page.getByText(/密码已修改，退出尚未确认/)).toBeVisible()
   const loginButton = page.getByRole('button', { name: /^登\s*录$/ })
   await expect(loginButton).toBeDisabled()
-  await page.getByRole('button', { name: '重试结束会话' }).click()
-  await expect(loginButton).toBeEnabled()
-  await expect(page.getByText('密码已修改，请使用新密码登录。')).toBeVisible()
+  await retry.click()
+  await expect(page.locator('#login-error')).toBeVisible()
+  await expect(loginButton).toBeDisabled()
   expect([changes, exits]).toEqual([1, 2])
+  await retry.click()
+  await expect(loginButton).toBeEnabled()
+  await expect(page.locator('#login-error')).toHaveCount(0)
+  await expect(page.getByText('密码已修改，请使用新密码登录。')).toBeVisible()
+  expect([changes, exits]).toEqual([1, 3])
   const signedIn = await json(page.request, '/api/base/login', {}, 'post', { username: account.username, password: 'browser-new-password' })
   expect((await json(page.request, '/api/starter/me', { 'x-token': signedIn.token })).account.id).toBe(account.id)
 })
