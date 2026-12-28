@@ -46,6 +46,7 @@
 <script setup>
 import { computed, nextTick, ref, useId } from 'vue'
 import { t } from '@/starter/locale'
+import { needsDrawerFocus } from '@/starter/presentation'
 import Feedback from './Feedback.vue'
 import FormActions from './FormActions.vue'
 import EntityId from './EntityId.vue'
@@ -62,8 +63,7 @@ const summaryId = useId(), summaryEl = ref(null), formEl = ref(null)
 // Form dialogs start at the first field (WAI-ARIA APG dialog pattern).
 function focusFirst() {
   const form = formEl.value?.$el
-  // A user may already be editing during the enter animation; do not close their select.
-  if (!form || form.contains(document.activeElement)) return
+  if (!needsDrawerFocus(form)) return
   if (props.crud.editing.value && props.crud.workspace.options.module === 'customers') {
     document.getElementById(props.fieldId('phone'))?.focus()
     return

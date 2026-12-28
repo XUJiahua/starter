@@ -337,6 +337,34 @@ test('old bootstrap promise cannot overwrite a replacement login context', async
   expect(await page.evaluate(() => localStorage.getItem('token'))).toBe('new-login')
 })
 
+test('record editor keeps footer focus while opening at 320px', async ({ page }) => {
+  await context(page)
+  await page.setViewportSize({ width: 320, height: 1000 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/#/starter/projects?tenant=alpha')
+  // Move focus during entry, independently of how quickly the driver issues its next command.
+  await page.evaluate(() => {
+    document.addEventListener('transitionrun', function enter({ target }) {
+      if (!target.matches('.starter-record-editor')) return
+      document.removeEventListener('transitionrun', enter)
+      Array.from(target.querySelectorAll('button')).find(button => button.textContent.trim() === '保存').focus()
+    })
+  })
+  await page.getByRole('button', { name: '新建项目' }).press('Enter')
+  const dialog = page.getByRole('dialog')
+  const save = dialog.getByRole('button', { name: '保存' })
+  await expect(save).toBeFocused()
+  await dialog.evaluate(async drawer => {
+    await Promise.allSettled([drawer, drawer.parentElement].flatMap(el => el.getAnimations().map(animation => animation.finished)))
+    await new Promise(resolve => requestAnimationFrame(resolve))
+  })
+  await expect(save).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(dialog.getByRole('button', { name: '取消' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(save).toBeFocused()
+})
+
 test('320px business form remains usable with 200 percent text', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 1000 }); await context(page); await page.goto('/#/starter/projects?tenant=alpha')
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })

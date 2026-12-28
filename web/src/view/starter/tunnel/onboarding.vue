@@ -65,7 +65,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, w
 import { useRoute, useRouter } from 'vue-router'
 import PageContainer from '@/components/starter/PageContainer.vue'
 import StatusBadge from '@/components/starter/StatusBadge.vue'
-import { useModalPause, discardOptions } from '@/starter/presentation'
+import { useModalPause, discardOptions, needsDrawerFocus } from '@/starter/presentation'
 import EntityId from '@/components/starter/EntityId.vue'
 import { canAct } from '@/starter/permissions'
 import { usePageContext, usePageLoader, useDirty, errorText, confirmAction } from '@/starter/page'
@@ -96,7 +96,7 @@ async function recoverContext() {
   const stamp = session.capture()
   try { await refreshContext() } catch (err) { if (mounted && session.current(stamp)) error.value = errorText(err) }
 }
-function focusEditor() { if (!form.value?.contains(document.activeElement)) document.getElementById(`${id}-edit-title`)?.focus() }
+function focusEditor() { if (needsDrawerFocus(form.value)) document.getElementById(`${id}-edit-title`)?.focus() }
 function returnEditorFocus() { editInvoker.value?.$el?.focus() }
 async function beforeEditorClose(done) {
   if (busy.value) return

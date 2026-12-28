@@ -47,6 +47,7 @@
 import { computed, useId } from 'vue'
 import { ArrowLeft, ArrowRight, Calendar, Clock, Close, CollectionTag, EditPen, User } from '@element-plus/icons-vue'
 import { locale, t } from '@/starter/locale'
+import { needsDrawerFocus } from '@/starter/presentation'
 import { formatNumber } from '@/starter/format'
 import IconAction from './IconAction.vue'
 import EntityId from './EntityId.vue'
@@ -66,7 +67,7 @@ const split = computed(() => props.crud.split.value)
 const record = computed(() => props.layout.record)
 function focusInDrawer() {
   const heading = document.getElementById(headingId)
-  if (!heading?.closest('aside')?.contains(document.activeElement)) heading?.focus()
+  if (needsDrawerFocus(heading)) heading.focus()
 }
 // Escape closes only the panel, and never while a menu, popover or dialog inside it handles the key.
 function onEscape(event) { if (props.crud.isDetail.value && !event.defaultPrevented && !document.querySelector('.el-overlay:not([style*="display: none"])')) props.crud.closeDetail() }

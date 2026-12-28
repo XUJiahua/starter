@@ -11,6 +11,7 @@
 
 <script setup>
 import { ref } from 'vue'
+import { needsDrawerFocus } from '@/starter/presentation'
 
 defineOptions({ inheritAttrs: false })
 defineProps({ title: { type: String, required: true } })
@@ -18,9 +19,8 @@ const heading = ref(null)
 const content = ref(null)
 
 function focusStart() {
-  // A retained drawer can reopen on a different account or role. Show the
-  // context first, unless the user already entered a field during the animation.
-  if (!content.value || content.value.contains(document.activeElement)) return
+  // A retained drawer can reopen on a different account or role.
+  if (!needsDrawerFocus(content.value)) return
   const body = content.value.closest('.el-drawer__body')
   if (body) body.scrollTop = 0
   heading.value?.focus({ preventScroll: true })
