@@ -665,3 +665,31 @@ func TestRealOPIndependentCallbacks(t *testing.T) {
 	reject(f.rows[0].ID, a.State, a.State, codeA)
 	reject(f.rows[1].ID, b.State, b.State, codeB)
 }
+
+func TestLiveIdentityReadUnavailablePreservesSession(t *testing.T) {
+	f := setup(t, false)
+	login := f.login(0)
+	ctx, _, err := f.auth.Authenticate(context.Background(), login.Token)
+	must(t, err)
+	var fail string
+	must(t, f.db.Callback().Query().Before("gorm:query").Register("unavailable", func(tx *gorm.DB) {
+		if fail != "" && tx.Statement.Schema != nil && tx.Statement.Schema.Table == fail {
+			tx.AddError(errors.New("temporary read failure"))
+		}
+	}))
+	fail = "starter_external_identities"
+	if _, _, err := f.auth.Authenticate(context.Background(), login.Token); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("external identity unavailable, got %v", err)
+	}
+	for _, table := range []string{"starter_sessions", "starter_oidc_providers"} {
+		fail = table
+		if _, err := f.admin.Self(ctx); !errors.Is(err, identitystore.ErrUnavailable) {
+			t.Errorf("profile %s unavailable, got %v", table, err)
+		}
+	}
+	fail = ""
+	ctx, _, err = f.auth.Authenticate(context.Background(), login.Token)
+	must(t, err)
+	_, err = f.admin.Self(ctx)
+	must(t, err)
+}

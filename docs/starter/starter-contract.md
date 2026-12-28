@@ -37,6 +37,13 @@ tenant/owner 或平台/租户治理权限及可授范围、Cookie 写操作 Orig
 生产不开放 Swagger UI 不影响将来离线发布定义。
 
 
+## 本人资料与登录状态
+
+`GET /starter/me` 与 `GET /starter/account` 读取同一份本人资料，均禁止缓存。
+缺少有效会话、账号或必要的身份绑定返回 401。无法从存储确认会话或取得资料时返回 503，
+不返回部分资料，也不将依赖故障当作会话过期。客户端暂停受保护操作，恢复前重新读取上下文，
+不自动重放写入。外部登录仍按 [OIDC 生命周期](oidc.md) 逐请求检查及处理续期失败。
+
 ## 当前 Starter capabilities v4
 
 `/starter/me` 与 `/starter/capabilities` 返回 `Cache-Control: no-store`。

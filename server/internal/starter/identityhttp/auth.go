@@ -427,7 +427,7 @@ func (a *Auth) Register(root *gin.RouterGroup) {
 	})
 	account := root.Group("/starter/account")
 	account.Use(a.Authentication(false))
-	account.GET("", func(c *gin.Context) { v, e := a.Admin.Self(c.Request.Context()); respond(c, v, e) })
+	account.GET("", self(a.Admin))
 	account.POST("/external-login", func(c *gin.Context) {
 		if !a.originOK(c) {
 			respond(c, nil, access.ErrForbidden)

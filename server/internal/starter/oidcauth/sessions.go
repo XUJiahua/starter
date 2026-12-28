@@ -19,13 +19,10 @@ func (s *Service) live(ctx context.Context, tx *gorm.DB, hash string) (identitys
 	var i identitystore.ExternalIdentity
 	e := tx.WithContext(ctx).Table("starter_sessions s").Select("s.*").Joins("JOIN starter_accounts a ON a.id=s.account_id AND a.enabled=TRUE AND a.deleted_at IS NULL").Joins("JOIN starter_external_identities i ON i.id=s.external_identity_id AND i.account_id=s.account_id AND i.link_state='bound' AND i.provider_id=s.provider_id").Joins("JOIN starter_oidc_providers p ON p.id=s.provider_id AND p.issuer=i.issuer AND p.enabled=TRUE AND p.auth_revision=s.provider_auth_revision AND p.session_check_mode=s.oidc_check_mode").Where("s.auth_profile=?", s.profile).Where("s.token_hash=? AND s.kind='oidc' AND s.absolute_expires_at>?", hash, identitystore.Now()).Take(&row).Error
 	if e != nil {
-		if errors.Is(e, gorm.ErrRecordNotFound) {
-			return row, i, ErrUnauthenticated
-		}
-		return row, i, ErrUnavailable
+		return row, i, identitystore.LiveLookupError(e, ErrUnavailable)
 	}
 	if e := tx.WithContext(ctx).Where("id=? AND account_id=?", *row.ExternalIdentityID, row.AccountID).Take(&i).Error; e != nil {
-		return row, i, ErrUnauthenticated
+		return row, i, identitystore.LiveLookupError(e, ErrUnavailable)
 	}
 	return row, i, nil
 }

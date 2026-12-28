@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
@@ -17,6 +18,16 @@ var (
 	ErrNotFound    = errors.New("identity resource not found")
 	ErrUnavailable = errors.New("identity storage unavailable")
 )
+
+// LiveLookupError classifies a failed lookup of a required identity row.
+// Missing evidence of a live credential ends authentication. An unreadable
+// store also blocks the request, but does not prove the session expired.
+func LiveLookupError(err, unavailable error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return identity.ErrUnauthenticated
+	}
+	return unavailable
+}
 
 func Now() time.Time             { return time.Now().UTC().Truncate(time.Microsecond) }
 func Quiet(db *gorm.DB) *gorm.DB { return db.Session(&gorm.Session{Logger: logger.Discard}) }

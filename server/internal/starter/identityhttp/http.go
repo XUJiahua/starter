@@ -121,9 +121,17 @@ func auditFilter(c *gin.Context) (identityadmin.AuditFilter, bool) {
 	return f, true
 }
 
+func self(a *identityadmin.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		v, err := a.Self(c.Request.Context())
+		respond(c, v, err)
+	}
+}
+
 // Register mounts identity governance. enabled is evaluated per request so an
 // online-toggled module appears or disappears without a restart.
 func Register(g *gin.RouterGroup, a *identityadmin.Service, p *providers.Service, searchLimit gin.HandlerFunc, enabled func() []string, log *zap.Logger) {
+	g.GET("/me", self(a))
 	g.GET("/capabilities", func(c *gin.Context) {
 		v, e := a.Capabilities(c.Request.Context())
 		v.EnabledModules = append([]string{}, enabled()...)
