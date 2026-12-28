@@ -12,7 +12,10 @@
       :empty="t('identity.roles.empty')"
       :headings="{ name: t('identity.roles.role'), kind: t('identity.roles.type'), state: t('identity.common.status') }"
     >
-      <template #name="{ row }">{{ row.name }}</template>
+      <template #name="{ row }">
+        {{ roleLabel(row, roles) }}
+        <small v-if="hasRoleReference(row.name)" class="role-context">{{ roleContext(row) }}</small>
+      </template>
       <template #kind="{ row }">{{ t(row.builtinKey ? 'identity.roles.owner' : 'identity.roles.custom') }}</template>
       <template #state="{ row }"><StatusBadge :label="t(row.enabled ? 'identity.common.enabled' : 'identity.common.disabled')" :tone="row.enabled ? 'success' : 'danger'" /></template>
       <template #actions="{ row }"><el-button @click="edit(row)">{{ t('identity.roles.edit') }}</el-button></template>
@@ -20,8 +23,18 @@
 
     <IdentityDrawer v-model="opened" :title="t(current ? 'identity.roles.detail' : 'identity.roles.create')" size="min(1000px, 100vw)" :close-on-click-modal="false">
       <form @submit.prevent="preview">
-        <label class="starter-control-label">{{ t('identity.roles.name') }}
-          <input v-model="form.name" class="starter-native-field" required maxlength="100" :readonly="builtin || !canManage">
+        <div v-if="hasRoleReference(current?.name)" class="role-original">
+          <strong>{{ roleLabel(current, roles) }}</strong>
+          <el-button v-if="!showName" text type="primary" @click="revealName">
+            {{ t(canManage && !builtin ? 'identity.common.roleNameEdit' : 'identity.common.roleOriginal') }}
+          </el-button>
+          <template v-else>
+            <EntityId :value="current.name" :copy-label="t('identity.account.copyRole')" />
+            <EntityId :value="current.id" :copy-label="t('identity.common.copyRoleId')" />
+          </template>
+        </div>
+        <label v-if="showName" class="starter-control-label">{{ t('identity.roles.name') }}
+          <input ref="nameInput" v-model="form.name" class="starter-native-field" required maxlength="100" :readonly="builtin || !canManage">
         </label>
         <label class="starter-control-label">{{ t('identity.roles.description') }}
           <textarea v-model="form.description" class="starter-native-field" maxlength="500" :readonly="builtin || !canManage" />
@@ -45,7 +58,8 @@
 
     <el-dialog v-model="previewing" :title="t('identity.roles.impact')" width="min(45rem, calc(100vw - 1rem))" class="starter-application" :close-on-click-modal="false">
       <template v-if="impact">
-        <p>{{ t('identity.roles.summary', { before: impact.before.name || t('identity.roles.newRole'), after: impact.after.name, state: t(impact.after.enabled ? 'identity.common.enabled' : 'identity.common.disabled') }) }}</p>
+        <p>{{ t('identity.roles.summary', { before: previousName, after: impact.before.name === impact.after.name ? previousName : impact.after.name, state: t(impact.after.enabled ? 'identity.common.enabled' : 'identity.common.disabled') }) }}</p>
+        <EntityId v-if="hasRoleReference(impact.before.name)" :value="impact.before.name" :reveal-label="t('identity.common.roleOriginal')" :copy-label="t('identity.account.copyRole')" />
         <ul class="role-changes">
           <li v-for="change in changes" :key="change.key">
             <span>
@@ -63,7 +77,12 @@
         <p>{{ t('identity.roles.count', { count: impact.memberCount }) }}</p>
         <p v-if="!impact.memberDetailsVisible">{{ t('identity.roles.cannotView') }}</p>
         <p v-else-if="!impact.memberCount">{{ t('identity.roles.unassigned') }}</p>
-        <ul><li v-for="member in impact.members" :key="member.id">{{ member.displayName || member.accountId }} · {{ t(member.enabled ? 'identity.common.enabled' : 'identity.roles.paused') }}</li></ul>
+        <ul>
+          <li v-for="member in impact.members" :key="member.id">
+            {{ member.displayName || t('identity.common.noDisplayName') }} · {{ t(member.enabled ? 'identity.common.enabled' : 'identity.roles.paused') }}
+            <AccountReference :value="member.accountId" :peers="affectedIds" />
+          </li>
+        </ul>
         <p>{{ t('identity.roles.saveHint') }}</p>
         <p v-if="error" role="alert">{{ error }}</p>
         <div class="identity-form-buttons">
@@ -79,10 +98,13 @@ import { t } from '@/starter/locale'
 import IdentityDrawer from '@/components/starter/identity/IdentityDrawer.vue'
 import IdentityTable from '@/components/starter/identity/IdentityTable.vue'
 import StatusBadge from '@/components/starter/StatusBadge.vue'
-import { reactive, ref, computed, onMounted } from 'vue'
+import AccountReference from '@/components/starter/identity/AccountReference.vue'
+import EntityId from '@/components/starter/EntityId.vue'
+import { hasRoleReference } from '@/starter/identifiers'
+import { reactive, ref, computed, nextTick, onMounted } from 'vue'
 import PageContainer from '@/components/starter/PageContainer.vue'
 import RoleMatrix from '@/components/starter/identity/RoleMatrix.vue'
-import { identityAPI, tenantURL, useIdentityTask, refreshIdentity, permissionName, rangeName } from '@/starter/identity'
+import { identityAPI, tenantURL, useIdentityTask, refreshIdentity, permissionName, rangeName, roleLabel, roleContext } from '@/starter/identity'
 import { namespaceCapability, canAct } from '@/starter/permissions'
 import { confirmAction, useDirty } from '@/starter/page'
 import { useModalPause } from '@/starter/presentation'
@@ -90,6 +112,14 @@ const roles = ref([]), catalog = ref({ modules: [] }), current = ref(null), open
 const form = reactive({ name: '', description: '', enabled: true, permissions: {}, reason: '', version: 0 })
 const { error, busy, notice, run } = useIdentityTask()
 const builtin = computed(() => !!current.value?.builtinKey), canManage = computed(() => canAct('roles', 'manage')), readonlyMatrix = computed(() => builtin.value || !!current.value?.heldByMe || !canManage.value), ceilings = computed(() => namespaceCapability()?.permissions || {})
+const nameInput = ref(null), showName = ref(true)
+const previousName = computed(() => impact.value.before.name ? roleLabel(impact.value.before, roles.value) : t('identity.roles.newRole'))
+const affectedIds = computed(() => (impact.value.members || []).map(member => member.accountId))
+async function revealName() {
+  showName.value = true
+  await nextTick()
+  nameInput.value?.focus()
+}
 const changes = computed(() => {
   const before = impact.value.before.permissions || {}, after = impact.value.after.permissions || {}
   return [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()
@@ -106,7 +136,13 @@ let reviewed
 useDirty(() => opened.value && !builtin.value); useModalPause(opened); useModalPause(previewing)
 async function load() { roles.value = (await identityAPI(tenantURL('/roles'))).data; catalog.value = (await identityAPI('/identity-catalog')).data }
 const refresh = () => run(load)
-function edit(role) { current.value = role; Object.assign(form, { name: role?.name || '', description: role?.description || '', enabled: role?.enabled ?? true, permissions: { ...(role?.permissions || {}) }, reason: '', version: role?.version || 0 }); error.value = ''; opened.value = true }
+function edit(role) {
+  current.value = role
+  showName.value = !hasRoleReference(role?.name)
+  Object.assign(form, { name: role?.name || '', description: role?.description || '', enabled: role?.enabled ?? true, permissions: { ...(role?.permissions || {}) }, reason: '', version: role?.version || 0 })
+  error.value = ''
+  opened.value = true
+}
 function stillCurrent(snapshot) {
   if (!opened.value || !canManage.value || builtin.value) return false
   if (snapshot === draft.value) return true
@@ -133,10 +169,13 @@ const save = () => run(async () => {
   await load()
   await refreshIdentity()
 })
-async function remove() { try { await confirmAction(t('identity.roles.removeHint'), t('identity.roles.remove'), { confirmButtonText: t('common.delete'), cancelButtonText: t('identity.common.back') }) } catch { return } return run(async () => { await identityAPI(tenantURL(`/roles/${current.value.id}`), 'delete', { ...form, reason: form.reason || '删除无分配角色' }); opened.value = false; notice.value = t('identity.roles.removed'); await load(); await refreshIdentity() }) }
+async function remove() { try { await confirmAction(roleLabel(current.value, roles.value) + ' · ' + t('identity.roles.removeHint'), t('identity.roles.remove'), { confirmButtonText: t('common.delete'), cancelButtonText: t('identity.common.back') }) } catch { return } return run(async () => { await identityAPI(tenantURL(`/roles/${current.value.id}`), 'delete', { ...form, reason: form.reason || '删除无分配角色' }); opened.value = false; notice.value = t('identity.roles.removed'); await load(); await refreshIdentity() }) }
 onMounted(refresh)
 </script>
 <style scoped>
+.role-context { display: block; margin-block-start: var(--starter-space-xs); color: var(--starter-muted); font-size: var(--starter-font-support); }
+.role-original { overflow-wrap: anywhere; }
+.role-original strong { margin-inline-end: var(--starter-space); }
 .role-changes { margin-block: var(--starter-space-md); padding: 0; list-style: none; }
 .role-changes li {
   display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;

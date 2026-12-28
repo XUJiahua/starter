@@ -8,6 +8,7 @@ import { errorText } from './page'
 import { messages } from './locales/messages'
 import { locale, t } from './locale'
 import { auditActionCodes, auditActionGroupCodes } from './audit-groups'
+import { roleTitle, shortReference } from './identifiers'
 // Server reason codes (identityCode) map to actionable text in identity.error.<code>. Unknown codes fall back to the status text.
 export const identityErrorCodes = Object.freeze(['invalid_current_password', 'password_unchanged', 'password_policy', 'last_owner_or_admin', 'last_login_path', 'version_conflict', 'identity_already_linked', 'already_member', 'account_disabled', 'role_disabled', 'role_in_use', 'role_name_taken', 'unlink_last_login', 'self_reset', 'self_disable', 'tenant_id_taken', 'search_length', 'range_invalid', 'issuer_policy', 'endpoint_policy', 'issuer_mismatch', 'issuer_unreachable', 'issuer_immutable', 'connection_invalid', 'unified_logout_unsupported'])
 function identityMessage(prefix, code) { return typeof code === 'string' && Object.hasOwn(messages[locale.value], `${prefix}.${code}`) ? t(`${prefix}.${code}`) : '' }
@@ -30,6 +31,39 @@ export async function identityAPI(path, method = 'get', data) {
 export const tenantURL = (suffix = '') => `/tenants/${encodeURIComponent(application.tenant)}${suffix}`
 export const ownAccountId = () => application.context?.account.id
 export const textOrEmpty = value => value || t('identity.common.notProvided')
+// A membership's own ID is not its account ID. Only directory entries with
+// no membership use id here. No extra directory lookups for missing details.
+export function accountLabel(row, peers) {
+  const name = row.displayName || t('identity.common.noDisplayName')
+  const email = row.email && row.emailUnverified ? row.email + t('identity.common.unverifiedParen') : row.email
+  const reference = peers && t('identity.common.accountRef', { code: shortReference(row.accountId || row.id, peers) })
+  return [name, row.username !== name && row.username, email || t('identity.common.noEmail'), reference].filter(Boolean).join(' · ')
+}
+// Summaries keep human names. An opaque name is still available verbatim in
+// the disclosure. Only use a custom-role count supplied by the membership.
+export function roleSummary(names, customRoles) {
+  const readable = names.map(roleTitle).filter(Boolean)
+  const count = names.length - readable.length
+  if (count) {
+    const custom = customRoles >= count
+    const key = custom ? (count === 1 ? 'oneCustomRole' : 'customRoleCount') : (count === 1 ? 'oneRole' : 'roleCount')
+    readable.push(t(`identity.common.${key}`, { count }))
+  }
+  return readable.join(t('identity.common.listSeparator'))
+}
+// For choices and confirmations, distinguish individual roles by their actual
+// role ID, never by parsing a subject out of the name.
+export function roleLabel(role, roles) {
+  const title = roleTitle(role.name)
+  if (title === role.name) return title
+  const code = shortReference(role.id, roles.map(item => item.id))
+  return title ? title + ' ' + code : t('identity.common.customRole', { code })
+}
+export function roleContext(role) {
+  const count = Object.keys(role.permissions || {}).length
+  return [t(count === 1 ? 'identity.common.onePermission' : 'identity.common.permissionCount', { count }),
+    role.heldByMe && t('identity.common.held')].filter(Boolean).join(' · ')
+}
 export const localProvision = () => application.context?.authenticationMode !== 'oidc'
 export function useIdentityTask() {
   const error = ref(''), working = ref(false), unknown = ref(false), notice = ref(''), detail = ref(null)

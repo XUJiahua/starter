@@ -45,6 +45,8 @@ session/controller是唯一凭据写入口；业务client独立于旧Axios singl
 
 生成页面与项目、客户、附件页面共用 `useCrudPage` 与 `StarterCrudView`（见[视觉系统维护](visual-system.md)的组件目录），编辑容器为ElementPlus公开top label的模态抽屉。EntityId可用键盘展开完整ID并复制原字节，以status文本反馈；缺失显示明确回退，不调用跨租户用户目录。
 
+[标识展示](visual-system.md#长标识与核对)只使用当前响应中可见的名称、归属和角色。成员行的账号取 `accountId`，不能用成员记录 `id` 替代。短码只帮助辨认，选择值、提交、审计筛选、复制和路由均使用原值。不得从角色名推断身份或权限，也不额外请求其他空间的目录。
+
 公共展示接口、应用品牌、图标/状态/表格与真实大字读屏的重放入口见[视觉系统维护](visual-system.md)。视觉层不读取token或重新加载membership；modal状态只暂停预览提示轮询，不改变导航/认证/权限guard。
 
 

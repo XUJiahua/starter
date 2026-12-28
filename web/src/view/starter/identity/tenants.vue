@@ -53,7 +53,7 @@
     <IdentityDrawer v-model="showDetail" :title="t('identity.tenants.detail')" size="min(700px, 100vw)" :close-on-click-modal="false">
       <template v-if="selected">
         <h2>{{ selected.displayName }}</h2><p>{{ t('identity.tenants.idImmutable') }}</p>
-        <p class="identity-break">{{ selected.id }} <el-button @click="copyId">{{ t('identity.tenants.copyId') }}</el-button></p>
+        <EntityId :value="selected.id" :reveal-label="isOpaqueName(selected.id) ? t('identity.common.viewId') : ''" :copy-label="t('identity.tenants.copyId')" />
         <form @submit.prevent="saveDetail">
           <label class="starter-control-label">{{ t('identity.tenants.displayName') }}<input v-model="detailName" class="starter-native-field" required maxlength="100"></label>
           <label><input v-model="detailEnabled" type="checkbox">{{ t('identity.tenants.enable') }}</label>
@@ -62,7 +62,7 @@
         </form>
         <h2>{{ t('identity.tenants.appoint') }}</h2>
         <p>{{ t('identity.tenants.appointHint') }}</p>
-        <AccountPicker v-model="appointee" platform />
+        <AccountPicker ref="appointeePicker" v-model="appointee" platform />
         <el-button :disabled="busy || !appointee" @click="appoint(false, false)">{{ t('identity.tenants.addSelected') }}</el-button>
         <el-button :disabled="busy || !appointee" @click="appoint(true, false)">{{ t('identity.tenants.ownerSelected') }}</el-button>
         <h3>{{ t('identity.tenants.self') }}</h3>
@@ -90,7 +90,9 @@ import OwnerCombobox from '@/components/starter/identity/OwnerCombobox.vue'
 import CreateLocalAccount from '@/components/starter/identity/CreateLocalAccount.vue'
 import EntityId from '@/components/starter/EntityId.vue'
 import { t } from '@/starter/locale'
-import { identityAPI, useIdentityTask, copy, localProvision, ownAccountId, refreshIdentity } from '@/starter/identity'
+import { isOpaqueName } from '@/starter/identifiers'
+import { application } from '@/starter/context'
+import { identityAPI, useIdentityTask, accountLabel, localProvision, ownAccountId, refreshIdentity } from '@/starter/identity'
 import { confirmAction, useDirty } from '@/starter/page'
 import { useModalPause } from '@/starter/presentation'
 const rows = ref([]), offset = ref(0), creating = ref(false), creatingAccount = ref(false), owner = ref(null), newBare = ref(false), showDetail = ref(false), selected = ref(null), detailName = ref(''), detailEnabled = ref(true), reason = ref(''), appointee = ref(null)
@@ -113,7 +115,7 @@ async function load() { rows.value = (await identityAPI(`/platform/tenants?limit
 const refresh = () => run(load)
 function changePage(value) { offset.value += value; refresh() }
 function openCreate() { Object.assign(form, { displayName: '', reason: '' }); Object.assign(errors, { displayName: '', reason: '', owner: '' }); preview.value = null; createdTenant.value = null; owner.value = null; newBare.value = false; error.value = ''; detail.value = null; creating.value = true }
-function accountCreated(account) { owner.value = { id: account.id, displayName: account.displayName, email: account.email }; newBare.value = true }
+function accountCreated(account) { owner.value = { id: account.id, username: account.username, displayName: account.displayName, email: account.email, emailUnverified: account.emailUnverified }; newBare.value = true }
 // Missing fields are explained next to the field instead of leaving the submit button disabled.
 function validate() {
   errors.displayName = form.displayName.trim() ? '' : t('identity.tenants.errorName')
@@ -126,11 +128,13 @@ function validate() {
 const create = () => { if (!validate()) return; return run(async () => { createdTenant.value = (await identityAPI('/platform/tenants', 'post', { ...form, initialOwnerAccountId: owner.value.id })).data; notice.value = t('identity.tenants.noticeCreated', { name: createdTenant.value.displayName }); await load(); await refreshIdentity() }) }
 function openCreated() { const tenant = createdTenant.value; creating.value = false; openDetail(tenant) }
 const openDetail = row => run(async () => { selected.value = (await identityAPI(`/platform/tenants/${encodeURIComponent(row.id)}`)).data; detailName.value = selected.value.displayName; detailEnabled.value = selected.value.enabled; reason.value = ''; appointee.value = null; showDetail.value = true })
-const copyId = () => run(async () => { await copy(selected.value.id); notice.value = t('identity.tenants.idCopied') })
 const saveDetail = () => run(async () => { selected.value = (await identityAPI(`/platform/tenants/${encodeURIComponent(selected.value.id)}`, 'patch', { displayName: detailName.value, enabled: detailEnabled.value, version: selected.value.version, reason: reason.value })).data; reason.value = ''; notice.value = t('identity.tenants.updated'); await load(); await refreshIdentity() })
+const appointeePicker = ref(null)
 async function appoint(ownerRole, self) {
   if (!reason.value.trim()) { error.value = t('identity.common.needChangeReason'); return }
-  try { await confirmAction(t(ownerRole ? 'identity.tenants.confirmOwner' : 'identity.tenants.confirmMember'), t(ownerRole ? 'identity.tenants.confirmOwnerTitle' : 'identity.tenants.confirmMemberTitle'), { confirmButtonText: t('identity.common.confirmAppoint'), cancelButtonText: t('identity.common.back') }) } catch { return }
+  const recipient = self ? accountLabel(application.context.account, []) : appointeePicker.value?.selectedLabel
+  if (!recipient) return
+  try { await confirmAction(recipient + ' · ' + t(ownerRole ? 'identity.tenants.confirmOwner' : 'identity.tenants.confirmMember'), t(ownerRole ? 'identity.tenants.confirmOwnerTitle' : 'identity.tenants.confirmMemberTitle'), { confirmButtonText: t('identity.common.confirmAppoint'), cancelButtonText: t('identity.common.back') }) } catch { return }
   return run(async () => { const id = selected.value.id; await identityAPI(`/platform/tenants/${encodeURIComponent(id)}/${ownerRole ? 'owners' : 'members'}`, 'post', { accountId: self ? ownAccountId() : appointee.value.id, tenantVersion: selected.value.version, reason: reason.value }); selected.value = (await identityAPI(`/platform/tenants/${encodeURIComponent(id)}`)).data; reason.value = ''; notice.value = t('identity.tenants.appointed'); await load(); await refreshIdentity() })
 }
 let alive = true

@@ -82,7 +82,7 @@ const errorMessage = computed(() => {
   return key ? t(key) : ''
 })
 useModalPause(drawer)
-const accountName = computed(() => application.context?.account?.displayName || application.context?.account?.id || '')
+const accountName = computed(() => application.context?.account?.displayName || application.context?.username || t('identity.account.title'))
 const visiblePages = computed(() => navigationPages(pages, application.context, application.tenant))
 const location = computed(() => navigationLocation(pages, route.name, application.context, application.tenant))
 // A permission refresh remounts the page. Only an anonymous interruption

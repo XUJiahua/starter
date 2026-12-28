@@ -3,7 +3,8 @@
 <template>
   <div class="identity-combobox">
     <div v-if="modelValue" class="identity-combobox-chip">
-      <span class="identity-combobox-name">{{ modelValue.displayName || t('identity.common.noDisplayName') }} · {{ modelValue.email || t('identity.common.noEmail') }}</span>
+      <span class="identity-combobox-name">{{ accountLabel(modelValue) }}</span>
+      <AccountReference :value="modelValue.id" :peers="selectedPeers" />
       <el-button @click="change">{{ t('identity.combobox.change') }}</el-button>
     </div>
     <template v-else>
@@ -11,7 +12,7 @@
       <input :id="inputId" ref="input" v-model="query" class="starter-native-field" role="combobox" autocomplete="off" maxlength="100" aria-autocomplete="list" :aria-expanded="open" :aria-controls="listId" :aria-activedescendant="active >= 0 ? `${listId}-${active}` : undefined" :aria-invalid="invalid || undefined" :aria-describedby="describedby" :placeholder="t('identity.combobox.placeholder')" @input="onInput" @keydown="onKey" @blur="onBlur">
       <ul v-show="open && rows.length" :id="listId" class="identity-combobox-list" role="listbox" :aria-label="t('identity.combobox.results')">
         <li v-for="(row, index) in rows" :id="`${listId}-${index}`" :key="row.accountId || row.id" role="option" :aria-selected="index === active" :aria-disabled="disabled(row) || undefined" :class="{ active: index === active, off: disabled(row) }" @mousedown.prevent="pick(row)">
-          <strong>{{ row.displayName || t('identity.common.noDisplayName') }}</strong><span>{{ row.email || row.username || t('identity.common.noEmail') }}</span><em v-if="disabled(row)">{{ t('identity.combobox.disabled') }}</em>
+          <span>{{ accountLabel(row, accountIds) }}</span><em v-if="disabled(row)">{{ t('identity.combobox.disabled') }}</em>
         </li>
       </ul>
       <p class="identity-sr" role="status" aria-live="polite">{{ status }}</p>
@@ -24,18 +25,24 @@
 <script setup>
 import { ref, computed, onUnmounted, useId } from 'vue'
 import { t } from '@/starter/locale'
-import { identityAPI, identityErrorText } from '@/starter/identity'
+import { accountLabel, identityAPI, identityErrorText } from '@/starter/identity'
+import AccountReference from './AccountReference.vue'
 defineProps({ modelValue: { type: Object, default: null }, invalid: Boolean, describedby: { type: String, default: undefined } })
 const emit = defineEmits(['update:modelValue'])
 const query = ref(''), rows = ref([]), open = ref(false), active = ref(-1), searched = ref(false), pending = ref(false), error = ref(''), input = ref(null), inputId = useId(), listId = useId()
 const short = computed(() => query.value !== '' && [...query.value.trim()].length < 2)
 const status = computed(() => open.value ? t('identity.combobox.count', { n: rows.value.length }) : '')
 const disabled = row => row.enabled === false
+const accountIds = computed(() => rows.value.map(row => row.accountId || row.id))
+const selectedPeers = ref([])
 let timer, seq = 0
 function onInput() {
   clearTimeout(timer); const q = query.value.trim(), mine = ++seq
+  // Invalidate even during debounce. Neither click nor ArrowDown + Enter
+  // may select a result belonging to the previous search.
+  rows.value = []; open.value = false
   active.value = -1; error.value = ''
-  if ([...q].length < 2 || [...q].length > 100) { rows.value = []; searched.value = false; pending.value = false; open.value = false; return }
+  if ([...q].length < 2 || [...q].length > 100) { searched.value = false; pending.value = false; return }
   pending.value = true
   timer = setTimeout(async () => {
     try { const result = (await identityAPI(`/platform/accounts?q=${encodeURIComponent(q)}&limit=8&offset=0`)).data; if (mine !== seq) return; rows.value = result; searched.value = true; open.value = true }
@@ -44,8 +51,9 @@ function onInput() {
   }, 250)
 }
 function pick(row) {
-  if (disabled(row)) return
-  emit('update:modelValue', { id: row.accountId || row.id, displayName: row.displayName, email: row.email, emailUnverified: row.emailUnverified })
+  if (pending.value || !rows.value.includes(row) || disabled(row)) return
+  selectedPeers.value = accountIds.value
+  emit('update:modelValue', { id: row.accountId || row.id, username: row.username, displayName: row.displayName, email: row.email, emailUnverified: row.emailUnverified })
   open.value = false; rows.value = []; query.value = ''
 }
 function move(delta) {

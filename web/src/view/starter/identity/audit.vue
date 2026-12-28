@@ -2,8 +2,19 @@
   <form class="identity-filter" :aria-label="t('identity.audit.filter')" @submit.prevent="search">
     <div class="audit-primary">
       <label class="starter-control-label">{{ t('identity.audit.eventType') }}<select v-model="filter.action" class="starter-native-field"><option value="">{{ t('identity.audit.allEvents') }}</option><optgroup v-for="group in groups" :key="group.id" :label="group.label"><option v-for="code in group.codes" :key="code" :value="code">{{ auditActionText(code) }}</option></optgroup></select></label>
-      <label v-if="application.tenant && members.length" class="starter-control-label">{{ t('identity.audit.person') }}<select v-model="filter.actor" class="starter-native-field"><option value="">{{ t('identity.audit.allPeople') }}</option><option v-for="m in members" :key="m.accountId" :value="m.accountId">{{ m.displayName || m.email || t('identity.common.noDisplayName') }}</option></select></label>
-      <div v-else-if="!application.tenant" class="starter-control-label identity-person"><span id="audit-person-label">{{ t('identity.audit.person') }}</span><div class="identity-person-control"><el-button aria-labelledby="audit-person-label audit-person-value" :aria-expanded="picking" aria-controls="audit-person-picker" @click="picking = !picking"><span id="audit-person-value">{{ actorChoice ? personText(actorChoice) : t('identity.audit.allPeople') }}</span></el-button><el-button v-if="filter.actor" :aria-label="t('identity.audit.clearPerson')" @click="clearActor">×</el-button></div></div>
+      <label v-if="application.tenant && members.length" class="starter-control-label">{{ t('identity.audit.person') }}<select v-model="filter.actor" class="starter-native-field"><option value="">{{ t('identity.audit.allPeople') }}</option><option v-for="m in members" :key="m.accountId" :value="m.accountId">{{ filterPerson(m) }}</option></select></label>
+      <div v-else-if="!application.tenant" class="starter-control-label identity-person">
+        <span id="audit-person-label">{{ t('identity.audit.person') }}</span>
+        <div ref="personControl" class="identity-person-control">
+          <el-button aria-labelledby="audit-person-label audit-person-value" :aria-expanded="picking" aria-controls="audit-person-picker" @click="picking = !picking">
+            <span id="audit-person-value">
+              <template v-if="actorPick">{{ personName(actorPick) }} <bdi>{{ actorPick.shortId }}</bdi></template>
+              <template v-else>{{ t('identity.audit.allPeople') }}</template>
+            </span>
+          </el-button>
+          <el-button v-if="filter.actor" :aria-label="t('identity.audit.clearPerson')" @click="clearActor">×</el-button>
+        </div>
+      </div>
     </div>
     <button v-if="!wide" type="button" class="audit-toggle" :aria-expanded="expanded" aria-controls="audit-advanced" @click="toggleAdvanced">
       {{ t('identity.audit.more') }}<span v-if="advancedCount">{{ advancedCount }}</span>
@@ -55,29 +66,49 @@
   </IdentityTable>
   <div class="identity-pager"><el-button :disabled="busy || !offset" @click="page(-25)">{{ t('common.previous') }}</el-button><el-button :disabled="busy || rows.length < 25" @click="page(25)">{{ t('common.next') }}</el-button></div>
   <IdentityDrawer v-model="opened" :title="t('identity.audit.detailTitle')" size="min(700px, 100vw)">
-    <dl v-if="selected" class="identity-audit-fields">
-      <dt>{{ t('identity.audit.event') }}</dt><dd>{{ auditActionText(selected.action) }} <code>{{ selected.action }}</code></dd>
-      <dt>{{ t('identity.audit.time') }}</dt><dd>{{ fullTime(selected.createdAt) }}<span class="identity-cell-sub">UTC {{ selected.createdAt }}</span></dd>
-      <dt>{{ t('identity.audit.actor') }}</dt><dd>{{ actorText(selected) }}<EntityId v-if="selected.actorAccountId" :value="selected.actorAccountId" /></dd>
-      <dt>{{ t('identity.audit.method') }}</dt><dd>{{ methodText(selected.authMethod) }}</dd>
-      <dt>{{ t('identity.audit.object') }}</dt><dd>{{ resourceText(selected) }}<EntityId v-if="selected.resourceId" :value="selected.resourceId" /></dd>
-      <dt>{{ t('identity.audit.source') }}</dt><dd>{{ sourceText(selected.source) }}</dd>
-      <dt>{{ t('identity.audit.reason') }}</dt><dd>{{ selected.reason || t('identity.common.notProvided') }}</dd>
-      <dt>{{ t('identity.audit.before') }}</dt><dd><pre>{{ pretty(selected.before) }}</pre></dd>
-      <dt>{{ t('identity.audit.after') }}</dt><dd><pre>{{ pretty(selected.after) }}</pre></dd>
-      <dt>{{ t('identity.audit.requestId') }}</dt><dd><EntityId :value="selected.requestId" /></dd>
-      <dt>Trace ID</dt><dd><EntityId :value="selected.traceId" /></dd>
-    </dl>
+    <div v-if="selected" :key="selected.id">
+      <dl class="identity-audit-fields">
+        <dt>{{ t('identity.audit.event') }}</dt><dd>{{ auditActionText(selected.action) }} <code>{{ selected.action }}</code></dd>
+        <dt>{{ t('identity.audit.time') }}</dt><dd>{{ fullTime(selected.createdAt) }}<span class="identity-cell-sub">UTC {{ selected.createdAt }}</span></dd>
+        <dt>{{ t('identity.audit.actor') }}</dt><dd>{{ actorText(selected) }}</dd>
+        <dt>{{ t('identity.audit.method') }}</dt><dd>{{ methodText(selected.authMethod) }}</dd>
+        <dt>{{ t('identity.audit.object') }}</dt><dd>{{ resourceText(selected) }}</dd>
+        <dt>{{ t('identity.audit.source') }}</dt><dd>{{ sourceText(selected.source) }}</dd>
+        <dt>{{ t('identity.audit.reason') }}</dt><dd>{{ selected.reason || t('identity.common.notProvided') }}</dd>
+      </dl>
+      <details class="audit-inspect">
+        <summary>{{ t('identity.audit.rawChanges') }}</summary>
+        <dl class="identity-audit-fields">
+          <dt>{{ t('identity.audit.before') }}</dt><dd><pre>{{ pretty(selected.before) }}</pre></dd>
+          <dt>{{ t('identity.audit.after') }}</dt><dd><pre>{{ pretty(selected.after) }}</pre></dd>
+        </dl>
+      </details>
+      <details class="audit-inspect">
+        <summary>{{ t('identity.audit.diagnostics') }}</summary>
+        <dl class="identity-audit-fields">
+          <template v-if="selected.actorAccountId || isOpaqueName(selected.actor)">
+            <dt>{{ t('identity.audit.actor') }}</dt><dd><EntityId :value="selected.actorAccountId || selected.actor" /></dd>
+          </template>
+          <template v-if="hasRawLabel(selected.resourceLabel)">
+            <dt>{{ t('identity.audit.object') }}</dt><dd><EntityId :value="selected.resourceLabel.name" /></dd>
+          </template>
+          <dt>{{ t('identity.audit.objectId') }}</dt><dd><EntityId :value="selected.resourceId" /></dd>
+          <dt>{{ t('identity.audit.requestId') }}</dt><dd><EntityId :value="selected.requestId" /></dd>
+          <dt>Trace ID</dt><dd><EntityId :value="selected.traceId" /></dd>
+        </dl>
+      </details>
+    </div>
   </IdentityDrawer>
 </PageContainer></template>
 <script setup>
 import { ArrowDown } from '@element-plus/icons-vue'
 import IdentityDrawer from '@/components/starter/identity/IdentityDrawer.vue'
 import IdentityTable from '@/components/starter/identity/IdentityTable.vue'
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, nextTick, onMounted, watch } from 'vue'
 import PageContainer from '@/components/starter/PageContainer.vue'
 import EntityId from '@/components/starter/EntityId.vue'
 import AccountPicker from '@/components/starter/identity/AccountPicker.vue'
+import { hasRoleReference, isOpaqueName, roleTitle, shortReference } from '@/starter/identifiers'
 import { application } from '@/starter/context'
 import { identityAPI, tenantURL, useIdentityTask, personText, auditActionGroups, auditActionText } from '@/starter/identity'
 import { namespaceCapability } from '@/starter/permissions'
@@ -85,7 +116,7 @@ import { formatTimestamp } from '@/starter/format'
 import { locale, t } from '@/starter/locale'
 import { useModalPause } from '@/starter/presentation'
 import { useWideViewport } from '@/starter/viewport'
-const rows = ref([]), offset = ref(0), selected = ref(null), opened = ref(false), members = ref([]), actorPick = ref(null), actorChoice = ref(null), picking = ref(false)
+const rows = ref([]), offset = ref(0), selected = ref(null), opened = ref(false), members = ref([]), actorPick = ref(null), picking = ref(false)
 const blank = () => ({ action: '', actor: '', range: null, resource: '' })
 const groups = computed(() => auditActionGroups())
 // Element Plus formats the picker, so the displayed date follows the interface language, not the browser's.
@@ -119,11 +150,32 @@ const sourceText = value => sourceKeys.includes(value) ? t(`identity.audit.sourc
 const methodText = value => methodKeys.includes(value) ? t(`identity.audit.method.${value}`) : value || t('identity.common.notProvided')
 const localTime = value => new Intl.DateTimeFormat(locale.value, { dateStyle: 'short', timeStyle: 'medium' }).format(new Date(value))
 const fullTime = value => formatTimestamp(value, locale.value) || value
-const actorText = row => row.actorLabel ? personText(row.actorLabel) : row.actorAccountId ? t('identity.audit.hiddenPerson') : row.actor || t('identity.common.notProvided')
+const actorText = row => row.actorLabel ? personText(row.actorLabel) : row.actorAccountId ? t('identity.audit.hiddenPerson') : isOpaqueName(row.actor) ? t('identity.person.unknown') : row.actor || t('identity.common.notProvided')
+const memberIds = computed(() => members.value.map(member => member.accountId))
+const resourceIds = computed(() => rows.value.map(row => row.resourceId))
+const personName = person => person.displayName || person.username || person.email || t('identity.common.noDisplayName')
+function filterPerson(person) {
+  const detail = person.username || person.email
+  const name = personName(person)
+  const code = person.shortId || shortReference(person.accountId, memberIds.value)
+  return [name, code, detail !== name && detail].filter(Boolean).join(' · ')
+}
 const kindKeys = ['account', 'member', 'role', 'tenant', 'provider', 'identity', 'record']
 const kindText = kind => kindKeys.includes(kind) ? t(`identity.audit.kind.${kind}`) : ''
+const hasRawLabel = label => label?.kind === 'role' ? hasRoleReference(label.name) : isOpaqueName(label?.name)
 // The column heading already says "Object", so accounts show only the person; other kinds keep a short type prefix.
-function resourceText(row) { const l = row.resourceLabel; if (!l) return row.resourceId || '—'; if (l.name || l.detail) return l.kind === 'account' || !kindText(l.kind) ? personText(l) : t('identity.audit.kindName', { kind: kindText(l.kind), name: personText(l) }); return kindText(l.kind) || t('identity.audit.objectFallback') }
+function resourceText(row) {
+  const label = row.resourceLabel
+  const kind = kindText(label?.kind)
+  if (!label && !isOpaqueName(row.resourceId)) return row.resourceId || '—'
+  if (!label || isOpaqueName(label.name) || !label.name && !label.detail) {
+    // No lookup for a missing label. Distinguish otherwise identical objects
+    // using only the reference already present in this audit event.
+    return [kind || t('identity.audit.objectFallback'), shortReference(row.resourceId, resourceIds.value)].filter(Boolean).join(' ')
+  }
+  if (label.kind === 'role') return t('identity.audit.kindName', { kind, name: roleTitle(label.name) })
+  return label.kind === 'account' || !kind ? personText(label) : t('identity.audit.kindName', { kind, name: personText(label) })
+}
 const eventSub = row => [sourceText(row.source), row.reason].filter(Boolean).join(' · ')
 function pretty(raw) { if (!raw || raw === 'null') return t('identity.common.none'); try { return JSON.stringify(JSON.parse(raw), null, 2) } catch { return raw } }
 function query(f, start = 0) {
@@ -139,13 +191,14 @@ function describeAdvanced(f) {
   const parts = []
   if (f.range?.[0]) parts.push(t('identity.audit.from') + ' ' + wallTime(f.range[0]).replace('T', ' '))
   if (f.range?.[1]) parts.push(t('identity.audit.to') + ' ' + wallTime(f.range[1]).replace('T', ' '))
-  if (f.resource.trim()) parts.push(t('identity.audit.objectId') + ' ' + f.resource.trim())
+  const id = f.resource.trim()
+  if (id) parts.push(t('identity.audit.objectId') + ' ' + (isOpaqueName(id) ? shortReference(id) : id))
   return parts
 }
 const advancedCount = computed(() => describeAdvanced(filter).length)
 const draft = computed(() => {
-  const member = members.value.find(item => item.accountId === filter.actor)
-  const actorName = actorChoice.value ? personText(actorChoice.value) : member?.displayName || member?.email
+  const person = actorPick.value || members.value.find(item => item.accountId === filter.actor)
+  const actorName = person && filterPerson(person)
   return { ...filter, resource: filter.resource.trim(), actorName }
 })
 const changed = computed(() => query(draft.value) !== query(applied.value))
@@ -168,12 +221,18 @@ function reset() {
   for (const input of advanced.value.querySelectorAll('input[type="datetime-local"]')) input.value = ''
   Object.assign(filter, blank())
   actorPick.value = null
-  actorChoice.value = null
   picking.value = false
   search()
 }
-function clearActor() { actorPick.value = null; actorChoice.value = null; filter.actor = ''; search() }
-watch(actorPick, value => { if (!value) return; filter.actor = value.id; actorChoice.value = { kind: 'account', name: value.displayName, detail: value.email }; picking.value = false; search() })
+const personControl = ref(null)
+function applyActor(id) {
+  filter.actor = id
+  picking.value = false
+  search()
+  nextTick(() => personControl.value?.querySelector('button')?.focus())
+}
+function clearActor() { actorPick.value = null; applyActor('') }
+watch(actorPick, value => { if (value) applyActor(value.id) })
 function page(n) { reload(applied.value, offset.value + n) }
 onMounted(async () => {
   if (application.tenant && namespaceCapability()?.permissions['members.read']) { try { members.value = (await identityAPI(tenantURL('/members?limit=100&offset=0'))).data } catch { members.value = [] } }
@@ -217,6 +276,10 @@ onMounted(async () => {
 .identity-filter .identity-person { flex: 1 1 11rem; }
 .identity-person-control { display: flex; gap: .25rem; }
 .identity-person-control .el-button { margin: 0; max-inline-size: 100%; }
+.identity-person-control .el-button:first-child { min-inline-size: 0; height: auto; white-space: normal; }
+.identity-person-control :deep(.el-button > span) { min-inline-size: 0; }
+#audit-person-value { overflow-wrap: anywhere; line-height: 1.4; }
+#audit-person-value bdi { display: inline-block; max-inline-size: 100%; }
 .identity-filter :deep(.el-date-editor) { inline-size: 100%; }
 .identity-filter-actions { display: flex; gap: .75rem; }
 .identity-filter-actions .el-button, .identity-person-filter .el-button { margin: 0; }
@@ -225,6 +288,8 @@ onMounted(async () => {
 .identity-cell-title { display: block; line-height: 1.3; }
 .identity-cell-line { display: block; overflow-wrap: anywhere; }
 .identity-cell-sub { display: block; color: var(--starter-muted); font-size: var(--starter-font-caption); overflow-wrap: anywhere; line-height: 1.3; }
+.audit-inspect { border-block-start: 1px solid var(--starter-border); margin-block-start: var(--starter-space-md); }
+.audit-inspect summary { cursor: pointer; color: var(--starter-accent); min-block-size: max(44px, var(--starter-control-height)); align-content: center; width: fit-content; }
 .identity-audit-fields { display: grid; grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr); gap: .75rem 1rem; margin: 0; }
 .identity-audit-fields dt { color: var(--starter-muted); font-size: .875rem; }
 .identity-audit-fields dd { margin: 0; overflow-wrap: anywhere; min-inline-size: 0; }

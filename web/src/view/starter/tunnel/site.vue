@@ -7,7 +7,7 @@
     <p v-if="domain.managementOnly" class="tunnel-notice" role="status">{{ t('tunnel.management') }}</p>
     <template v-if="site">
       <RouterLink :to="{ name: 'StarterTunnelOnboarding', query: { tenant, site: site.id } }">{{ t('tunnel.site.addApp') }}</RouterLink>
-      <dl class="tunnel-summary"><dt>{{ t('tunnel.site.siteStatus') }}</dt><dd>{{ site.enabled ? t('tunnel.setup.enabled') : t('tunnel.setup.unavailable') }}</dd><dt>{{ t('tunnel.setup.identifier') }}</dt><dd><EntityId :value="site.id" /></dd><dt>{{ t('tunnel.site.owner') }}</dt><dd><EntityId :value="site.ownerId" /></dd><dt>{{ t('tunnel.setup.version') }}</dt><dd>{{ site.version }}</dd></dl>
+      <dl class="tunnel-summary"><dt>{{ t('tunnel.site.siteStatus') }}</dt><dd>{{ site.enabled ? t('tunnel.setup.enabled') : t('tunnel.setup.unavailable') }}</dd><dt>{{ t('tunnel.setup.identifier') }}</dt><dd><EntityId :value="site.id" :reveal-label="t('identity.common.viewId')" /></dd><dt>{{ t('tunnel.site.owner') }}</dt><dd><EntityId :value="site.ownerId" :reveal-label="t('identity.common.viewId')" /></dd><dt>{{ t('tunnel.setup.version') }}</dt><dd>{{ site.version }}</dd></dl>
       <RecordEditor v-if="editor" :key="`${editor.kind}-${editor.row?.id || 'new'}`" :kind="editor.kind" :suffix="domain.suffix" :row="editor.row" :available="available && snapshotReady && !loading && can(editor.kind, editor.row ? 'update' : 'create', editor.row || site)" :busy="busy" :error="editError" @save="save" @cancel="cancelEdit" />
       <section v-for="kind in kinds" :key="kind.key" class="tunnel-section" :aria-labelledby="`${sectionId}-${kind.key}`">
         <header class="tunnel-section-heading"><div><h2 :id="`${sectionId}-${kind.key}`">{{ kind.title }}</h2><p v-if="!domain.managementOnly" class="tunnel-help">{{ kind.help }}</p></div><el-button v-if="can(kind.key, 'create', site)" type="primary" :disabled="!available || !snapshotReady || loading || busy || !!editor || !site.enabled || (kind.key === 'agents' && records.agents.length > 0)" @click="edit(kind.key, null, $event)">{{ t('tunnel.site.new', { kind: kind.label }) }}</el-button></header>
@@ -18,16 +18,19 @@
           <li v-for="row in records[kind.key]" :key="row.id" class="tunnel-card">
             <header><h3>{{ row.title }}</h3><StatusBadge :tone="row.enabled ? 'success' : 'neutral'" :label="row.enabled ? (domain.managementOnly ? t('tunnel.site.enabledOnFile') : t('tunnel.setup.enabled')) : t('tunnel.setup.unavailable')" /></header>
             <dl>
-              <dt>{{ t('tunnel.setup.identifier') }}</dt><dd><EntityId :value="row.id" /></dd><dt>{{ t('tunnel.setup.version') }}</dt><dd>{{ row.version }}</dd>
+              <dt>{{ t('tunnel.setup.identifier') }}</dt><dd><EntityId :value="row.id" :reveal-label="t('identity.common.viewId')" /></dd><dt>{{ t('tunnel.setup.version') }}</dt><dd>{{ row.version }}</dd>
               <template v-if="kind.key === 'agents'"><dt>{{ t('tunnel.setup.generation') }}</dt><dd>{{ row.generation }}</dd><template v-if="!domain.managementOnly"><dt>{{ t('tunnel.setup.deviceStatus') }}</dt><dd>{{ statusText(statuses[row.id]?.state) }}</dd></template></template>
-              <template v-else><dt>{{ domain.managementOnly ? t('tunnel.site.reserved') : t('tunnel.site.entry') }}</dt><dd>{{ row.publicHost }}</dd><dt>{{ t('tunnel.site.target') }}</dt><dd>{{ row.targetURL }}</dd><template v-if="!domain.managementOnly"><dt>{{ t('tunnel.site.lastProbe') }}</dt><dd>{{ probeText(probes[row.id]) }}</dd></template><template v-if="probes[row.id]?.requestId"><dt>{{ t('tunnel.setup.reference') }}</dt><dd>{{ probes[row.id].requestId }}</dd></template></template>
+              <template v-else><dt>{{ domain.managementOnly ? t('tunnel.site.reserved') : t('tunnel.site.entry') }}</dt><dd>{{ row.publicHost }}</dd><dt>{{ t('tunnel.site.target') }}</dt><dd>{{ row.targetURL }}</dd><template v-if="!domain.managementOnly"><dt>{{ t('tunnel.site.lastProbe') }}</dt><dd>{{ probeText(probes[row.id]) }}</dd></template><template v-if="probes[row.id]?.requestId"><dt>{{ t('tunnel.setup.reference') }}</dt><dd><EntityId :value="probes[row.id].requestId" :reveal-label="t('identity.common.viewId')" /></dd></template></template>
             </dl>
             <p v-if="kind.key === 'agents' && registrationUnknown[row.id]" role="status">{{ t(registrationUnknown[row.id]) }}</p>
             <p v-else-if="kind.key === 'agents' && !domain.managementOnly && blockedReason(row)" class="tunnel-help">{{ t(blockedReason(row)) }}</p>
             <p v-else-if="kind.key === 'agents' && statuses[row.id]?.state === 'offline'" class="tunnel-help">{{ t('tunnel.setup.offlineAction') }}</p>
             <p v-else-if="kind.key === 'agents' && statuses[row.id]?.state === 'pending' && !admissionUnknown[row.id]" class="tunnel-help">{{ t(can('agents', 'verify', row) ? 'tunnel.setup.verifyNext' : 'tunnel.setup.verifyHandoff') }}</p>
             <p v-if="kind.key === 'agents' && admissionUnknown[row.id]" role="status">{{ t('tunnel.setup.unconfirmedVerification') }}</p>
-            <p v-if="kind.key === 'applications' && diagnostics[row.id]" role="status">{{ diagnostics[row.id].code }} / {{ diagnostics[row.id].stage }} · {{ t('tunnel.site.diagnosticResult', { id: diagnostics[row.id].requestId }) }}</p>
+            <div v-if="kind.key === 'applications' && diagnostics[row.id]" role="status">
+              {{ diagnostics[row.id].code }} / {{ diagnostics[row.id].stage }} · {{ t('tunnel.site.diagnosticResult') }}
+              <EntityId :value="diagnostics[row.id].requestId" :reveal-label="t('tunnel.setup.reference')" />
+            </div>
             <div class="tunnel-actions">
               <template v-if="kind.key === 'agents' && !domain.managementOnly">
                 <el-button :disabled="!available || !snapshotReady || loading || busy" @click="checkStatus(row)">{{ t('tunnel.setup.checkStatus') }}</el-button>

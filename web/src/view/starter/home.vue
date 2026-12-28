@@ -1,7 +1,23 @@
 <template>
   <PageContainer class="starter-home" :title="t('nav.home')" :description="subtitle">
     <template #actions><WorkspaceArtwork /></template>
-    <section class="starter-home-welcome" v-if="!application.context.capabilities.spaces.length" :aria-label="t('home.noMembership')"><h2>{{ t('home.noMembershipTitle') }}</h2><p>{{ t('home.noMembershipHint') }}</p><p>{{ t('home.noMembershipDetails', { name: application.context.account.displayName || t('common.notProvided'), email: application.context.account.email || t('common.notProvided') }) }}<span v-if="application.context.account.email && application.context.account.emailUnverified"> {{ t('identity.common.unverifiedParen') }}</span></p><p class="identity-account-id">{{ t('home.accountId', { id: application.context.account.id }) }}</p><FormActions><el-button @click="copyDetails">{{ t('home.copyDetails') }}</el-button><el-button :loading="refreshing" @click="refreshMembership">{{ t('home.refreshMembership') }}</el-button></FormActions><p v-if="bareNotice" role="status">{{ bareNotice }}</p></section>
+    <section v-if="!application.context.capabilities.spaces.length" class="starter-home-welcome" :aria-label="t('home.noMembership')">
+      <h2>{{ t('home.noMembershipTitle') }}</h2>
+      <p>{{ t('home.noMembershipHint') }}</p>
+      <p>
+        {{ t('home.noMembershipDetails', { name: application.context.account.displayName || t('common.notProvided'), email: application.context.account.email || t('common.notProvided') }) }}
+        <span v-if="application.context.account.email && application.context.account.emailUnverified"> {{ t('identity.common.unverifiedParen') }}</span>
+      </p>
+      <details :key="application.context.account.id" class="identity-account-id">
+        <summary>{{ t('identity.common.viewAccountId') }}</summary>
+        <code translate="no">{{ application.context.account.id }}</code>
+      </details>
+      <FormActions>
+        <el-button @click="copyDetails">{{ t('home.copyDetails') }}</el-button>
+        <el-button :loading="refreshing" @click="refreshMembership">{{ t('home.refreshMembership') }}</el-button>
+      </FormActions>
+      <p v-if="bareNotice" role="status">{{ bareNotice }}</p>
+    </section>
     <section class="starter-home-welcome" v-else-if="!application.tenant && !application.context.capabilities.spaces.some(space => space.kind === 'platform')"><h2>{{ t('home.pickTenant') }}</h2><FormActions><el-button v-for="space in application.context.capabilities.spaces" :key="space.tenantId" @click="router.push({ path: '/starter', query: { tenant: space.tenantId } })">{{ space.displayName }}</el-button></FormActions></section>
     <section v-if="showFirstTenant" class="starter-home-first" aria-labelledby="home-first-tenant"><div><h2 id="home-first-tenant">{{ t('home.firstTenantTitle') }}</h2><p>{{ t('home.firstTenantHint') }}</p></div><router-link class="el-button el-button--primary starter-home-create" :to="{ name: 'StarterPlatformTenants', query: { create: '1' } }">{{ t('home.firstTenantAction') }}</router-link></section>
     <div class="home-sections">
@@ -118,7 +134,8 @@ const canCreate = page => page.group === 'business' && page.sharedView === true 
 .starter-home-first, .starter-home-welcome { max-inline-size: 48rem; margin-block-end: var(--starter-group-gap); overflow-wrap: anywhere; }
 .starter-home-first h2, .starter-home-welcome h2 { margin: 0; font-size: var(--starter-font-group); }
 .starter-home-first p, .starter-home-welcome p { margin-block: var(--starter-space-sm); color: var(--starter-muted); line-height: 1.65; }
-.starter-home-welcome .identity-account-id { font-family: monospace; color: var(--starter-text); }
+.identity-account-id summary { width: fit-content; cursor: pointer; color: var(--starter-accent); min-block-size: max(44px, var(--starter-control-height)); align-content: center; }
+.identity-account-id code { display: block; user-select: all; margin-block-end: var(--starter-space); }
 .starter-home-create { z-index: 1; position: relative; min-block-size: 44px; text-decoration: none; }
 .starter-home-item .starter-home-create {
   color: var(--starter-accent); border-color: transparent; padding-inline: var(--starter-row-padding); background: var(--starter-tint);

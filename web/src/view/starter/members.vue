@@ -15,7 +15,7 @@
     >
       <template #member="{ row }">{{ row.displayName || t('identity.common.noDisplayName') }}{{ row.accountId === ownAccountId() ? t('identity.members.you') : '' }}</template>
       <template #email="{ row }">{{ row.email || '—' }}<span v-if="row.email && row.emailUnverified">{{ t('identity.common.unverifiedParen') }}</span></template>
-      <template #roles="{ row }">{{ canReadAssignments ? roleNames(row.roleIds) : t('identity.members.hidden') }}</template>
+      <template #roles="{ row }">{{ canReadAssignments ? roleNames(row.roleIds, true) : t('identity.members.hidden') }}</template>
       <template #state="{ row }">
         <StatusBadge :label="t(row.enabled ? 'identity.common.enabled' : 'identity.common.disabled')" :tone="row.enabled ? 'success' : 'danger'" />
         <p v-if="row.platformAppointedBy">{{ t('identity.accounts.appointed') }}</p>
@@ -27,7 +27,7 @@
       <el-button :disabled="busy || rows.length < 25" @click="page(25)">{{ t('common.next') }}</el-button>
     </div>
 
-    <el-dialog v-model="adding" :title="t('identity.members.add')" width="min(42rem, calc(100vw - 1rem))" class="starter-application" :close-on-click-modal="false">
+    <el-dialog v-model="adding" :title="t('identity.members.add')" width="min(42rem, calc(100vw - 1rem))" class="starter-application" :close-on-click-modal="false" destroy-on-close>
       <!-- Searching is optional when the account was just created here. -->
       <AccountPicker v-model="account" />
       <form @submit.prevent="add">
@@ -36,12 +36,12 @@
         <p v-if="createdBare">{{ t('identity.members.created') }}</p>
         <fieldset v-if="canAssign">
           <legend>{{ t('identity.members.initial') }}</legend>
-          <label v-for="role in roles" :key="role.id" class="identity-role-choice">
-            <input v-model="addRoleIds" type="checkbox" :value="role.id" :disabled="!grantable(role) || !role.enabled">
-            <span>{{ role.name }}</span>
-            <small v-if="!grantable(role)">{{ t('identity.members.beyond') }}</small>
-            <small v-if="!role.enabled">{{ t('identity.members.paused') }}</small>
-          </label>
+          <RoleChoice
+            v-for="role in roles" :key="role.id" v-model="addRoleIds" :role="role" :roles="roles"
+            :disabled="!grantable(role) || !role.enabled"
+            :locked="!grantable(role) ? t('identity.members.beyond') : ''"
+            :paused="!role.enabled ? t('identity.members.paused') : ''"
+          />
         </fieldset>
         <label class="starter-control-label">{{ t('identity.members.reason') }}<input v-model="addReason" class="starter-native-field" required maxlength="500"></label>
         <p v-if="error" role="alert">{{ error }}</p>
@@ -58,11 +58,12 @@
           <h2>{{ selected.displayName || t('identity.common.noDisplayName') }}{{ own ? t('identity.members.you') : '' }}</h2>
           <p>{{ selected.email || t('identity.common.noEmail') }}<span v-if="selected.email && selected.emailUnverified">{{ t('identity.common.unverifiedParen') }}</span></p>
           <p>{{ t('identity.members.status', { state: t(selected.enabled ? 'identity.common.enabled' : 'identity.members.disabled') }) }}</p>
+          <AccountReference :value="selected.accountId" :peers="accountIds" />
         </header>
         <section v-if="selected.platformAppointedBy">
           <h3>{{ t('identity.accounts.appointed') }}</h3>
           <p>{{ t('identity.members.by', { person: selected.platformAppointedByLabel ? personText(selected.platformAppointedByLabel) : t('identity.members.outside') }) }}</p>
-          <EntityId :value="selected.platformAppointedBy" />
+          <EntityId :value="selected.platformAppointedBy" :reveal-label="t('identity.common.viewAccountId')" :copy-label="t('identity.common.copyAccountId')" />
           <p>{{ t('identity.members.at') }}<RecordTime class="identity-inline-time" :value="selected.platformAppointedAt" /></p>
           <p>{{ t('identity.members.why', { reason: selected.platformAppointmentReason }) }}</p>
           <p>{{ t('identity.members.retained') }}</p>
@@ -70,14 +71,14 @@
         <p v-if="own">{{ t('identity.members.self') }}</p>
         <h3>{{ t('identity.members.assignments') }}</h3>
         <p v-if="!canReadAssignments">{{ t('identity.members.noRead') }}</p>
-        <fieldset v-else>
+        <fieldset v-else :key="selected.accountId">
           <legend>{{ t('identity.members.current') }}</legend>
-          <label v-for="role in roles" :key="role.id" class="identity-role-choice">
-            <input v-model="roleIds" type="checkbox" :value="role.id" :disabled="own || !canAssign || !grantable(role) || !role.enabled && !roleIds.includes(role.id)">
-            <span>{{ role.name }}</span>
-            <small v-if="!grantable(role)">{{ t('identity.members.locked') }}</small>
-            <small v-if="!role.enabled">{{ t('identity.members.disabledRole') }}</small>
-          </label>
+          <RoleChoice
+            v-for="role in roles" :key="role.id" v-model="roleIds" :role="role" :roles="roles"
+            :disabled="own || !canAssign || !grantable(role) || !role.enabled && !roleIds.includes(role.id)"
+            :locked="!grantable(role) ? t('identity.members.locked') : ''"
+            :paused="!role.enabled ? t('identity.members.disabledRole') : ''"
+          />
         </fieldset>
         <label v-if="canManage || canAssign" class="starter-control-label">{{ t('identity.common.changeReason') }}
           <input v-model="reason" class="starter-native-field" maxlength="500" :disabled="busy">
@@ -96,6 +97,7 @@
     <el-dialog v-model="previewing" :title="t('identity.members.impact')" width="min(40rem, calc(100vw - 1rem))" class="starter-application" :close-on-click-modal="false">
       <template v-if="selected">
         <p>{{ t('identity.members.affected', { name: selected.displayName || t('identity.common.noDisplayName'), email: selected.email || t('identity.common.noEmail') }) }}<span v-if="selected.email && selected.emailUnverified">{{ t('identity.common.unverifiedParen') }}</span></p>
+        <AccountReference :value="selected.accountId" :peers="accountIds" />
         <p>{{ t('identity.members.previous', { names: roleNames(selected.roleIds) }) }}</p>
         <p>{{ t('identity.members.target', { names: roleNames(roleIds) }) }}</p>
         <p v-if="!selected.enabled">{{ t('identity.members.pausedHint') }}</p>
@@ -112,6 +114,8 @@
 </template>
 <script setup>
 import { t } from '@/starter/locale'
+import AccountReference from '@/components/starter/identity/AccountReference.vue'
+import RoleChoice from '@/components/starter/identity/RoleChoice.vue'
 import IdentityDrawer from '@/components/starter/identity/IdentityDrawer.vue'
 import IdentityTable from '@/components/starter/identity/IdentityTable.vue'
 import StatusBadge from '@/components/starter/StatusBadge.vue'
@@ -121,7 +125,7 @@ import AccountPicker from '@/components/starter/identity/AccountPicker.vue'
 import CreateLocalAccount from '@/components/starter/identity/CreateLocalAccount.vue'
 import EntityId from '@/components/starter/EntityId.vue'
 import RecordTime from '@/components/starter/RecordTime.vue'
-import { identityAPI, tenantURL, useIdentityTask, ownAccountId, localProvision, refreshIdentity, personText } from '@/starter/identity'
+import { identityAPI, tenantURL, useIdentityTask, ownAccountId, localProvision, refreshIdentity, personText, roleLabel, roleSummary, accountLabel } from '@/starter/identity'
 import { canAct, namespaceCapability, scopeRank } from '@/starter/permissions'
 import { confirmAction, useDirty } from '@/starter/page'
 import { useModalPause } from '@/starter/presentation'
@@ -130,14 +134,23 @@ const { error, busy, notice, run } = useIdentityTask()
 const canManage = computed(() => canAct('members', 'manage')), canAssign = computed(() => canAct('assignments', 'manage')), canReadAssignments = computed(() => canAct('assignments', 'read')), canCreateAccount = computed(() => canAct('accounts', 'create')), own = computed(() => selected.value?.accountId === ownAccountId())
 const grantable = role => Object.entries(role.permissions).every(([key, scope]) => scopeRank(scope) <= scopeRank(namespaceCapability()?.permissions[key]))
 const canChangeMember = computed(() => selected.value?.canChangeState === true)
-function roleNames(ids = []) { return ids.length ? ids.map(id => roles.value.find(role => role.id === id)?.name || t('identity.members.privateRole')).join(t('identity.common.listSeparator')) : t('identity.members.noRoles') }
+const accountIds = computed(() => rows.value.map(item => item.accountId))
+function roleNames(ids = [], summary = false) {
+  if (!ids.length) return t('identity.members.noRoles')
+  const assigned = ids.map(id => roles.value.find(role => role.id === id))
+  const names = assigned.map(role => {
+    if (!role) return t('identity.members.privateRole')
+    return summary ? role.name : roleLabel(role, roles.value)
+  })
+  return summary ? roleSummary(names, assigned.filter(role => role && !role.builtinKey).length) : names.join(t('identity.common.listSeparator'))
+}
 useDirty(() => adding.value || creating.value || opened.value && (!!reason.value || JSON.stringify(roleIds.value.slice().sort()) !== JSON.stringify(selected.value?.roleIds.slice().sort() || [])))
 useModalPause(adding); useModalPause(opened); useModalPause(previewing)
 async function load() { rows.value = (await identityAPI(tenantURL(`/members?limit=25&offset=${offset.value}`))).data; if (canAct('roles', 'read')) roles.value = (await identityAPI(tenantURL('/roles'))).data }
 const refresh = () => run(load)
 function page(value) { offset.value += value; refresh() }
 function openAdd() { account.value = null; addRoleIds.value = []; addReason.value = ''; error.value = ''; createdBare.value = false; adding.value = true }
-function accountCreated(row) { account.value = { id: row.id, displayName: row.displayName, email: row.email, emailUnverified: row.emailUnverified }; createdBare.value = true }
+function accountCreated(row) { account.value = { id: row.id, username: row.username, displayName: row.displayName, email: row.email, emailUnverified: row.emailUnverified }; createdBare.value = true }
 const add = () => run(async () => { if (!account.value) return; await identityAPI(tenantURL('/members'), 'post', { accountId: account.value.id, roleIds: addRoleIds.value, reason: addReason.value }); adding.value = false; notice.value = t('identity.members.added'); await load() })
 function openMember(row) { selected.value = row; roleIds.value = [...row.roleIds]; reason.value = ''; error.value = ''; opened.value = true }
 function preview() { if (!reason.value.trim()) { error.value = t('identity.common.needChangeReason'); return } previewing.value = true }
@@ -146,7 +159,8 @@ async function setState(remove) {
   if (!reason.value.trim()) { error.value = t('identity.common.needChangeReason'); return }
   const operation = remove ? 'remove' : selected.value.enabled ? 'disable' : 'enable'
   try {
-    await confirmAction(t(`identity.members.${operation}Hint`), t(`identity.members.${operation}`), {
+    const target = accountLabel(selected.value, accountIds.value)
+    await confirmAction(target + ' · ' + t(`identity.members.${operation}Hint`), t(`identity.members.${operation}`), {
       confirmButtonText: t('identity.common.confirm'), cancelButtonText: t('identity.common.back')
     })
   } catch { return }
@@ -157,15 +171,7 @@ onMounted(refresh)
 <style scoped>
 .identity-inline-time { display: inline; }
 form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--starter-space-md); margin-block-start: var(--starter-space-md); }
-.identity-role-choice {
-  display: grid; grid-template-columns: auto minmax(0,1fr);
-  gap: var(--starter-space-xs) var(--starter-row-padding); align-items: center;
-  padding-block: var(--starter-space-xs); overflow-wrap: anywhere;
-  min-block-size: max(44px, var(--starter-control-height));
-}
-.identity-role-choice + .identity-role-choice { border-block-start: 1px solid var(--starter-border); }
-.identity-role-choice input { inline-size: 1.125rem; block-size: 1.125rem; }
-.identity-role-choice small { grid-column: 2; color: var(--starter-muted); }
+
 .identity-hero p, form p { margin: 0; color: var(--starter-muted); }
 p { overflow-wrap: anywhere; line-height: 1.6; }
 p[role="alert"] { color: var(--starter-danger); }

@@ -28,7 +28,7 @@
       <dl class="starter-detail-fields starter-detail-owner">
         <dt><el-icon aria-hidden="true"><User /></el-icon>{{ t('workspace.owner') }}</dt><dd><OwnerName :owner="record.owner" avatar /></dd>
       </dl>
-      <details class="starter-detail-info" :open="(layout.customers || layout.module === 'projects') && split">
+      <details :key="record.id" class="starter-detail-info">
         <summary>{{ t('crud.recordInfo') }}<RecordTime list :value="record.updatedAt" /></summary>
         <dl class="starter-detail-fields">
           <dt><el-icon aria-hidden="true"><Clock /></el-icon>{{ t('common.updatedAt') }}</dt><dd><RecordTime :value="record.updatedAt" /></dd>

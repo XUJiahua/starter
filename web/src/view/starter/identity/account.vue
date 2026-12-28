@@ -30,7 +30,7 @@
           <StatusBadge v-if="space.member && !space.member.tenantEnabled" :label="t('identity.accounts.tenantDisabled')" tone="danger" />
           <StatusBadge v-if="space.member?.platformAppointed" :label="t('identity.accounts.appointed')" />
         </template>
-        <span v-if="space.names.length">{{ t(space.member ? 'identity.account.roles' : 'identity.account.platformRoles', { names: roleSummary(space.names) }) }}</span>
+        <span v-if="space.names.length">{{ t(space.member ? 'identity.account.roles' : 'identity.account.platformRoles', { names: roleSummary(space.names, space.member?.customRoles) }) }}</span>
         <span v-else>{{ t('identity.account.noRoles') }}</span>
         <template #detail>
           <template v-if="space.names.length">
@@ -50,7 +50,7 @@
       <AccountRow :label="t('identity.account.profileSource')" :more="t('identity.account.profileNote')" :description="t('identity.account.basicSummary')">
         {{ t(me.identities.length ? 'identity.account.sourceExternal' : 'identity.account.sourceLocal') }}
       </AccountRow>
-      <EntityId class="account-id" :value="me.account.id" :label="t('identity.common.accountId')" :copy-label="t('identity.account.copyId')" />
+      <EntityId class="account-id" :value="me.account.id" :label="t('identity.common.accountId')" :reveal-label="t('identity.common.viewId')" :copy-label="t('identity.account.copyId')" />
     </section>
   </PageContainer>
 </template>
@@ -64,7 +64,7 @@ import EntityId from '@/components/starter/EntityId.vue'
 import AccountRow from '@/components/starter/identity/AccountRow.vue'
 import AccountSecurity from '@/components/starter/identity/AccountSecurity.vue'
 import { t } from '@/starter/locale'
-import { platformRoleLabel } from '@/starter/identity'
+import { platformRoleLabel, roleSummary } from '@/starter/identity'
 import { application } from '@/starter/context'
 
 const me = computed(() => application.context)
@@ -85,13 +85,6 @@ const spaces = computed(() => {
   return items.sort((a, b) => Number(b.current) - Number(a.current))
 })
 
-// A long name is still the role's real name. Only shorten its preview.
-function roleSummary(names) {
-  return names.map(name => {
-    const chars = Array.from(name)
-    return chars.length > 24 ? chars.slice(0, 12).join('') + '…' + chars.slice(-6).join('') : name
-  }).join(t('identity.common.listSeparator'))
-}
 </script>
 
 <style scoped lang="scss">

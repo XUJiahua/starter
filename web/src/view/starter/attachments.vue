@@ -29,7 +29,8 @@
     <template #cell-sizeBytes="{ row }"><span :title="`${formatNumber(row.sizeBytes, locale)} bytes`">{{ formatFileSize(row.sizeBytes, locale) }}</span></template>
     <template #detail="{ record }"><dl class="starter-detail-fields">
       <dt>{{ t('attachments.size') }}</dt><dd>{{ formatFileSize(record.sizeBytes, locale) }} ({{ formatNumber(record.sizeBytes, locale) }} bytes)</dd>
-      <dt>SHA-256</dt><dd><code>{{ record.sha256 }}</code></dd>
+      <dt>SHA-256</dt>
+      <dd><EntityId :value="record.sha256" :reveal-label="t('attachments.showChecksum')" :copy-label="t('attachments.copyChecksum')" /></dd>
     </dl>
     </template>
     <template #detail-actions="{ record }"><el-button :disabled="crud.busy.value" @click="download(record)">{{ t('attachments.download') }}</el-button><el-button v-if="previewable(record)" :disabled="crud.busy.value" @click="preview(record)">{{ t('attachments.preview') }}</el-button></template>
@@ -56,6 +57,7 @@ import { formatFileSize, formatNumber } from '@/starter/format'
 import { useCrudFields, useCrudPage } from '@/starter/crud'
 import * as api from '@/api/starter/attachments'
 import StarterCrudView from '@/components/starter/StarterCrudView.vue'
+import EntityId from '@/components/starter/EntityId.vue'
 import ChangedMark from '@/components/starter/ChangedMark.vue'
 import { errorText } from '@/starter/page'
 const moduleLocales = {"en-US":{"label":"Attachments","singular":"attachment","fields":{"name":{"label":"File name","help":"Enter a clear name so people can find this record."}}},"zh-CN":{"label":"附件","singular":"附件","fields":{"name":{"label":"文件名称","help":"填写清晰的业务名称，便于查找。"}}}}

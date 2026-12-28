@@ -5,7 +5,7 @@
     <form v-if="row" @submit.prevent="save">
       <div>
         <div class="tenant-info">
-          <EntityId :label="t('identity.settings.id')" :value="row.id" :copy-label="t('identity.settings.copyId')" />
+          <EntityId :label="t('identity.settings.id')" :value="row.id" :reveal-label="isOpaqueName(row.id) ? t('identity.common.viewId') : ''" :copy-label="t('identity.settings.copyId')" />
           <StatusBadge :tone="row.enabled ? 'success' : 'neutral'" :label="t(row.enabled ? 'identity.common.enabled' : 'identity.common.disabled')" />
         </div>
         <p>{{ t('identity.settings.idHint') }}</p>
@@ -29,6 +29,7 @@ import { ref, onMounted } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import PageContainer from '@/components/starter/PageContainer.vue'
 import EntityId from '@/components/starter/EntityId.vue'
+import { isOpaqueName } from '@/starter/identifiers'
 import StatusBadge from '@/components/starter/StatusBadge.vue'
 import { t } from '@/starter/locale'
 import { identityAPI, tenantURL, useIdentityTask, refreshIdentity } from '@/starter/identity'
