@@ -14,11 +14,19 @@ func (m *Module) agentCatalog(w http.ResponseWriter, r *http.Request) {
 	noStore(w)
 	select {
 	case m.enrollment <- struct{}{}:
-		defer func() { <-m.enrollment }()
 	default:
 		gatewayFailure(w, ErrCapacity)
 		return
 	}
+	// Return the slot before finish can wake Close. Early rejections
+	// also own the slot, even when begin has not registered a request.
+	var finish func()
+	defer func() {
+		<-m.enrollment
+		if finish != nil {
+			finish()
+		}
+	}()
 	secret, err := machineSecret(r)
 	if err != nil || r.URL.ForceQuery {
 		http.Error(w, "device catalogue rejected", http.StatusUnauthorized)
@@ -29,7 +37,6 @@ func (m *Module) agentCatalog(w http.ResponseWriter, r *http.Request) {
 		gatewayFailure(w, err)
 		return
 	}
-	defer finish()
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	guard, err := socketGuard(ctx, r, false)
