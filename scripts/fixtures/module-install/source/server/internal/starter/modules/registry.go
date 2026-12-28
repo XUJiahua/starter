@@ -17,7 +17,7 @@ import (
 // Register the generated spec, record and authenticated routes together.
 // Enabling a module at deployment remains separate from installing it.
 var installed = []declaration{
-	crud(workorders.Spec, workorders.Record{}, workorders.New, workorders.Routes),
+	crud(workorders.Spec, workorders.Record{}, workorders.New, workorders.WorkspaceRoutes),
 }
 
 type declaration struct {

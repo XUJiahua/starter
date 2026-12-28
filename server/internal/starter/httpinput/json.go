@@ -5,10 +5,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 )
 
-// StrictDecode rejects duplicate keys at every depth as well as unknown struct fields.
+// Decode rejects duplicate keys at every depth as well as unknown struct fields.
 func Decode(data []byte, target interface{}) error {
+	return DecodeFields(data, target)
+}
+
+// DecodeFields additionally restricts spelling across all object keys. The
+// target still defines which fields can occur at each level. This prevents
+// case-insensitive aliases such as "version" and "Version" in a single DTO.
+func DecodeFields(data []byte, target any, allowed ...string) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	var walk func() error
@@ -32,6 +40,9 @@ func Decode(data []byte, target interface{}) error {
 				s, ok := key.(string)
 				if !ok || seen[s] {
 					return fmt.Errorf("duplicate JSON key")
+				}
+				if len(allowed) != 0 && !slices.Contains(allowed, s) {
+					return fmt.Errorf("unexpected JSON key")
 				}
 				seen[s] = true
 				if err := walk(); err != nil {

@@ -103,6 +103,30 @@ projects 和 attachments 列表同样提供有限查询与 meta：q 分别匹配
 
 生成模块采用 crud/v2、bundle/v5、generator/v5；有限 search/filter/sort 在声明时编译，enum/boolean过滤为 `filter.<field>=<raw value>`。每个过滤独立AND，字符串查询在声明列间OR，所有scope前置；无可搜索字段时拒绝非空q，无过滤字段时拒绝filter参数。生成静态list/detail/form及两语言字段/帮助/分组/caption，数据值不翻译。unknown结果（网络丢响应/不带稳定应用拒绝key的网关5xx）锁住原草稿，不自动重试；显式读取核对与人工确认结束后才能开启新草稿。
 
+## 工单批量改状态
+
+在已启用的工单模块下使用两个受保护的 POST 命令。生成器原有五个 CRUD 接口保持不变。
+两个命令都需要 `workorders.read` 与 `workorders.update` 的范围交集，浏览器均绑定已确认账号。
+正文上限 16 KiB，不接受查询参数。按选择顺序传入 `items`，长度 1 到 100，
+每项只有规范 UUID `id` 和正安全整数 `version`。重复记录、字段拼写变体、额外字段、
+无效状态或版本在开始前整体拒绝（400）。
+
+- `/api/starter/tenants/:tenantID/workorders/batch/preview` 只接收 `items`。
+  一次按授权范围查询，逐项核对版本。按原顺序返回数组，每项含 `id`、`version`、
+  `tenantId`、`ownerId`、`title` 和 `status`。范围外 404，旧版本 409，均不返回部分明细。
+  预检不锁定数据、不写审计、不授予后续权限。
+- `/api/starter/tenants/:tenantID/workorders/batch/status` 另外接收 `status`，
+  值为 `open`、`in_progress` 或 `closed`。例如
+  `{"items":[{"id":"11111111-1111-4111-8111-111111111111","version":3}],"status":"closed"}`。
+  确认时浏览器只提交确需修改的项目。服务端也会对版本匹配的同状态项跳过写入和审计。
+  每项单独开启事务并重新检查账号、成员、权限、范围和版本。仅更新状态、版本与更新时间，
+  同事务记录 `workorders.update`。成功的 `data` 包含 `updated`、`skipped` 与 `remaining: 0`。
+- 首个失败停止后续处理，之前已提交的修改保留。执行中止时返回对应 HTTP 错误、
+  `data: null` 及顶层 `progress`，包含已提交数 `updated`、已跳过数 `skipped`
+  和未尝试数 `remaining`。三者不含中止的那一项。身份中间件和输入校验拒绝无进度。
+  响应丢失、5xx 或进度无法核实时不得推断全部回滚，也不得自动重试。
+  已发送命令可能在页面关闭或切换账号后继续按原身份完成，需先人工核对。
+
 ## 隧道入口
 
 `GET /api/starter/platform/modules` 返回启停状态、实际运行状态、版本、域名及最近检查。

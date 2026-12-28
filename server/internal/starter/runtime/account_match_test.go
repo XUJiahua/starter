@@ -69,6 +69,10 @@ func TestAccountMatchRejectsReplacementBeforeBusinessAccess(t *testing.T) {
 	}
 	before := count()
 	call(1, "PATCH", path, patch, 412, alice)
+	revisions := `{"items":[{"id":"` + order.ID + `","version":1}]`
+	call(1, "POST", batchPreview, revisions+"}", 412, alice)
+	call(1, "POST", batchStatus, revisions+`,"status":"closed"}`, 412, alice)
+	call(0, "POST", batchPreview, revisions+"}", 200, alice)
 	for _, conditions := range [][]string{{""}, {"*"}, {"oidc:" + f.subjects[0]}, {alice, alice}, {alice, bob}, {alice + ", " + bob}, {strings.ToUpper(alice)}} {
 		call(0, "GET", customer, "", 412, conditions...)
 	}
