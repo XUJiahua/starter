@@ -65,7 +65,14 @@ test('E+ fault-injected-live cold retry restores the authorized work order link'
     if (url.pathname.endsWith('/workorders')) reads.push([url.pathname, url.searchParams.get('offset')])
   })
   for (const endpoint of ['me', 'capabilities']) {
-    await page.route('**/starter/' + endpoint, route => route.fulfill({ status: 503, json: { code: 503 } }), { times: 1 })
+    // Keep interception active while the router imports the page modules.
+    // Removing the last route on the 503 can stall a concurrent Vite request.
+    let injected = false
+    await page.route('**/starter/' + endpoint, route => {
+      if (injected) return route.continue()
+      injected = true
+      return route.fulfill({ status: 503, json: { code: 503 } })
+    })
     // Enter from a fresh document so the tenant has not yet been resolved.
     if (endpoint === 'me') await page.reload()
     else {
@@ -74,6 +81,7 @@ test('E+ fault-injected-live cold retry restores the authorized work order link'
     }
     const retry = page.getByRole('button', { name: '重试', exact: true })
     await expect(retry).toBeVisible()
+    expect(injected).toBe(true)
     expect(reads).toEqual([])
     await retry.click()
     await expect(last).toBeVisible()
