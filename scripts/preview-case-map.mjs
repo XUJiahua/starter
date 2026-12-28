@@ -45,6 +45,7 @@ try{
   ['R1 ST1 captcha failures use safe localized messages in zh-CN','frontend-integration','mocked'],
   ['R1 ST1 captcha failures use safe localized messages in en-US','frontend-integration','mocked'],
   ['R1 ST1 superseded and old-session captcha failures remain silent','frontend-integration','mocked'],
+  ['confirmed identity pins bootstrap, governance, projects and binary requests','frontend-integration','mocked'],
   ['E+ late account refusals cannot expire another view or a replacement login','frontend-integration','mocked'],
   ['record editor keeps footer focus while opening at 320px','frontend-integration','mocked'],
   ['E+ remounting an unfinished link locks account changes without repeating completion','frontend-integration','mocked'],

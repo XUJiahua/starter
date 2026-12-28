@@ -38,6 +38,12 @@ func respond(c *gin.Context, data any, e error) {
 	}
 	status, msg := 503, "服务暂不可用，请稍后重试"
 	switch {
+	case errors.Is(e, identity.ErrAccountChanged):
+		c.AbortWithStatusJSON(http.StatusPreconditionFailed, gin.H{
+			"code": http.StatusPreconditionFailed, "error": gin.H{"key": "account_changed"},
+			"msg": "账号或登录方式已变化，请重新确认登录",
+		})
+		return
 	case errors.Is(e, passwordauth.ErrInvalidCurrentPassword):
 		status, msg = 400, "当前密码不正确"
 	case errors.Is(e, passwordauth.ErrPasswordUnchanged):

@@ -24,18 +24,36 @@ import { clearContext } from '@/starter/context'
 import PasswordField from '@/components/starter/identity/PasswordField.vue'
 const currentPassword = ref(''), newPassword = ref(''), confirmation = ref(''), error = ref(''), busy = ref(false), unknown = ref(false), router = useRouter()
 function clear() { currentPassword.value = ''; newPassword.value = ''; confirmation.value = '' }
-async function logout() { if (busy.value) return; busy.value = true; try { await session.authenticate(endStarterSession); clear(); clearContext(); await router.replace('/login') } catch { error.value = t('identity.first.logoutUnknown'); session.retryAuthentication() } finally { busy.value = false } }
+async function returnToLogin() {
+  clear()
+  clearContext()
+  await router.replace('/login')
+}
+async function logout() {
+  if (busy.value) return
+  busy.value = true
+  try { await session.authenticate(endStarterSession); await returnToLogin() }
+  catch (err) {
+    if (err.code === 'account_changed') return returnToLogin()
+    error.value = t('identity.first.logoutUnknown')
+    session.retryAuthentication()
+  } finally { busy.value = false }
+}
 async function submit() {
   if (busy.value || unknown.value) return
   if (newPassword.value !== confirmation.value) { error.value = t('identity.first.mismatch'); return }
   if (!passwordValid(newPassword.value)) { error.value = t('identity.error.password_policy'); return }
   busy.value = true; error.value = ''
   try {
-    await request({ url: '/starter/auth/change-password', method: 'post', publicRequest: true, sessionOnly: true, data: { currentPassword: currentPassword.value, newPassword: newPassword.value } })
+    await request({ url: '/starter/auth/change-password', method: 'post', publicRequest: true, sessionOnly: true, accountMatch: session.loginCondition(), data: { currentPassword: currentPassword.value, newPassword: newPassword.value } })
     clear()
     await finishPasswordChange(router)
   }
-  catch (err) { unknown.value = isUnknownMutation(err); error.value = unknown.value ? t('identity.first.changeUnknown') : identityErrorText(err) }
+  catch (err) {
+    if (err.code === 'account_changed') return returnToLogin()
+    unknown.value = isUnknownMutation(err)
+    error.value = unknown.value ? t('identity.first.changeUnknown') : identityErrorText(err)
+  }
   finally { busy.value = false }
 }
 onUnmounted(clear)

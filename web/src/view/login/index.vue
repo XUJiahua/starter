@@ -146,7 +146,7 @@
     if (loginLocked.value) return
     recoveryMessage.value = ''
     try {
-      await session.authenticate(async ({ logoutConfirmed }) => { await endStarterSession(); logoutConfirmed(); return { external: true } })
+      await session.authenticate(async signal => { await endStarterSession(signal); signal.logoutConfirmed(); return { external: true } })
       clearContext()
       window.location.assign(provider.loginUrl)
     }

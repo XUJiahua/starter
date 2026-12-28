@@ -139,6 +139,10 @@ func (a *Auth) cookieValue(c *gin.Context, name string) (string, bool) {
 	return value, found
 }
 
+func accountMatch(c *gin.Context) identity.AccountMatch {
+	return c.Request.Header.Values("If-Account-Match")
+}
+
 func (a *Auth) Authentication(restricted bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
@@ -165,19 +169,15 @@ func (a *Auth) Authentication(restricted bool) gin.HandlerFunc {
 		// A tab can keep an old view after the browser replaces an HttpOnly
 		// cookie. This optional precondition can only reject the principal
 		// already authenticated for this request. Never select one from it.
-		if values := c.Request.Header.Values("If-Account-Match"); len(values) != 0 {
+		if values := accountMatch(c); len(values) != 0 {
 			ctx := c.Request.Context()
 			principal, err := identity.FromContext(ctx)
 			if err != nil {
 				respond(c, nil, err)
 				return
 			}
-			kind := identity.Authentication(ctx).Kind
-			if len(values) != 1 || (kind != "local" && kind != "oidc") || values[0] != kind+":"+principal.Subject {
-				c.AbortWithStatusJSON(http.StatusPreconditionFailed, gin.H{
-					"code": http.StatusPreconditionFailed, "error": gin.H{"key": "account_changed"},
-					"msg": "账号或登录方式已变化，请重新确认登录",
-				})
+			if err := values.Check(identity.Authentication(ctx).Kind, principal); err != nil {
+				respond(c, nil, err)
 				return
 			}
 		}
@@ -303,13 +303,13 @@ func (a *Auth) Register(root *gin.RouterGroup) {
 				return
 			}
 			kind, reference = "oidc", passwordauth.Hash(raw)
-			if e := a.External.Logout(c.Request.Context(), raw); e != nil {
+			if e := a.External.LogoutIf(c.Request.Context(), raw, accountMatch(c)); e != nil {
 				respond(c, nil, e)
 				return
 			}
 		} else {
 			reference = passwordauth.Hash(c.GetHeader("x-token"))
-			if e := a.Local.Logout(c.Request.Context(), c.GetHeader("x-token")); e != nil {
+			if e := a.Local.LogoutIf(c.Request.Context(), c.GetHeader("x-token"), accountMatch(c)); e != nil {
 				respond(c, nil, e)
 				return
 			}
@@ -343,7 +343,7 @@ func (a *Auth) Register(root *gin.RouterGroup) {
 			respond(c, nil, identity.ErrUnauthenticated)
 			return
 		}
-		target, e := a.External.BeginUnifiedLogout(c.Request.Context(), raw)
+		target, e := a.External.BeginUnifiedLogoutIf(c.Request.Context(), raw, accountMatch(c))
 		if e != nil {
 			if errors.Is(e, identity.ErrUnauthenticated) || errors.Is(e, oidcclient.ErrUnauthenticated) {
 				a.clear(c, a.cookie)

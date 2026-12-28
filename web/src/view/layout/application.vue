@@ -125,7 +125,7 @@ async function logout() {
   authBusy.value = true; error.value = ''
   try {
     session.retryAuthentication()
-    await session.authenticate(() => endStarterSession())
+    await session.authenticate(endStarterSession)
     clearContext(); await router.replace('/login')
   } catch (err) { error.value = err.code === 'account_changed' ? 'shell.accountChanged' : 'shell.logoutUnknown' }
   finally { authBusy.value = false }

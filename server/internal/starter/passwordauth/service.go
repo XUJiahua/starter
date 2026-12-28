@@ -204,6 +204,12 @@ func (s *Service) ChangePassword(ctx context.Context, currentPassword, newPasswo
 	})
 }
 func (s *Service) Logout(ctx context.Context, raw string) error {
+	return s.LogoutIf(ctx, raw, nil)
+}
+
+// LogoutIf checks the actual row before deleting it. An absent session remains
+// an idempotent cleanup, even when the external provider is unavailable.
+func (s *Service) LogoutIf(ctx context.Context, raw string, condition identity.AccountMatch) error {
 	if !opaque.MatchString(raw) {
 		return nil
 	}
@@ -214,6 +220,9 @@ func (s *Service) Logout(ctx context.Context, raw string) error {
 				return nil
 			}
 			return ErrUnavailable
+		}
+		if err := condition.Check(row.Kind, identity.GVA(row.AccountID)); err != nil {
+			return err
 		}
 		if err := tx.Where("token_hash=?", row.TokenHash).Delete(&identitystore.Session{}).Error; err != nil {
 			return ErrUnavailable

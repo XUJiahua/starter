@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/XUJiahua/starter/server/internal/starter/access"
+	"github.com/XUJiahua/starter/server/internal/starter/identity"
 	"github.com/XUJiahua/starter/server/internal/starter/identityadmin"
 	"github.com/XUJiahua/starter/server/internal/starter/identitystore"
 	"github.com/XUJiahua/starter/server/internal/starter/oidcclient"
@@ -81,6 +82,12 @@ func cleanupLogoutStates(tx *gorm.DB, now time.Time) {
 // inside that transaction. A new initiation supersedes prior pending state for
 // the same profile/session; the unique pending index is a second fence.
 func (s *Service) BeginUnifiedLogout(ctx context.Context, raw string) (LogoutTarget, error) {
+	return s.BeginUnifiedLogoutIf(ctx, raw, nil)
+}
+
+// BeginUnifiedLogoutIf checks the authenticated caller before creating or
+// superseding any pending logout. Do not perform introspection twice.
+func (s *Service) BeginUnifiedLogoutIf(ctx context.Context, raw string, condition identity.AccountMatch) (LogoutTarget, error) {
 	var out LogoutTarget
 	if s.mode == "local" || s.base == "" {
 		return out, ErrUnauthenticated
@@ -91,6 +98,9 @@ func (s *Service) BeginUnifiedLogout(ctx context.Context, raw string) (LogoutTar
 	}
 	if row.Kind != "oidc" || row.ProviderID == nil || row.ProviderAuthRevision == nil || row.AccountID == "" || row.TokenHash == "" {
 		return out, ErrUnauthenticated
+	}
+	if err := condition.Check(row.Kind, identity.GVA(row.AccountID)); err != nil {
+		return out, err
 	}
 	p, client, e := s.providers.Runtime(ctx, *row.ProviderID, s.callback(*row.ProviderID))
 	if e != nil {

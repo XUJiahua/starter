@@ -134,3 +134,48 @@ test('the account condition follows confirmed authentication, even when a local 
   assert.equal(token(), 'next')
   assert.equal(s.accountCondition(), 'local:gva:next')
 })
+
+test('a failed context read suspends business requests without detaching the confirmed account', () => {
+  const { s, token } = fixture()
+  const account = { authentication: 'oidc', principal: { subject: 'gva:current' } }
+  s.confirm(account)
+  const stamp = s.capture()
+  s.suspend()
+  assert.equal(s.state.status, 'unavailable')
+  assert.equal(s.sameSession(stamp), true)
+  assert.equal(s.accountCondition(), 'oidc:gva:current')
+  assert.equal(token(), 'a')
+  s.confirm(account)
+  assert.equal(s.state.status, 'ready')
+  s.invalidate(stamp)
+  s.suspend()
+  assert.equal(s.state.status, 'expired')
+})
+
+test('logout and its explicit recovery keep the last confirmed account while authentication is locked', async () => {
+  for (const revoked of [false, true]) {
+    const { s } = fixture()
+    s.confirm({ authentication: 'oidc', principal: { subject: 'gva:alice' } })
+    const sent = []
+    const attempt = async ({ accountMatch } = {}) => { sent.push(accountMatch); if (sent.length === 1) throw Error('unavailable') }
+    await assert.rejects(revoked ? s.endRevokedSession(attempt) : s.authenticate(attempt))
+    if (revoked) await s.recoverLogout(attempt)
+    else { s.retryAuthentication(); await s.authenticate(attempt) }
+    assert.deepEqual(sent, ['oidc:gva:alice', 'oidc:gva:alice'])
+    await s.authenticate(attempt)
+    assert.ok(!sent[2])
+  }
+})
+
+test('a successful password login pins the first profile lookup and restricted password change', async () => {
+  for (const nextAction of ['ready', 'changePassword']) {
+    const { s } = fixture()
+    const accountId = '11111111-1111-4111-8111-111111111111'
+    await s.authenticate(async () => ({ token: 'temporary', accountId, nextAction }))
+    assert.equal(s.loginCondition(), 'local:gva:' + accountId)
+    let match
+    await s.endRevokedSession(async signal => { match = signal.accountMatch })
+    assert.equal(match, 'local:gva:' + accountId)
+    assert.ok(!s.loginCondition())
+  }
+})
