@@ -184,16 +184,12 @@
   .starter-detail-back { margin: 0; color: var(--starter-accent); text-decoration: none; }
   .starter-detail-head {
     display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
-    min-block-size: 6.625rem; margin-block-end: .75rem; padding: 1.25rem 1.5rem;
-    background:
-      radial-gradient(ellipse 33% 180% at 97% 163%, var(--starter-surface) 0 69%, transparent 70%),
-      radial-gradient(ellipse 28% 150% at 64% 168%, color-mix(in srgb, var(--starter-surface) 50%, transparent) 0 69%, transparent 70%),
-      linear-gradient(105deg, color-mix(in srgb, var(--starter-tint) 62%, var(--starter-surface)), var(--starter-tint) 77%, color-mix(in srgb, var(--starter-accent) 24%, var(--starter-surface)));
-    border-radius: 1.125rem; box-sizing: border-box;
+    min-block-size: 5.75rem; padding: var(--starter-space-sm) var(--starter-space) var(--starter-space-lg);
+    border-block-end: 1px solid var(--starter-border); box-sizing: border-box;
     h2 { flex: 1 1 11rem; min-inline-size: 0; font-size: 1.55rem; font-weight: 650; }
-    .starter-record-mark { inline-size: 3.5rem; background: var(--starter-surface); box-shadow: 0 2px 10px color-mix(in srgb, var(--starter-accent) 7%, transparent); }
+    .starter-record-mark { inline-size: 3.5rem; }
   }
-  .starter-detail-edit { color: var(--starter-accent); border-color: color-mix(in srgb, var(--starter-accent) 23%, var(--starter-surface)); font-weight: 600; box-shadow: 0 2px 5px color-mix(in srgb, var(--starter-accent) 6%, transparent); }
+  .starter-detail-edit { color: var(--starter-accent); font-weight: 600; }
   .starter-detail-edit.is-disabled { color: var(--starter-muted); }
   .starter-detail-fields {
     grid-template-columns: minmax(6.25rem, 27%) minmax(0,1fr); margin: 0; gap: 0;
@@ -208,7 +204,7 @@
     summary { font-weight: 500; padding-inline: .375rem; }
     summary time { font-size: .875rem; margin-inline-start: .75rem; }
     &[open] summary time { display: none; }
-    dl { padding: .5rem .875rem; background: var(--starter-raised); border-radius: var(--starter-radius); }
+    dl { padding-block: var(--starter-space); }
     dt, dd { min-block-size: 3.25rem; font-size: .975rem; }
     dd { flex-wrap: wrap; }
     .starter-record-time { color: var(--starter-text); font-size: inherit; }
@@ -228,7 +224,7 @@
     .starter-pager { margin-block-start: .5rem; }
     .starter-detail-page { padding: .75rem; }
     .starter-detail-navigation { font-size: .94rem; }
-    .starter-detail-head { padding: 1rem; gap: .625rem; }
+    .starter-detail-head { padding: var(--starter-space) var(--starter-space) var(--starter-space-md); gap: var(--starter-row-padding); }
     .starter-detail-head h2 { font-size: 1.3rem; flex-basis: 7rem; }
     .starter-detail-head .starter-record-mark { inline-size: 2.875rem; }
   }

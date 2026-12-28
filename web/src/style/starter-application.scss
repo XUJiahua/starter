@@ -26,10 +26,14 @@
   --starter-control-font: 1rem;
   --starter-font-caption: .8125rem;
   --starter-font-small: .875rem;
+  --starter-font-support: .9375rem;
   --starter-font-section: 1.125rem;
+  --starter-font-group: 1.25rem;
+  --starter-font-name: 1.5rem;
   --starter-font-brand: 1.25rem;
   --starter-font-icon: 1.375rem;
   --starter-font-heading: 1.75rem;
+  --starter-font-page: clamp(1.375rem, 2vw, var(--starter-font-heading));
   --starter-font-entry: 1.875rem;
   @media (max-width: 50rem), (forced-colors: active) { --starter-font-entry: 1.625rem; }
   --starter-gutter: clamp(.875rem, 2.2vw, 2rem);
@@ -50,6 +54,8 @@
   --starter-space-lg: 1.25rem;
   --starter-space-xl: 1.5rem;
   --starter-space-2xl: 2rem;
+  --starter-group-gap: 2.625rem;
+  --starter-page-inset: clamp(0rem, 2vw - 1rem, 1rem);
   --starter-card-gap: .875rem;
   --starter-card-inset: 1.125rem;
   --starter-row-padding: .625rem;

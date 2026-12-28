@@ -1,17 +1,19 @@
 <template>
-  <PageContainer :title="t('identity.settings.title')" :notice="notice">
-    <template #actions><el-button @click="reload">{{ t('identity.common.refresh') }}</el-button></template>
+  <PageContainer class="starter-settings" :title="t('identity.settings.title')" :notice="notice">
+    <template #actions><el-button text :icon="Refresh" :disabled="busy" @click="reload">{{ t('identity.common.refresh') }}</el-button></template>
     <p v-if="error" role="alert">{{ error }}</p>
-    <form v-if="row" class="starter-panel" @submit.prevent="save">
+    <form v-if="row" @submit.prevent="save">
+      <div>
+        <div class="tenant-info">
+          <EntityId :label="t('identity.settings.id')" :value="row.id" :copy-label="t('identity.settings.copyId')" />
+          <StatusBadge :tone="row.enabled ? 'success' : 'neutral'" :label="t(row.enabled ? 'identity.common.enabled' : 'identity.common.disabled')" />
+        </div>
+        <p>{{ t('identity.settings.idHint') }}</p>
+      </div>
       <label class="starter-control-label">
         {{ t('identity.tenants.name') }}
         <input v-model="name" class="starter-native-field" required maxlength="100" :readonly="!canAct('tenant', 'update')">
       </label>
-      <div class="identity-row">
-        <span>{{ t('identity.settings.id') }}{{ row.id }}</span>
-        <el-button @click="copy(row.id)">{{ t('identity.settings.copyId') }}</el-button>
-      </div>
-      <small>{{ t('identity.settings.idHint', { status: t(row.enabled ? 'identity.common.enabled' : 'identity.common.disabled') }) }}</small>
       <template v-if="canAct('tenant', 'update')">
         <label class="starter-control-label">
           {{ t('identity.settings.reason') }}
@@ -24,9 +26,12 @@
 </template>
 <script setup>
 import { ref, onMounted } from 'vue'
+import { Refresh } from '@element-plus/icons-vue'
 import PageContainer from '@/components/starter/PageContainer.vue'
+import EntityId from '@/components/starter/EntityId.vue'
+import StatusBadge from '@/components/starter/StatusBadge.vue'
 import { t } from '@/starter/locale'
-import { identityAPI, tenantURL, copy, useIdentityTask, refreshIdentity } from '@/starter/identity'
+import { identityAPI, tenantURL, useIdentityTask, refreshIdentity } from '@/starter/identity'
 import { canAct } from '@/starter/permissions'
 import { useDirty } from '@/starter/page'
 const row = ref(null), name = ref(''), reason = ref(''), { error, busy, notice, run } = useIdentityTask()
@@ -37,8 +42,9 @@ const save = () => run(async () => { await identityAPI(tenantURL(), 'patch', { d
 onMounted(reload)
 </script>
 <style scoped>
-form { max-inline-size: 40rem; display: grid; gap: var(--starter-space-md); }
+form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--starter-space-xl); }
 form > .el-button { justify-self: start; }
-small { color: var(--starter-muted); }
-.identity-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--starter-space); overflow-wrap: anywhere; }
+.tenant-info { container-type: inline-size; display: flex; flex-wrap: wrap; align-items: center; gap: var(--starter-space-md); }
+.tenant-info .entity-id { flex: 1 1 22rem; }
+p { font-size: var(--starter-font-support); color: var(--starter-muted); margin: var(--starter-space-xs) 0 0; }
 </style>

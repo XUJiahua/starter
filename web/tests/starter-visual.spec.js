@@ -82,7 +82,7 @@ for (const language of ['zh-CN', 'en-US']) test(`011 production shell keeps acco
     const trigger = page.getByRole('button', { name: /^(账号 |Account )/ })
     await trigger.focus(); await page.keyboard.press('Enter')
     await page.keyboard.press('Tab')
-    await expect(page.locator('.account-panel').getByRole('link', { name: '我的账号', exact: true })).toBeFocused()
+    await expect(page.locator('.account-panel').getByRole('link', { name: english ? 'My account' : '我的账号', exact: true })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(page.getByRole('combobox', { name: english ? 'Language' : '语言', exact: true })).toBeFocused()
     await page.keyboard.press('Tab')

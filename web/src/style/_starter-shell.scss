@@ -1,4 +1,5 @@
 .starter-application.starter-layout {
+  .starter-layout-content { background: var(--starter-surface); }
   .application-main { padding: var(--starter-gutter); background: var(--starter-surface); }
   .application-main:has(.starter-workspace) { padding: 0; }
   .application-sidebar, .starter-layout-header { background: var(--starter-page); }

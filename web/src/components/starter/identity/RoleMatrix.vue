@@ -34,7 +34,7 @@ thead th { background: var(--starter-raised); font-size: var(--starter-font-smal
 tbody :is(th, td) { border-block-start: 1px solid var(--starter-border); }
 small { display: block; font-weight: normal; color: var(--starter-muted); margin-block-start: .35rem; overflow-wrap: anywhere; }
 .identity-management-grid { min-inline-size: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--starter-space-md); }
-.identity-management-grid > label { align-content: start; padding: var(--starter-space-sm); background: var(--starter-raised); border-radius: var(--starter-radius); overflow-wrap: anywhere; }
+.identity-management-grid > label { align-content: start; overflow-wrap: anywhere; }
 .identity-management-grid span { color: var(--starter-text); font-weight: 600; }
 .identity-mobile-label { display: none; }
 .identity-matrix select.starter-native-field { inline-size: 100%; min-inline-size: 0; }
@@ -46,11 +46,9 @@ small { display: block; font-weight: normal; color: var(--starter-muted); margin
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
     gap: var(--starter-space-md);
-    padding: var(--starter-card-gap);
-    border: 1px solid var(--starter-border);
-    border-radius: var(--starter-radius);
+    padding-block: var(--starter-space-md);
+    border-block-start: 1px solid var(--starter-border);
   }
-  tbody tr + tr { margin-block-start: var(--starter-space-sm); }
   tbody :is(th, td) { padding: 0; border: 0; min-inline-size: 0; }
   th { grid-column: 1 / -1; }
   td:empty { display: none; }

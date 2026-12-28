@@ -12,7 +12,7 @@
         <IconAction :icon="appStore.isDark ? Sunny : Moon" :label="appStore.isDark ? t('shell.light') : t('shell.dark')" @click="appStore.toggleTheme(!appStore.isDark)" />
         <AboutLicense />
       </div>
-      <AccountMenu v-if="application.context" :name="accountName" :busy="authBusy" :unified-logout-available="Boolean(application.context.externalSession?.unifiedLogoutAvailable)" @logout="logout" @unified-logout="unifiedLogout"><router-link :to="{ path: '/starter/account', query: route.query }">我的账号</router-link><LanguagePicker /></AccountMenu>
+      <AccountMenu v-if="application.context" :name="accountName" :busy="authBusy" :unified-logout-available="Boolean(application.context.externalSession?.unifiedLogoutAvailable)" @logout="logout" @unified-logout="unifiedLogout"><router-link :to="{ path: '/starter/account', query: route.query }">{{ t('identity.account.title') }}</router-link><LanguagePicker /></AccountMenu>
       </div>
     </HeaderFrame>
     </template>
@@ -22,9 +22,9 @@
     <template v-if="openPageTabs" #tabs><ApplicationTabs :inert="drawer" :items="application.tabs" @close="(tab) => closeApplicationTab(router, tab)" /></template>
     <el-drawer id="application-drawer" v-model="drawer" :title="t('nav.business')" direction="ltr" size="85%" class="starter-application application-drawer" @closed="restoreNavigationFocus"><ApplicationNav :active-name="location.activeName" :pages="visiblePages" :tenant="application.tenant" @navigate="drawer = false" /></el-drawer>
     <main :inert="drawer" id="starter-main" ref="main" tabindex="-1" class="application-main">
-      <p v-if="application.context?.externalSession?.checkMode === 'refresh' && !application.context.externalSession.renewalAvailable" role="status">本次外部登录未收到 refresh token，无法自动续期；会话于 {{ application.context.externalSession.expiresAt }} 到期后须重新登录。请联系管理员按身份提供方要求配置额外 scope 或离线访问参数。</p>
+      <p v-if="application.context?.externalSession?.checkMode === 'refresh' && !application.context.externalSession.renewalAvailable" role="status">{{ t('identity.account.noRenewal', { expiresAt: application.context.externalSession.expiresAt }) }}</p>
       <div v-if="application.notice" role="status"><Feedback kind="info" :message="application.notice" dismissible @dismiss="dismissNotice" /></div>
-      <el-alert v-if="application.error || error" :title="error ? t(error) : application.error?.key ? t(application.error.key) : ''" type="error" :closable="false" />
+      <el-alert v-if="application.error || error" :title="errorMessage" type="error" :closable="false" />
       <section v-if="!application.context" class="starter-shell-state">
         <el-icon aria-hidden="true"><Refresh /></el-icon>
         <h1>{{ t('nav.home') }}</h1>
@@ -76,6 +76,11 @@ import { confirmAction } from '@/starter/page'
 const appStore = useAppStore()
 const route = useRoute(); const router = useRouter()
 const drawer = ref(false); const menuButton = ref(); const main = ref(); const error = ref(''); const authBusy = ref(false)
+const errorMessage = computed(() => {
+  const key = error.value || application.error?.key
+  if (route.name === 'StarterAccount' && key === 'shell.permissionUnavailable') return t('identity.account.unavailable')
+  return key ? t(key) : ''
+})
 useModalPause(drawer)
 const accountName = computed(() => application.context?.account?.displayName || application.context?.account?.id || '')
 const visiblePages = computed(() => navigationPages(pages, application.context, application.tenant))
@@ -84,6 +89,7 @@ const location = computed(() => navigationLocation(pages, route.name, applicatio
 // count may cross that boundary, and only while this same page remains readable.
 const interruption = shallowRef(null)
 provide('workspaceInterruption', interruption)
+provide('sessionActions', { busy: authBusy, logout, unifiedLogout })
 watch([() => route.fullPath, () => application.tenant, () => epochs.sessionEpoch], () => { interruption.value = null }, { flush: 'sync' })
 watch(() => application.context, () => {
   if (interruption.value && !canAct(interruption.value.module, 'read')) interruption.value = null
@@ -114,6 +120,7 @@ async function selectTenant(tenant, control) {
   if (control) control.value = application.tenant
 }
 async function logout() {
+  if (authBusy.value) return
   if (application.dirty) { try { await confirmAction(t('shell.logoutConfirm'), t('shell.logout')) } catch { return } }
   authBusy.value = true; error.value = ''
   try {
@@ -124,6 +131,7 @@ async function logout() {
   finally { authBusy.value = false }
 }
 async function unifiedLogout() {
+  if (authBusy.value || !application.context?.externalSession?.unifiedLogoutAvailable) return
   if (application.dirty) { try { await confirmAction(t('shell.unifiedLogoutConfirm'), t('shell.unifiedLogout')) } catch { return } }
   authBusy.value = true; error.value = ''
   try {

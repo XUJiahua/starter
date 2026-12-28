@@ -6,35 +6,43 @@
     border-radius: var(--starter-control-radius);
     padding: var(--starter-space-sm) var(--starter-space-md);
   }
-  .starter-page:not(.starter-workspace, .starter-home) .starter-page-header {
+  .starter-page:not(.starter-workspace, .starter-home, .account-page) .starter-page-header {
     align-items: center;
     padding-block-end: var(--starter-space-md);
     margin-block-end: var(--starter-space-lg);
     border-block-end: 1px solid var(--starter-border);
   }
   .starter-page-intro { overflow-wrap: anywhere; }
-  .starter-page-intro p { line-height: 1.6; font-size: .9375rem; }
+  .starter-page-intro p { line-height: 1.6; font-size: var(--starter-font-support); }
   .starter-page-actions .el-button { padding-inline: var(--starter-space-lg); }
-  .starter-page > .starter-panel, .starter-table-region { box-shadow: var(--starter-shadow); }
+  .starter-settings {
+    max-inline-size: 48rem; margin-inline: auto;
+    padding-block: var(--starter-page-inset) var(--starter-space-xl);
+    .starter-page-header h1 { font-size: var(--starter-font-page); }
+    .starter-page-actions .el-button { color: var(--starter-accent); }
+    .starter-control-label { font-size: var(--starter-control-font); color: var(--starter-text); }
+  }
   .identity-hero {
     display: grid;
     gap: var(--starter-space);
     margin-block-end: var(--starter-space-md);
-    padding: clamp(var(--starter-card-gap), 2vw, var(--starter-space-xl));
-    background: linear-gradient(100deg, var(--starter-tint), var(--starter-raised));
-    border-radius: var(--starter-radius);
+    padding-block: var(--starter-space-sm);
+    border-block-end: 1px solid var(--starter-border);
     h2 { margin: 0; font-size: var(--starter-font-brand); font-weight: 650; overflow-wrap: anywhere; }
   }
   .identity-badges { display: flex; flex-wrap: wrap; gap: var(--starter-space); }
+  .identity-form-buttons {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--starter-space-sm);
+    margin-block-start: var(--starter-space-md);
+    .el-button { margin: 0; }
+    .el-button--danger { margin-inline-start: auto; }
+  }
   .identity-filter, .identity-search {
     display: flex;
     flex-wrap: wrap;
     gap: var(--starter-space-sm) var(--starter-space-md);
     align-items: end;
-    padding: var(--starter-space-md);
-    border-radius: var(--starter-radius);
-    background: var(--starter-raised);
-    margin-block-end: var(--starter-space-md);
+    margin-block-end: var(--starter-space-lg);
   }
   .identity-search .starter-control-label { flex: 1 1 19rem; max-inline-size: 32rem; }
   .identity-pager {
@@ -93,7 +101,7 @@
   }
   @media (max-width: 30rem) {
     .identity-pager { justify-content: space-between; }
-    .identity-filter, .identity-search { padding: var(--starter-space-sm); }
+    .identity-form-buttons .el-button { flex: 1 1 100%; }
     .identity-search .el-button { flex: 1 0 auto; }
   }
 }

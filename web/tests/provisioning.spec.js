@@ -64,6 +64,9 @@ test('fresh production account: reviewed CLI plan, no grants, explicit grant, br
   const headers = { 'x-token': await page.evaluate(() => localStorage.getItem('token')) }
   expect((await json(page.request, '/api/starter/me', headers)).account.id).toBe(account.id)
   await page.goto('/#/starter/account')
+  await expect(page.getByText('你还不是任何租户的成员。请把账号 ID 发给租户管理员，由其将你加入租户。')).toBeVisible()
+  await page.getByRole('button', { name: '修改密码', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: '修改密码', exact: true })).toBeVisible()
   await page.getByLabel('当前密码', { exact: true }).fill(password)
   await page.getByLabel('新密码', { exact: true }).fill(password)
   await page.getByRole('button', { name: '修改密码并重新登录' }).click()

@@ -1,26 +1,38 @@
 <template><PageContainer :title="t(application.tenant ? 'identity.audit.tenantTitle' : 'identity.audit.platformTitle')" :description="t('identity.audit.description')">
   <form class="identity-filter" :aria-label="t('identity.audit.filter')" @submit.prevent="search">
-    <label class="starter-control-label">{{ t('identity.audit.eventType') }}<select v-model="filter.action" class="starter-native-field"><option value="">{{ t('identity.audit.allEvents') }}</option><optgroup v-for="group in groups" :key="group.id" :label="group.label"><option v-for="code in group.codes" :key="code" :value="code">{{ auditActionText(code) }}</option></optgroup></select></label>
-    <label v-if="application.tenant && members.length" class="starter-control-label">{{ t('identity.audit.person') }}<select v-model="filter.actor" class="starter-native-field"><option value="">{{ t('identity.audit.allPeople') }}</option><option v-for="m in members" :key="m.accountId" :value="m.accountId">{{ m.displayName || m.email || t('identity.common.noDisplayName') }}</option></select></label>
-    <div v-else-if="!application.tenant" class="starter-control-label identity-person"><span id="audit-person-label">{{ t('identity.audit.person') }}</span><div class="identity-person-control"><el-button aria-labelledby="audit-person-label audit-person-value" :aria-expanded="picking" aria-controls="audit-person-picker" @click="picking = !picking"><span id="audit-person-value">{{ actorChoice ? personText(actorChoice) : t('identity.audit.allPeople') }}</span></el-button><el-button v-if="filter.actor" :aria-label="t('identity.audit.clearPerson')" @click="clearActor">×</el-button></div></div>
-    <label v-if="wide && !partialRange" class="starter-control-label identity-date">
-      {{ t('identity.audit.timeRange') }}
-      <el-date-picker v-model="filter.range" type="datetimerange" :format="dateFormat" :start-placeholder="t('identity.audit.from')" :end-placeholder="t('identity.audit.to')" :range-separator="t('identity.audit.rangeSeparator')" :clearable="true" />
-    </label>
-    <template v-else>
-      <div v-for="(key, index) in ['from', 'to']" :key="key" class="starter-control-label identity-instant">
-        <label :for="'audit-' + key">{{ index === 0 ? t('identity.audit.from') : t('identity.audit.to') }}</label>
-        <input
-          :id="'audit-' + key" class="starter-native-field" type="datetime-local"
-          :value="localInputs[index]" :min="index === 1 ? localInputs[0] : undefined"
-          :max="(index === 0 && localInputs[1]) || '9999-12-31T23:59'" @input="setInstant(index, $event.target.value)"
-        >
-        <time v-if="localInputs[index]" :datetime="localInputs[index]" aria-hidden="true">{{ localInputs[index].replace('T', ' ') }}</time>
-      </div>
-    </template>
-    <label class="starter-control-label identity-object">{{ t('identity.audit.objectId') }}<input v-model="filter.resource" class="starter-native-field" maxlength="200" :placeholder="t('identity.audit.optional')"></label>
+    <div class="audit-primary">
+      <label class="starter-control-label">{{ t('identity.audit.eventType') }}<select v-model="filter.action" class="starter-native-field"><option value="">{{ t('identity.audit.allEvents') }}</option><optgroup v-for="group in groups" :key="group.id" :label="group.label"><option v-for="code in group.codes" :key="code" :value="code">{{ auditActionText(code) }}</option></optgroup></select></label>
+      <label v-if="application.tenant && members.length" class="starter-control-label">{{ t('identity.audit.person') }}<select v-model="filter.actor" class="starter-native-field"><option value="">{{ t('identity.audit.allPeople') }}</option><option v-for="m in members" :key="m.accountId" :value="m.accountId">{{ m.displayName || m.email || t('identity.common.noDisplayName') }}</option></select></label>
+      <div v-else-if="!application.tenant" class="starter-control-label identity-person"><span id="audit-person-label">{{ t('identity.audit.person') }}</span><div class="identity-person-control"><el-button aria-labelledby="audit-person-label audit-person-value" :aria-expanded="picking" aria-controls="audit-person-picker" @click="picking = !picking"><span id="audit-person-value">{{ actorChoice ? personText(actorChoice) : t('identity.audit.allPeople') }}</span></el-button><el-button v-if="filter.actor" :aria-label="t('identity.audit.clearPerson')" @click="clearActor">×</el-button></div></div>
+    </div>
+    <button v-if="!wide" type="button" class="audit-toggle" :aria-expanded="expanded" aria-controls="audit-advanced" @click="toggleAdvanced">
+      {{ t('identity.audit.more') }}<span v-if="advancedCount">{{ advancedCount }}</span>
+      <el-icon aria-hidden="true"><ArrowDown /></el-icon>
+    </button>
+    <div v-show="wide || expanded" id="audit-advanced" ref="advanced" class="audit-advanced">
+      <label v-if="wide && !partialRange" class="starter-control-label identity-date">
+        {{ t('identity.audit.timeRange') }}
+        <el-date-picker v-model="filter.range" type="datetimerange" :format="dateFormat" :start-placeholder="t('identity.audit.from')" :end-placeholder="t('identity.audit.to')" :range-separator="t('identity.audit.rangeSeparator')" :clearable="true" />
+      </label>
+      <template v-else>
+        <div v-for="(key, index) in ['from', 'to']" :key="key" class="starter-control-label identity-instant">
+          <label :for="'audit-' + key">{{ index === 0 ? t('identity.audit.from') : t('identity.audit.to') }}</label>
+          <input
+            :id="'audit-' + key" class="starter-native-field" type="datetime-local"
+            :value="localInputs[index]" :min="index === 1 ? localInputs[0] : undefined"
+            :max="(index === 0 && localInputs[1]) || '9999-12-31T23:59'" @input="setInstant(index, $event.target.value)"
+          >
+          <time v-if="localInputs[index]" :datetime="localInputs[index]" aria-hidden="true">{{ localInputs[index].replace('T', ' ') }}</time>
+        </div>
+      </template>
+      <label class="starter-control-label identity-object">{{ t('identity.audit.objectId') }}<input v-model="filter.resource" class="starter-native-field" maxlength="200" :placeholder="t('identity.audit.optional')"></label>
+    </div>
     <div class="identity-filter-actions"><el-button native-type="submit" type="primary" :disabled="busy">{{ t('identity.audit.query') }}</el-button><el-button :disabled="busy" @click="reset">{{ t('common.reset') }}</el-button></div>
   </form>
+  <p v-if="activeSummary" class="audit-summary" role="status">{{ t('identity.audit.applied') }} · {{ activeSummary }}</p>
+  <p v-if="!busy && changed" class="audit-summary pending">
+    {{ t('identity.audit.pending') }}<template v-if="!wide && !expanded && advancedCount"> · {{ describeAdvanced(filter).join(' · ') }}</template>
+  </p>
   <div v-if="!application.tenant && picking" id="audit-person-picker" class="identity-person-filter"><AccountPicker v-model="actorPick" platform /></div>
   <p v-if="error" role="alert">{{ error }}</p>
   <IdentityTable
@@ -59,6 +71,7 @@
   </IdentityDrawer>
 </PageContainer></template>
 <script setup>
+import { ArrowDown } from '@element-plus/icons-vue'
 import IdentityDrawer from '@/components/starter/identity/IdentityDrawer.vue'
 import IdentityTable from '@/components/starter/identity/IdentityTable.vue'
 import { ref, reactive, computed, onMounted, watch } from 'vue'
@@ -82,11 +95,18 @@ const filter = reactive(blank()), applied = ref(blank())
 // across resizes and translate wall time using the selected date's UTC offset.
 const wide = useWideViewport()
 const partialRange = computed(() => !!filter.range?.[0] !== !!filter.range?.[1])
-const localInputs = computed(() => [0, 1].map(index => {
-  const date = filter.range?.[index]
+const expanded = ref(false), advanced = ref()
+function toggleAdvanced() {
+  // An invalid native input must stay visible for the browser's error and focus.
+  const invalid = advanced.value?.querySelector(':invalid')
+  if (expanded.value && invalid) { invalid.reportValidity(); return }
+  expanded.value = !expanded.value
+}
+function wallTime(date) {
   if (!date) return ''
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-}))
+}
+const localInputs = computed(() => [0, 1].map(index => wallTime(filter.range?.[index])))
 function setInstant(index, value) {
   const range = [...(filter.range || [null, null])]
   range[index] = value && Number.isFinite(Date.parse(value)) ? new Date(value) : null
@@ -106,8 +126,8 @@ const kindText = kind => kindKeys.includes(kind) ? t(`identity.audit.kind.${kind
 function resourceText(row) { const l = row.resourceLabel; if (!l) return row.resourceId || '—'; if (l.name || l.detail) return l.kind === 'account' || !kindText(l.kind) ? personText(l) : t('identity.audit.kindName', { kind: kindText(l.kind), name: personText(l) }); return kindText(l.kind) || t('identity.audit.objectFallback') }
 const eventSub = row => [sourceText(row.source), row.reason].filter(Boolean).join(' · ')
 function pretty(raw) { if (!raw || raw === 'null') return t('identity.common.none'); try { return JSON.stringify(JSON.parse(raw), null, 2) } catch { return raw } }
-function query() {
-  const f = applied.value, params = new URLSearchParams({ limit: '25', offset: String(offset.value) })
+function query(f, start = 0) {
+  const params = new URLSearchParams({ limit: '25', offset: String(start) })
   if (f.action) params.set('action', f.action)
   if (f.actor) params.set('actor', f.actor)
   if (f.resource) params.set('resourceId', f.resource)
@@ -115,20 +135,65 @@ function query() {
   if (f.range?.[1]) params.set('to', new Date(f.range[1]).toISOString())
   return params.toString()
 }
-const reload = () => run(async () => { rows.value = (await identityAPI(`${application.tenant ? tenantURL('/audit') : '/platform/audit'}?${query()}`)).data })
-function search() {
-  applied.value = { ...filter, resource: filter.resource.trim() }; offset.value = 0; reload()
+function describeAdvanced(f) {
+  const parts = []
+  if (f.range?.[0]) parts.push(t('identity.audit.from') + ' ' + wallTime(f.range[0]).replace('T', ' '))
+  if (f.range?.[1]) parts.push(t('identity.audit.to') + ' ' + wallTime(f.range[1]).replace('T', ' '))
+  if (f.resource.trim()) parts.push(t('identity.audit.objectId') + ' ' + f.resource.trim())
+  return parts
 }
+const advancedCount = computed(() => describeAdvanced(filter).length)
+const draft = computed(() => {
+  const member = members.value.find(item => item.accountId === filter.actor)
+  const actorName = actorChoice.value ? personText(actorChoice.value) : member?.displayName || member?.email
+  return { ...filter, resource: filter.resource.trim(), actorName }
+})
+const changed = computed(() => query(draft.value) !== query(applied.value))
+const activeSummary = computed(() => {
+  const f = applied.value
+  return [f.action && auditActionText(f.action), f.actor && (f.actorName || t('identity.common.noDisplayName')), ...describeAdvanced(f)].filter(Boolean).join(' · ')
+})
+// The summary and offset describe the rows on screen, including after a failed request.
+function reload(criteria = applied.value, start = 0) {
+  return run(async () => {
+    const result = await identityAPI(`${application.tenant ? tenantURL('/audit') : '/platform/audit'}?${query(criteria, start)}`)
+    rows.value = result.data
+    applied.value = criteria
+    offset.value = start
+  })
+}
+function search() { reload(draft.value) }
 function reset() { Object.assign(filter, blank()); actorPick.value = null; actorChoice.value = null; picking.value = false; search() }
 function clearActor() { actorPick.value = null; actorChoice.value = null; filter.actor = ''; search() }
 watch(actorPick, value => { if (!value) return; filter.actor = value.id; actorChoice.value = { kind: 'account', name: value.displayName, detail: value.email }; picking.value = false; search() })
-function page(n) { offset.value += n; reload() }
+function page(n) { reload(applied.value, offset.value + n) }
 onMounted(async () => {
   if (application.tenant && namespaceCapability()?.permissions['members.read']) { try { members.value = (await identityAPI(tenantURL('/members?limit=100&offset=0'))).data } catch { members.value = [] } }
   reload()
 })
 </script>
 <style scoped>
+.audit-primary, .audit-advanced { display: contents; }
+.audit-summary { font-size: var(--starter-font-support); margin: 0 0 var(--starter-space-md); color: var(--starter-muted); overflow-wrap: anywhere; }
+.audit-summary.pending { color: var(--starter-warning); }
+.audit-toggle {
+  display: inline-flex; align-items: center; gap: var(--starter-space);
+  min-block-size: max(44px, var(--starter-control-height)); max-inline-size: 100%;
+  background: none; border: 0; padding: 0; color: var(--starter-accent); font: inherit;
+  cursor: pointer; overflow-wrap: anywhere;
+}
+.audit-toggle span { font-weight: 650; font-variant-numeric: tabular-nums; }
+.audit-toggle[aria-expanded="true"] .el-icon { transform: rotate(180deg); }
+@media (max-width: 49.999rem) {
+  .identity-filter .audit-primary, .identity-filter .audit-advanced {
+    flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: end;
+    gap: var(--starter-space-sm); min-inline-size: 0;
+  }
+  .identity-filter .audit-primary .starter-control-label { flex-basis: 9.5rem; }
+  .identity-filter .identity-filter-actions { margin-inline-start: auto; gap: var(--starter-space); }
+  .identity-filter .audit-advanced .identity-object { flex-basis: 15rem; }
+  .identity-filter { gap: var(--starter-space) var(--starter-space-sm); }
+}
 .identity-filter .starter-control-label { flex: 1 1 11rem; min-inline-size: 0; }
 .identity-filter .starter-native-field { inline-size: 100%; }
 .identity-filter .identity-date { flex: 1 1 22rem; }

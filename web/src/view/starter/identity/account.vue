@@ -1,76 +1,143 @@
-<template><PageContainer :title="t('identity.account.title')" :description="t('identity.account.description')">
-  <p v-if="error" role="alert" class="identity-alert">{{ error }}</p>
-  <Feedback v-if="notice" kind="success" :message="notice" />
-  <template v-if="me">
-    <header class="identity-hero"><h2>{{ me.account.displayName || t('identity.common.noDisplayName') }}</h2><div class="identity-badges"><StatusBadge :label="t(me.authentication === 'oidc' ? 'identity.account.viaExternal' : 'identity.account.viaLocal')" tone="info" /><StatusBadge v-if="!(me.tenantRoles || []).length && !(me.platformRoles || []).length" :label="t('identity.account.noSpace')" tone="warning" /></div></header>
-    <div class="identity-layout">
-      <IdentitySection :title="t('identity.accounts.basic')" :description="t('identity.account.basicSummary')">
-        <dl class="identity-fields"><dt>{{ t('identity.common.displayName') }}</dt><dd>{{ me.account.displayName || t('identity.common.notProvided') }}</dd><dt>{{ t('identity.common.email') }}</dt><dd>{{ me.account.email || t('identity.common.notProvided') }} <StatusBadge v-if="me.account.email && me.account.emailUnverified" :label="t('identity.common.unverified')" tone="warning" /></dd><dt>{{ t('identity.common.username') }}</dt><dd>{{ me.username || t('identity.common.noLocalLogin') }}</dd><dt>{{ t('identity.account.profileSource') }}</dt><dd>{{ t(me.identities.length ? 'identity.account.sourceExternal' : 'identity.account.sourceLocal') }}</dd><dt>{{ t('identity.common.accountId') }}</dt><dd><EntityId :value="me.account.id" /></dd></dl>
-      </IdentitySection>
-
-      <IdentitySection :title="t('identity.account.logins')" :description="t('identity.account.loginsSummary')">
-        <template #detail><p>{{ t('identity.account.loginsDetail') }}</p><p v-if="me.externalSession">{{ t(me.externalSession.checkMode === 'introspection' ? 'identity.account.sessionIntrospection' : 'identity.account.sessionRefresh') }} <RecordTime class="identity-inline-time" :value="me.externalSession.expiresAt" /></p><p v-if="me.externalSession">{{ t(me.externalSession.unifiedLogoutAvailable ? 'identity.account.unifiedYes' : 'identity.account.unifiedNo') }}</p></template>
-        <ul class="identity-list">
-          <li v-if="me.authenticationMode !== 'oidc'"><div class="identity-row"><strong>{{ t('identity.common.localPassword') }}</strong><StatusBadge :label="t(me.username ? 'identity.common.set' : 'identity.common.notSet')" :tone="me.username ? 'success' : 'neutral'" /></div></li>
-          <li v-for="item in me.identities" :key="item.id"><div class="identity-row"><strong>{{ providerName(item.providerId) }}</strong><StatusBadge :label="t('identity.common.linked')" tone="success" /></div><dl class="identity-fields"><dt>Issuer</dt><dd class="identity-mono">{{ item.issuer }}</dd><dt>{{ t('identity.common.sourceName') }}</dt><dd>{{ item.displayName || t('identity.common.notProvided') }}</dd><dt>{{ t('identity.common.sourceEmail') }}</dt><dd>{{ item.email || t('identity.common.notProvided') }} <StatusBadge v-if="item.email && item.emailVerified !== true" :label="t('identity.common.unverified')" tone="warning" /></dd><dt>{{ t('identity.common.snapshotAt') }}</dt><dd><RecordTime :value="item.profileSeenAt" /></dd></dl></li>
-        </ul>
-        <p v-if="!me.identities.length" class="identity-hint">{{ t('identity.account.noIdentities') }}</p>
-      </IdentitySection>
-
-      <IdentitySection :title="t('identity.accounts.tenants')" :description="t('identity.account.tenantsSummary')">
-        <ul v-if="(me.tenantRoles || []).length" class="identity-list"><li v-for="item in me.tenantRoles" :key="item.tenantId"><div class="identity-row"><strong>{{ item.displayName }}</strong><div class="identity-badges"><StatusBadge v-if="!item.memberEnabled" :label="t('identity.accounts.memberDisabled')" tone="danger" /><StatusBadge v-if="!item.tenantEnabled" :label="t('identity.accounts.tenantDisabled')" tone="danger" /><StatusBadge v-if="item.platformAppointed" :label="t('identity.accounts.appointed')" /></div></div><p class="identity-hint">{{ item.roleNames?.length ? t('identity.account.roles', { names: item.roleNames.join(t('identity.common.listSeparator')) }) : t('identity.account.noRoles') }}</p></li></ul>
-        <p v-else class="identity-hint">{{ t('identity.account.notMember') }}</p>
-        <p v-if="(me.platformRoles || []).length" class="identity-hint">{{ t('identity.account.platformRoles', { names: me.platformRoles.map(platformRoleLabel).join(t('identity.common.listSeparator')) }) }}</p>
-      </IdentitySection>
-
-      <IdentitySection :title="t('identity.accounts.security')">
-        <div class="identity-actions-grid">
-          <form v-if="canChangePassword" class="identity-form" @submit.prevent="changePassword"><h3>{{ t('identity.account.changePassword') }}</h3><p class="identity-hint">{{ t('identity.account.changeHint') }}</p><label class="starter-control-label">{{ t('identity.account.currentPassword') }}<PasswordField v-model="currentPassword" :label="t('identity.account.currentPassword')" required autocomplete="current-password" /></label><label class="starter-control-label">{{ t('identity.account.newPassword') }}<PasswordField v-model="newPassword" :label="t('identity.account.newPassword')" required rules /></label><div class="identity-buttons"><el-button native-type="submit" type="primary" :loading="busy">{{ t('identity.account.changeSubmit') }}</el-button></div></form>
-          <form v-if="canLink" class="identity-form" @submit.prevent="link"><h3>{{ t('identity.account.addExternal') }}</h3><p class="identity-hint">{{ t('identity.account.addExternalSummary') }}</p><label class="starter-control-label" :for="providerSelectId">{{ t('identity.account.provider') }}</label><select :id="providerSelectId" v-model="providerId" class="starter-native-field" required><option value="" disabled>{{ t('identity.common.choose') }}</option><option v-for="provider in providers" :key="provider.id" :value="provider.id">{{ provider.name }}</option></select><label class="starter-control-label">{{ t('identity.account.localPassword') }}<PasswordField v-model="linkPassword" :label="t('identity.account.localPassword')" required autocomplete="current-password" /></label><div class="identity-buttons"><el-button native-type="submit" :loading="busy" :disabled="!providers.length">{{ t('identity.account.addExternal') }}</el-button></div><p v-if="!providers.length" class="identity-hint">{{ t('identity.account.noProviders') }}</p><details class="identity-more"><summary>{{ t('identity.common.learnMore') }}</summary><p class="identity-hint">{{ t('identity.account.addExternalDetail') }}</p></details></form>
-          <div class="identity-form"><h3>{{ t('identity.account.signOut') }}</h3><p class="identity-hint">{{ t('identity.account.signOutSummary') }}</p><details class="identity-more"><summary>{{ t('identity.common.learnMore') }}</summary><p class="identity-hint">{{ t('identity.account.signOutDetail') }}</p></details></div>
+<template>
+  <PageContainer v-if="me" class="account-page" :title="t('identity.account.title')">
+    <header class="account-overview">
+      <span class="account-avatar" aria-hidden="true">{{ initial }}</span>
+      <div>
+        <h2>{{ me.account.displayName || t('identity.common.noDisplayName') }}</h2>
+        <div class="account-info">
+          <span v-if="me.account.email" translate="no">{{ me.account.email }}</span>
+          <span v-else>{{ t('identity.common.email') }} · {{ t('identity.common.notProvided') }}</span>
+          <StatusBadge v-if="me.account.email && me.account.emailUnverified" :label="t('identity.common.unverified')" tone="warning" />
+          <span class="account-method">
+            <el-icon aria-hidden="true"><Monitor /></el-icon>
+            {{ t(me.authentication === 'oidc' ? 'identity.account.viaExternal' : 'identity.account.viaLocal') }}
+          </span>
         </div>
-      </IdentitySection>
-    </div>
-  </template>
-</PageContainer></template>
+      </div>
+    </header>
+
+    <section class="account-group" aria-labelledby="account-security">
+      <h2 id="account-security"><el-icon aria-hidden="true"><Lock /></el-icon>{{ t('identity.account.logins') }}</h2>
+      <AccountSecurity :me="me" />
+    </section>
+
+    <section class="account-group" aria-labelledby="account-spaces">
+      <h2 id="account-spaces"><el-icon aria-hidden="true"><OfficeBuilding /></el-icon>{{ t('identity.account.spaces') }}</h2>
+      <AccountRow v-for="space in spaces" :key="space.key" :label="space.label" :more="t('identity.account.roleDetail')" wide>
+        <template #badges>
+          <span v-if="space.current" class="account-current">{{ t('identity.account.currentSpace') }}</span>
+          <StatusBadge v-if="space.member && !space.member.memberEnabled" :label="t('identity.accounts.memberDisabled')" tone="danger" />
+          <StatusBadge v-if="space.member && !space.member.tenantEnabled" :label="t('identity.accounts.tenantDisabled')" tone="danger" />
+          <StatusBadge v-if="space.member?.platformAppointed" :label="t('identity.accounts.appointed')" />
+        </template>
+        <span v-if="space.names.length">{{ t(space.member ? 'identity.account.roles' : 'identity.account.platformRoles', { names: roleSummary(space.names) }) }}</span>
+        <span v-else>{{ t('identity.account.noRoles') }}</span>
+        <template #detail>
+          <template v-if="space.names.length">
+            <p>{{ t('identity.account.roleNames') }}</p>
+            <EntityId v-for="name in space.names" :key="name" :value="name" :copy-label="t('identity.account.copyRole')" />
+          </template>
+          <p>{{ t('identity.account.tenantsSummary') }}</p>
+        </template>
+      </AccountRow>
+      <p v-if="!me.tenantRoles?.length" class="account-empty">{{ t('identity.account.notMember') }}</p>
+    </section>
+
+    <section class="account-group" aria-labelledby="account-profile">
+      <h2 id="account-profile"><el-icon aria-hidden="true"><User /></el-icon>{{ t('identity.account.profile') }}</h2>
+      <AccountRow :label="t('identity.common.username')">
+        <span translate="no">{{ me.username || t('identity.common.noLocalLogin') }}</span>
+      </AccountRow>
+      <AccountRow :label="t('identity.account.profileSource')" :more="t('identity.account.profileNote')">
+        {{ t(me.identities.length ? 'identity.account.sourceExternal' : 'identity.account.sourceLocal') }}
+        <template #detail><p>{{ t('identity.account.basicSummary') }}</p></template>
+      </AccountRow>
+      <EntityId class="account-id" :value="me.account.id" :label="t('identity.common.accountId')" :copy-label="t('identity.account.copyId')" />
+    </section>
+  </PageContainer>
+</template>
+
 <script setup>
-import { ref, computed, onMounted, onUnmounted, useId } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
+import { computed } from 'vue'
+import { Lock, Monitor, OfficeBuilding, User } from '@element-plus/icons-vue'
 import PageContainer from '@/components/starter/PageContainer.vue'
-import Feedback from '@/components/starter/Feedback.vue'
 import StatusBadge from '@/components/starter/StatusBadge.vue'
 import EntityId from '@/components/starter/EntityId.vue'
-import RecordTime from '@/components/starter/RecordTime.vue'
-import PasswordField from '@/components/starter/identity/PasswordField.vue'
-import IdentitySection from '@/components/starter/identity/IdentitySection.vue'
+import AccountRow from '@/components/starter/identity/AccountRow.vue'
+import AccountSecurity from '@/components/starter/identity/AccountSecurity.vue'
 import { t } from '@/starter/locale'
-import { identityAPI, useIdentityTask, refreshIdentity, passwordValid, platformRoleLabel } from '@/starter/identity'
-import { getStarterProviders, endStarterSession } from '@/api/starter/auth'
-import { session } from '@/starter/session'
-import { application, clearContext } from '@/starter/context'
-const me = computed(() => application.context), providers = ref([]), providerId = ref(''), linkPassword = ref(''), currentPassword = ref(''), newPassword = ref(''), router = useRouter(), route = useRoute(), providerSelectId = useId()
-const { error, busy, notice, run } = useIdentityTask()
-const canChangePassword = computed(() => me.value?.username && me.value.authentication === 'local' && me.value.authenticationMode !== 'oidc')
-const canLink = computed(() => me.value?.authentication === 'local' && me.value.authenticationMode === 'mixed')
-const providerName = id => providers.value.find(provider => provider.id === id)?.name || t('identity.common.externalProvider')
-const link = () => run(async () => { const result = await identityAPI('/account/external-login', 'post', { providerId: providerId.value, password: linkPassword.value }); linkPassword.value = ''; window.location.assign(result.data.authorizationUrl) })
-const changePassword = () => run(async () => {
-  if (!passwordValid(newPassword.value)) { error.value = t('identity.error.password_policy'); return }
-  await identityAPI('/auth/change-password', 'post', { currentPassword: currentPassword.value, newPassword: newPassword.value }); clear(); await session.authenticate(endStarterSession); clearContext(); await router.replace('/login?password=changed')
+import { platformRoleLabel } from '@/starter/identity'
+import { application } from '@/starter/context'
+
+const me = computed(() => application.context)
+const initial = computed(() => Array.from(me.value.account.displayName?.trim() || me.value.username || '?')[0].toUpperCase())
+const spaces = computed(() => {
+  const items = (me.value.tenantRoles || []).map(member => ({
+    key: 'tenant-' + member.tenantId,
+    label: member.displayName || member.tenantId,
+    current: member.tenantId === application.tenant,
+    names: member.roleNames || [],
+    member
+  }))
+  if (me.value.platformRoles?.length) items.push({
+    key: 'platform', label: t('identity.common.platformSpace'),
+    current: !application.tenant && me.value.capabilities.spaces.some(space => space.kind === 'platform'),
+    names: me.value.platformRoles.map(platformRoleLabel)
+  })
+  return items.sort((a, b) => Number(b.current) - Number(a.current))
 })
-function clear() { linkPassword.value = ''; currentPassword.value = ''; newPassword.value = '' }
-onMounted(() => run(async () => { if (window.history.state?.linkedAccountId === me.value.account.id && me.value.identities.length) notice.value = t('identity.account.noticeLinked'); const result = await getStarterProviders(); providers.value = result.data.providers; if (route.query.link === 'ready') { await identityAPI('/account/external-login/complete', 'post', {}); await refreshIdentity(); await router.replace({ path: '/starter/account', query: { tenant: application.tenant || undefined }, state: { linkedAccountId: me.value.account.id } }) } }))
-onUnmounted(clear)
+
+// A long name is still the role's real name. Only shorten its preview.
+function roleSummary(names) {
+  return names.map(name => {
+    const chars = Array.from(name)
+    return chars.length > 24 ? chars.slice(0, 12).join('') + '…' + chars.slice(-6).join('') : name
+  }).join(t('identity.common.listSeparator'))
+}
 </script>
-<style scoped>
-.identity-alert { color: var(--starter-danger); }
-.identity-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr)); gap: 1rem; align-items: start; }
-.identity-layout > .identity-section + .identity-section { margin-block-start: 0; }
-.identity-layout > :last-child { grid-column: 1 / -1; }
-.identity-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
-.identity-mono { font-family: monospace; font-size: .875rem; }
-.identity-inline-time { display: inline; }
-.identity-actions-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1.5rem; align-items: start; }
-.identity-more summary { cursor: pointer; color: var(--starter-accent); font-size: .875rem; min-block-size: 24px; }
-.identity-actions-grid h3 { margin: 0; font-size: .9375rem; font-weight: 650; }
+
+<style scoped lang="scss">
+.account-page {
+  --starter-field-label: 21.5%;
+  container-type: inline-size;
+  max-inline-size: 66rem;
+  margin-inline: auto;
+  padding-block: var(--starter-page-inset) var(--starter-space-xl);
+  font-size: var(--starter-control-font);
+  overflow-wrap: anywhere;
+}
+.account-page :deep(.starter-page-header h1) { font-size: var(--starter-font-page); }
+.account-overview, .account-info, .account-method, .account-group h2 { display: flex; align-items: center; }
+.account-overview { gap: var(--starter-space-md); }
+.account-overview > div { min-inline-size: 0; }
+.account-avatar {
+  flex: none; display: grid; place-items: center;
+  inline-size: 4.375rem; aspect-ratio: 1; border-radius: 50%;
+  font-size: var(--starter-font-entry); font-weight: 650;
+  background: var(--starter-tint); color: var(--starter-accent);
+}
+.account-overview h2 { font-size: var(--starter-font-name); font-weight: 650; margin: 0 0 var(--starter-space-xs); }
+.account-info { flex-wrap: wrap; gap: var(--starter-space-xs) var(--starter-space-md); color: var(--starter-muted); }
+.account-method { gap: var(--starter-space); font-size: var(--starter-font-support); }
+.account-method .el-icon, .account-current, .account-group h2 .el-icon { color: var(--starter-accent); }
+.account-group { margin-block-start: var(--starter-group-gap); }
+.account-group h2 {
+  gap: var(--starter-space-sm); font-size: var(--starter-font-group); font-weight: 650;
+  margin: 0; padding-block-end: var(--starter-space-sm); border-block-end: 1px solid var(--starter-border);
+}
+.account-group h2 .el-icon { font-size: inherit; }
+.account-current { font-weight: 500; font-size: var(--starter-font-caption); }
+.account-empty { color: var(--starter-muted); }
+.account-id { border-block-start: 1px solid var(--starter-border); padding-block: var(--starter-space); }
+@container (max-width: 41rem) {
+  .account-overview { gap: var(--starter-space-sm); }
+  .account-avatar { inline-size: 3.5rem; font-size: var(--starter-font-name); }
+  .account-info { flex-direction: column; align-items: start; }
+  .account-group { margin-block-start: var(--starter-space-xl); }
+  .account-group h2 { padding-block-end: var(--starter-row-padding); }
+  .account-page :deep(.starter-page-header) { margin-block-end: var(--starter-space-md); }
+}
+@container (max-width: 16rem) {
+  .account-avatar { display: none; }
+}
 </style>

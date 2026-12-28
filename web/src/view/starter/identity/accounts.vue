@@ -146,7 +146,12 @@ onMounted(refresh)
 .identity-disclosure { margin-block-start: 1rem; border-block-start: 1px solid var(--starter-border); padding-block-start: .5rem; }
 .identity-disclosure summary { min-block-size: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--starter-accent); }
 .identity-reason { max-inline-size: 32rem; margin-block-end: 1rem; }
-.identity-actions-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; }
-.identity-actions-grid > div { display: grid; gap: .5rem; align-content: start; padding: 1rem; border: 1px solid var(--starter-border); border-radius: var(--starter-control-radius); }
-.identity-actions-grid .el-button { justify-self: start; margin: 0; }
+.identity-actions-grid { container-type: inline-size; }
+.identity-actions-grid > div { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(40%); align-items: center; gap: var(--starter-space-xs) var(--starter-space-md); padding-block: var(--starter-space-md); overflow-wrap: anywhere; }
+.identity-actions-grid > div + div { border-block-start: 1px solid var(--starter-border); }
+.identity-actions-grid .el-button { grid-area: 1 / 2 / 3; margin: 0; }
+@container (max-width: 25rem) {
+  .identity-actions-grid > div { grid-template-columns: minmax(0, 1fr); }
+  .identity-actions-grid .el-button { grid-area: auto; justify-self: start; margin-block-start: var(--starter-space); }
+}
 </style>

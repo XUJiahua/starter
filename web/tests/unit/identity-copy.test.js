@@ -13,6 +13,10 @@ test('every audit code has a label in both languages and lands in exactly one gr
   assert.equal(new Set(placed).size, placed.length)
   for (const group of groups) for (const language of Object.keys(messages)) assert.ok(Object.hasOwn(messages[language], `identity.auditGroup.${group.id}`))
   assert.equal(auditGroupOf('something.new'), 'other')
+  for (const code of ['workorders.create', 'workorders.update', 'workorders.delete']) {
+    assert.ok(auditActionCodes.includes(code))
+    assert.equal(auditGroupOf(code), 'business')
+  }
   assert.ok(auditGroupIds.includes('other'))
 })
 test('password hint follows the server byte rule and says characters only for ASCII', () => {
@@ -38,7 +42,7 @@ test('platform pages have titles and descriptions in both languages', async () =
   }
 })
 test('in-scope identity files hold no hard-coded Chinese outside comments', async () => {
-  const targets = ['view/starter/home.vue', 'view/starter/identity', 'components/starter/identity', 'starter/identity.js', 'starter/context.js']
+  const targets = ['view/starter/home.vue', 'view/starter/members.vue', 'view/starter/identity', 'components/starter/identity', 'starter/identity.js', 'starter/context.js']
   const files = []
   async function visit(path) {
     const full = join(root, path)

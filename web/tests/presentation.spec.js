@@ -234,7 +234,7 @@ for (const fallback of [false, true]) test(`011 R2 rapid ${fallback ? 'fallback'
   await expect(trigger).toHaveAttribute('aria-expanded', 'true')
   await expect(page.locator('.account-panel')).toBeVisible()
   await page.keyboard.press('Tab')
-  await expect(page.getByRole('link', { name: '我的账号', exact: true })).toBeFocused()
+  await expect(page.getByRole('link', { name: 'My account', exact: true })).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(page.getByRole('combobox', { name: 'Language', exact: true })).toBeFocused()
   await page.keyboard.press('Tab')

@@ -32,7 +32,7 @@ export function useIdentityTask() {
     catch (err) { if (!err.stale && !disposed && session.current(stamp)) { unknown.value ||= !!err.unknownIdentityWrite; error.value = unknown.value ? t('identity.error.unknownWrite') : identityErrorText(err); detail.value = err.response?.data?.data || null } }
     finally { if (!disposed) working.value = false }
   }
-  return { error, busy, notice, detail, run }
+  return { error, busy, working, unknown, notice, detail, run }
 }
 export async function copy(value) { await navigator.clipboard.writeText(value || '') }
 export async function refreshIdentity() { await refreshContext() }

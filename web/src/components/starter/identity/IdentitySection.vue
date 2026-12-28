@@ -1,5 +1,4 @@
-<!-- One titled block of an identity detail page, matching StarterRecordDetail's surface,
-     field grid and action spacing. -->
+<!-- The containing drawer supplies the surface. Sections and rows share its edges. -->
 <template>
   <section class="identity-section" :aria-labelledby="headingId">
     <header class="identity-section-head">
@@ -23,12 +22,12 @@ defineProps({ title: { type: String, required: true }, description: { type: Stri
 const headingId = useId(), detailId = useId(), more = ref(false)
 </script>
 <style scoped>
-.identity-section { background: var(--starter-surface); border: 1px solid var(--starter-border); border-radius: var(--starter-radius); padding: var(--starter-space-lg) var(--starter-space-xl); box-shadow: var(--starter-shadow); min-inline-size: 0; }
-.identity-section + .identity-section { margin-block-start: 1rem; }
+.identity-section { min-inline-size: 0; }
+.identity-section + .identity-section { margin-block-start: var(--starter-space-xl); padding-block-start: var(--starter-space-lg); border-block-start: 1px solid var(--starter-border); }
 .identity-section-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .75rem 1rem; margin-block-end: 1rem; }
 .identity-section-head h2 { margin: 0; font-size: 1.0625rem; line-height: 1.5; font-weight: 650; color: var(--starter-text); }
 .identity-section-description { margin: .25rem 0 0; color: var(--starter-muted); font-size: .875rem; line-height: 1.6; max-inline-size: 48rem; }
-.identity-learn { margin: .25rem 0 0; padding: 0; min-block-size: 24px; border: 0; background: none; color: var(--starter-accent); font: inherit; font-size: .875rem; cursor: pointer; text-decoration: underline; }
+.identity-learn { margin: 0; padding: 0; min-block-size: max(44px, var(--starter-control-height)); border: 0; background: none; color: var(--starter-accent); font: inherit; font-size: var(--starter-font-support); cursor: pointer; text-decoration: underline; }
 .identity-learn:focus-visible { outline: 2px solid var(--starter-focus); outline-offset: 2px; }
 .identity-section-detail { margin-block-start: .5rem; color: var(--starter-muted); font-size: .875rem; line-height: 1.6; max-inline-size: 48rem; }
 .identity-section-detail :deep(p) { margin: 0 0 .5rem; }
@@ -43,9 +42,9 @@ const headingId = useId(), detailId = useId(), more = ref(false)
 :deep(.identity-hint) { margin: 0; color: var(--starter-muted); font-size: var(--starter-font-small); line-height: 1.6; overflow-wrap: anywhere; }
 :deep(.identity-list) { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
 :deep(.identity-list + .identity-hint), :deep(.identity-list + .identity-hint + .identity-hint) { margin-block-start: .75rem; }
-:deep(.identity-list > li) { border: 1px solid var(--starter-border); border-radius: var(--starter-control-radius); padding: var(--starter-card-gap) var(--starter-space-md); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--starter-space); min-inline-size: 0; overflow-wrap: anywhere; }
+:deep(.identity-list > li) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--starter-space); min-inline-size: 0; overflow-wrap: anywhere; }
+:deep(.identity-list > li + li) { border-block-start: 1px solid var(--starter-border); padding-block-start: var(--starter-space-sm); }
 @media (max-width: 30rem) {
-  .identity-section { padding: 1rem; }
   :deep(.identity-fields) { grid-template-columns: 1fr; gap: .125rem; }
   :deep(.identity-fields dd) { margin-block-end: .625rem; }
   :deep(.identity-buttons .el-button), :deep(.identity-form .el-button) { flex: 1 1 100%; }

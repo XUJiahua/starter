@@ -1,8 +1,8 @@
 <template>
-  <PageContainer :title="t('identity.modules.title')" :notice="notice">
-    <template #actions><el-button :disabled="busy" @click="reload">{{ t('identity.common.refresh') }}</el-button></template>
+  <PageContainer class="starter-settings" :title="t('identity.modules.title')" :notice="notice">
+    <template #actions><el-button text :icon="Refresh" :disabled="busy" @click="reload">{{ t('identity.common.refresh') }}</el-button></template>
     <p v-if="error" role="alert">{{ error }}</p>
-    <section v-if="row" class="starter-panel module-panel" aria-labelledby="tunnel-heading">
+    <section v-if="row" class="module-panel" aria-labelledby="tunnel-heading">
       <header class="module-head">
         <h2 id="tunnel-heading">{{ t('identity.modules.name.tunnel') }}</h2>
         <StatusBadge :tone="tone" :label="moduleText(status)" />
@@ -69,6 +69,7 @@
   </PageContainer>
 </template>
 <script setup>
+import { Refresh } from '@element-plus/icons-vue'
 import { computed, onMounted, ref } from 'vue'
 import PageContainer from '@/components/starter/PageContainer.vue'
 import StatusBadge from '@/components/starter/StatusBadge.vue'
@@ -146,17 +147,16 @@ onMounted(reload)
 </script>
 <style scoped>
 .module-panel, .step { display: grid; gap: calc(1.5 * var(--starter-space)); min-inline-size: 0; overflow-wrap: anywhere; }
-.module-panel { max-inline-size: 48rem; }
 .module-head, .module-actions { display: flex; flex-wrap: wrap; align-items: center; gap: calc(1.5 * var(--starter-space)); }
 .module-head { justify-content: space-between; }
 .module-panel :is(h2, h3, p, ul) { margin: 0; }
-.module-panel h2 { font-size: 1.125rem; }
-.module-panel h3 { font-size: 1rem; }
+.module-panel h2 { font-size: var(--starter-font-group); font-weight: 650; }
+.module-panel h3 { font-size: var(--starter-font-section); font-weight: 600; }
 .step { border-block-start: 1px solid var(--starter-border); padding-block-start: calc(2 * var(--starter-space)); }
-.hint, .warning { font-size: .875rem; line-height: 1.6; color: var(--starter-muted); }
+.hint, .warning { font-size: var(--starter-font-small); line-height: 1.6; color: var(--starter-muted); }
 .warning { color: var(--starter-warning); }
 .checks { display: grid; list-style: none; padding: 0; gap: var(--starter-space); grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
-.checks li { display: grid; justify-items: start; gap: var(--starter-space); font-size: .875rem; }
+.checks li { display: grid; justify-items: start; gap: var(--starter-space); font-size: var(--starter-font-small); }
 .module-actions :deep(.el-button) { margin: 0; }
 .inline-time { display: inline; }
 </style>

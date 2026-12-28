@@ -50,6 +50,6 @@ session/controller是唯一凭据写入口；业务client独立于旧Axios singl
 
 页面声明 `sharedView: true`（仅可见入口页，覆盖其 navOwner 隐藏详情）后，路由 meta.view 为入口名：同一视图内的查询变化和列表↔详情移动不重挂载组件，旧响应由页面内请求序号丢弃；视图或 tenant 变化仍开启新 view epoch，权限 fingerprint 变化仍清除保护视图，dirty 草稿离开前仍确认。只对自身监听路由变化的页面开启；members、access、home 不声明。成员与角色页继续专用管理流程，两语言文本不改变提交值/账号/角色/权限。
 
-传送到 body 的表单弹窗在公开根 class 上按动态视口限制高度并内部滚动；008-B不接入常驻版权浮条，也没有专属品牌留白。登录页可切换语言，登录后从账号菜单切换，编辑容器内不放语言选择；顶栏保留“当前空间”原生下拉框与刷新、主题、关于；侧栏按模块 `group` 分为“业务”“管理”；“已打开页面”标签栏默认关闭（`web/application.json` 的 `navigation.openPageTabs`）；工作台由模块注册表生成卡片，支持快捷创建且有创建权限的模块提供“新建”入口（`?create=1` 打开编辑器）；时间保持完整ISO/timezone可获取。
+传送到 body 的表单弹窗在公开根 class 上按动态视口限制高度并内部滚动；008-B不接入常驻版权浮条，也没有专属品牌留白。登录页可切换语言，登录后从账号菜单切换，编辑容器内不放语言选择；顶栏保留“当前空间”原生下拉框与刷新、主题、关于；侧栏按模块 `group` 分为“业务”“管理”；“已打开页面”标签栏默认关闭（`web/application.json` 的 `navigation.openPageTabs`）；工作台按模块注册表显示业务快捷行和管理链接，支持快捷创建且有创建权限的模块提供“新建”入口（`?create=1` 打开编辑器）；时间保持完整ISO/timezone可获取。
 
 应用品牌为普通源码 `web/application.json`，同时提供初始HTML与Vue当前名称/副标题/两主题Logo/About，详见[品牌维护](application-branding.md)。不存在运行时品牌API或管理后台。
