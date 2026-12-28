@@ -1,13 +1,14 @@
 import { computed, inject, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useEventListener } from '@vueuse/core'
+import request from '@/api/starter/client'
 import { getMemberships } from '@/api/starter/projects'
 import { epochs, session } from './session'
 import { application, refreshContext } from './context'
 import { canAct } from './permissions'
 import { validRecordId } from './records'
 import { t } from './locale'
-import { applyStatus, planStatus, readSelection, transferText } from './workspace-batch'
+import { readSelection, transferText } from './workspace-batch'
 
 function downloadCSV(text, module) {
   const link = document.createElement('a')
@@ -29,11 +30,12 @@ export function useWorkspaceSelection(crud, getColumns) {
   const prepared = shallowRef(null), status = ref('')
   const dismiss = () => { report.value = null }
   const setStatus = value => { status.value = value }
-  const workorders = options.module === 'workorders'
+  const { statusChange, transferFields } = crud.workspace.definition
   const readable = row => validRecordId(row.id) && canAct(options.module, 'read', row)
-  const writable = row => workorders && readable(row) && crud.canWrite(row)
-  const canUpdate = computed(() => workorders && canAct(options.module, 'update'))
-  const canChange = computed(() => canUpdate.value && [...selected.values()].every(item => item.writable))
+  const writable = row => !!statusChange && readable(row) && crud.canWrite(row)
+  const canUpdate = computed(() => !!statusChange && canAct(options.module, 'update'))
+  const overLimit = computed(() => canUpdate.value && selected.size > statusChange.limit)
+  const canChange = computed(() => canUpdate.value && !overLimit.value && [...selected.values()].every(item => item.writable))
   const page = computed(() => crud.rows.value.filter(readable))
   const count = computed(() => page.value.filter(row => selected.has(row.id)).length)
   const all = computed(() => page.value.length > 0 && page.value.length === count.value)
@@ -62,7 +64,7 @@ export function useWorkspaceSelection(crud, getColumns) {
   function suspend() {
     if (!phase.value) return
     sequence++
-    if (batchWriting.value) return // account for an already sent PATCH before closing
+    if (batchWriting.value) return // an already sent command may finish in the background
     selected.clear()
     report.value = { kind: 'stopped', failed: true }
     cancel()
@@ -121,12 +123,15 @@ export function useWorkspaceSelection(crud, getColumns) {
       return false
     }
     const entries = [...selected]
+    progress.value = action === 'change' ? null : 0
     phase.value = 'checking'; selecting.value = true; report.value = null; crud.dismissResult()
     try {
-      const rows = await readSelection({
-        entries, tenant, current, verifyAccount, get: options.api.get, recordValue,
-        allowed: action === 'change' ? writable : readable, progress: n => { progress.value = n }
-      })
+      const rows = action === 'change'
+        ? await statusChange.preview({ request, entries, tenant, current, verifyAccount, options, allowed: writable })
+        : await readSelection({
+          entries, tenant, current, verifyAccount, get: options.api.get, recordValue,
+          allowed: readable, progress: n => { progress.value = n }
+        })
       if (!current()) return
       if (!await verifyAccount() || !current()) throw Object.assign(new Error('stopped'), { reason: 'stopped' })
       if (action === 'change') {
@@ -135,7 +140,7 @@ export function useWorkspaceSelection(crud, getColumns) {
         return
       }
       const ownerText = owner => !owner ? t('common.notProvided') : owner.former ? t('owner.former') : owner.name || t('owner.unnamed')
-      const text = transferText(rows, getColumns(), ownerText, t('workspace.owner'), action === 'export')
+      const text = transferText(rows, getColumns(), ownerText, t('workspace.owner'), action === 'export', transferFields)
       if (!current()) return
       phase.value = action
       if (action === 'export') downloadCSV(text, options.module)
@@ -158,20 +163,21 @@ export function useWorkspaceSelection(crud, getColumns) {
     if (phase.value !== 'confirm' || !proposal?.current() || !canChange.value || !status.value) return
     const { rows, current, inScope, tenant } = proposal
     let changes
-    try { changes = planStatus(rows, status.value, options) }
+    try { changes = statusChange.plan(rows, status.value, options) }
     catch {
       selected.clear()
       report.value = { kind: 'changed', failed: true }
       finish()
       return
     }
+    if (!changes.length) return
     phase.value = 'writing'; progress.value = 0; batchWriting.value = true
     try {
-      const { done, reason, row, error } = await applyStatus({
-        changes, tenant, current, verifyAccount: proposal.verifyAccount, allowed: writable, update: options.api.update, recordValue,
-        progress: n => { progress.value = n }
+      const result = await statusChange.apply({
+        request, changes, tenant, current, verifyAccount: proposal.verifyAccount, allowed: writable, status: status.value, options
       })
-      const skipped = rows.length - changes.length, remaining = changes.length - done - Number(!!row)
+      const { done, reason, row, error, remaining } = result
+      const skipped = done === undefined ? undefined : rows.length - changes.length + result.skipped
       if (error?.response?.status === 403 && session.sameSession(proposal.stamp) && route.fullPath === proposal.path &&
           crud.tenant.value === tenant && canAct(options.module, 'read')) {
         // Never carry a previously readable record's ID, name or link across revocation.
@@ -186,13 +192,14 @@ export function useWorkspaceSelection(crud, getColumns) {
       if (uncertain) crud.outcomeUnknown.value = true
       report.value = {
         kind: reason || 'completed', failed: !!reason, done, skipped, remaining,
-        name: row && options.displayName(row), id: row?.id
+        name: row && options.displayName(row), id: row?.id,
+        review: uncertain ? changes.map(item => ({ id: item.id, name: options.displayName(item) })) : undefined
       }
       selected.clear()
-      // The last PATCH has no following row to check the session. Its automatic
-      // list read is also a new business request, never a retry of a mutation.
+      // The command may have finished while this tab was hidden. Check the
+      // account before the next list read; never replay the command.
       if (!document.hidden && reason !== 'stopped' && current() && await proposal.verifyAccount() && current()) await crud.load()
     } finally { finish() }
   }
-  return reactive({ selected, readable, toggle, canUpdate, canChange, all, partial, page, clear, prepare, cancel, commit, prepared, status, setStatus, dismiss, phase, progress, report })
+  return reactive({ selected, readable, toggle, canUpdate, canChange, overLimit, all, partial, page, clear, prepare, cancel, commit, prepared, status, setStatus, dismiss, phase, progress, report })
 }

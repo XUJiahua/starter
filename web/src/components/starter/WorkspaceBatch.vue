@@ -4,7 +4,7 @@
     <template v-if="selection.selected.size">
       <strong role="status">{{ t('workspace.selected', { count: selection.selected.size }) }}</strong>
       <div v-if="selection.phase === 'checking'" class="starter-batch-actions">
-        <span role="status">{{ t('workspace.checking', { done: selection.progress, count: selection.selected.size }) }}</span>
+        <span role="status">{{ t(selection.progress === null ? 'workspace.checkingBatch' : 'workspace.checking', { done: selection.progress, count: selection.selected.size }) }}</span>
         <el-button @click="selection.cancel">{{ t('common.cancel') }}</el-button>
       </div>
       <div v-else class="starter-batch-actions">
@@ -13,7 +13,8 @@
         <el-button v-if="selection.canUpdate" ref="changeButton" :icon="EditPen" :disabled="crud.busy.value || !selection.canChange" @click="selection.prepare('change')">{{ t('workspace.change') }}</el-button>
         <IconAction :icon="Close" :disabled="!!selection.phase" :label="t('workspace.clear')" @click="selection.clear" />
       </div>
-      <span v-if="selection.canUpdate && !selection.canChange">{{ t('workspace.mixed') }}</span>
+      <span v-if="selection.overLimit" role="status">{{ t('workspace.tooMany', { limit: crud.workspace.definition.statusChange.limit }) }}</span>
+      <span v-else-if="selection.canUpdate && !selection.canChange">{{ t('workspace.mixed') }}</span>
     </template>
   </div>
   <el-dialog :model-value="!!selection.prepared" :title="t('workspace.change')" append-to-body

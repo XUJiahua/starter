@@ -18,6 +18,14 @@
       <el-button v-if="['changed', 'readFailed'].includes(selection.report.kind)" :disabled="crud.busy.value" @click="selection.dismiss(); crud.load()">{{ t('common.refresh') }}</el-button>
       <el-button v-if="['denied', 'interrupted'].includes(selection.report.kind)" :disabled="crud.busy.value" @click="selection.dismiss(); crud.recoverReading()">{{ t('shell.refresh') }}</el-button>
       <RouterLink v-if="selection.report.id && selection.report.id !== crud.routeId.value" :to="crud.detailLocation(selection.report)">{{ t('crud.viewRecord') }}</RouterLink>
+      <details v-if="batchUnknown && selection.report.review?.length" class="starter-result-review">
+        <summary>{{ t('workspace.review', { count: selection.report.review.length }) }}</summary>
+        <ul>
+          <li v-for="item in selection.report.review" :key="item.id">
+            <RouterLink :to="crud.detailLocation(item)">{{ item.name }}</RouterLink>
+          </li>
+        </ul>
+      </details>
       <el-button v-if="batchUnknown" :disabled="!crud.available.value || crud.loading.value" @click="resolveBatch">{{ t('crud.finishUnknown') }}</el-button>
     </template>
   </Feedback>
@@ -47,3 +55,9 @@ const batchMessage = computed(() => {
   return t(`workspace.${report.kind}`, report) + counts
 })
 </script>
+<style scoped>
+.starter-result-review { max-inline-size: 100%; overflow-wrap: anywhere; }
+.starter-result-review summary { cursor: pointer; }
+.starter-result-review ul { max-block-size: 35dvh; overflow: auto; padding-inline-start: 1.25rem; }
+.starter-result-review a { display: inline-block; padding-block: .5rem; }
+</style>

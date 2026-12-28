@@ -109,7 +109,7 @@ def replace_once(text, old, new):
     return text.replace(old, new, 1)
 
 
-SUPPORTED_WIRING = {'server/internal/starter/modules/registry.go': '5d3642600903ffd430f6a25cae0c616afd57929549cb3d219e00b3dc0d3c1873', 'server/cmd/starterd/config.go': 'f0c2e0a7c1e6f1251bd9f56b92c819ae8c1ea1444c31c3abf670380ef3cb43ae', 'web/src/starter/modules/index.js': 'c16e01b63357be94e6d870ff72d1daf2f404841499bd528ebe03a0d7211ba8ad', 'deploy/starter/runtime-grants.sql': '248a0748b283277461c127185346bf98045f6dedafc9417876087804b0c2a1dc'}
+SUPPORTED_WIRING = {'server/internal/starter/modules/registry.go': '5d3642600903ffd430f6a25cae0c616afd57929549cb3d219e00b3dc0d3c1873', 'server/cmd/starterd/config.go': 'f0c2e0a7c1e6f1251bd9f56b92c819ae8c1ea1444c31c3abf670380ef3cb43ae', 'web/src/starter/modules/index.js': 'efd81e7069f25570d953e89cd96638693008c3a96e1f84b63661ff50dd8c8594', 'deploy/starter/runtime-grants.sql': '248a0748b283277461c127185346bf98045f6dedafc9417876087804b0c2a1dc'}
 
 
 def wiring(repo, name, base=None):
@@ -128,7 +128,7 @@ def wiring(repo, name, base=None):
     path = 'server/cmd/starterd/config.go'
     edits[path] = replace_once(read(path).decode(), 'Modules: []string{"workorders"}', f'Modules: []string{{"workorders", "{name}"}}').encode()
     path = 'web/src/starter/modules/index.js'
-    text = replace_once(read(path).decode(), 'collectPages([', f'collectPages([\n  {name},')
+    text = replace_once(read(path).decode(), 'const installedModules = [', f'const installedModules = [\n  {name},')
     edits[path] = (f"import {name} from './{name}'\n" + text).encode()
     path = 'deploy/starter/runtime-grants.sql'
     edits[path] = replace_once(read(path).decode(), 'COMMIT;', f'GRANT SELECT,INSERT,UPDATE,DELETE ON starter_{name} TO :"app_role";\nCOMMIT;').encode()

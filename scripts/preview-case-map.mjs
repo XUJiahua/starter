@@ -34,10 +34,10 @@ try{
  const additionalIdentity=row=>[row.title,row.project,row.networkMode]
  const byTitle=([a],[b])=>a.localeCompare(b)
  assert.deepEqual(additional.map(additionalIdentity).sort(byTitle),[
-  ['E+ fault-injected-live Keycloak cookie replacement stops a confirmed batch before the next order','oidc','fault-injected-live'],
-  ['E+ fault-injected-live Keycloak cookie replacement stops a confirmed batch before the automatic list reload','oidc','fault-injected-live'],
+  ['E+ fault-injected-live Keycloak cookie replacement after batch preview prevents confirmation','oidc','fault-injected-live'],
+  ['E+ fault-injected-live Keycloak cookie replacement after batch submission prevents list reload','oidc','fault-injected-live'],
   ['E+ fault-injected-live Keycloak link completion is never replayed after the response is lost','oidc','fault-injected-live'],
-  ['E+ fault-injected-live Keycloak switch after account check rejects the first PATCH','oidc','fault-injected-live'],
+  ['E+ fault-injected-live Keycloak switch after account check rejects the status command','oidc','fault-injected-live'],
   ['E+ fault-injected-live Keycloak switch after account check rejects the first CSV read','oidc','fault-injected-live'],
   ['fault-injected-live committed membership create with gateway 502 keeps the form locked after reading','members','fault-injected-live'],
   ['fault-injected-live member state waits for row reload before the next audited action','members','fault-injected-live'],

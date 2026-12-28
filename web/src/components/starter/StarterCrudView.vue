@@ -17,26 +17,14 @@
     <EmptyState v-if="disabledMessage" kind="disabled" :message="disabledMessage" />
     <EmptyState v-else-if="!crud.hasTenant.value" kind="forbidden" :message="forbiddenMessage" />
     <Feedback v-else-if="!crud.canRead.value" kind="info" :message="t('crud.noRead', { module: moduleLabel })" />
-    <div v-else :class="['starter-crud-layout', { 'is-split': layout.sideBySide, 'is-directory': layout.directory, 'is-standard': !layout.customers && !layout.workorders }]">
+    <div v-else :class="['starter-crud-layout', { 'is-split': layout.sideBySide, 'is-directory': layout.directory, 'is-standard': !selection }]">
       <section v-if="crud.showList.value" :id="listId" :ref="setList" class="starter-crud-list" :aria-label="moduleLabel">
         <slot name="before-list" />
         <StarterListQuery :searchable="searchable" :model-value="crud.searchText.value" @update:model-value="crud.setSearchText" :label="t('crud.search', { module: moduleLabel })" :placeholder="searchPlaceholder" :help="t('crud.searchHint')" :active="crud.hasFilters.value" :disabled="crud.workspace.selecting.value" @input="crud.scheduleSearch" @submit="crud.submitSearch" @reset="crud.resetQuery">
           <template #sort>
             <StarterSortSelect compact :fields="sortFields" :label="sortLabel" :sort="crud.sortField.value" :direction="crud.direction.value" :disabled="crud.workspace.selecting.value" @sort="crud.sortBy" />
           </template>
-          <template v-if="layout.workorders">
-            <select class="starter-native-field" :aria-label="sortLabel('status')" :value="crud.filterValues.value.status" :disabled="crud.busy.value" @change="crud.workspace.filter('status', $event.target.value)">
-              <option value="">{{ t('workspace.allStatuses') }}</option>
-              <option v-for="status in crud.workspace.options.filterOptions.status" :key="status" :value="status" :title="statusLabel({ status })">{{ statusLabel({ status }, true) }}</option>
-            </select>
-            <div class="starter-urgency" role="group" :aria-label="sortLabel('urgent')">
-              <button type="button" v-for="value in crud.workspace.options.filterOptions.urgent" :key="value"
-                :aria-pressed="crud.filterValues.value.urgent === value" :disabled="crud.busy.value"
-                @click="crud.workspace.filter('urgent', crud.filterValues.value.urgent === value ? '' : value)">
-                {{ t(value === 'true' ? 'workspace.onlyUrgent' : 'workspace.notUrgent') }}
-              </button>
-            </div>
-          </template>
+          <component v-if="definition.filters" :is="definition.filters" :crud="crud" :sort-label="sortLabel" :status-label="statusLabel" />
           <slot v-else name="query" />
         </StarterListQuery>
         <div v-if="crud.workspace.heldPosition.value" class="starter-held"><span>{{ t('workspace.held') }}</span><el-button text :disabled="crud.busy.value" @click="crud.workspace.resort">{{ t('workspace.resort') }}</el-button></div>
@@ -46,10 +34,9 @@
         </EmptyState>
         <StarterDataTable v-else :rows="crud.rows.value" :columns="visibleColumns" :label="t('crud.table', { module: moduleLabel })" :sort-field="crud.workspace.heldPosition.value ? '' : crud.sortField.value" :direction="crud.direction.value" :active-id="layout.activeId || crud.routeId.value" :directory="layout.directory" :selected="layout.directory ? undefined : selection?.selected" :disabled="crud.workspace.selecting.value" :loading="crud.listLoading.value" :to="crud.detailLocation" :linkable="row => validRecordId(row.id)" :row-link="crud.rowLink" @sort="crud.sortBy">
           <template v-if="selection && !layout.directory" #select="{ row }"><WorkspaceCheck :selection="selection" :row="row" :display-name="displayName" :disabled="crud.busy.value" /></template>
-          <template v-if="!layout.workorders" #mark="{ row }"><RecordMark :id="row.id" :module="layout.module" /></template>
+          <template v-if="!definition.hideListMark" #mark="{ row }"><RecordMark :id="row.id" :module="layout.module" /></template>
           <template v-if="selection" #cell-owner="{ row }"><OwnerName :owner="row.owner" avatar /></template>
-          <template v-if="layout.workorders && layout.directory" #cell-priority="{ row }"><span class="starter-priority">{{ t('workspace.priority') }} {{ row.priority }}</span></template>
-          <template v-if="layout.workorders && layout.directory" #cell-urgent="{ row }"><span v-if="row.urgent" class="starter-urgent">{{ t('workspace.urgent') }}</span><span v-else class="starter-visually-hidden">{{ t('common.no') }}</span></template>
+          <template v-for="(cell, key) in directoryCells" :key="key" #[`cell-${key}`]="{ row }"><component :is="cell" :row="row" /></template>
           <template v-for="column in slotColumns" :key="column.key" #[`cell-${column.key}`]="{ row }"><slot :name="`cell-${column.key}`" :row="row" /></template>
           <template #cell-updatedAt="{ row }"><RecordTime list :value="row.updatedAt" /></template>
           <template #actions="{ row }">
@@ -130,16 +117,13 @@ const props = defineProps({
 const emit = defineEmits(['menu'])
 const slots = useSlots()
 const layout = useWorkspaceLayout(props.crud)
-const selection = layout.customers || layout.workorders ? useWorkspaceSelection(props.crud, () => props.columns) : undefined
-const itemLabel = computed(() => layout.workorders ? t('workspace.workOrder') : props.singular)
+const definition = props.crud.workspace.definition
+const directoryCells = computed(() => layout.directory ? definition.directoryCells : undefined)
+const selection = definition.transferFields ? useWorkspaceSelection(props.crud, () => props.columns) : undefined
+const itemLabel = computed(() => definition.singular ? t(definition.singular) : props.singular)
 const listId = useId()
 const setList = element => { layout.list = element }
-const statusValue = computed(() => props.columns.find(column => column.key === 'status')?.value)
-// Native selects do not wrap text. Keep the full generated label in the
-// record and confirmation summary, with a short option for the long state.
-function statusLabel(row, compact = false) {
-  return compact && row.status === 'open' ? t('workspace.openStatus') : statusValue.value(row)
-}
+const statusLabel = (row, compact = false) => definition.statusChange?.label(row, compact, props.columns)
 const visibleColumns = computed(() => {
   if (!selection || layout.directory) return props.columns
   const columns = [...props.columns]

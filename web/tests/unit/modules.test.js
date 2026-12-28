@@ -102,3 +102,17 @@ test('open-page tabs are pruned to pages the confirmed context still allows', as
   assert.deepEqual(allowedTabs(tabs, pages, context(true), resolve).map((tab) => tab.key), ['/starter/widgets:a'])
   assert.deepEqual(allowedTabs(tabs, pages, context(false), resolve), [])
 })
+
+test('the workspace is opt-in and cannot export identifiers or silently enable writes', async () => {
+  const { workspaceResolver } = await import('../../src/starter/modules/registry.js')
+  const lookup = workspaceResolver([module, { id: 'contacts', workspace: { sharedLayout: true, transferFields: ['name'] } }])
+  assert.deepEqual(lookup('widgets'), {})
+  assert.deepEqual(lookup('constructor'), {})
+  assert.deepEqual(lookup('workorders'), {})
+  assert.deepEqual(lookup('contacts').transferFields, ['name'])
+  assert.equal(lookup('contacts').statusChange, undefined)
+  for (const invalid of [{ transferFields: [] }, { transferFields: ['ownerId'] }, { transferFields: ['id'] },
+    { transferFields: ['name', 'name'] }, { statusChange: {} }, { transferFields: ['status'], statusChange: true }]) {
+    assert.throws(() => workspaceResolver([{ ...module, workspace: invalid }]))
+  }
+})

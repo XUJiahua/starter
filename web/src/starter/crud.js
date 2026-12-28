@@ -11,6 +11,7 @@ import { usePageContext, confirmAction, useDirty, usePageLoader, errorText } fro
 import { discardOptions, needsDrawerFocus, useModalPause } from '@/starter/presentation'
 import { readListQuery } from '@/starter/list-query'
 import { t } from '@/starter/locale'
+import { workspaceFor } from './modules'
 import { session } from '@/starter/session'
 
 export const PAGE_SIZE = 20
@@ -51,7 +52,8 @@ export function useCrudPage(options) {
   const split = useSplitViewport()
   // Only these modules can reconcile the server's exact query locally after a write.
   // For other pages, including generated modules, the server remains the source of list order.
-  const keepOrder = ['customers', 'workorders'].includes(options.module)
+  const definition = workspaceFor(options.module)
+  const keepOrder = !!definition.searchField
   const heldPosition = ref(false), selecting = ref(false), batchWriting = ref(false)
   const defaultSort = options.defaultSort || { sort: 'updatedAt', direction: 'desc' }
   const filterOptions = options.filterOptions || {}
@@ -364,10 +366,10 @@ export function useCrudPage(options) {
     count.value = null
   }
   // Keep the authorized page in its reading order until the user asks for the server order.
-  // The two workspaces search a single literal field and have only exact-match filters.
+  // Opt-in pages search a single literal field and use exact-match filters.
   function canKeepPosition(saved, query) {
     if (!keepOrder) return false
-    if (!(options.module === 'customers' ? saved.name : saved.title).includes(query.q)) return false
+    if (!saved[definition.searchField].includes(query.q)) return false
     return !Object.keys(filterOptions).some(key => query[`filter.${key}`] && String(saved[key]) !== query[`filter.${key}`])
   }
   function replaceVisibleRow(saved) {
@@ -460,7 +462,7 @@ export function useCrudPage(options) {
   async function beforeEditorClose(done) { if (await closeEditor()) done() }
 
   return {
-    workspace: { options, recordValue, heldPosition, resort, canStep, step, filter, selecting, batchWriting, restoreEditorFocus },
+    workspace: { options, definition, recordValue, heldPosition, resort, canStep, step, filter, selecting, batchWriting, restoreEditorFocus },
     // context
     hasTenant, tenant, available, contextError, capabilities, split,
     // list and detail
