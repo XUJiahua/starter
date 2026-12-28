@@ -49,8 +49,8 @@ export function createSessionController({ readToken, writeToken, changed = () =>
   }
   // A failed/timeout Cookie mutation may have executed remotely. Keep auth locked
   // until an explicit retry resolves it; never queue a replacement login behind it.
-  async function runAuthentication(operation, recoveringLogout = false) {
-    if (authentication || state.status === 'redirecting' || (state.status === 'auth-unknown' && !recoveringLogout)) throw new Error('认证变更结果未知或仍在进行，请先重试退出')
+  async function runAuthentication(operation, action = 'authenticate') {
+    if (authentication || state.status === 'redirecting' || (state.status === 'auth-unknown' && action !== 'recoverLogout')) throw new Error('认证变更结果未知或仍在进行，请先重试退出')
     if (!credentialsCurrent()) throw accountChanged()
     isolate('auth-changing')
     let stamp = capture()
@@ -70,21 +70,26 @@ export function createSessionController({ readToken, writeToken, changed = () =>
       return result
     } catch (err) {
       if (stamp.sessionEpoch === state.sessionEpoch) {
-        state.status = !recoveringLogout && err.response && credentialsCurrent() ? 'unconfirmed' : 'auth-unknown'
+        state.status = action === 'authenticate' && err.response && credentialsCurrent() ? 'unconfirmed' : 'auth-unknown'
         if (!credentialsCurrent()) throw accountChanged()
       }
       throw err
     }
     finally { authentication = null; changed(state) }
   }
+  // The server already revoked the password session. A failed cleanup, including
+  // a gateway response, must lead to the same explicit logout recovery as a timeout.
+  function endRevokedSession(operation) {
+    return runAuthentication(async () => { await operation() }, 'endRevokedSession')
+  }
   // Recovery can only end the uncertain session. It cannot accept credentials or
   // start SSO, and even a known server refusal must leave authentication locked.
   async function recoverLogout(operation) {
     if (state.status !== 'auth-unknown') throw new Error('当前没有需要恢复的未知会话')
-    return runAuthentication(async ({ logoutConfirmed }) => { await operation(); logoutConfirmed() }, true)
+    return runAuthentication(async ({ logoutConfirmed }) => { await operation(); logoutConfirmed() }, 'recoverLogout')
   }
   function retryAuthentication() { if (!authentication && state.status === 'auth-unknown') state.status = 'unconfirmed' }
-  return { state, capture, credentialsCurrent, sameSession, current, invalidate, rejectAccount, accountCondition, rotate, authenticate: (operation) => runAuthentication(operation), recoverLogout, retryAuthentication,
+  return { state, capture, credentialsCurrent, sameSession, current, invalidate, rejectAccount, accountCondition, rotate, authenticate: (operation) => runAuthentication(operation), endRevokedSession, recoverLogout, retryAuthentication,
     changeView() { state.viewEpoch++; changed(state) },
     reconcile() {
       // A storage or focus event is never confirmation of a failed logout.

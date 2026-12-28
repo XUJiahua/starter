@@ -50,7 +50,7 @@ code { display: block; font-size: 1rem; user-select: all; }
 }
 .copy-value:hover { text-decoration: underline; }
 @container (max-width: 41rem) {
-  .full-value.has-name { grid-template-columns: minmax(0, 1fr) fit-content(48%); }
+  .full-value.has-name { grid-template-columns: minmax(0, 1fr) fit-content(48%); row-gap: var(--starter-space); }
   .full-value.has-name code { grid-area: 2 / 1 / 3 / -1; }
 }
 @container (max-width: 17rem) {

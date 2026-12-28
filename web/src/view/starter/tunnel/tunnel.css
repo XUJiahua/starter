@@ -13,10 +13,10 @@
 .tunnel-section + .tunnel-section { padding-block-start: var(--starter-space-xl); }
 .tunnel-editor { border-block-end: 1px solid var(--starter-border); }
 .tunnel-card > header, .tunnel-section-heading { display: flex; gap: 1rem; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; margin-block-end: 1rem; }
-.tunnel-card dl, .tunnel-summary { display: grid; grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr); gap: .6rem 1rem; margin-block: var(--starter-space-md); }
+.tunnel-card dl, .tunnel-summary { display: grid; grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr); gap: var(--starter-row-padding) var(--starter-space-md); margin-block: var(--starter-space-md); }
 .tunnel-card dt, .tunnel-summary dt { color: var(--starter-muted); font-size: var(--starter-font-small); }
 .tunnel-card dd, .tunnel-summary dd { margin: 0; min-inline-size: 0; }
-.tunnel-editor { display: grid; gap: 1rem; margin-block: var(--starter-space-md); max-inline-size: 46rem; }
+.tunnel-editor { display: grid; gap: var(--starter-space-md); margin-block: var(--starter-space-md); max-inline-size: 46rem; }
 .tunnel-field { display: grid; gap: .4rem; min-inline-size: 0; }
 .tunnel-field > label { font-weight: 600; }
 .tunnel-field small, .tunnel-help { color: var(--starter-muted); line-height: 1.65; }
@@ -78,7 +78,7 @@
 .tunnel-create legend, .tunnel-setup-edit-form legend { margin-block-end: .75rem; font-weight: 600; }
 .tunnel-create > h2 { margin-block-end: .5rem; }
 .tunnel-request > summary { cursor: pointer; padding-block: .75rem; }
-.tunnel-request { margin-block: var(--starter-space-md); color: var(--starter-muted); font-size: .875rem; }
+.tunnel-request { margin-block: var(--starter-space-md); color: var(--starter-muted); font-size: var(--starter-font-small); }
 .tunnel-task-grid { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; gap: 1.5rem; align-items: start; }
 .tunnel-main-task { display: grid; gap: 1rem; min-inline-size: 0; }
 .tunnel-onboarding-steps { margin-block: 0; }
@@ -99,7 +99,7 @@
 .tunnel-connection-facts dt { font-size: .8rem; color: var(--starter-muted); margin-block-end: .5rem; }
 .tunnel-connection-facts dd { margin: 0; }
 .tunnel-connection-facts .starter-status { min-inline-size: 0; }
-.tunnel-health-note { font-size: .8rem; margin-block: var(--starter-space-md); }
+.tunnel-health-note { font-size: var(--starter-font-caption); margin-block: var(--starter-space-md); }
 .tunnel-maintenance > header p { margin-block-end: 0; }
 .tunnel-maintenance-task { display: grid; gap: .75rem; margin-block-start: 1.5rem; padding-block-start: 1.25rem; border-block-start: 1px solid var(--starter-border); }
 .tunnel-maintenance-task p { margin: 0; font-size: .875rem; }

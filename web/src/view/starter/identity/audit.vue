@@ -163,7 +163,15 @@ function reload(criteria = applied.value, start = 0) {
   })
 }
 function search() { reload(draft.value) }
-function reset() { Object.assign(filter, blank()); actorPick.value = null; actorChoice.value = null; picking.value = false; search() }
+function reset() {
+  // A partially typed date has an empty value even while its native editor is invalid.
+  for (const input of advanced.value.querySelectorAll('input[type="datetime-local"]')) input.value = ''
+  Object.assign(filter, blank())
+  actorPick.value = null
+  actorChoice.value = null
+  picking.value = false
+  search()
+}
 function clearActor() { actorPick.value = null; actorChoice.value = null; filter.actor = ''; search() }
 watch(actorPick, value => { if (!value) return; filter.actor = value.id; actorChoice.value = { kind: 'account', name: value.displayName, detail: value.email }; picking.value = false; search() })
 function page(n) { reload(applied.value, offset.value + n) }

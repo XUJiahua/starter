@@ -23,7 +23,7 @@
 
     <section class="account-group" aria-labelledby="account-spaces">
       <h2 id="account-spaces"><el-icon aria-hidden="true"><OfficeBuilding /></el-icon>{{ t('identity.account.spaces') }}</h2>
-      <AccountRow v-for="space in spaces" :key="space.key" :label="space.label" :more="t('identity.account.roleDetail')" wide>
+      <AccountRow v-for="space in spaces" :key="space.key" :label="space.label" :more="t('identity.account.roleDetail')" :description="t('identity.account.tenantsSummary')" wide>
         <template #badges>
           <span v-if="space.current" class="account-current">{{ t('identity.account.currentSpace') }}</span>
           <StatusBadge v-if="space.member && !space.member.memberEnabled" :label="t('identity.accounts.memberDisabled')" tone="danger" />
@@ -37,7 +37,6 @@
             <p>{{ t('identity.account.roleNames') }}</p>
             <EntityId v-for="name in space.names" :key="name" :value="name" :copy-label="t('identity.account.copyRole')" />
           </template>
-          <p>{{ t('identity.account.tenantsSummary') }}</p>
         </template>
       </AccountRow>
       <p v-if="!me.tenantRoles?.length" class="account-empty">{{ t('identity.account.notMember') }}</p>
@@ -48,9 +47,8 @@
       <AccountRow :label="t('identity.common.username')">
         <span translate="no">{{ me.username || t('identity.common.noLocalLogin') }}</span>
       </AccountRow>
-      <AccountRow :label="t('identity.account.profileSource')" :more="t('identity.account.profileNote')">
+      <AccountRow :label="t('identity.account.profileSource')" :more="t('identity.account.profileNote')" :description="t('identity.account.basicSummary')">
         {{ t(me.identities.length ? 'identity.account.sourceExternal' : 'identity.account.sourceLocal') }}
-        <template #detail><p>{{ t('identity.account.basicSummary') }}</p></template>
       </AccountRow>
       <EntityId class="account-id" :value="me.account.id" :label="t('identity.common.accountId')" :copy-label="t('identity.account.copyId')" />
     </section>

@@ -26,6 +26,20 @@ test('ambiguous logout failure locks authentication until explicit retry', async
   await assert.rejects(s.authenticate(async () => ({ token: 'b' })), /结果未知/)
   s.retryAuthentication(); await s.authenticate(async () => ({}))
 })
+test('a confirmed password change leaves only explicit logout recovery after a gateway failure', async () => {
+  const { s, token } = fixture()
+  const gateway = Object.assign(Error('gateway'), { response: { status: 503 } })
+  await assert.rejects(s.endRevokedSession(async () => { throw gateway }), gateway)
+  assert.equal(s.state.status, 'auth-unknown')
+  assert.equal(s.allowsRequests(), false)
+  let replacements = 0
+  await assert.rejects(s.authenticate(async () => { replacements++ }))
+  await assert.rejects(s.endRevokedSession(async () => { replacements++ }))
+  assert.equal(replacements, 0)
+  await s.recoverLogout(async () => ({}))
+  assert.equal(token(), '')
+  assert.equal(s.state.status, 'unconfirmed')
+})
 
 test('accepted local credential rotation advances session without changing view', () => {
   const { s, token } = fixture(); const stamp=s.capture()

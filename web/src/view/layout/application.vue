@@ -78,7 +78,7 @@ const route = useRoute(); const router = useRouter()
 const drawer = ref(false); const menuButton = ref(); const main = ref(); const error = ref(''); const authBusy = ref(false)
 const errorMessage = computed(() => {
   const key = error.value || application.error?.key
-  if (route.name === 'StarterAccount' && key === 'shell.permissionUnavailable') return t('identity.account.unavailable')
+  if (route.name === 'StarterAccount' && ['shell.permissionUnavailable', 'shell.contextUnavailable'].includes(key)) return t('identity.account.unavailable')
   return key ? t(key) : ''
 })
 useModalPause(drawer)

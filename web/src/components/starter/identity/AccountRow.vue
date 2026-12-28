@@ -7,12 +7,15 @@
     <div class="row-value"><slot /></div>
     <div v-if="$slots.actions || more" class="row-actions">
       <slot name="actions" />
-      <button v-if="more" type="button" class="row-more" :aria-expanded="expanded" :aria-controls="detailsId" :aria-describedby="nameId" @click="expanded = !expanded">
+      <button v-if="more" type="button" class="row-more" :aria-expanded="expanded" :aria-controls="detailsId" :aria-describedby="description ? nameId + ' ' + descriptionId : nameId" @click="expanded = !expanded">
         <span>{{ more }}</span>
         <el-icon aria-hidden="true"><ArrowDown /></el-icon>
       </button>
     </div>
-    <div v-if="more" v-show="expanded" :id="detailsId" class="row-details"><slot name="detail" /></div>
+    <div v-if="more" v-show="expanded" :id="detailsId" class="row-details">
+      <p v-if="description" :id="descriptionId">{{ description }}</p>
+      <slot name="detail" />
+    </div>
   </div>
 </template>
 
@@ -20,8 +23,13 @@
 import { ref, useId } from 'vue'
 import { ArrowDown } from '@element-plus/icons-vue'
 
-defineProps({ label: { type: String, required: true }, more: { type: String, default: '' }, wide: Boolean })
-const expanded = ref(false), detailsId = useId(), nameId = useId()
+defineProps({
+  label: { type: String, required: true },
+  more: { type: String, default: '' },
+  description: { type: String, default: '' },
+  wide: Boolean
+})
+const expanded = ref(false), detailsId = useId(), nameId = useId(), descriptionId = useId()
 </script>
 
 <style scoped lang="scss">
@@ -50,8 +58,8 @@ const expanded = ref(false), detailsId = useId(), nameId = useId()
 .row-more:hover { text-decoration: underline; }
 .row-more[aria-expanded="true"] .el-icon { transform: rotate(180deg); }
 .row-details { grid-column: 2 / -1; padding-block-end: var(--starter-space-sm); line-height: 1.65; }
-.row-details :slotted(p) { margin: 0; }
-.row-details :slotted(p + p) { margin-block-start: var(--starter-space); }
+.row-details p, .row-details :slotted(p) { margin: 0; }
+.row-details p + :slotted(p) { margin-block-start: var(--starter-space); }
 @container (max-width: 41rem) {
   .account-row {
     grid-template-columns: minmax(0, 1fr) fit-content(49%);

@@ -38,7 +38,15 @@ const row = ref(null), name = ref(''), reason = ref(''), { error, busy, notice, 
 useDirty(() => !!row.value && (name.value !== row.value.displayName || !!reason.value))
 async function load() { row.value = (await identityAPI(tenantURL())).data; name.value = row.value.displayName; reason.value = '' }
 const reload = () => run(load)
-const save = () => run(async () => { await identityAPI(tenantURL(), 'patch', { displayName: name.value, version: row.value.version, reason: reason.value }); notice.value = t('identity.settings.updated'); await load(); await refreshIdentity() })
+function save() {
+  if (!canAct('tenant', 'update')) return
+  return run(async () => {
+    await identityAPI(tenantURL(), 'patch', { displayName: name.value, version: row.value.version, reason: reason.value })
+    notice.value = t('identity.settings.updated')
+    await load()
+    await refreshIdentity()
+  })
+}
 onMounted(reload)
 </script>
 <style scoped>

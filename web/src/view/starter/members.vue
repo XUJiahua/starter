@@ -28,8 +28,9 @@
     </div>
 
     <el-dialog v-model="adding" :title="t('identity.members.add')" width="min(42rem, calc(100vw - 1rem))" class="starter-application" :close-on-click-modal="false">
+      <!-- Searching is optional when the account was just created here. -->
+      <AccountPicker v-model="account" />
       <form @submit.prevent="add">
-        <AccountPicker v-model="account" />
         <p>{{ t('identity.members.directory') }}</p>
         <el-button v-if="canCreateAccount && localProvision()" @click="creating = true">{{ t('identity.members.create') }}</el-button>
         <p v-if="createdBare">{{ t('identity.members.created') }}</p>
@@ -121,14 +122,13 @@ import CreateLocalAccount from '@/components/starter/identity/CreateLocalAccount
 import EntityId from '@/components/starter/EntityId.vue'
 import RecordTime from '@/components/starter/RecordTime.vue'
 import { identityAPI, tenantURL, useIdentityTask, ownAccountId, localProvision, refreshIdentity, personText } from '@/starter/identity'
-import { canAct, namespaceCapability } from '@/starter/permissions'
+import { canAct, namespaceCapability, scopeRank } from '@/starter/permissions'
 import { confirmAction, useDirty } from '@/starter/page'
 import { useModalPause } from '@/starter/presentation'
 const rows = ref([]), roles = ref([]), offset = ref(0), adding = ref(false), creating = ref(false), account = ref(null), createdBare = ref(false), addRoleIds = ref([]), addReason = ref(''), opened = ref(false), selected = ref(null), roleIds = ref([]), reason = ref(''), previewing = ref(false)
 const { error, busy, notice, run } = useIdentityTask()
 const canManage = computed(() => canAct('members', 'manage')), canAssign = computed(() => canAct('assignments', 'manage')), canReadAssignments = computed(() => canAct('assignments', 'read')), canCreateAccount = computed(() => canAct('accounts', 'create')), own = computed(() => selected.value?.accountId === ownAccountId())
-const rank = scope => ({ own: 1, tenant: 2 })[scope] || 0
-const grantable = role => Object.entries(role.permissions).every(([key, scope]) => rank(scope) <= rank(namespaceCapability()?.permissions[key]))
+const grantable = role => Object.entries(role.permissions).every(([key, scope]) => scopeRank(scope) <= scopeRank(namespaceCapability()?.permissions[key]))
 const canChangeMember = computed(() => selected.value?.canChangeState === true)
 function roleNames(ids = []) { return ids.length ? ids.map(id => roles.value.find(role => role.id === id)?.name || t('identity.members.privateRole')).join(t('identity.common.listSeparator')) : t('identity.members.noRoles') }
 useDirty(() => adding.value || creating.value || opened.value && (!!reason.value || JSON.stringify(roleIds.value.slice().sort()) !== JSON.stringify(selected.value?.roleIds.slice().sort() || [])))
@@ -156,7 +156,7 @@ onMounted(refresh)
 </script>
 <style scoped>
 .identity-inline-time { display: inline; }
-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--starter-space-md); }
+form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--starter-space-md); margin-block-start: var(--starter-space-md); }
 .identity-role-choice {
   display: grid; grid-template-columns: auto minmax(0,1fr);
   gap: var(--starter-space-xs) var(--starter-row-padding); align-items: center;

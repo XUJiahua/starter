@@ -84,7 +84,7 @@ const canCreate = page => page.group === 'business' && page.sharedView === true 
 }
 .home-sections {
   display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
-  gap: var(--starter-space-2xl) clamp(2rem, 6vw, 6rem);
+  gap: var(--starter-space-2xl) var(--starter-column-gap);
 }
 .starter-home-group:only-child { grid-column: 1 / -1; max-inline-size: 50rem; }
 .starter-home-group h2 {

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { openPageTabs } from './helpers/shell.js'
 import { chooseLanguage } from './helpers/account.js'
-import { createRole, json, loginToken, signIn, tenantBase } from './helpers/identity.js'
+import { createRole, fixturePassword, freshAccount, json, loginToken, signIn, tenantBase } from './helpers/identity.js'
 
 for (const module of ['customers', 'projects', 'attachments', 'workorders']) test(`R1 SP2 fault-injected-live ${module} failed next page never relabels old records`, async ({ page }, info) => {
   await login(page)
@@ -376,6 +376,62 @@ test('E+ long brand leaves navigation usable and a reopened role starts at the t
   await expect(drawer.getByRole('textbox', { name: '角色名称' })).toBeInViewport()
 })
 
+test('E+ adds a newly created local account without requiring an unrelated search', async ({ page }) => {
+  const headers = await signIn(page, 'alice', '/starter/members?tenant=alpha')
+  await page.getByRole('button', { name: '添加成员', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '添加成员', exact: true })
+  const search = dialog.getByLabel('显示名或邮箱', { exact: true })
+  await dialog.getByRole('button', { name: '新建本地账号并选择' }).click()
+  const local = page.getByRole('dialog', { name: '新建本地账号', exact: true })
+  const name = 'inline.' + Date.now().toString(36)
+  await local.getByLabel('本地用户名', { exact: true }).fill(name)
+  await local.getByLabel('显示名', { exact: true }).fill(name)
+  await local.getByLabel('创建原因', { exact: true }).fill('inline creation')
+  await local.getByRole('button', { name: '创建裸账号' }).click()
+  await local.getByRole('button', { name: '我已安全保存，关闭' }).click()
+  await expect(dialog).toContainText(name)
+  await expect(search).toHaveValue('')
+  await dialog.getByLabel('加入原因', { exact: true }).fill('explicit admission')
+  await dialog.getByRole('button', { name: '添加成员', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  const members = await json(page.request, tenantBase + '/members', headers)
+  expect(members.filter(row => row.displayName === name)).toMatchObject([{ enabled: true, roleIds: [] }])
+})
+
+test('E+ fault-injected-live role edits invalidate a pending preview before confirmation', async ({ page }) => {
+  const headers = await signIn(page, 'alice', '/starter/access?tenant=alpha')
+  await page.getByRole('button', { name: '新建角色', exact: true }).click()
+  await page.getByLabel('角色名称', { exact: true }).fill('Preview snapshot')
+  const read = page.getByRole('combobox', { name: '项目 · 读取', exact: true })
+  await read.selectOption('own')
+  await page.getByLabel('变更原因', { exact: true }).fill('review this action')
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  await page.route('**/alpha/role-preview', async route => {
+    const response = await route.fetch()
+    await gate
+    await route.fulfill({ response })
+  }, { times: 1 })
+  const preview = page.getByRole('button', { name: '预览影响', exact: true })
+  const pending = page.waitForRequest('**/alpha/role-preview')
+  await preview.click()
+  try {
+    expect((await pending).postDataJSON().permissions).toEqual({ 'projects.read': 'own' })
+    await page.getByRole('combobox', { name: '项目 · 新建', exact: true }).selectOption('own')
+  } finally { release() }
+  await expect(page.getByRole('alert')).toContainText('请重新预览')
+  const dialog = page.getByRole('dialog', { name: '角色变更影响预览', exact: true })
+  await expect(dialog).toBeHidden()
+  await preview.click()
+  const change = dialog.getByRole('listitem').filter({ hasText: '项目 · 新建' })
+  await expect(change).toContainText('无权限 → 仅自己的')
+  await expect(change.locator('code')).toHaveText('projects.create')
+  await dialog.getByRole('button', { name: '确认保存' }).click()
+  await expect(dialog).toBeHidden()
+  const roles = await json(page.request, tenantBase + '/roles', headers)
+  expect(roles.find(role => role.name === 'Preview snapshot').permissions).toEqual({ 'projects.read': 'own', 'projects.create': 'own' })
+})
+
 test('E+ narrow audit filters retain local instants across resize and reset', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 })
   await signIn(page, 'alice', '/starter/audit?tenant=alpha')
@@ -432,6 +488,21 @@ test('E+ narrow audit filters retain local instants across resize and reset', as
   await expect(from).toHaveValue('')
   await expect(to).toHaveValue('')
   await expect(echoes).toHaveCount(0)
+  // Partial native fields have badInput=true even though their DOM value is ''.
+  for (const field of [from, to]) {
+    await field.press('Home')
+    await page.keyboard.type('08')
+    expect(await field.evaluate(input => input.validity.badInput)).toBe(true)
+    const clearing = waitForAudit()
+    await page.getByRole('button', { name: '重置', exact: true }).click()
+    expect((await clearing).status()).toBe(200)
+    expect(await field.evaluate(input => input.validity.valid)).toBe(true)
+  }
+  await advanced.click()
+  await expect(from).toBeHidden()
+  const next = waitForAudit()
+  await page.getByRole('button', { name: '查询', exact: true }).click()
+  expect((await next).status()).toBe(200)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
@@ -537,6 +608,73 @@ test('E+ account keeps local actions by their status, clears cancelled credentia
   await expect(page).toHaveURL(/#\/login/)
   expect(posts.filter(path => path === '/api/starter/auth/logout')).toHaveLength(1)
   await json(page.request, '/api/starter/me', headers, 'get', undefined, 401)
+})
+
+test('E+ fault-injected-live failed focus refresh dismisses an unsubmitted visible password', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 })
+  await signIn(page, 'alice', '/starter/account?tenant=alpha')
+  const change = page.getByRole('button', { name: '修改密码', exact: true })
+  const current = page.getByLabel('当前密码', { exact: true })
+  await change.click()
+  let writes = 0
+  page.on('request', request => { if (request.method() === 'POST') writes++ })
+  await current.fill('temporary-input')
+  await page.getByRole('button', { name: '显示当前密码' }).click()
+  await expect(current).toHaveAttribute('type', 'text')
+  await page.route('**/starter/me', route => route.fulfill({ status: 503, json: { code: 503 } }), { times: 1 })
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.getByRole('alert')).toContainText('账号信息可能已过期')
+  await expect(page.locator('input[autocomplete=current-password]')).toHaveCount(0)
+  await page.getByRole('button', { name: '刷新权限', exact: true }).click()
+  await change.click()
+  await expect(current).toHaveAttribute('type', 'password')
+  await expect(current).toHaveValue('')
+  expect(writes).toBe(0)
+})
+
+for (const switched of [false, true]) test(switched
+  ? 'E+ fault-injected-live password cleanup never signs out a replacement session'
+  : 'E+ fault-injected-live confirmed password change retries only the failed sign-out', async ({ page }) => {
+  const admin = { 'x-token': await loginToken(page.request) }
+  const account = await freshAccount(page, admin, 'cleanup')
+  const first = await json(page.request, '/api/base/login', {}, 'post', { username: account.username, password: account.temporaryPassword })
+  await json(page.request, '/api/starter/auth/change-password', { 'x-token': first.token }, 'post', { currentPassword: account.temporaryPassword, newPassword: fixturePassword() })
+  const previous = await signIn(page, account.username, '/starter/account')
+  await page.getByRole('button', { name: '修改密码', exact: true }).click()
+  let changes = 0, exits = 0
+  page.on('request', request => {
+    if (request.url().endsWith('/auth/change-password')) changes++
+    if (request.url().endsWith('/auth/logout')) exits++
+  })
+  await page.route('**/auth/logout', async route => {
+    if (switched) await page.evaluate(token => localStorage.setItem('token', token), admin['x-token'])
+    await route.fulfill({ status: 503, json: { code: 503 } })
+  }, { times: 1 })
+  await page.getByLabel('当前密码', { exact: true }).fill(fixturePassword())
+  await page.getByLabel('新密码', { exact: true }).fill('browser-new-password')
+  await page.getByRole('button', { name: '修改密码并重新登录' }).click()
+  await expect(page).toHaveURL(/#\/login/)
+  await json(page.request, '/api/starter/me', previous, 'get', undefined, 401)
+  expect([changes, exits]).toEqual([1, 1])
+  if (switched) {
+    await expect(page.getByRole('alert')).toContainText('其他页面已切换会话')
+    await expect(page.getByRole('button', { name: '重试结束会话' })).toHaveCount(0)
+    await page.getByRole('button', { name: '刷新', exact: true }).click()
+    await expect(page.getByPlaceholder('请输入用户名')).toBeVisible()
+    expect(await page.evaluate(token => localStorage.getItem('token') === token, admin['x-token'])).toBe(true)
+    await json(page.request, '/api/starter/me', admin)
+    expect([changes, exits]).toEqual([1, 1])
+    return
+  }
+  await expect(page.getByText(/密码已修改，退出尚未确认/)).toBeVisible()
+  const loginButton = page.getByRole('button', { name: /^登\s*录$/ })
+  await expect(loginButton).toBeDisabled()
+  await page.getByRole('button', { name: '重试结束会话' }).click()
+  await expect(loginButton).toBeEnabled()
+  await expect(page.getByText('密码已修改，请使用新密码登录。')).toBeVisible()
+  expect([changes, exits]).toEqual([1, 2])
+  const signedIn = await json(page.request, '/api/base/login', {}, 'post', { username: account.username, password: 'browser-new-password' })
+  expect((await json(page.request, '/api/starter/me', { 'x-token': signedIn.token })).account.id).toBe(account.id)
 })
 
 test('E+ fault-injected-live unknown password response clears the form and cannot be replayed after refresh', async ({ page }) => {

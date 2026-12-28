@@ -10,7 +10,10 @@
     </template>
   </AccountRow>
 
-  <AccountRow :label="t('identity.account.external')" :more="t(me.identities.length ? 'identity.account.linkedProfiles' : 'identity.account.linking')">
+  <AccountRow
+    :label="t('identity.account.external')" :description="t('identity.account.loginsSummary')"
+    :more="t(me.identities.length ? 'identity.account.linkedProfiles' : 'identity.account.linking')"
+  >
     <span v-if="me.identities.length">{{ me.identities.map(item => providerName(item.providerId)).join(t('identity.common.listSeparator')) }}</span>
     <span v-else>{{ t('identity.account.noIdentities') }}</span>
     <p v-if="providerError" class="security-error" role="alert">{{ providerError }}</p>
@@ -22,7 +25,6 @@
       <el-button :disabled="loadingProviders" @click="loadProviders">{{ t('common.retry') }}</el-button>
     </template>
     <template #detail>
-      <p>{{ t('identity.account.loginsSummary') }}</p>
       <p v-if="me.identities.length">{{ t('identity.account.loginsDetail') }}</p>
       <ul v-if="me.identities.length" class="linked-profiles">
         <li v-for="item in me.identities" :key="item.id">
@@ -110,10 +112,10 @@ import RecordTime from '../RecordTime.vue'
 import PasswordField from './PasswordField.vue'
 import AccountRow from './AccountRow.vue'
 import { t } from '@/starter/locale'
-import { identityAPI, useIdentityTask, refreshIdentity, passwordValid } from '@/starter/identity'
-import { getStarterProviders, endStarterSession } from '@/api/starter/auth'
+import { finishPasswordChange, identityAPI, useIdentityTask, refreshIdentity, passwordValid } from '@/starter/identity'
+import { getStarterProviders } from '@/api/starter/auth'
 import { session } from '@/starter/session'
-import { application, clearContext } from '@/starter/context'
+import { application } from '@/starter/context'
 import { useModalPause } from '@/starter/presentation'
 
 const props = defineProps({ me: { type: Object, required: true } })
@@ -138,6 +140,7 @@ function openForm(next) {
   if (opened.value || working.value || authBusy.value) return
   action.value = next
   if (!leaving.value && unknown.value) return
+  if (!leaving.value) unknownMessage.value = next === 'password' ? 'identity.account.passwordUnknown' : 'identity.account.linkUnknown'
   stamp = session.capture()
   // Reopening during the leave animation must also reset each visibility toggle.
   formId.value++
@@ -167,11 +170,8 @@ function clear() {
 
 // A failed connection also makes the page inert until permissions recover.
 // Clear credentials and dismiss the overlay without requiring another click.
-watch(unknown, locked => {
-  if (locked && opened.value) {
-    unknownMessage.value = action.value === 'password' ? 'identity.account.passwordUnknown' : 'identity.account.linkUnknown'
-    closeForm()
-  }
+watch([unknown, () => application.status], ([locked, status]) => {
+  if (opened.value && (locked || status === 'unavailable')) closeForm()
 })
 
 async function changePassword() {
@@ -179,9 +179,7 @@ async function changePassword() {
   if (!passwordValid(newPassword.value)) { error.value = t('identity.error.password_policy'); return }
   await identityAPI('/auth/change-password', 'post', { currentPassword: currentPassword.value, newPassword: newPassword.value })
   clear()
-  await session.authenticate(endStarterSession)
-  clearContext()
-  await router.replace('/login?password=changed')
+  await finishPasswordChange(router)
 }
 
 async function link() {
@@ -201,16 +199,40 @@ function signOut() {
   return action.value === 'unified' ? unifiedLogout() : logout()
 }
 
-onMounted(() => {
+onMounted(async () => {
   const accountId = props.me.account.id
-  if (window.history.state?.linkedAccountId === accountId && props.me.identities.length) notice.value = t('identity.account.noticeLinked')
   if (canLink.value || props.me.identities.length) loadProviders()
-  if (route.query.link !== 'ready') return
-  const callback = session.capture()
-  run(async () => {
+  const state = window.history.state
+  if (route.query.link !== 'ready') {
+    const result = state?.linkResult
+    if (result?.accountId !== accountId) return
+    if (result.linked && props.me.identities.length) notice.value = t('identity.account.noticeLinked')
+    else if (result.linked) error.value = t('identity.account.linkReload')
+    else {
+      unknown.value = result.unknown
+      error.value = result.error || t('identity.account.linkUnknown')
+    }
+    return
+  }
+  // Mark this history entry before the request. A reload or permission change
+  // can remount this component even before the identity read has completed.
+  if (state?.linkAttempted || !canLink.value) {
+    error.value = t('identity.account.linkUnknown')
+    return
+  }
+  window.history.replaceState({ ...state, linkAttempted: true }, '')
+  const stamp = session.capture(), callback = router.currentRoute.value
+  let linked = false
+  await run(async () => {
     await identityAPI('/account/external-login/complete', 'post', {})
+    linked = true
     await refreshIdentity()
-    if (session.current(callback)) await router.replace({ path: '/starter/account', query: { tenant: application.tenant || undefined }, state: { linkedAccountId: accountId } })
+  })
+  if (!session.sameSession(stamp) || router.currentRoute.value !== callback) return
+  await router.replace({
+    path: '/starter/account',
+    query: { tenant: application.tenant || undefined },
+    state: { linkAttempted: false, linkResult: { accountId, linked, unknown: unknown.value, error: error.value } }
   })
 })
 onUnmounted(clear)

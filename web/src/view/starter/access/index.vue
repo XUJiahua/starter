@@ -46,10 +46,18 @@
     <el-dialog v-model="previewing" :title="t('identity.roles.impact')" width="min(45rem, calc(100vw - 1rem))" class="starter-application" :close-on-click-modal="false">
       <template v-if="impact">
         <p>{{ t('identity.roles.summary', { before: impact.before.name || t('identity.roles.newRole'), after: impact.after.name, state: t(impact.after.enabled ? 'identity.common.enabled' : 'identity.common.disabled') }) }}</p>
-        <ul><li v-for="change in changes" :key="change.key">{{ change.key }} · {{ change.before }} → {{ change.after }}</li></ul>
+        <ul class="role-changes">
+          <li v-for="change in changes" :key="change.key">
+            <span>
+              {{ change.label }}
+              <code v-if="change.label !== change.key" translate="no">{{ change.key }}</code>
+            </span>
+            <span>{{ change.before }} → {{ change.after }}</span>
+          </li>
+        </ul>
         <div v-if="impact.unusableKeys?.length" class="identity-warning" role="alert">
           <strong>{{ t(impact.unusableKeys.length === Object.keys(impact.after.permissions || {}).length ? 'identity.roles.noneEffective' : 'identity.roles.partial') }}</strong>
-          <p>{{ t('identity.roles.missing', { keys: impact.unusableKeys.join(t('identity.common.listSeparator')) }) }}</p>
+          <p>{{ t('identity.roles.missing', { keys: impact.unusableKeys.map(permissionName).join(t('identity.common.listSeparator')) }) }}</p>
         </div>
         <h3>{{ t('identity.roles.affected') }}</h3>
         <p>{{ t('identity.roles.count', { count: impact.memberCount }) }}</p>
@@ -74,7 +82,7 @@ import StatusBadge from '@/components/starter/StatusBadge.vue'
 import { reactive, ref, computed, onMounted } from 'vue'
 import PageContainer from '@/components/starter/PageContainer.vue'
 import RoleMatrix from '@/components/starter/identity/RoleMatrix.vue'
-import { identityAPI, tenantURL, useIdentityTask, refreshIdentity } from '@/starter/identity'
+import { identityAPI, tenantURL, useIdentityTask, refreshIdentity, permissionName, rangeName } from '@/starter/identity'
 import { namespaceCapability, canAct } from '@/starter/permissions'
 import { confirmAction, useDirty } from '@/starter/page'
 import { useModalPause } from '@/starter/presentation'
@@ -82,17 +90,60 @@ const roles = ref([]), catalog = ref({ modules: [] }), current = ref(null), open
 const form = reactive({ name: '', description: '', enabled: true, permissions: {}, reason: '', version: 0 })
 const { error, busy, notice, run } = useIdentityTask()
 const builtin = computed(() => !!current.value?.builtinKey), canManage = computed(() => canAct('roles', 'manage')), readonlyMatrix = computed(() => builtin.value || !!current.value?.heldByMe || !canManage.value), ceilings = computed(() => namespaceCapability()?.permissions || {})
-const changes = computed(() => { if (!impact.value) return []; const before = impact.value.before.permissions || {}, after = impact.value.after.permissions || {}; return [...new Set([...Object.keys(before), ...Object.keys(after)])].sort().filter(key => before[key] !== after[key]).map(key => ({ key, before: before[key] || t('identity.common.none'), after: after[key] || t('identity.common.none') })) })
+const changes = computed(() => {
+  const before = impact.value.before.permissions || {}, after = impact.value.after.permissions || {}
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()
+    .filter(key => before[key] !== after[key])
+    .map(key => ({ key, label: permissionName(key), before: rangeName(before[key]), after: rangeName(after[key]) }))
+})
+// An edit while the preview is in flight invalidates that confirmation, even
+// if a different role is opened in the same drawer before the response arrives.
+const draft = computed(() => ({
+  id: current.value?.id || '',
+  data: { ...form, permissions: { ...form.permissions } }
+}))
+let reviewed
 useDirty(() => opened.value && !builtin.value); useModalPause(opened); useModalPause(previewing)
 async function load() { roles.value = (await identityAPI(tenantURL('/roles'))).data; catalog.value = (await identityAPI('/identity-catalog')).data }
 const refresh = () => run(load)
 function edit(role) { current.value = role; Object.assign(form, { name: role?.name || '', description: role?.description || '', enabled: role?.enabled ?? true, permissions: { ...(role?.permissions || {}) }, reason: '', version: role?.version || 0 }); error.value = ''; opened.value = true }
-const preview = () => run(async () => { impact.value = (await identityAPI(tenantURL('/role-preview'), 'post', { ...form, id: current.value?.id || '' })).data; previewing.value = true })
-const save = () => run(async () => { await identityAPI(tenantURL(current.value ? `/roles/${current.value.id}` : '/roles'), current.value ? 'patch' : 'post', { ...form }); previewing.value = false; opened.value = false; notice.value = t('identity.roles.saved'); await load(); await refreshIdentity() })
+function stillCurrent(snapshot) {
+  if (!opened.value || !canManage.value || builtin.value) return false
+  if (snapshot === draft.value) return true
+  previewing.value = false
+  error.value = t('identity.roles.changed')
+  return false
+}
+const preview = () => run(async () => {
+  const snapshot = draft.value
+  if (!stillCurrent(snapshot)) return
+  const result = await identityAPI(tenantURL('/role-preview'), 'post', { ...snapshot.data, id: snapshot.id })
+  if (!stillCurrent(snapshot)) return
+  reviewed = snapshot
+  impact.value = result.data
+  previewing.value = true
+})
+const save = () => run(async () => {
+  if (!previewing.value || !stillCurrent(reviewed)) return
+  const { id, data } = reviewed
+  await identityAPI(tenantURL(id ? `/roles/${id}` : '/roles'), id ? 'patch' : 'post', data)
+  previewing.value = false
+  opened.value = false
+  notice.value = t('identity.roles.saved')
+  await load()
+  await refreshIdentity()
+})
 async function remove() { try { await confirmAction(t('identity.roles.removeHint'), t('identity.roles.remove'), { confirmButtonText: t('common.delete'), cancelButtonText: t('identity.common.back') }) } catch { return } return run(async () => { await identityAPI(tenantURL(`/roles/${current.value.id}`), 'delete', { ...form, reason: form.reason || '删除无分配角色' }); opened.value = false; notice.value = t('identity.roles.removed'); await load(); await refreshIdentity() }) }
 onMounted(refresh)
 </script>
 <style scoped>
+.role-changes { margin-block: var(--starter-space-md); padding: 0; list-style: none; }
+.role-changes li {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+  gap: var(--starter-space-xs) var(--starter-space-md); padding-block: var(--starter-space);
+  border-block-start: 1px solid var(--starter-border);
+}
+.role-changes code { display: block; color: var(--starter-muted); font-size: var(--starter-font-small); }
 .identity-warning { border-inline-start: .25rem solid var(--starter-warning); padding: var(--starter-space-sm) var(--starter-space-md); margin-block: var(--starter-space-sm); }
 .identity-warning strong { color: var(--starter-warning); }
 .identity-warning p { margin: var(--starter-space-xs) 0 0; }

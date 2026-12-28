@@ -18,7 +18,7 @@ import request from '@/api/starter/client'
 import { endStarterSession } from '@/api/starter/auth'
 import { session } from '@/starter/session'
 import { t } from '@/starter/locale'
-import { identityErrorText, passwordValid } from '@/starter/identity'
+import { finishPasswordChange, identityErrorText, passwordValid } from '@/starter/identity'
 import { isUnknownMutation } from '@/starter/errors'
 import { clearContext } from '@/starter/context'
 import PasswordField from '@/components/starter/identity/PasswordField.vue'
@@ -30,7 +30,11 @@ async function submit() {
   if (newPassword.value !== confirmation.value) { error.value = t('identity.first.mismatch'); return }
   if (!passwordValid(newPassword.value)) { error.value = t('identity.error.password_policy'); return }
   busy.value = true; error.value = ''
-  try { await request({ url: '/starter/auth/change-password', method: 'post', publicRequest: true, sessionOnly: true, data: { currentPassword: currentPassword.value, newPassword: newPassword.value } }); clear(); await session.authenticate(endStarterSession); clearContext(); await router.replace('/login?password=changed') }
+  try {
+    await request({ url: '/starter/auth/change-password', method: 'post', publicRequest: true, sessionOnly: true, data: { currentPassword: currentPassword.value, newPassword: newPassword.value } })
+    clear()
+    await finishPasswordChange(router)
+  }
   catch (err) { unknown.value = isUnknownMutation(err); error.value = unknown.value ? t('identity.first.changeUnknown') : identityErrorText(err) }
   finally { busy.value = false }
 }

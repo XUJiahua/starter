@@ -2,22 +2,18 @@
 <script setup>
 import { computed } from 'vue'
 import { t } from '@/starter/locale'
+import { managementName, moduleName, rangeName } from '@/starter/identity'
+import { scopeRank } from '@/starter/permissions'
 const props = defineProps({ modelValue: { type: Object, required: true }, catalog: { type: Object, required: true }, ceilings: { type: Object, required: true }, readonly: Boolean, readonlyReason: { type: String, default: '' } })
 const emit = defineEmits(['update:modelValue'])
 const actionKeys = ['read', 'create', 'update', 'delete'], ranges = ['none', 'own', 'tenant']
 const actions = computed(() => actionKeys.map(key => ({ key, label: t(`identity.matrix.action.${key}`) })))
-const moduleName = id => moduleNames.value[id] || id
-const moduleNames = computed(() => ({ projects: t('identity.matrix.module.projects'), workorders: t('identity.matrix.module.workorders'), customers: t('identity.matrix.module.customers'), attachments: t('identity.matrix.module.attachments') }))
-const managementKeys = ['tenant.read', 'tenant.update', 'members.read', 'members.manage', 'accounts.search', 'accounts.create', 'roles.read', 'roles.manage', 'assignments.read', 'assignments.manage', 'audit.read']
-const managementName = key => managementKeys.includes(key) ? t(`identity.matrix.mgmt.${key}`) : key
 const business = computed(() => props.catalog.modules.filter(module => module.permissions.some(permission => permission.mode !== 'manage') && module.id !== 'platform'))
 const commands = computed(() => business.value.flatMap(module => module.permissions).filter(item => !actionKeys.some(action => item.key.endsWith('.' + action))))
 const management = computed(() => props.catalog.modules.flatMap(module => module.permissions).filter(permission => permission.mode === 'manage' && !permission.key.startsWith('platform.')))
-const rank = range => ({ none: 0, own: 1, tenant: 2 })[range] || 0
-const rangeName = range => t(`identity.matrix.range.${range}`)
 const permission = (module, action) => module.permissions.find(permission => permission.key === `${module.id}.${action}`)
-function blocked(item, range) { return range !== 'none' && (!item.ranges.includes(range) || rank(range) > rank(props.ceilings[item.key])) }
-function why(item, range) { return !item.ranges.includes(range) ? t('identity.matrix.unsupportedRange') : rank(range) > rank(props.ceilings[item.key]) ? t('identity.matrix.aboveCeiling', { range: rangeName(props.ceilings[item.key] || 'none') }) : '' }
+function blocked(item, range) { return range !== 'none' && (!item.ranges.includes(range) || scopeRank(range) > scopeRank(props.ceilings[item.key])) }
+function why(item, range) { return !item.ranges.includes(range) ? t('identity.matrix.unsupportedRange') : scopeRank(range) > scopeRank(props.ceilings[item.key]) ? t('identity.matrix.aboveCeiling', { range: rangeName(props.ceilings[item.key] || 'none') }) : '' }
 function rowLimit(module) { const counts = new Map(); for (const item of module.permissions) { const limit = props.ceilings[item.key] || 'none'; counts.set(limit, (counts.get(limit) || 0) + 1) } return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] || 'none' }
 const globalLimit = computed(() => { const rows = business.value.map(rowLimit); return rows.length && rows.every(limit => limit === rows[0]) ? rows[0] : '' })
 function set(key, value) { const next = { ...props.modelValue }; if (value === 'none') delete next[key]; else next[key] = value; emit('update:modelValue', next) }

@@ -1,4 +1,4 @@
-import { json, fixturePassword, tenantBase } from './helpers/identity.js'
+import { json, fixturePassword, signIn, tenantBase } from './helpers/identity.js'
 import { sessionCookieName } from '../../scripts/runtime-env/identity-contract.mjs'
 import { signOut } from './helpers/account.js'
 import { test, expect } from './support/owned-browser.js'
@@ -170,6 +170,44 @@ test('Keycloak cookie session uploads and downloads private attachments with Ori
   for await (const chunk of stream) chunks.push(chunk)
   expect(Buffer.concat(chunks).toString('utf8')).toBe('External session bytes')
   expect(await page.evaluate(() => localStorage.getItem('token') || '')).toBe('')
+})
+
+test('E+ fault-injected-live Keycloak link completion is never replayed after the response is lost', async ({ page, request }) => {
+  test.setTimeout(60000)
+  const admin = await administrator(request)
+  const [provider] = await json(request, '/api/starter/platform/providers', admin)
+  const headers = await signIn(page, 'local.bob', '/starter/account?tenant=alpha')
+  const before = await json(request, '/api/starter/me', headers)
+  expect(before.identities).toHaveLength(0)
+  let calls = 0
+  await page.route('**/account/external-login/complete', async route => {
+    calls++
+    if (calls === 1) {
+      const response = await route.fetch()
+      expect(response.status()).toBe(200)
+    }
+    await route.fulfill({ status: 503, json: { code: 503, msg: 'unavailable' } })
+  })
+  const link = page.getByRole('button', { name: '添加外部登录', exact: true })
+  await link.click()
+  const dialog = page.getByRole('dialog', { name: '添加外部登录', exact: true })
+  await dialog.getByRole('combobox', { name: '身份提供方', exact: true }).selectOption(provider.id)
+  await dialog.getByLabel('当前本地密码', { exact: true }).fill(fixturePassword())
+  await dialog.getByRole('button', { name: '添加外部登录', exact: true }).click()
+  await externalForm(page, 'oidc-bob')
+  await expect(page.getByText(/关联结果未知/)).toBeVisible()
+  await expect(page).not.toHaveURL(/link=ready/)
+  expect(calls).toBe(1)
+  await page.getByRole('button', { name: '刷新权限', exact: true }).click()
+  const details = page.getByRole('button', { name: '关联详情', exact: true })
+  await expect(details).toBeEnabled()
+  await page.reload()
+  await details.click()
+  await expect(page.getByRole('listitem').filter({ hasText: provider.issuer })).toBeVisible()
+  expect(calls).toBe(1)
+  const after = await json(request, '/api/starter/me', headers)
+  expect(after.account.id).toBe(before.account.id)
+  expect(after.identities.map(item => item.providerId)).toEqual([provider.id])
 })
 
 test('password and Keycloak share local role management; external roles grant nothing and local revocation is immediate', async ({ page, request, browser }) => {
