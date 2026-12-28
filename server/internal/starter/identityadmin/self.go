@@ -45,12 +45,21 @@ func (s *Service) tenantRoles(ctx context.Context, account string, names bool) (
  FROM starter_tenant_members m JOIN starter_tenants t ON t.id=m.tenant_id WHERE m.account_id=? ORDER BY t.display_name,t.id`, account).Scan(&out).Error; err != nil {
 		return nil, err
 	}
-	if names {
+	if names && len(out) > 0 {
+		var roles []struct{ TenantID, Name string }
+		if err := s.db.WithContext(ctx).Raw(`SELECT x.tenant_id,r.name
+ FROM starter_tenant_members m
+ JOIN starter_tenant_assignments x ON x.member_id=m.id AND x.tenant_id=m.tenant_id
+ JOIN starter_roles r ON r.id=x.role_id AND r.tenant_id=x.tenant_id
+ WHERE m.account_id=? ORDER BY x.tenant_id, r.builtin_key IS NULL, r.canonical_name`, account).Scan(&roles).Error; err != nil {
+			return nil, err
+		}
+		byTenant := map[string][]string{}
+		for _, r := range roles {
+			byTenant[r.TenantID] = append(byTenant[r.TenantID], r.Name)
+		}
 		for i := range out {
-			out[i].RoleNames = []string{}
-			if err := s.db.WithContext(ctx).Raw(`SELECT r.name FROM starter_tenant_assignments x JOIN starter_tenant_members m ON m.id=x.member_id JOIN starter_roles r ON r.id=x.role_id WHERE m.account_id=? AND x.tenant_id=? ORDER BY r.builtin_key IS NULL,r.canonical_name`, account, out[i].TenantID).Scan(&out[i].RoleNames).Error; err != nil {
-				return nil, err
-			}
+			out[i].RoleNames = append([]string{}, byTenant[out[i].TenantID]...)
 		}
 	}
 	return out, nil
@@ -140,18 +149,7 @@ func (s *Service) PlatformRoles(ctx context.Context) ([]identitystore.Role, erro
 	if _, e := s.require(ctx, s.db, "", "platform.assignments.read"); e != nil {
 		return out, e
 	}
-	var rows []identitystore.Role
-	if e := s.db.WithContext(ctx).Where("kind='platform'").Order("id").Find(&rows).Error; e != nil {
-		return out, e
-	}
-	for _, row := range rows {
-		r, e := s.role(s.db, "", row.ID)
-		if e != nil {
-			return nil, e
-		}
-		out = append(out, r)
-	}
-	return out, nil
+	return s.listRoles(ctx, "", nil)
 }
 
 type AuditView struct {

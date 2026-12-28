@@ -159,8 +159,8 @@ type MemberView struct {
 	identitystore.Member
 	DisplayName    *string  `json:"displayName"`
 	Email          *string  `json:"email"`
-	RoleIDs        []string `json:"roleIds"`
-	CanChangeState bool     `json:"canChangeState"`
+	RoleIDs        []string `json:"roleIds" gorm:"-"`
+	CanChangeState bool     `json:"canChangeState" gorm:"-"`
 	// Presentation of the platform assigner, under the tenant directory disclosure rules.
 	PlatformAppointedByLabel *Label `json:"platformAppointedByLabel,omitempty" gorm:"-"`
 }
@@ -197,32 +197,70 @@ func (s *Service) Members(ctx context.Context, tenant string, limit, offset int)
 			}
 		}
 	}
-	allowed := s.Require(ctx, s.db, tenant, "assignments.read", "members.read", "roles.read") == nil
-	actor, _ := accountID(ctx)
-	for i := range out {
-		out[i].RoleIDs = []string{}
-		if allowed || effective["members.manage"] != "" {
-			ids, readErr := roleIDs(s.db, out[i].Member)
-			if readErr != nil {
-				return nil, readErr
-			}
-			if allowed {
-				out[i].RoleIDs = ids
-			}
-			if effective["members.manage"] != "" && out[i].AccountID != actor {
-				err = s.checkRoles(s.db, tenant, ids, effective, false)
-				out[i].CanChangeState = err == nil
-				if errors.Is(err, access.ErrForbidden) {
-					err = nil
-				}
-			}
-			if err != nil {
-				return nil, err
-			}
-		}
+	if err := s.memberGrants(ctx, tenant, effective, out); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
+
+// Load only this page's assignments and each distinct matrix once. Access to
+// change a member's state does not grant access to see their assignments.
+// Mutations still recheck the complete roles under the governance lock.
+func (s *Service) memberGrants(ctx context.Context, tenant string, effective map[string]string, page []MemberView) error {
+	disclose := effective["members.read"] != "" && effective["roles.read"] != "" && effective["assignments.read"] != ""
+	manage := effective["members.manage"] != ""
+	ids := make([]string, len(page))
+	for i := range page {
+		ids[i] = page[i].ID
+		page[i].RoleIDs = []string{}
+	}
+	if len(page) == 0 || !disclose && !manage {
+		return nil
+	}
+	db := s.db.WithContext(ctx)
+	var links []identitystore.TenantAssignment
+	if err := db.Select("member_id, role_id").Where("tenant_id=? AND member_id IN ?", tenant, ids).Order("role_id").Find(&links).Error; err != nil {
+		return err
+	}
+	byMember := map[string][]string{}
+	roleIDs := []string{}
+	for _, link := range links {
+		byMember[link.MemberID] = append(byMember[link.MemberID], link.RoleID)
+		if len(roleIDs) == 0 || roleIDs[len(roleIDs)-1] != link.RoleID {
+			roleIDs = append(roleIDs, link.RoleID)
+		}
+	}
+	bounded := map[string]bool{}
+	if manage && len(roleIDs) > 0 {
+		roles, err := s.listRoles(ctx, tenant, roleIDs)
+		if err != nil {
+			return err
+		}
+		for _, r := range roles {
+			err := s.bounded(r.Permissions, effective, tenant)
+			if err != nil && !errors.Is(err, access.ErrForbidden) {
+				return err
+			}
+			bounded[r.ID] = err == nil
+		}
+	}
+	actor, err := accountID(ctx)
+	if err != nil {
+		return err
+	}
+	for i := range page {
+		m := &page[i]
+		m.CanChangeState = manage && m.AccountID != actor
+		for _, id := range byMember[m.ID] {
+			if disclose {
+				m.RoleIDs = append(m.RoleIDs, id)
+			}
+			m.CanChangeState = m.CanChangeState && bounded[id]
+		}
+	}
+	return nil
+}
+
 func (s *Service) Roles(ctx context.Context, tenant string) ([]identitystore.Role, error) {
 	out := []identitystore.Role{}
 	if !access.ValidTenant(tenant) {
@@ -231,24 +269,53 @@ func (s *Service) Roles(ctx context.Context, tenant string) ([]identitystore.Rol
 	if _, err := s.require(ctx, s.db, tenant, "roles.read"); err != nil {
 		return out, err
 	}
-	if err := s.db.WithContext(ctx).Where("kind='tenant' AND tenant_id=?", tenant).Order("canonical_name,id").Find(&out).Error; err != nil {
-		return out, err
+	return s.listRoles(ctx, tenant, nil)
+}
+
+// Read versions and their entire matrices together, including paused roles
+// and roles with no grants. A member manager may use the restricted projection only for internal range checks.
+func (s *Service) listRoles(ctx context.Context, tenant string, ids []string) ([]identitystore.Role, error) {
+	actor, err := accountID(ctx)
+	if err != nil {
+		return nil, err
 	}
-	for i := range out {
-		r, err := s.role(s.db, tenant, out[i].ID)
-		if err != nil {
-			return nil, err
+	var rows []struct {
+		identitystore.Role
+		Assigned      bool
+		PermissionKey *string
+		DataRange     string
+	}
+	q := s.db.WithContext(ctx).Table("starter_roles r").
+		Joins("LEFT JOIN starter_role_permissions p ON p.role_id=r.id AND p.role_kind=r.kind")
+	switch {
+	case tenant == "":
+		q = q.Select("r.*, p.permission_key, p.data_range").Where("r.kind='platform'").Order("r.id")
+	case ids != nil:
+		q = q.Select("r.id, p.permission_key, p.data_range").Where("r.kind='tenant' AND r.tenant_id=? AND r.id IN ?", tenant, ids).Order("r.id")
+	default:
+		q = q.Select("r.*, p.permission_key, p.data_range, x.role_id IS NOT NULL AS assigned").
+			Joins("LEFT JOIN starter_tenant_members m ON m.tenant_id=r.tenant_id AND m.account_id=?", actor).
+			Joins("LEFT JOIN starter_tenant_assignments x ON x.tenant_id=r.tenant_id AND x.member_id=m.id AND x.role_id=r.id").
+			Where("r.kind='tenant' AND r.tenant_id=?", tenant).Order("r.canonical_name, r.id")
+	}
+	if err := q.Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := []identitystore.Role{}
+	for _, row := range rows {
+		if len(out) == 0 || out[len(out)-1].ID != row.ID {
+			role := row.Role
+			role.HeldByMe = row.Assigned
+			role.Permissions = map[string]string{}
+			out = append(out, role)
 		}
-		actor, _ := accountID(ctx)
-		var held int64
-		if err := s.db.Raw(`SELECT COUNT(*) FROM starter_tenant_assignments x JOIN starter_tenant_members m ON m.id=x.member_id AND m.tenant_id=x.tenant_id WHERE x.tenant_id=? AND x.role_id=? AND m.account_id=?`, tenant, r.ID, actor).Scan(&held).Error; err != nil {
-			return nil, err
+		if row.PermissionKey != nil {
+			out[len(out)-1].Permissions[*row.PermissionKey] = row.DataRange
 		}
-		r.HeldByMe = held > 0
-		out[i] = r
 	}
 	return out, nil
 }
+
 func (s *Service) Identities(ctx context.Context, id string, self bool) ([]identitystore.ExternalIdentity, error) {
 	out := []identitystore.ExternalIdentity{}
 	if !isUUID(id) {
@@ -293,35 +360,48 @@ func (s *Service) Capabilities(ctx context.Context) (Capabilities, error) {
 	if err != nil {
 		return out, err
 	}
-	tenants := []identitystore.Tenant{}
-	if err := s.db.WithContext(ctx).Raw("SELECT t.* FROM starter_tenants t JOIN starter_tenant_members m ON m.tenant_id=t.id AND m.enabled=TRUE WHERE m.account_id=? AND t.enabled=TRUE ORDER BY t.id", actor).Scan(&tenants).Error; err != nil {
+	platform, err := s.effective(ctx, s.db, "")
+	if err != nil {
 		return out, err
 	}
-	candidates := append([]identitystore.Tenant{{DisplayName: "平台"}}, tenants...)
-	for _, t := range candidates {
-		e, err := s.effective(ctx, s.db, t.ID)
-		if err != nil {
-			return out, err
+	if len(platform) != 0 {
+		out.Spaces = append(out.Spaces, Space{Kind: "platform", DisplayName: "平台", Permissions: platform})
+	}
+	// Presentation only. A membership without active assignments is still a
+	// space. Actual action decisions continue to use the single-scope Snapshot.
+	var rows []struct{ TenantID, DisplayName, PermissionKey, DataRange string }
+	if err := s.db.WithContext(ctx).Raw(`SELECT t.id AS tenant_id,t.display_name,p.permission_key,p.data_range
+ FROM starter_tenant_members m
+ JOIN starter_accounts a ON a.id=m.account_id AND a.enabled=TRUE AND a.deleted_at IS NULL
+ JOIN starter_tenants t ON t.id=m.tenant_id AND t.enabled=TRUE
+ LEFT JOIN starter_tenant_assignments x ON x.tenant_id=t.id AND x.member_id=m.id
+ LEFT JOIN starter_roles r ON r.id=x.role_id AND r.tenant_id=t.id AND r.kind='tenant' AND r.enabled=TRUE
+ LEFT JOIN starter_role_permissions p ON p.role_id=r.id AND p.role_kind=r.kind
+ WHERE m.account_id=? AND m.enabled=TRUE ORDER BY t.id`, actor).Scan(&rows).Error; err != nil {
+		return out, access.ErrUnavailable
+	}
+	for _, row := range rows {
+		if len(out.Spaces) == 0 || out.Spaces[len(out.Spaces)-1].TenantID != row.TenantID {
+			out.Spaces = append(out.Spaces, Space{Kind: "tenant", TenantID: row.TenantID, DisplayName: row.DisplayName, Permissions: map[string]string{}})
 		}
-		if t.ID == "" && len(e) == 0 {
-			continue
+		if !strings.HasPrefix(row.PermissionKey, "platform.") {
+			s.includeRange(out.Spaces[len(out.Spaces)-1].Permissions, row.PermissionKey, row.DataRange)
 		}
-		kind := "tenant"
-		if t.ID == "" {
-			kind = "platform"
-		}
-		space := Space{Kind: kind, TenantID: t.ID, DisplayName: t.DisplayName, Permissions: e, Actions: map[string]map[string]string{}}
+	}
+	for i := range out.Spaces {
+		space := &out.Spaces[i]
+		space.Actions = map[string]map[string]string{}
 		for _, m := range s.catalog.Modules {
 			actions := map[string]string{}
 			for _, a := range m.Actions {
 				rank := 2
 				for _, k := range a.Required {
-					if r := access.Rank(e[k]); r < rank {
+					if r := access.Rank(space.Permissions[k]); r < rank {
 						rank = r
 					}
 				}
 				if rank > 0 {
-					scope := kind
+					scope := space.Kind
 					if rank == 1 {
 						scope = "own"
 					}
@@ -332,7 +412,6 @@ func (s *Service) Capabilities(ctx context.Context) (Capabilities, error) {
 				space.Actions[m.ID] = actions
 			}
 		}
-		out.Spaces = append(out.Spaces, space)
 	}
 	raw, _ := json.Marshal(out.Spaces)
 	h := sha256.Sum256(raw)
