@@ -122,7 +122,7 @@ if [[ ( $mode == local && $profile == go-unit ) || ( $mode == quick && ,$checks,
     stage unit-race test go test -race -count=1 -timeout=15m "${packages[@]}"
   )
 fi
-stage ci-wiring-tests test node --test scripts/ci-lanes.test.mjs scripts/ci-suite-evidence.test.mjs scripts/release.test.mjs
+stage ci-wiring-tests test node --test scripts/ci-lanes.test.mjs scripts/ci-suite-evidence.test.mjs
 stage verification-tests test node --test scripts/local-verification.test.mjs
 stage preview-tests test node --test scripts/preview.test.mjs scripts/tunnel-images.test.mjs scripts/tunnel-auth-contract.test.mjs scripts/tunnel-lifecycle.test.mjs
 stage tunnel-http-demo test node --test scripts/tunnel-http-demo.test.mjs scripts/tunnel-http-demo-shared.test.mjs

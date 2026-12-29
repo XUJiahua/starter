@@ -62,8 +62,8 @@ export function checkRef() {
   assert(event === 'push' && ref === 'refs/tags/' + tag, 'release requires a tag push')
   assert.equal(git('rev-parse','HEAD'),sha)
   assert.equal(git('rev-parse',ref+'^{commit}'),sha)
-  const remote = api('commits/' + tag)
-  assert.equal(remote.sha,sha,'remote tag moved')
+  const remote = api('git/ref/tags/' + tag)
+  assert.equal(remote.object.sha,git('rev-parse',ref),'remote tag moved')
   git('merge-base','--is-ancestor',sha,'origin/main')
   return current
 }
