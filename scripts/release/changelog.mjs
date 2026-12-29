@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { git, previous, version } from './policy.mjs'
+import { api, git, previous, version } from './policy.mjs'
 
 const firstRelease = `## 首个正式版本
 
@@ -16,18 +16,19 @@ Starter 把 Vue 管理界面嵌入 Go 主服务，适合在自己的基础设施
 
 const groups = [
   ['不兼容变更',/^[\w-]+(?:\([^)]+\))?!:|^breaking\b/i],
-  ['安全更新',/^security\b/i], ['新功能',/^feat(?:ure)?\b/i], ['问题修复',/^fix\b/i],
-  ['性能优化',/^perf\b/i], ['文档',/^docs?\b/i], ['内部改进',/^refactor\b/i],
+  ['安全更新',/^security\b/i], ['新功能',/^(?:feat(?:ure)?|enhancement)\b/i], ['问题修复',/^(?:fix|bug)\b/i],
+  ['性能优化',/^perf(?:ormance)?\b/i], ['文档',/^doc(?:s|umentation)?\b/i], ['内部改进',/^refactor\b/i],
   ['工程改进',/^(build|ci|chore|test)\b/i], ['其他改进',/.*/]
 ]
 
 export function changes(commits, url) {
   const sections = new Map(groups.map(([title]) => [title,[]]))
-  for (const {sha,subject,body} of commits) {
+  for (const {sha,subject,body,pull} of commits) {
     const merge = /^Merge pull request #(\d+)/.exec(subject)
-    const number = merge?.[1] || /\(#(\d+)\)$/.exec(subject)?.[1]
-    const title = (merge && body.trim().split('\n')[0]) || subject
-    const group = groups.find(([,re]) => re.test(title))[0]
+    const number = pull?.number || merge?.[1] || /\(#(\d+)\)$/.exec(subject)?.[1]
+    const title = pull?.title || (merge && body.trim().split('\n')[0]) || subject
+    const labels = pull?.labels || []
+    const group = groups.find(([,re]) => labels.some(label => re.test(label)) || re.test(title))[0]
     const summary = title.replace(/\s*\(#\d+\)$/,'').replace(/^[\w-]+(?:\([^)]+\))?!?:\s*/,'')
       .slice(0,200).replace(/[\x00-\x1f<>@]/g,' ').replace(/[\\`*[\]_]/g,'\\$&')
     const link = number ? `[#${number}](${url}/pull/${number})` : `[${sha.slice(0,8)}](${url}/commit/${sha})`
@@ -37,12 +38,28 @@ export function changes(commits, url) {
     '### ' + heading + '\n\n' + rows.join('\n')).join('\n\n')
 }
 
-function since(base, revision, url) {
+// Use only PRs merged into this repository at first-parent commits in the chosen range.
+// Inherited upstream history must not be credited to similarly numbered Starter PRs.
+export function mergedPulls(manifest, versions) {
+  const base = previous(version(manifest.tag),versions)
+  const range = (base ? base.tag+'..' : '') + manifest.revision
+  const commits = new Set(git('log','--first-parent','--format=%H',range).split('\n'))
+  const pulls = []
+  for (let page=1; ; page++) {
+    const result = api('pulls?state=closed&base=main&per_page=100&page='+page,'--jq',
+      '{count:length,merged:[.[] | select(.merged_at!=null) | {sha:.merge_commit_sha,number,title,labels:[.labels[].name],login:.user.login}]}')
+    pulls.push(...result.merged.filter(p => commits.has(p.sha)))
+    if (result.count < 100) return pulls
+  }
+}
+
+function since(base, revision, url, pulls) {
   git('merge-base','--is-ancestor',base,revision)
   const range = base + '..' + revision
   const raw = execFileSync('git',['log','--first-parent','-z','--format=%H%x00%s%x00%b',range],{encoding:'utf8'})
   const fields = raw.split('\0'), commits = []
-  for (let i=0; i<fields.length-1; i+=3) commits.push({sha:fields[i],subject:fields[i+1],body:fields[i+2]})
+  const byCommit = new Map(pulls.map(p => [p.sha,p]))
+  for (let i=0; i<fields.length-1; i+=3) commits.push({sha:fields[i],subject:fields[i+1],body:fields[i+2],pull:byCommit.get(fields[i])})
   const migrations = git('diff','--name-only',range,'--','server/internal/starter/migrate/sql')
   const grants = git('diff','--name-only',range,'--','deploy/starter/runtime-grants.sql')
   const upgrade = migrations || grants ? '\n\n### 升级提示\n\n数据库迁移或运行授权有变动。先备份并安排维护窗口，再按生产手册离线迁移、重新授权并部署。' : ''
@@ -51,12 +68,14 @@ function since(base, revision, url) {
     + upgrade + `\n\n[完整对比](${url}/compare/${base}...${revision})`
 }
 
-export function notes(manifest, versions, repo) {
+export function notes(manifest, versions, repo, pulls=[]) {
   const {tag,revision,images,ciRun,releaseRun} = manifest
   const url = 'https://github.com/'+repo
   const base = previous(version(tag),versions)
-  const summary = base ? since(base.tag,revision,url) : firstRelease.replace('首个正式版本',tag.includes('-')?'首个预发布版本':'首个正式版本')
-  return `${summary}
+  const summary = base ? since(base.tag,revision,url,pulls) : firstRelease.replace('首个正式版本',tag.includes('-')?'首个预发布版本':'首个正式版本')
+  const authors = [...new Set(pulls.map(p => p.login).filter(name => name && /^[a-zA-Z0-9-]+$/.test(name)))]
+  const credits = authors.length ? '\n\n感谢贡献者 ' + authors.sort().map(name => '['+name+'](https://github.com/'+name+')').join('、') + '。' : ''
+  return `${summary}${credits}
 
 ## 下载与校验
 

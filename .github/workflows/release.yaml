@@ -155,6 +155,7 @@ jobs:
       queue: max
     permissions:
       contents: write
+      pull-requests: read
       packages: write
     steps:
       - *source

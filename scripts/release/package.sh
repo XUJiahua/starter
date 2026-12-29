@@ -12,7 +12,7 @@ RELEASE_ARCH=$(node --input-type=module -e '
   console.log(native.arch)')
 export RELEASE_SHA RELEASE_ARCH
 export RELEASE_VERSION="${1:-0.0.0-rc.0}"
-[[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]
+node --input-type=module -e 'import {version} from "./scripts/release/policy.mjs"; version("v"+process.env.RELEASE_VERSION)'
 [[ -z "$(git status --porcelain)" ]] || { echo 'clean release checkout required' >&2; exit 1; }
 [[ ! -L starter-dist ]]
 mkdir -p starter-dist

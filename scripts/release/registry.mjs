@@ -89,6 +89,7 @@ export function loadIndexes() {
 }
 
 function verify(arch) {
+  process.umask(0o022)
   const manifest = loadIndexes()
   const record = verifyBundle('starter-dist/input',tag,arch,revision)
   assert.deepEqual(record,manifest.artifacts.find(a => a.target === record.target))

@@ -52,7 +52,9 @@ test('main CI must match exact source, workflow and full gate including both nat
 })
 
 test('first notes and subsequent changes retain Chinese summary, PR links and uncategorized commits', () => {
-  const first = notes({tag,revision:sha,ciRun:12,releaseRun:34,images:[{name:'ghcr.io/xujiahua/starter'}]},[],repo)
+  const first = notes({tag,revision:sha,ciRun:12,releaseRun:34,images:[{name:'ghcr.io/xujiahua/starter'}]},[],repo,
+    [{login:'contributor'},{login:'contributor'}])
+  assert.equal(first.match(/github.com\/contributor/g).length,1)
   for (const phrase of ['首个正式版本','starterctl','v0.1.0','checksums.txt','/runs/34',sha,'docker load']) assert(first.includes(phrase))
   const log = changes([{sha,subject:'Merge pull request #107 from org/topic',body:'feat: 模块'},
     {sha,subject:'fix: 修复 (#108)'},{sha,subject:'Ordinary change <test>'}], 'https://example.com')
@@ -60,6 +62,8 @@ test('first notes and subsequent changes retain Chinese summary, PR links and un
   assert.match(log,/问题修复[\s\S]*修复.*pull\/108/)
   assert.match(log,/其他改进[\s\S]*Ordinary change/)
   assert(!log.includes('<test>'))
+  const labeled = changes([{sha,subject:'Merge',pull:{number:20,title:'Patch',labels:['security']}}],'https://example.com')
+  assert.match(labeled,/安全更新[\s\S]*Patch.*pull\/20/)
 })
 
 test('archive receipts bind the architecture, revision and both downloaded files', t => {

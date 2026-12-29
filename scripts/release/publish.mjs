@@ -4,7 +4,7 @@ import { appendFileSync, copyFileSync, mkdirSync, readFileSync, readdirSync, wri
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { architectures, checksum, names, sha256, verifyBundle } from './bundle.mjs'
-import { notes } from './changelog.mjs'
+import { mergedPulls, notes } from './changelog.mjs'
 import { aliases, api, checkRef, history, releases } from './policy.mjs'
 import { loadIndexes, promote } from './registry.mjs'
 
@@ -25,7 +25,7 @@ function prepare(manifest, versions) {
     }
   }
   copyFileSync('starter-dist/release-manifest.json',join(assets,'release-manifest.json'))
-  const body = notes(manifest,versions,repo)
+  const body = notes(manifest,versions,repo,mergedPulls(manifest,versions))
   writeFileSync(changelog,body,{flag:'wx'})
   assert.deepEqual(readdirSync(assets).sort(),expected.sort())
   return body
