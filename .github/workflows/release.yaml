@@ -1,0 +1,174 @@
+name: Starter Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: starter-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.gate.outputs.version }}
+      ci: ${{ steps.gate.outputs.ci }}
+    steps:
+      - &source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/policy.mjs
+
+  build:
+    needs: validate
+    strategy: &native
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    steps:
+      - *source
+      - *node
+      - &go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - &goreleaser
+        run: bash scripts/release/install.sh "$RUNNER_TEMP/goreleaser"
+      - run: make release-check
+      - name: Build, replay and exercise the native distribution
+        id: package
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: bash scripts/release/package.sh "$VERSION" --smoke
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: distribution-linux-${{ matrix.arch }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          path: |
+            ${{ steps.package.outputs.attempt }}/dist/*.tar.gz
+            ${{ steps.package.outputs.attempt }}/dist/${{ matrix.arch }}.json
+
+  # Manual dispatch ends after build. No code from the archives runs with a write token.
+  stage:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    environment: release
+    permissions: &push-images
+      contents: read
+      packages: write
+    strategy: *native
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    steps:
+      - *source
+      - *node
+      - &download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: distribution-linux-${{ matrix.arch }}
+          path: starter-dist/input
+      - &login
+        name: Authenticate to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - run: node scripts/release/registry.mjs push ${{ matrix.arch }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pushed-${{ matrix.arch }}
+          path: pushed-${{ matrix.arch }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  index:
+    needs: [validate, stage]
+    runs-on: ubuntu-24.04
+    permissions: *push-images
+    environment: release
+    steps:
+      - *source
+      - *node
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pushed-*
+          merge-multiple: true
+          path: starter-dist/input
+      - *login
+      - run: node scripts/release/registry.mjs index
+        env:
+          CI_RUN: ${{ needs.validate.outputs.ci }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: distribution-index
+          path: starter-dist/release-manifest.json
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    needs: index
+    strategy: *native
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - *source
+      - *node
+      - *go
+      - *download
+      - &manifest
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: distribution-index
+          path: starter-dist
+      - *login
+      - run: node scripts/release/registry.mjs verify ${{ matrix.arch }}
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: verify
+    runs-on: ubuntu-24.04
+    environment: release
+    concurrency:
+      group: starter-release-promotion
+      queue: max
+    permissions:
+      contents: write
+      pull-requests: read
+      packages: write
+    steps:
+      - *source
+      - *node
+      - *goreleaser
+      - *manifest
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: distribution-linux-*
+          merge-multiple: true
+          path: starter-dist/input
+      - *login
+      - name: Create and verify the draft, publish and promote aliases
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release/publish.mjs

@@ -219,6 +219,28 @@ node scripts/preview-setup.mjs --suite embedded,tunnel-oidc --http-demo --prepar
 
 ## 验证时机
 
+### 演练 GoReleaser
+
+在干净的 Linux 工作树中安装[锁定的 GoReleaser OSS](../../scripts/release/install.sh)，
+使用本机 Docker。演练不需要发布凭据。先按[原生预检](#原生预检与依赖预热)准备本机的
+固定 PostgreSQL 16 测试镜像（如使用 `embedded` 套件）。其余依赖见本页开头。
+
+```bash
+tools=$(mktemp -d)
+bash scripts/release/install.sh "$tools/bin"
+export PATH="$tools/bin:$PATH"
+make release-check
+make release-dry-run
+```
+
+`make release-snapshot` 和 `make release-images` 一起生成本机压缩包和两套镜像。
+`release-dry-run` 还会在一次性 PostgreSQL 中验证真实容器登录和清理。
+每次在忽略的 `starter-dist/run.*/` 下输出，保留本次路径及本地镜像标签。
+复核时用 `make release-verify STARTER_RELEASE_DIR=/绝对路径/解压目录`，仅在对应提交执行。
+完成后按记录清理本次输出和镜像。正式发布见[交付手册](production-delivery.md#发布新版本)。
+
+### 本地验收矩阵
+
 先刷新 `origin/main`，在隔离分支根目录执行以下命令。无参数 `bash scripts/verify.sh`
 始终执行完整本地验收，原有 CI 的 `--part` 分片和完整门禁不变。
 

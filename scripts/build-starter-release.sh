@@ -1,8 +1,21 @@
 #!/usr/bin/env bash
 # Run pnpm install --frozen-lockfile separately. Build contains no runtime credentials or environment secrets.
 set -euo pipefail
+production=0
+if [[ $# == 1 && $1 == --production ]]; then
+  production=1
+  umask 022
+  [[ -z "${STARTER_SOURCE_METADATA:-}" && -z "${STARTER_BUILD_ID:-}" && -z "${SOURCE_DATE_EPOCH:-}" ]] || {
+    echo 'production requires the clean checkout and its own build identity' >&2; exit 1;
+  }
+elif [[ $# != 0 ]]; then
+  echo 'usage: build-starter-release.sh [--production]' >&2; exit 2
+fi
 source "$(dirname "$0")/release-phases.sh"
 cd "$(dirname "$0")/.."
+if (( production )); then
+  [[ -z "$(git status --porcelain)" ]] || { echo 'clean production source required' >&2; exit 1; }
+fi
 if [[ -n "${STARTER_SOURCE_METADATA:-}" ]]; then
   # Metadata comes from the private frozen snapshot, never a parent checkout's .git.
   source_values=$(python3 scripts/runtime-env/validate-source.py "$STARTER_SOURCE_METADATA")
@@ -85,7 +98,9 @@ release_phase go-edge
 (cd server && go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X main.revision=$revision $edge_flags" -o "$out/starteredge" ./cmd/starteredge)
 release_phase go-fixture
 # Acceptance-only fixture is never copied into the production runtime image.
-(cd server && go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= $edge_flags" -o "$out/tunnel-fixture" ./internal/starter/e2e/tunnel)
+if (( ! production )); then
+  (cd server && go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= $edge_flags" -o "$out/tunnel-fixture" ./internal/starter/e2e/tunnel)
+fi
 release_phase agent-descriptor
 "$out/starteredge" version > "$out/starteredge-version.json"
 GO_RELEASE_VERSION=$(cd server && go env GOVERSION) RELEASE_REVISION="$revision" OUT="$out" python3 - <<'PYAGENT'
@@ -118,9 +133,10 @@ cp LICENSE "$out/LICENSE"
 release_phase licenses
 python3 scripts/go-release-licenses.py
 release_phase fixtures
-cp scripts/e2e-fixture.py "$out/e2e-fixture.py"
-cp scripts/starter_fixture.py "$out/starter_fixture.py"
-python3 - <<'PYMODULES'
+if (( ! production )); then
+  cp scripts/e2e-fixture.py "$out/e2e-fixture.py"
+  cp scripts/starter_fixture.py "$out/starter_fixture.py"
+  python3 - <<'PYMODULES'
 from pathlib import Path
 import json,os,re
 recipes={}
@@ -133,6 +149,7 @@ for path in sorted(Path('web/tests/modules').glob('*/fixture.json')):
     recipes[name]=value
 Path(os.environ['STARTER_RELEASE_DIR'],'module-fixtures.json').write_text(json.dumps(recipes,sort_keys=True,indent=2)+'\n')
 PYMODULES
+fi
 if [[ -n "${STARTER_SOURCE_METADATA:-}" ]]; then
   cp "$STARTER_SOURCE_METADATA" "$out/source.json"
 else
@@ -143,11 +160,14 @@ cp deploy/starter/Dockerfile "$out/Dockerfile"
 cp deploy/starter/runtime-grants.sql "$out/runtime-grants.sql"
 cp docs/starter/production-delivery.md "$out/README.md"
 release_phase manifest-hash
-REVISION="$revision" OUT="$out" python3 - <<'PY'
+PRODUCTION="$production" REVISION="$revision" OUT="$out" python3 - <<'PY'
 from pathlib import Path
 import hashlib,json,os
 out=Path(os.environ['OUT'])
 manifest={'format':'starter-release/v1','fixtureStorage':'private-dataset/v1','revision':os.environ['REVISION'],'sourceDateEpoch':int(os.environ['SOURCE_DATE_EPOCH']),'buildId':os.environ['STARTER_BUILD_ID'],'sourceHash':os.environ['STARTER_SOURCE_HASH'],'toolchain':{k:__import__('subprocess').check_output(cmd,cwd=wd,text=True).strip() for k,cmd,wd in [('go',['go','version'],'server'),('node',['node','--version'],'web'),('pnpm',['corepack','pnpm','--version'],'web')]},'lockSHA256':hashlib.sha256(Path('web/pnpm-lock.yaml').read_bytes()).hexdigest(),'target':'linux/'+os.environ['GOARCH'],'files':{},'modes':{},'migrations':{}}
+if os.environ['PRODUCTION']=='1':
+    manifest['format']='starter-production/v1'
+    del manifest['fixtureStorage']
 for p in sorted(out.iterdir()):
     if p.is_file() and p.name not in ('manifest.json','SHA256SUMS'):
         mode=0o755 if p.name in ['starterd','starterctl','starteredge','tunnel-fixture','tunnel-issues'] else 0o644

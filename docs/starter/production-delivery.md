@@ -114,6 +114,90 @@ Cookie、账号条件头和升级握手，沿用上文的 TLS 与 WSS 要求。�
 
 全新安装不需要以上复核。后续重复运行迁移不会覆盖已确认的审批。
 
+## 下载与校验
+
+[GitHub Releases](https://github.com/XUJiahua/starter/releases) 的每一版都带中文变更记录、
+`release-manifest.json` 和 `checksums.txt`。选择与主机架构匹配的原生包和可选的镜像包。
+以下示例在空目录下载正式版，并以该版受信源码中的校验器验证原生包。需要 GitHub CLI、
+Linux、Node 和 Go，工具链见[操作手册](operations.md)。保留程序的可执行权限。
+
+```bash
+set -eu
+umask 022
+version=0.1.0
+case "$(uname -sm)" in
+  'Linux x86_64') arch=amd64 ;;
+  'Linux aarch64') arch=arm64 ;;
+  *) exit 1 ;;
+esac
+name="starter_${version}_linux_${arch}"
+gh release download "v$version" --repo XUJiahua/starter \
+  -p "$name.tar.gz" -p "${name}_images.tar.gz" -p checksums.txt -p release-manifest.json -p CHANGELOG.md
+sha256sum --check --ignore-missing checksums.txt
+tar -xzf "$name.tar.gz"
+git clone --depth 1 --branch "v$version" https://github.com/XUJiahua/starter.git source
+node source/scripts/verify-artifact.mjs --production --source "$(git -C source rev-parse HEAD)" "$PWD/$name/manifest.json"
+```
+
+核对发布记录的提交、各架构 Build ID 与清单摘要。归档内的 `SHA256SUMS` 验证解包文件，
+外层 `checksums.txt` 覆盖所有附件（自身除外）。校验和不能证明来源。
+`starter-production/v1` 只允许固定分发文件，保留与主服务摘要绑定的可选 `tunnel-issues` 示例，
+排除预览模式和验收夹具。不要将生产包传给预览管理器。按下文使用包内的
+`starterctl` 及同目录的 `runtime-grants.sql` 安装或升级，再部署服务。
+
+镜像有两种获取方式。下载的镜像包可直接导入本机 Docker，无需访问 GHCR。
+
+```bash
+docker load -i "${name}_images.tar.gz"
+docker run --rm --network=none "starteredge:v$version-$arch" version
+# 主服务镜像为 starter:v$version-$arch
+```
+
+也可按版本或发布清单中的不可变索引摘要从 GHCR 拉取，Docker 自动选择平台。
+私有包要求先使用有读取权限的账号登录 GHCR。
+
+```bash
+docker pull "ghcr.io/xujiahua/starter:v$version"
+docker pull "ghcr.io/xujiahua/starteredge:v$version"
+```
+
+## 发布新版本
+
+仓库管理员在确认主线合并提交和该提交的完整 Starter CI（包括 `starter-gate`）后，
+从审核过的 SHA 推送一次新标签。支持 `vX.Y.Z` 和 `-alpha.N`、`-beta.N`、`-rc.N` 后缀。
+下面的变量需要显式设置为待发布版本与已核准的完整提交。
+
+```bash
+set -eu
+git fetch origin main
+git merge-base --is-ancestor "${RELEASE_SHA:?}" origin/main
+git tag -a "${RELEASE_TAG:?}" "$RELEASE_SHA" -m "Starter $RELEASE_TAG"
+git push origin "refs/tags/$RELEASE_TAG"
+```
+
+[Starter Release](../../.github/workflows/release.yaml) 只在新版本标签推送时发布。
+仓库设置应限制 `v*` 仅管理员可创建、不可更新或删除，`release` 环境只允许这些标签。
+仅镜像推送和汇总作业获得 Packages 写权限，最后的发布作业需要 Packages 和 Contents 写权限。
+使用仓库的 `GITHUB_TOKEN`。首次发布前核对同名包是否存在、Actions 写入授权与可见性。
+GHCR 新包通常默认私有，公开分发需要在包设置单独调整。派生仓库按小写仓库全名和附加
+`edge` 后缀生成镜像名，需自行配置相同的标签保护和发布环境。
+
+工作流分别在 Linux AMD64 和 ARM64 构建并重放正式包，在一次性数据库验收后推送候选镜像。
+聚合索引后两种 CPU 分别按摘要拉取，再验证镜像文件、Agent 版本、离线安装、就绪和登录。
+GoReleaser 将变更记录、归档、清单和校验和上传至草稿。首版单独说明，后续从上一个适用的
+Starter Release 沿主线汇总 PR 与提交，按 PR 标签或标题分类，列出合入主线的 PR 作者。
+程序重新下载核对草稿全部附件后设置精确版本镜像，
+公开 Release，最后更新适用的浮动标签。生产部署建议固定摘要。
+
+- 正式版按版本顺序更新 `vX.Y`、`vX` 和 `latest`。预发布不移动这些标签。相同提交多次发版时，
+  `sha-<完整提交>` 保持最早的镜像，按具体版本选择带对应版本标识的镜像。
+- 同一 SHA 只有文档检查时，在该主线提交上手动运行完整 Starter CI。在完整检查成功后，
+  对原发布运行选择 **Re-run failed jobs**。手动执行 Starter Release 只做无上传演练。
+- 跨 GHCR 和 Releases 的操作可能部分成功。记录原运行、步骤、Tag、提交、摘要及草稿状态，
+  先诊断失败原因。确认输入未变后只恢复同一运行失败的步骤，已有附件或精确镜像必须匹配。
+  只补缺失的草稿附件，拒绝覆盖已发布版本。候选镜像使用 `run-*` 标签，不能用作部署版本。
+  如源码或构建输入需要修正，通过 PR 交付新提交与新版本，保留原始记录。
+
 ## 原生发布包
 
 每个发布目录只有一个目标。使用独占 Linux 主机和本机 Docker Engine，
@@ -240,4 +324,4 @@ pg_dump/pg_restore到另一测试库、原账号登录/附件字节/身份与授
 发布脚本固定SOURCE_DATE_EPOCH/trimpath/buildid；同一依赖/工具链/Linux架构可重放构建，
 系统CA证书包随构建环境变化并在manifest明确哈希，不宣称跨操作系统完全一致。
 CI验证不等于实际环境上线：仍需目标基础设施、域名/TLS、secret引用、真实映射、备份目的地、
-资源/容量与运行责任人，以及人类review/合并。此阶段不创建这些资源、不发布到registry。
+资源/容量与运行责任人，以及人类review/合并。普通 CI 不向镜像库发布。Tag 发布不执行生产迁移或部署。

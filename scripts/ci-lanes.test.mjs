@@ -1,3 +1,4 @@
+import './release.test.mjs'
 import './tests/local-plan.mjs'
 import './integration-candidate.test.mjs'
 import test from 'node:test'

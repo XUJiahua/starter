@@ -49,6 +49,7 @@ worktrees/
 /server/internal/starter/webui/assets/*
 !/server/internal/starter/webui/assets/README.txt
 /starter-release/
+/starter-dist/
 /starter-evolution-reports/
 
 # Local Python tool bytecode
