@@ -14,9 +14,9 @@ export RELEASE_SHA RELEASE_ARCH
 export RELEASE_VERSION="${1:-0.0.0-rc.0}"
 [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]
 [[ -z "$(git status --porcelain)" ]] || { echo 'clean release checkout required' >&2; exit 1; }
-[[ ! -L starter-release ]]
-mkdir -p starter-release
-attempt=$(mktemp -d "$PWD/starter-release/run.XXXXXXXX")
+[[ ! -L starter-dist ]]
+mkdir -p starter-dist
+attempt=$(mktemp -d "$PWD/starter-dist/run.XXXXXXXX")
 export STARTER_RELEASE_DIR="$attempt/package"
 mkdir "$STARTER_RELEASE_DIR"
 export RELEASE_LOCAL_TAG="snapshot-${attempt##*.}"

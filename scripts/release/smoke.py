@@ -16,7 +16,7 @@ from contextlib import ExitStack
 
 def run(*args, env=None, data=None):
     return subprocess.run(args, env={**os.environ, **(env or {})}, input=data,
-                          stdout=subprocess.PIPE, check=True, timeout=90).stdout
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, timeout=90).stdout
 
 
 def require(ok, message):
@@ -24,10 +24,16 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
-def container(stack, image, env, *options):
+def create(stack, image, env, *options):
     flags = [flag for key in env for flag in ('-e', key)]
-    cid = run('docker', 'run', '--pull=never', '-d', *options, *flags, image, env=env).decode().strip()
+    cid = run('docker', 'create', '--pull=never', *options, *flags, image, env=env).decode().strip()
     stack.callback(run, 'docker', 'rm', '-fv', cid)
+    return cid
+
+
+def start(stack, image, env, *options):
+    cid = create(stack, image, env, *options)
+    run('docker', 'start', cid)
     return cid
 
 
@@ -49,27 +55,20 @@ def check_image(image, program, manifest, version):
             and labels['org.opencontainers.image.version'] == version, 'image identity mismatch')
 
 
-def check_contents(cid, manifest):
-    for path in ('/starterd', '/usr/share/starter/agent/starteredge',
-                 '/usr/share/starter/agent/starteredge-artifact.json',
-                 '/usr/share/licenses/starter/THIRD-PARTY-GO-LICENSES.txt',
-                 '/usr/share/licenses/starter/go-dependencies.json'):
+def check_contents(cid, manifest, paths):
+    for path, filename in paths.items():
         stream = run('docker', 'cp', cid + ':' + path, '-')
         with tarfile.open(fileobj=io.BytesIO(stream)) as archive:
             entry, = archive.getmembers()
             require(entry.isfile() and hashlib.sha256(archive.extractfile(entry).read()).hexdigest()
-                    == manifest['files'][Path(path).name], 'image file differs from package: ' + path)
+                    == manifest['files'][filename], 'image file differs from package: ' + path)
 
 
-def smoke(stack, package, version, server, edge):
-    manifest = json.loads((package / 'manifest.json').read_bytes())
-    check_image(server, 'starterd', manifest, version)
-    check_image(edge, 'starteredge', manifest, version)
-    hardened = ['--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges']
-    actual = run('docker', 'run', '--rm', '--pull=never', '--network=none', *hardened, edge, 'version')
-    require(json.loads(actual) == json.loads((package / 'starteredge-version.json').read_bytes()),
-            'edge version mismatch')
+COMMON = {'/etc/ssl/certs/ca-certificates.crt': 'ca-certificates.crt',
+          '/usr/share/licenses/starter/LICENSE': 'LICENSE'}
 
+
+def database(stack, package):
     pg_image = run('node', '--input-type=module', '-e', """
       import {checkLocalFixtureImage,fixtureImageReference,verifyFixtureImage} from './scripts/runtime-env/tunnel-images.mjs'
       import {execFileSync} from 'node:child_process'
@@ -79,7 +78,7 @@ def smoke(stack, package, version, server, edge):
       console.log(ref)
     """).decode().strip()
     owner, app, password = (secrets.token_hex(24) for _ in range(3))
-    pg = container(stack, pg_image, {'POSTGRES_PASSWORD': secrets.token_hex(24)},
+    pg = start(stack, pg_image, {'POSTGRES_PASSWORD': secrets.token_hex(24)},
                    '-p', '127.0.0.1::5432', '--tmpfs', '/var/lib/postgresql/data')
     wait_until(lambda: subprocess.run(['docker', 'exec', pg, 'pg_isready', '-q', '-h', '127.0.0.1',
                                        '-U', 'postgres'], timeout=5).returncode == 0, 'postgres')
@@ -100,13 +99,28 @@ def smoke(stack, package, version, server, edge):
     run(*sql, '-U', 'release_owner', '-d', 'release', '-v', 'app_role=release_app',
         data=(package / 'runtime-grants.sql').read_bytes())
 
+    return f'postgres://release_app:{app}' + dsn, password
+
+
+def smoke(stack, package, version, server, edge):
+    manifest = json.loads((package / 'manifest.json').read_bytes())
+    check_image(server, 'starterd', manifest, version)
+    check_image(edge, 'starteredge', manifest, version)
+    hardened = ['--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges']
+    edge_id = create(stack, edge, {}, '--network=none', *hardened)
+    check_contents(edge_id, manifest, {**COMMON, '/starteredge': 'starteredge',
+                   '/usr/share/licenses/remotedialer/LICENSE': 'remotedialer-LICENSE'})
+    actual = run('docker', 'run', '--rm', '--pull=never', '--network=none', *hardened, edge, 'version')
+    require(json.loads(actual) == json.loads((package / 'starteredge-version.json').read_bytes()),
+            'edge version mismatch')
+    app_dsn, password = database(stack, package)
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         address = '127.0.0.1:' + str(sock.getsockname()[1])
     env = {'STARTER_LISTEN': address, 'STARTER_PUBLIC_URL': 'http://' + address,
            'STARTER_LOOPBACK_TEST': '1', 'STARTER_OBSERVE_TOKEN': secrets.token_hex(32),
-           'STARTER_DATABASE_DSN': f'postgres://release_app:{app}' + dsn}
-    cid = container(stack, server, env, '--network=host', *hardened)
+           'STARTER_DATABASE_DSN': app_dsn}
+    cid = start(stack, server, env, '--network=host', *hardened)
 
     def request(path, body=None):
         client = http.client.HTTPConnection(address, timeout=5)
@@ -124,10 +138,19 @@ def smoke(stack, package, version, server, edge):
             return False
 
     wait_until(alive, 'starterd')
-    check_contents(cid, manifest)
+    check_contents(cid, manifest, {**COMMON, '/starterd': 'starterd',
+                   '/usr/share/starter/agent/starteredge': 'starteredge',
+                   '/usr/share/starter/agent/starteredge-artifact.json': 'starteredge-artifact.json',
+                   '/usr/share/licenses/starter/THIRD-PARTY-GO-LICENSES.txt': 'THIRD-PARTY-GO-LICENSES.txt',
+                   '/usr/share/licenses/starter/go-dependencies.json': 'go-dependencies.json'})
     require(request('/readyz')[0] == 200, 'runtime role not ready')
     status, html = request('/')
     require(status == 200 and manifest['buildId'].encode() in html, 'embedded UI mismatch')
+    for path, digest in json.loads((package / 'assets.json').read_bytes()).items():
+        if path.endswith('.js'):
+            status, js = request('/' + path)
+            require(status == 200 and hashlib.sha256(js).hexdigest() == digest
+                    and b'/__starter/preview' not in js, 'unexpected JS in production: ' + path)
     status, login = request('/api/base/login', json.dumps({'username': 'release.operator', 'password': password}))
     require(status == 200 and json.loads(login)['data']['token'], 'login failed')
 

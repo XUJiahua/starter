@@ -42,7 +42,7 @@ async function checkProductionFiles(release,manifest){
   fail('unexpected production file inventory')
  for(const name of ['manifest.json','SHA256SUMS']){
   const stat=await fs.lstat(join(release,name))
-  if(!stat.isFile()||(stat.mode&0o777)!==0o644)fail('invalid production metadata file')
+  if(!stat.isFile()||(stat.mode&0o7777)!==0o644)fail('invalid production metadata file')
  }
  const expected=Object.keys(digests).sort().map(name=>digests[name]+'  '+name+'\n').join('')
  if(await fs.readFile(join(release,'SHA256SUMS'),'utf8')!==expected)fail('production checksums mismatch')
@@ -54,7 +54,10 @@ export async function loadArtifact(path,{sourceCommit,allowDirty=false,ignoreMod
  const manifest=await json(path),release=dirname(path),source=await json(join(release,'source.json'))
  if(manifest.modes&&JSON.stringify(Object.keys(manifest.modes).sort())!==JSON.stringify(Object.keys(manifest.files||{}).sort()))fail('artifact mode inventory must exactly match files')
  if(manifest.format!==(production?'starter-production/v1':'starter-release/v1')||source.format!=='starter-source/v1')fail('unknown artifact/source format')
- if(production)await checkProductionFiles(release,manifest)
+ if(production){
+  if(source.dirty!==false||((await fs.stat(release)).mode&0o7022))fail("unsafe production release directory or source")
+  await checkProductionFiles(release,manifest)
+ }
  if(manifest.target!==linuxTarget||!/^go version go\d+\.\d+\.\d+ linux\/(?:amd64|arm64)$/.test(manifest.toolchain?.go)||manifest.toolchain.go.split(' ')[3]!==linuxTarget)fail('release target and Go toolchain must match native '+linuxTarget)
  if(!/^[a-f0-9-]{36}$/.test(manifest.buildId)||!/^[a-f0-9]{64}$/.test(manifest.sourceHash))fail('artifact requires immutable build identity')
  if(hash(JSON.stringify(source.files))!==source.sourceHash||source.sourceDateEpoch!==manifest.sourceDateEpoch)fail('artifact source inventory hash/epoch mismatch')
@@ -86,7 +89,7 @@ export async function loadArtifact(path,{sourceCommit,allowDirty=false,ignoreMod
    requireNativeExecutable(bytes,name)
    await checkProgram(join(release,name),name,manifest.toolchain.go.split(' ')[2])
   }
-  if(manifest.modes){const expected=programs.has(name)?0o755:0o644;if(manifest.modes[name]!==expected||!ignoreModes&&(stat.mode&0o777)!==expected)fail('artifact file mode mismatch')}
+  if(manifest.modes){const expected=programs.has(name)?0o755:0o644;if(manifest.modes[name]!==expected||!ignoreModes&&(stat.mode&0o7777)!==expected)fail('artifact file mode mismatch')}
  }
  if(tunnel){const edge=await json(join(release,'starteredge-version.json'));if(edge.command!=='starteredge'||edge.revision!==source.commit||edge.protocol!=='starter-tunnel/2')fail('edge binary metadata does not match release source/protocol')}
  if(admission){

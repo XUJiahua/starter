@@ -25,5 +25,5 @@ if(values.repo){
  }
  if((await fingerprint(values.repo)).sourceHash!==source.sourceHash)throw Error('prepared Source mode/hash mismatch')
 }
-if(values.repo||values['restore-modes'])await loadArtifact(positionals[0],options)
+await loadArtifact(positionals[0],options)
 console.log(JSON.stringify({status:'passed',target:artifact.manifest.target,buildId:artifact.buildId,sourceCommit:artifact.source.commit,sourceHash:artifact.source.sourceHash,artifactSHA256:artifact.artifactSHA256}))
