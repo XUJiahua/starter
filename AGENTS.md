@@ -21,7 +21,9 @@ manuals for exact commands and acceptance criteria rather than maintaining dupli
 rules here.
 
 Use the workflow's isolation, verification, acceptance, independent review and
-merge requirements. Start with `bash scripts/verify.sh --plan`.
+merge requirements. Start with `bash scripts/verify.sh --plan`; during development use
+quick feedback and focused verification, and record a stable candidate before starting
+full acceptance (see the workflow's [candidate freeze](docs/starter/development-workflow.md#4-冻结候选与最终本地验收)).
 Explicit task instructions take precedence over defaults, not over unwaived safety
 and evidence requirements. Do not create per-tool policy copies or a second task
 status/Agent-memory system; maintain active requirements in the existing Issue/PR.

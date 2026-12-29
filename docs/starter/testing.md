@@ -13,7 +13,8 @@ x86_64 对应 Node x64、Go 和 Docker amd64。aarch64 对应三者的 arm64。
 用 `(cd web && corepack pnpm --version)` 核实仓库指定的 pnpm。
 
 执行[原生预检与依赖预热](operations.md#原生预检与依赖预热)。按[影响矩阵](operations.md#验证时机)
-选本地验收。需要完整路径时保留 `bash scripts/verify.sh` 和 PostgreSQL、OIDC、生成下游、交付等适用专项。
+选本地验收。正常 full 候选使用已记录 SHA 的 `bash scripts/verify.sh --local --candidate FULL_HEAD_SHA`，
+并执行 PostgreSQL、OIDC、生成下游、交付等适用专项。无参数入口用于受控诊断或显式升级，见影响矩阵。
 
 [CI 工作流](../../.github/workflows/ci.yaml)使用 Ubuntu 24.04 的原生 AMD64 和
 ARM64 托管运行器。每种架构都构建并重放自己的发布包，分别运行后端、PostgreSQL、前端、
@@ -136,6 +137,13 @@ symlink, mutate its packages or commit the symlink.
 
 1. 运行 `bash scripts/verify.sh --plan`，确认基点、工作区与 `local` 的范围，再用 `--quick`
    和具体失败复现获取首次反馈。工作区建议可能只覆盖正在编辑的文件，最终本地范围始终看整个分支。
+   quick 不是业务用例通过的证据；按当前切片优先使用现有最小入口：Go service 用
+   相关 package / test，权限规则用正向、拒绝、撤权用例，页面行为用前端 state / 相关浏览器 suite，
+   查询用真实数据库专项，生成器用相关生成与独立验证，执行器用现有脚本回归。
+   例如在 server 目录使用 `go test -race -count=1 ./internal/starter/projects`，
+   在根目录使用 `node --test scripts/tests/local-plan.mjs` 验证候选选择和参数行为，
+   按需使用 `node --test scripts/local-verification.test.mjs` 验证阶段及接线；浏览器、数据库与生成器专题继续
+   使用下文已有入口。只需当前切片相关的用例，不能以此替代最终范围。
    只有待核实的问题需要远端环境时才使用[部分 CI](#诊断用部分-cici-lanes)。
 2. 先看剩余 CPU、内存、磁盘与实际可用槽位。独立审查、已有页面体验走查、文档核对和远端 CI
    可以并行。共用构建锁、CPU 或有限槽的重任务串行，各分配不共用数据库、状态目录或会话。
@@ -145,7 +153,8 @@ symlink, mutate its packages or commit the symlink.
    `STARTER_STAGE_BUDGET_SECONDS` 默认 900 秒，可设为 1 至 99999 的整数。阶段结束若超出预算，
    输出 `overBudget` 和 `starter-budget/v1` 提示，检查该阶段的日志、缓存和资源争用再决定下一步。
    提示不杀进程、不重试、不改变退出码、用例截止或生产超时。父子阶段、并行任务耗时不要相加。
-4. 集中修复后按干净 SHA 运行本地验收和最终完整 CI。已有阶段成功仅对这一候选及其实际覆盖范围
+4. 按 [冻结流程](development-workflow.md#4-冻结候选与最终本地验收) 收敛后，
+   以记录的干净 SHA 运行适用本地验收和正式 CI。已有阶段成功仅对这一候选及其实际覆盖范围
    有效。独立审查和适用体验验收均须完成。保留失败、恢复尝试、清理结果和未执行项。
 
 - **先验证高风险接缝。** 涉及 systemd、UID/GID、文件权限、真实 WSS、TLS 或发布封装时，
@@ -450,7 +459,7 @@ cgroup步骤依据 [Moby DinD wrapper](https://github.com/moby/moby/blob/master/
 | fresh 准备/传输 | `python3 scripts/verify-fresh-application.py --out "$RUNNER_TEMP/starter-fresh"`；`python3 scripts/ci-fresh-package.py pack --fixture "$RUNNER_TEMP/starter-fresh" --out "$RUNNER_TEMP/fresh-package"`；每个fresh job用自己的输出目录按workflow执行 `unpack`，在该干净下游web执行 `corepack pnpm install --frozen-lockfile`。 |
 | fresh-postgres | 在解包的下游server运行与postgres行完全相同的Go race命令，显式加载自己的service DSN，不能被上游测试结果代替。 |
 | fresh-runtime | `python3 scripts/verify-fresh-runtime.py --fixture "$RUNNER_TEMP/starter-fresh"`；下游根目录 `node scripts/test-e2e.mjs --suite module:stocktasks --artifact "$RUNNER_TEMP/starter-fresh/release/manifest.json"`；上游 `node scripts/ci-suite-evidence.mjs --fixture "$RUNNER_TEMP/starter-fresh/report.json" --suite module:stocktasks --require-runtime --match-build --out "$RUNNER_TEMP/ci-suite-evidence.json"`。 |
-| fresh-verify | 在解包的下游根目录，设置 `STARTER_VERIFICATION_REPORT_DIR="$RUNNER_TEMP/starter-fresh-verification"`、`STARTER_UI_EVIDENCE_DIR="$RUNNER_TEMP/starter-fresh-ui"`，以 matrix 并行执行 `bash scripts/verify.sh --part core|e2e|generated`，三片合起来恰好覆盖完整 `verify.sh` 的每个阶段一次（`local-verification.test.mjs` 守护该划分）；e2e 片再运行workflow的全部11 suite `ci-suite-evidence.mjs`检查。本地验收仍用不带参数的完整 `bash scripts/verify.sh`。 |
+| fresh-verify | 在解包的下游根目录，设置 `STARTER_VERIFICATION_REPORT_DIR="$RUNNER_TEMP/starter-fresh-verification"`、`STARTER_UI_EVIDENCE_DIR="$RUNNER_TEMP/starter-fresh-ui"`，以 matrix 并行执行 `bash scripts/verify.sh --part core|e2e|generated`，三片合起来恰好覆盖完整 `verify.sh` 的每个阶段一次（`local-verification.test.mjs` 守护该划分）；e2e 片再运行workflow的全部11 suite `ci-suite-evidence.mjs`检查。正常本地 full 验收使用已记录 SHA 的 `bash scripts/verify.sh --local --candidate FULL_HEAD_SHA`；无参数入口的受控用途见[影响矩阵](operations.md#验证时机)。 |
 
 workflow 中的 `ci-step.sh` 包装也原样保留；失败只发布脱敏摘要，原始日志/trace保留任务私有目录。工具准备失败、预期变异被拒绝和产品用例失败分别记录。上述 lane 通过仍不等于 GitHub `starter-gate` 通过。
 
