@@ -96,3 +96,155 @@ measured execution and queue separately, control PRs and final source/proof link
 Performance targets (full >=20% improvement, reference20–25min; docs1–3min execution)
 are measured goals rather than SLA or p95 claims. A green gate still requires
 independent review before merge.
+
+## #97 AC5 · 本地最终验收与正式 CI 覆盖调查（2026-12-29）
+
+本节是 [#97 阶段二 AC5](https://github.com/XUJiahua/starter/issues/97) 的一次性调查快照，
+**不是新的验收矩阵，也不是 AC6 迁移批准**。现行 [本地验收矩阵](operations.md#验证时机)、
+选择器、工作流、用例及门禁不变。以源码入口为准，后续变更须重新核对受影响行。
+
+### 调查对象及证据口径
+
+- 源码基线为 main `16fd6690b845694451ba373009f9b7f8851f06a2`，tree
+  `e7106c7306e9dc955b97cbcc3436c329b6f7ccc2`。核对 [verify.sh](../../scripts/verify.sh)、
+  [local-verification.mjs](../../scripts/local-verification.mjs)、[CI workflow](../../.github/workflows/ci.yaml)、
+  [inventory](../../scripts/ci-inventory.json)、各脚本/包入口、[setup action](../../.github/actions/preview-setup/action.yml)
+  和 [cleanup action](../../.github/actions/preview-cleanup/action.yml)。
+- 历史实测证据来自 [#98 最终 Ready run 52438821007](https://github.com/XUJiahua/starter/actions/runs/52438821007)
+  attempt 1，HEAD `dd2352ac7a9f46d807a099c1e1de7e18c494f52c`（与调查基线 tree 完全相同，
+  但不是同一 commit）。43 Job：41 success、2 预期 skipped；[starter-gate](https://github.com/XUJiahua/starter/actions/runs/52438821007/job/162230726215)
+  success，总墙钟 1978s。核对了本次 run 的实际 Job/step 状态、时间及公开结构化制品；
+  下表以该 run 中的 Job 名、step 和制品名定位，不把历史回执当作未来候选合并凭证。
+- 根应用（R）的测试/报告必须指向根提交；生成下游（D）必须指向 application commit。
+  实际下载的 `fresh-verify-core-summary`、`fresh-verify-e2e-summary`、`fresh-verify-generated-summary`
+  报告均指向 foundation `dd2352ac…`、application `f4deca43695779e1b01959998648078bbbbbf521`，
+  同一 sourceHash、Build ID 和 artifactSHA256；其 prepare 状态 `build-passed-runtime-pending`
+  不是 runtime 通过（runtime 另有回执）。`fresh-verify` 在解包的 D 执行三片，environment 共享重复，
+  frontend-install 在 core/e2e 各一次，非重复的测试阶段各一次；没有运行根 worktree 的 `--local` 末段 pin。
+- E = **等价（源码/命令级）**：同一对象、同一入口和断言，CI 适用 Job 是必需的；
+  P = **部分等价**：覆盖一部分或对象/环境/失败语义有差别；N = **未覆盖**：没有对应的正式
+  根对象/本地现场证据。E 只是 AC6 的优先候选；本调查没有同一新候选两边完整回执，
+  因而 E/P/N 均不授权减少本地验收。
+- 时间：[#96](https://github.com/XUJiahua/starter/pull/96) 的 `d171d5fb` 本地 full 17 阶段合计
+  3279s，backend 645s（#97 基线）、e2e-dev-suites 1309s（准备 457、执行约800、关闭约34s，
+  等待进程就绪约351s 包含于准备）、generated 1190s；其他阶段合计135s，单项未取得回执，
+  不填估计值。表内 CI 时间为 #98 Job/step 的实测秒或分钟（含相应准备/清理，不是本地耗时）；
+  并行 Job 不求和冒充墙钟。#98 本地 full 在环境预检失败，没有新的完整本地耗时。
+
+### 17 个 full 阶段映射（根项目 R）
+
+通用边界：本地按记录 SHA 的 `--local --candidate`，独占原生 Linux/当前 CPU、
+同仓库锁文件，私有0700 state/build（有界 tmpfs 或显式 disk），不共享 Dataset、账户、端口与日志。
+正式 CI checkout 精确候选，双架构 Job 各自使用 native Ubuntu24.04，其他 Job 为 ubuntu-latest
+（此次 AMD64）；setup-go 按 go.mod、Node24、pnpm 按 packageManager、冻结 lockfile，
+实际小版本/冷暖缓存和依赖身份仍须在 AC6 核对。CI setup 独占 8GiB tmpfs、每 Job 专属
+state，`always()` cleanup 绑定资源和 mount owner；失败摘要脱敏，业务失败、取消、缺失
+或清理失败不可当成通过。无预览的纯脚本/Go Job 以退出码、Job 日志及 disposable fixture 为证。
+下表各项本地耗时除上节三个已知阶段外均未单独测量。
+
+| 本地阶段 / 命令与断言 | 正式 CI 对应实际入口、证据（R/D）、历史耗时 | AC5 判断及迁移/保留建议 |
+| --- | --- | --- |
+| environment：`node scripts/preview-setup.mjs --suite`；平台、工具版本、私有路径、容量、镜像/daemon，准备失败先于业务用例 | R release/frontend/generated/preview-manager 等 setup action；D fresh-verify 各片再次 setup；CI 清理校验 mount owner（preview-manager 制品） | P：CI tmpfs 与本地 disk/本机资源、已装依赖及每重阶段预算不同。保留本地实际使用环境的预检，未运行本地环境不需造一个；不迁移本地现场证明 |
+| backend-format：`verify-backend.sh --format-only`；退役标识单测、gofmt | R backend (amd64/arm64) `bash scripts/verify-backend.sh` 内先执行同一命令，失败 Job 非绿；D core 另运行 | E（root 双架构）；包含于 backend，保留开发期快速格式反馈，不重复最终阶段 |
+| ci-wiring-tests：`node --test scripts/ci-lanes.test.mjs scripts/ci-suite-evidence.test.mjs`，含 local-plan、候选负例、inventory/gate/回执失败 | R changes 同一命令（10s，直接 step success，所有 lane 执行）；D core 另一对象 | E；根命令已必需，当前变更仍执行最小相关回归 |
+| verification-tests：`node --test scripts/local-verification.test.mjs`，阶段失败/中止、预算、镜像准备、11 suite 与分片等 | D fresh-verify (core) 同完整入口（core acceptance 937s，非此单项）；R changes 只运行上一行，Draft quick 非正式 | P：未见 R 正式直接运行此文件；增加既有 preview-manager 的根命令可补缺，保留现有测试 |
+| preview-tests：`node --test` 四文件 `preview.test.mjs`、`tunnel-images.test.mjs`、`tunnel-auth-contract.test.mjs`、`tunnel-lifecycle.test.mjs`；精确 release/镜像/provenance、失效/恢复负例 | R preview-manager 双架构运行第一文件（amd64 35s），tunnel 双架构 provenance step 运行中间两文件（amd64 23s 含其他断言），D core 执行全部 | P：R 缺 `tunnel-lifecycle.test.mjs` 独立入口；真实 lifecycle 集成不能替代其中原材料/ledger/rollback 各负例。建议补到 preview-manager 现有 Node step |
+| tunnel-http-demo：`node --test scripts/tunnel-http-demo.test.mjs scripts/tunnel-http-demo-shared.test.mjs`，独占 Compose/交接安全 | R preview-manager 双架构同命令（amd64 2s），另有真实 socket PG/Keycloak demo；D core 另运行 | E；同断言且 CI 多真实 fixture，保留本地特有人工 Demo 旅程，不重复自动单测 |
+| module-install：`python3 scripts/module-install.test.py`，名称/安装接线 pin、计划幂等、doctor、收据缺失/错配拒绝 | D core 执行该脚本；R evolution/default-shape/fresh-prepare 使用真正 installer；D 的 pin 测试显式读 locked foundation，非 R 全阶段。evolution 的 `unittest discover -s scripts/tests` 不包含根下此文件 | P：真实安装有覆盖，但未见 R 正式直接执行这组正负例；建议在 evolution 的现有 Python 回归后执行根命令 |
+| release-licenses：`python3 -m unittest discover -s scripts/tests -p test_release_licenses.py`，许可/替换/篡改拒绝 | R evolution `python3 -m unittest discover -s scripts/tests -v`（7s，44 测试，其日志明确含 6 项 test_release_licenses 全部 ok），release 构建实际 license 清单；D core 另运行 | E（AMD64 命令子集，架构对 fixture 的影响待核）；无需另建 Job |
+| frontend-install：web `corepack pnpm install --frozen-lockfile`；拒绝共享 symlink、固定依赖 | R frontend 双架构 `pnpm install --frozen-lockfile`（2/3s，packageManager 同源），其他浏览器消费者各自安装；D 私有下游安装 | P：锁文件与冻结语义同，但本地 symlink/disk guard 是现场条件；本地需要 web 时保留依赖准备；CI 安装不证明本机可用 |
+| test-state：web `pnpm run test:state`，tests/unit/*.test.js、static-request-graph | R frontend 双架构相同 step（8/5s） | E；候选切片仍运行相关状态测试 |
+| lint-starter：web `pnpm run lint:starter`，同 ESLint 范围 | R frontend 双架构相同 step（3/3s） | E；开发反馈保留 |
+| browser-check：实际 Chromium launch/close（不是只查版本） | R frontend 双架构 `pnpm exec playwright install --with-deps chromium`（37/32s）后真实 browser suites；D e2e 实际 launch/close | P：CI 真浏览器运行覆盖远端启动，但未见 R 独立这个 smoke 命令；本地实际浏览器运行仍需自己的可用性证明，不为此另建 CI Job |
+| backend：`bash scripts/verify-backend.sh`，format、`go vet ./...`、`go test -race -count=1 -timeout=15m ./...`、starter_e2e tag 真实 SQLite FK/回收/事务 fixture、`go build ./...` | R backend 双架构同文件（907/492s），另 native first-login、OIDC 多 issuer、Docker embedded build、tracked diff；专用 PG 见下表；D core 同名但不同对象 | E（普通后端命令；本地有 DSN 时 PG 专项单独核对）。最优先 AC6；不将 SQLite 通过当 PG/真实生产制品通过 |
+| build：web `pnpm run build`，模块/品牌校验+Vite | R frontend 双架构同命令（3/4s），release 另外嵌入 build 并重放；D e2e | E（普通前端构建，不等同 release）。本地预览需要的构建不删 |
+| tunnel-components：web `node --test --test-concurrency=1` 七文件（下节列全）；真实浏览器组件、焦点、登录、native temp/process、redirect 边界 | R frontend 双架构直接运行 `test-shared-native-redirect.mjs`（amd64 2s）；另有 wildcard/shared 实际入口及业务 suites；D e2e 执行全组 | P：R 缺其余 6 文件直接入口；建议替换 frontend 已有 redirect 单文件 step 为原完整七文件命令，保持串行/真实 Chromium |
+| e2e-dev-suites：web `pnpm run test:e2e --suite app,frontend-integration,presentation,product-experience,roles,workorders,admin-boundary,members,attachments,provisioning,customers`，web wrapper 调同一根 runner，全部发现/执行身份和失败/cleanup 约束 | R frontend 双架构 5 suite、generated workorders + 5 专项 Job（单架构）合计11；D e2e 全11并独立 `ci-suite-evidence`；根实际制品核对见下节；R frontend 15.9/16.0min 含其他真实入口；其5 suite step 合计755/785s，6专项 step 合计453s（并行，不是墙钟）；D e2e 1300s | P（AMD64 根同用例语义，ARM64 根只有5组；CI 根各 Job 有完整 suite 检查但无统一11组独立回执；本地真实体验/现场不同）。优先验证可迁移常规部分，不删本地业务切片/体验与未等价架构项 |
+| generated：`bash scripts/verify-generated.sh`，workorders 精确重放和 committed bytes、inventory/fieldmatrix 独立 fixed28+role14+query12、owner/read-dependency/role 三有效 receipt 变异拒绝，临时目录清理及 git diff | R generated 直接同脚本（1122s；`generated-verification`），另 workorders 浏览器；D generated 994s，报告身份不同 | E（AMD64 根命令/断言与回执均对应；ARM64 本地原生生成尚无等价证据）。优先 AC6；不以 D 或 default-shape 替代 R |
+
+不同 profile 的额外边界：
+- `docs` 的本地 `checkGuides` 检验相对链接目标实际存在，且人工核锚点/外链；
+  CI docs 独立分类+diff/whitespace，不检验链接/人工语义（P）。保留本地低成本检查。
+- `go-unit` 仅 display/listquery 两包 vet、无缓存 race + format；R backend 双架构超集（E），
+  本地仍是快速有价值反馈。 `pages/web` 的阶段为上表子集；pages 仅前五组（客户页再加 customers），
+  web 包含全部11及组件；本地末段 `node scripts/ci-suite-evidence.mjs --source HEAD --suite ...`
+  核对实际工作区所有期望回执。R 每 job runner 证明各自完整套件，但无相同根跨 Job 汇总（P）。
+- `--local` 开始 diff/clean/no hidden/no diagnostic + 结束 `--check-pin HEAD BASE PROFILE`
+  是实际本地工作区的防误用与候选一致性检查（N：CI 无法证明本机未漂移）。
+  CI changes/starter-gate 的远端候选/tree/base/migration 复核是另一门禁；R local-plan fixture
+  已测试负例，D `--part` 无本地 pin。保留两者。full 的末段 pin 不是 pages/web 独立 suite-evidence。
+  本地 disk 每阶段容量/退出回执不同于 CI tmpfs；保留实际执行、清理、不覆盖旧失败的记录。
+
+### 根对象缺口与实测回执
+
+1. **根脚本/组件执行缺口**：对 workflow、composite action、脚本调用及 web/package.json
+   的测试入口核对后，未见正式 R 直接要求以下 3 个脚本/测试入口：
+   `scripts/local-verification.test.mjs`、`scripts/tunnel-lifecycle.test.mjs`、
+   `scripts/module-install.test.py`；以及 web 下 6 个组件入口：
+   `scripts/test-tunnel-material.mjs`、`scripts/test-quality-navigation.mjs`、
+   `scripts/test-native-browser-temp.mjs`、`scripts/native-browser-process.test.mjs`、
+   `scripts/test-tunnel-focus.mjs`、`scripts/test-tunnel-login.mjs`。
+   第七个 `scripts/test-shared-native-redirect.mjs` 已在 R frontend 单独执行。
+   这些文件不是 `test:state` 的 unit/*.test.js glob 或 evolution 的 Python discover 子集。
+   D fresh-verify 执行对应文件，且部分根实际集成场景相交；这是**直接根入口/完整断言集合的缺口**，
+   不是断言产品能力完全未测。AC6 经评审如迁移它们，只需扩展上述既有 Job step，
+   不新增 Job、测试代码或根完整 DAG，不删下游检查。若证明某个断言已等价可不补重复运行。
+2. **根与下游浏览器**：读取实际 `frontend-owned-e2e-results-amd64/arm64`、`generated-owned-e2e-results`、
+   `admin-boundary/members/attachments/provisioning/customers-owned-e2e-results`、`fresh-verify-e2e-owned-e2e-results`
+   的 result.json，对每组 `caseId,file,title,project,networkMode` 集合比较，不只比较数量。
+   R AMD64 11 suite 共146（app3、frontend-integration43、presentation10、product-experience57、roles5、
+   workorders5、admin-boundary4、members6、attachments6、provisioning2、customers5）；
+   D 11 suite 亦146，集合逐组相同；R ARM64 前5组118，集合与 R AMD64 对应组相同，后6组28
+   并未在 R ARM64 正式 Job 执行。每份所读 result 状态 passed、cleanup success、exitCode 0，
+   source.dirty=false，根与下游 sourceCommit 各自一致但互不相同。
+   `fresh-verify-e2e-summary/ci-suite-evidence.json`（artifact 18110538960）11组 passed、D SHA；
+   R 各 job runner 检查零用例、执行/发现身份和 cleanup，上传原结构化结果；没有一个 R 全11组
+   的独立 aggregate step。AC6 若要求独立完整证明，优先复用 `ci-suite-evidence.mjs --source ... --suite ...`
+   各现有 R Job 在本 Job 完成后核验本 Job 的组，不另起汇总平台。
+   未证明 ARM64 后6组/生成器与 AMD64 等价前，保留对应原生本地验收；如必要再扩既有矩阵，
+   不先承诺扩所有 Job。
+3. **生成器**：下载 R `generated-verification`（18111836812）以及 D
+   `fresh-verify-generated-summary`（18112076712），三正例各 28/28、14/14、12/12；
+   `mutants/report.json` 三项 validReceipt=true 且 rejected=true，外层 passed；
+   R baselineCommit 为根 SHA，D 为 application SHA，不能互用。
+   真实业务、默认产品质量、迁移/安装与独立生成器断言不能以此互相替代。
+
+### 适用专项（并非每次 full 都无条件叠加）
+
+这些是 [操作手册](operations.md#累计验证)、[测试手册](testing.md)、专题手册的既有适用项。
+时间为 #98 历史 Job 或直接 step，非本地专项耗时；未取得同候选本地完整专项回执。
+除注明 D 的项目外，CI checkout R；制品路径均从对应架构 release/独立下游准备获得，
+不以本地任意 binary 或数据库代替。表内 E 指同一指定入口/断言，P/N 保留差异或现场。
+
+| 本地适用专项 / 断言 | 正式 CI 入口与历史实测回执 | AC5 迁移建议 |
+| --- | --- | --- |
+| PostgreSQL：server `go test -race -count=1 -timeout=15m ./internal/starter/... ./cmd/starterctl ./cmd/starterd ./cmd/starterdev` + `verify-snapshot-mutant.py`；真实 PG 快照、并发 last-owner、最小 grants/readiness、双连接 barrier | R postgres 双架构 pinned PG16 service+专用 DSN（race 720/480s、mutant 10/6s）；读取 `postgres-snapshot-evidence-*` 两份 report，baselinePassed 和 splitSnapshotMutantRejected 均 true、根 SHA；D fresh-postgres 对独立 PG 同 race（615s，不含根 mutant） | E（相同 disposable PG16 的指定 R 命令）；P 本地其他版本/真实拓扑及独有 DB 风险；DSN unset 是 NOT RUN |
+| Keycloak/OIDC：`node scripts/test-e2e.mjs --suite oidc --source FULL_SHA`；真实 discovery、会话/revoke、账号/租户拒绝；generic OP 另有多 issuer | R keycloak 双架构 digest 镜像、独占 realm/客户端，root 两份 keycloak-owned-e2e-results 10/10 passed+cleanup，step 421/480s；R backend generic OP；D fresh-oidc `ci-suite-evidence`10/10、D SHA（554s） | E（固定 fixture 的 R suite）；P 本地特有 IdP、网络/实际业务旅程不等同，仍保留 |
+| 双架构发布与重放：`preview.mjs build --source`、`replay --artifact`、`verify-artifact.mjs --source`；固定源码/原生 artifact identity、签名/模式/清单 | R release 双架构 1.1/1.0min；读取 `starter-release-provenance-*`，两份 build+replay status passed、同架构 Build ID 一致、source.commit 根 SHA（amd64/arm64 Build ID 不同），cleanup removed；preview-manager/delivery/tunnel/tunnel-oidc/agent-native 消费匹配包 | E（指定原生 release/replay）；P 本地目标主机或不同发行配置；不以另架构产物冒充 |
+| 预览控制与保留：manager case map、`preview.integration.mjs`、chaos、migrations、retention、生命周期 recover/refresh 与 Dataset 清理 | R preview-manager 双架构（15.6/13.8min），`preview-manager-controls-amd64` 读取 chaos/migrations passed、根 Build ID，retention 外层 passed / inner failed / inner cleanup success（预期负例），CI cleanup success | E 指相同自动化控制；P 本地活跃 preview/Dataset/owner/slot、未覆盖的 lifecycle 单测见上；独立现场验收保留 |
+| 交付/整库恢复：`verify-delivery.py` + `test_delivery_snapshot.py`，真实生产容器、最小角色、备份到独立目标、恢复后 browser/审计，禁止生产数据 | R delivery 双架构匹配 release、独占 PG service/owned container；drill step 71/84s；`delivery-owned-e2e-results-amd64` oracle cleanup 和 CI cleanup success；Job 整体 success | E 固定 fixture 入口；P 真实部署机、数据备份/兼容决策及恢复，不将 CI 当生产发布 |
+| 默认产品质量：`test-e2e --suite module-quality`（本地 source 或指定 artifact），`verify-default-experience.py` 4 形状 | R module-quality 消费匹配 AMD64 release（8.1min），`module-quality-owned-e2e-results` artifact 26 case、passed/cleanup；R default-shape 各全新安装 qualitytasks、inventory、fieldmatrix、columns-subset（24.4min）4 report passed，根 sourceCommit/各自 applicationCommit | P source vs artifact、AMD64 vs 本机、自动化质量 vs 体验。仅同样输入的自动化部分可迁移 |
+| 新应用生成、运行、演进：`verify-fresh-application.py`，`verify-fresh-runtime.py`，module:stocktasks、`verify-evolution.py --target-commit`；追加迁移/显式授权、两应用真实迭代 | R fresh-prepare（4.8min）pack Git bundle/receipt；D fresh-runtime（2.9min）runtime-passed、同 D/Build ID、独立 suite 1 passed；D fresh-verify 三片（16.8/22.7/17.6min）。R evolution 24.0min，`starter-evolution-evidence/report.json` passed、根 foundation 及两个不同 app 身份 | E 同样 prepare/runtime/evolution 入口及专用 app；P 本地新业务应用/独立迁移数据、根 vs D 仍分证；普通根全量不能替代这些 |
+| 下游 PG/OIDC/dependencies/retention：`ci-fresh-package.py unpack`，应用实际 PG、OIDC、依赖审计、`verify-fresh-browser-retention.py` expected-failure | D fresh-postgres/fresh-oidc/fresh-dependencies/fresh-retention 独立 consumer（11.5/10.3/1.3/2.2min），对应 summary 的 foundation/application/source/Build 一致，OIDC 独立 10/10、依赖 report passed；PG/retention summary 是准备身份，执行与清理须结合 step success/各自 structured outputs，不能用 prepare 状态充当通过 | E 同一个 D 的专项命令；P 本地另一个 app/环境，要独立重新验收。预期 inner failure 与外层验收成功分列 |
+| 依赖扫描：`verify-dependencies.py`，冻结 pnpm production 与 full 安全扫描 | R dependencies（0.2min）`starter-dependency-audit/report.json` passed；D fresh-dependencies 同扫描独立报告；生产 high/critical 零阈值不变 | E 同锁定依赖与政策；本地诊断使用现有入口，不改变扫描阈值 |
+| 隧道及 restore：`test-e2e --suite tunnel/tunnel-shared/tunnel-oidc/tunnel-shared-oidc --artifact`、source/mount/introspection/grants/restore、remotedialer race/vet | R tunnel/tunnel-oidc 双架构匹配 release（24.9/22.9、19.0/20.3min），固定镜像与签名 NSS，独占 CA/网络/PG/realm。读取 AMD64 两份 structured results/独立 match-build 回执，11+1 / 6+3 passed、root SHA、cleanup success；ARM64 Job success | E 同一固定 fixture & artifact 入口；P 本地真实接入链路、网络/信任配置/共享现场。不得把预览原地换钥或本地独有风险迁移 |
+| native Agent：`verify-agent-native.mjs --artifact ... --upgrade` 和 native 单测；实际低权限 systemd、注册/故障恢复/WSS/业务/升级 | R agent-native 双架构专用 Ubuntu24.04（1.9/2.0min）；`agent-native-structured-results-amd64` native、upgrade 通过且 cleanup success，根 SHA、release Build ID；不是容器模拟 | E 同一独占原生目标 fixture；实际部署主机的准入/运维验收 P；不为本地重建共享 systemd 主机 |
+| 真实用户旅程、原生 text zoom/Orca、显式 query 性能报告、实际目标平台/部署恢复及独立 Review | R/D 自动化覆盖相关部分；`verify-native-default.mjs`、`--orca` 无正式对应完整原生体验 step，默认 Go race 未设 `STARTER_PERFORMANCE_REPORT` 不证性能；无人工 Reviewer/用户体验凭证 | N 对真实体验/人工决策、原生辅助技术与显式性能；必要场景继续本地/目标环境验证，不冒充集成 CI |
+
+### 对 AC6–AC8 的最小建议（待审核）
+
+1. **先比较后端与根生成器**：保持原本地 full 和 applicable 专项，选择下一次真实、固定候选
+   在已有原生测试环境和 Ready PR CI 同时执行；核对精确 SHA、BASE、架构、工具/锁、
+   相同命令/断言/失败退出/cleanup/报告与现有 gate。尤其不要把 AMD64 单架构重放替代
+   未证明等价的 ARM64 本地执行。后端普通入口/PG16 标准 fixture 与生成器是优先候选。
+2. **浏览器及脚本缺口**：先核对上面 3 + 6 个根直接入口的实际断言必要性，仅缺口实锤时
+   在现有 preview-manager/evolution/frontend steps 加原命令，检查根11 suite 的独立证明和
+   ARM64 差异。根/下游两者均需保留。若实际失败、收据缺失/错 SHA、取消或清理不成功仍会
+   通过 gate，则修现有接线/回归后才能迁移。无新增调度器、Job、状态库、证据格式。
+3. **只调整已证明等价项的最终本地职责**；本地仍需要最小切片反馈、真实早期风险、
+   必要失败复现、适用体验、现场/架构差异、未覆盖项、候选 pin。保持原 full 入口作回退。
+   若 CI 覆盖退化/证据无法取得/新环境不等价，恢复该项原本地验收并修 CI。
+   先独立 Reviewer 审核等价和契约变更，再实施；不以本 PR 的文档 gate 宣称 AC6–AC8 已完成。
+4. 使用现有 stage/runner 计时、CI Job 和 PR 记录，比较冻结后墙钟、各阶段准备/真实执行/
+   清理/等待，以及提前重跑次数。#96 三个主要阶段约 96% 的本地耗时是调查优先级，
+   不是已节省时间；CI 与本地并行，10–15 分钟本地目标须经真实任务验证。
