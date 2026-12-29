@@ -274,12 +274,14 @@ git diff --check
 # actionlint 已安装时使用；没有现成工具时报告未运行，不为校验另装工具链。
 ```
 
-完整本地验收入口：
+正常 full 候选的完整本地验收入口（先按上文冻结并记录完整 SHA）：
 
 ```bash
 # verify.sh 自带冻结安装。Chromium 必须已安装，工具探测期间不下载。
-bash scripts/verify.sh
+bash scripts/verify.sh --local --candidate '<已记录的完整 SHA>'
 ```
+
+无参数完整入口仅用于前述受控诊断或人工显式升级；同候选已执行上述 full 时无需重复运行。
 
 该脚本含backend全Go vet/race/build、state/lint/Vue build、Starter/应用/角色/五模块/退役API/开户浏览器、
 当前生成精确重放、固定28+独立14角色断言+query12、有效receipt owner/漏read/漏role变异体。
@@ -316,7 +318,7 @@ node scripts/test-e2e.mjs --suite oidc --source "$(git rev-parse HEAD)"
 本地verify先复用setup、格式检查和现有preview/module-install，再前端state/lint及浏览器启动检查，
 之后才backend race、build和全suite。已知失败可用既有 `--case` 最小复现，selection会记录未覆盖；不能代替最终全suite。
 
-默认 app-only，完整门禁仍使用 `bash scripts/verify.sh`。每个 live case 独立 Dataset、
+默认 app-only，正常完整本地验收仍使用上述已记录 SHA 的 `--local --candidate` 入口。每个 live case 独立 Dataset、
 persona 与进程，fixture 入口只在私有 snapshot 编译，监听端口/身份来自 descriptor；
 不自行启动另一套 Vite/Go supervisor、不复用未知服务、不传外部 issuer。
 `frontend-integration` 是 mock/fault UI 证据；真实开发 OIDC 与 production embedded
