@@ -47,6 +47,12 @@ PostgreSQL, OIDC, dependencies and expected-failure retention consume the prepar
 on separate runners. Their Environment, Dataset, accounts, PG, realm, CA, ports,
 state and logs remain job-private. Root and generated downstream Sources differ.
 
+For distribution changes and manual full CI the native release jobs also run
+`make release-dry-run` without write credentials. The existing embedded artifact
+and consumers keep their separate verification path. The [tag workflow](../../.github/workflows/release.yaml)
+requires full main CI for that exact commit and verifies production archives and
+registry digests before publication. See [publishing and recovery](production-delivery.md#发布新版本).
+
 The public preparation contains only a Git source bundle, finite release files and
 a hash receipt. It excludes private fixture state, logs, databases, credentials,
 profiles, CAs and node_modules. Consumers validate inventory, foundation/application

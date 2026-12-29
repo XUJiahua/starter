@@ -11,6 +11,12 @@
 
 [文档总览](docs/starter/README.md) · [服务端](server/README.md) · [前端](web/README.md) · [部署](deploy/README.md) · [English](README-en.md)
 
+## 下载正式版
+
+从 [GitHub Releases](https://github.com/XUJiahua/starter/releases/latest) 下载 Linux AMD64 或 ARM64
+的原生包、离线镜像包和 `checksums.txt`。主服务已内嵌前端，原生包还提供 `starterctl` 和
+`starteredge`。首次部署前请阅读[校验、安装和升级说明](docs/starter/production-delivery.md#下载与校验)。
+
 ## 本地启动
 
 **使用本机 Docker**。在仓库根目录运行 `bash scripts/dev-linux.sh`，按提示输入临时密码。
