@@ -1,0 +1,24 @@
+# The publishing runner never recompiles or executes a downloaded program.
+version: 2
+project_name: starter
+dist: starter-release/publish
+builds:
+  - skip: true
+archives:
+  - formats: [binary]
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+  extra_files: &assets
+    - glob: starter-release/assets/*.tar.gz
+    - glob: starter-release/assets/release-manifest.json
+    - glob: starter-release/assets/CHANGELOG.md
+changelog:
+  disable: true
+release:
+  name_template: 'Starter {{ .Tag }}'
+  target_commitish: '{{ .FullCommit }}'
+  draft: true
+  prerelease: auto
+  make_latest: false
+  extra_files: *assets

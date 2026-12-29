@@ -1,0 +1,63 @@
+# Run in an empty distribution directory inside the checkout, via make release-snapshot.
+version: 2
+project_name: starter
+dist: ../dist
+before:
+  hooks:
+    - bash ../../../scripts/release/compile.sh
+# The hook builds and replays the native programs with the existing UI and Agent stamps.
+builds:
+  - skip: true
+archives:
+  - meta: true
+    formats: [tar.gz]
+    name_template: 'starter_{{ .Env.RELEASE_VERSION }}_linux_{{ .Env.RELEASE_ARCH }}'
+    wrap_in_directory: true
+    files:
+      - src: '*'
+        info:
+          owner: root
+          group: root
+          mtime: '{{ .CommitDate }}'
+dockers_v2:
+  - id: starter
+    dockerfile: Dockerfile
+    images: [starter]
+    tags: &tags ['{{ .Env.RELEASE_LOCAL_TAG }}']
+    platforms: &platforms ['linux/{{ .Env.RELEASE_ARCH }}']
+    sbom: false
+    flags: &flags ['--provenance=false']
+    build_args: &args
+      SOURCE_DATE_EPOCH: '{{ .CommitTimestamp }}'
+    extra_files: [ca-certificates.crt, starterd, starteredge, starteredge-artifact.json, LICENSE, THIRD-PARTY-GO-LICENSES.txt, go-dependencies.json]
+    labels:
+      org.opencontainers.image.title: Starter
+      org.opencontainers.image.description: Enterprise Starter with embedded Vue UI
+      org.opencontainers.image.source: &source 'https://github.com/{{ .Env.RELEASE_REPO }}'
+      org.opencontainers.image.version: &version '{{ .Env.RELEASE_VERSION }}'
+      org.opencontainers.image.revision: &revision '{{ .FullCommit }}'
+      org.opencontainers.image.created: &created '{{ .CommitDate }}'
+      org.opencontainers.image.licenses: Apache-2.0
+  - id: starteredge
+    dockerfile: Dockerfile.edge
+    images: [starteredge]
+    tags: *tags
+    platforms: *platforms
+    sbom: false
+    flags: *flags
+    build_args: *args
+    extra_files: [ca-certificates.crt, starteredge, LICENSE, remotedialer-LICENSE]
+    labels:
+      org.opencontainers.image.title: Starter Edge
+      org.opencontainers.image.description: Starter outbound tunnel agent
+      org.opencontainers.image.source: *source
+      org.opencontainers.image.version: *version
+      org.opencontainers.image.revision: *revision
+      org.opencontainers.image.created: *created
+      org.opencontainers.image.licenses: Apache-2.0
+checksum:
+  name_template: checksums.txt
+changelog:
+  disable: true
+release:
+  disable: true
