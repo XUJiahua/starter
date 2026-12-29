@@ -5,10 +5,12 @@ import {parseArgs} from 'node:util'
 import {fingerprint} from './runtime-env/source.mjs'
 import {requireNativeLinux} from './runtime-env/platform.mjs'
 import {loadArtifact} from './runtime-env/artifact.mjs'
-const {values,positionals}=parseArgs({allowPositionals:true,options:{'restore-modes':{type:'boolean'},source:{type:'string'},repo:{type:'string'}}})
+const {values,positionals}=parseArgs({allowPositionals:true,options:{production:{type:'boolean'},'restore-modes':{type:'boolean'},source:{type:'string'},repo:{type:'string'}}})
 if(positionals.length!==1)throw new Error('one manifest path required')
 requireNativeLinux()
-const artifact=await loadArtifact(positionals[0],{ignoreModes:values['restore-modes'],sourceCommit:values.source})
+const options={sourceCommit:values.source,production:values.production}
+if(values.production&&(!/^[0-9a-f]{40}$/.test(values.source)||values['restore-modes']||values.repo))throw Error('production requires --source SHA and preserved archive permissions')
+const artifact=await loadArtifact(positionals[0],{...options,ignoreModes:values['restore-modes']})
 if(values['restore-modes']){
  if(!artifact.manifest.modes)throw new Error('manifest has no file modes')
  for(const [name,mode] of Object.entries(artifact.manifest.modes))await fs.chmod(join(dirname(positionals[0]),name),mode)
@@ -23,4 +25,5 @@ if(values.repo){
  }
  if((await fingerprint(values.repo)).sourceHash!==source.sourceHash)throw Error('prepared Source mode/hash mismatch')
 }
-await loadArtifact(positionals[0],{sourceCommit:values.source});console.log(JSON.stringify({status:'passed',target:artifact.manifest.target,buildId:artifact.buildId,sourceCommit:artifact.source.commit,sourceHash:artifact.source.sourceHash,artifactSHA256:artifact.artifactSHA256}))
+if(values.repo||values['restore-modes'])await loadArtifact(positionals[0],options)
+console.log(JSON.stringify({status:'passed',target:artifact.manifest.target,buildId:artifact.buildId,sourceCommit:artifact.source.commit,sourceHash:artifact.source.sourceHash,artifactSHA256:artifact.artifactSHA256}))

@@ -27,17 +27,40 @@ async function checkProgram(file,name,version){
     }))fail('release Go program or platform mismatch: '+name)
 }
 
-export async function loadArtifact(path,{sourceCommit,allowDirty=false,ignoreModes=false}={}){
+const productionFiles=[
+ 'starterd','starterctl','starteredge','tunnel-issues','starteredge-artifact.json','starteredge-version.json',
+ 'Dockerfile','Dockerfile.edge','assets.json','source.json','ca-certificates.crt','runtime-grants.sql',
+ 'tunnel-edge.example.json','tunnel.json','advanced-check.json','README.md','TUNNEL.md','ADVANCED-MODULES.md',
+ 'LICENSE','THIRD-PARTY-GO-LICENSES.txt','go-dependencies.json','remotedialer-LICENSE',
+ 'remotedialer-PATCHES-starter.md','remotedialer-provenance.json','remotedialer-starter-patches.json'
+].sort()
+
+async function checkProductionFiles(release,manifest){
+ const digests={...manifest.files,'manifest.json':hash(await fs.readFile(join(release,'manifest.json')))}
+ if(!manifest.modes||!isDeepStrictEqual(Object.keys(manifest.files).sort(),productionFiles)||
+    !isDeepStrictEqual((await fs.readdir(release)).sort(),[...productionFiles,'manifest.json','SHA256SUMS'].sort()))
+  fail('unexpected production file inventory')
+ for(const name of ['manifest.json','SHA256SUMS']){
+  const stat=await fs.lstat(join(release,name))
+  if(!stat.isFile()||(stat.mode&0o777)!==0o644)fail('invalid production metadata file')
+ }
+ const expected=Object.keys(digests).sort().map(name=>digests[name]+'  '+name+'\n').join('')
+ if(await fs.readFile(join(release,'SHA256SUMS'),'utf8')!==expected)fail('production checksums mismatch')
+}
+
+export async function loadArtifact(path,{sourceCommit,allowDirty=false,ignoreModes=false,production=false}={}){
  path=resolve(path)
  if(await fs.realpath(path)!==path)fail('artifact symlink path refused')
  const manifest=await json(path),release=dirname(path),source=await json(join(release,'source.json'))
  if(manifest.modes&&JSON.stringify(Object.keys(manifest.modes).sort())!==JSON.stringify(Object.keys(manifest.files||{}).sort()))fail('artifact mode inventory must exactly match files')
- if(manifest.format!=='starter-release/v1'||source.format!=='starter-source/v1')fail('unknown artifact/source format')
+ if(manifest.format!==(production?'starter-production/v1':'starter-release/v1')||source.format!=='starter-source/v1')fail('unknown artifact/source format')
+ if(production)await checkProductionFiles(release,manifest)
  if(manifest.target!==linuxTarget||!/^go version go\d+\.\d+\.\d+ linux\/(?:amd64|arm64)$/.test(manifest.toolchain?.go)||manifest.toolchain.go.split(' ')[3]!==linuxTarget)fail('release target and Go toolchain must match native '+linuxTarget)
  if(!/^[a-f0-9-]{36}$/.test(manifest.buildId)||!/^[a-f0-9]{64}$/.test(manifest.sourceHash))fail('artifact requires immutable build identity')
  if(hash(JSON.stringify(source.files))!==source.sourceHash||source.sourceDateEpoch!==manifest.sourceDateEpoch)fail('artifact source inventory hash/epoch mismatch')
  if(source.sourceHash!==manifest.sourceHash||source.commit!==manifest.revision||(sourceCommit&&source.commit!==sourceCommit)||(!allowDirty&&source.dirty))fail('artifact source mismatch or dirty gate source')
- const required=['starterd','starterctl','assets.json','runtime-grants.sql','source.json','e2e-fixture.py','starter_fixture.py']
+ const required=['starterd','starterctl','assets.json','runtime-grants.sql','source.json']
+ if(!production)required.push('e2e-fixture.py','starter_fixture.py')
  // Historical baseline artifacts keep their v1 identity. A source that includes
  // this reviewed advanced module must deliver its independent executable too.
  const tunnel=source.files.some(file=>file.path==='contracts/advanced/tunnel.json')
@@ -49,7 +72,9 @@ export async function loadArtifact(path,{sourceCommit,allowDirty=false,ignoreMod
   const example=manifest.sharedExample
   if(!manifest.modes||!example||example.adapter!=='example-shared-v1'||example.sha256!==manifest.files['tunnel-issues']||script.length!==1||example.scriptSHA256!==script[0].sha256||!source.files.some(file=>file.path==='examples/tunnel-issues/main.go'))fail('shared example build mismatch')
  }
- if(tunnel)required.push('starteredge','starteredge-version.json','tunnel.json','tunnel-edge.example.json','tunnel-fixture')
+ if(production&&(!tunnel||!admission||!shared))fail('incomplete production source inventory')
+ if(tunnel)required.push('starteredge','starteredge-version.json','tunnel.json','tunnel-edge.example.json')
+ if(tunnel&&!production)required.push('tunnel-fixture')
  if(admission)required.push('starteredge-artifact.json')
  for(const name of required)if(!manifest.files[name])fail('artifact inventory missing '+name)
  for(const [name,digest] of Object.entries(manifest.files)){
