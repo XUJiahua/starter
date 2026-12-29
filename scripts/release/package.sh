@@ -33,5 +33,11 @@ tar -xzf "$attempt/dist/$name.tar.gz" -C "$attempt/checked"
 node scripts/verify-artifact.mjs --production --source "$RELEASE_SHA" "$attempt/checked/$name/manifest.json"
 diff -qr "$attempt/checked/$name" "$STARTER_RELEASE_DIR"
 docker image save "starter:$tag" "starteredge:$tag" | gzip -n -1 > "$attempt/dist/${name}_images.tar.gz"
+node scripts/release/bundle.mjs "$attempt" "$tag"
+(cd "$attempt/dist" && sha256sum "$name.tar.gz" "${name}_images.tar.gz" > checksums.txt)
+if [[ "${2:-}" == --smoke ]]; then
+  STARTER_TEST_DISTRIBUTION="$attempt/checked/$name" node --test --test-name-pattern="production inventory" scripts/release.test.mjs
+  python3 scripts/release/smoke.py "$attempt/checked/$name" "$RELEASE_VERSION" "starter:$tag" "starteredge:$tag"
+fi
 echo "Native package and images in $attempt/dist (local tag $tag)"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "attempt=$attempt" >> "$GITHUB_OUTPUT"; fi

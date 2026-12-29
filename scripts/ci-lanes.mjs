@@ -26,6 +26,11 @@ export function classify(base,head){
   return files.length?{lane:'docs',reason:'verified ordinary documentation diff',files}:{lane:'full',reason:'empty diff'}
  }catch{return {lane:'full',reason:'classification unavailable'}}
 }
+// This only adds an offline distribution check inside the native release job.
+// It never narrows the CI lane or changes the gate inventory.
+export function distributionChange(path) {
+ return /^(?:\.goreleaser(?:\.publish)?\.yaml$|\.github\/workflows\/release\.yaml$|Makefile$|deploy\/starter\/Dockerfile|scripts\/(?:release[./]|build-starter-release\.sh$|verify-artifact\.mjs$|runtime-env\/artifact\.mjs$))/.test(path)
+}
 export function eventRefs(event,payload,sha){
  if(event==='pull_request')return {base:payload.pull_request?.base?.sha,head:payload.pull_request?.head?.sha}
  if(event==='push')return {base:payload.before,head:sha}
@@ -76,5 +81,6 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  console.log(JSON.stringify(result))
  if(result.lane==='partial')console.log('::warning title=ci-lanes partial run::'+PARTIAL_NOTICE)
  if(result.lane==='draft')console.log('::notice title=ci-lanes draft run::'+DRAFT_NOTICE)
- if(process.env.GITHUB_OUTPUT)appendFileSync(process.env.GITHUB_OUTPUT,`lane=${result.lane}\njobs=${result.jobs?','+result.jobs.join(',')+',':''}\ncandidate=${JSON.stringify(candidate)}\n`)
+ const distribution=event==='workflow_dispatch'||!candidate.base||git('diff','--name-only','--no-renames','-z',candidate.base,candidate.head).toString().split('\0').some(distributionChange)
+ if(process.env.GITHUB_OUTPUT)appendFileSync(process.env.GITHUB_OUTPUT,`distribution=${distribution}\nlane=${result.lane}\njobs=${result.jobs?','+result.jobs.join(',')+',':''}\ncandidate=${JSON.stringify(candidate)}\n`)
 }

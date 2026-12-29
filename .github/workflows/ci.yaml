@@ -21,6 +21,7 @@ jobs:
       lane: ${{ steps.classify.outputs.lane }}
       jobs: ${{ steps.classify.outputs.jobs }}
       candidate: ${{ steps.classify.outputs.candidate }}
+      distribution: ${{ steps.classify.outputs.distribution }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -105,6 +106,12 @@ jobs:
         with:
           package_json_file: web/package.json
       - uses: ./.github/actions/preview-setup
+      - name: Install pinned GoReleaser for distribution changes
+        if: needs.changes.outputs.distribution == 'true'
+        run: bash scripts/release/install.sh "$RUNNER_TEMP/goreleaser"
+      - name: Exercise native production packages and images without publishing
+        if: needs.changes.outputs.distribution == 'true'
+        run: make release-dry-run
       - name: Freeze exact source and build one shared embedded artifact
         run: node scripts/preview.mjs build --source "$(git rev-parse HEAD)" --out "$RUNNER_TEMP/shared-release" --report "$RUNNER_TEMP/release-result.json"
       - name: Replay identical frozen source and build metadata

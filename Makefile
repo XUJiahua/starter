@@ -27,3 +27,19 @@ images: build-image-starter
 .PHONY: preview
 preview:
 	node scripts/preview.mjs $(ARGS)
+
+# No registry or release credentials are needed for any local target.
+.PHONY: release-check release-snapshot release-images release-verify release-dry-run
+release-check:
+	goreleaser check -f .goreleaser.yaml
+	goreleaser check -f .goreleaser.publish.yaml
+	node --test scripts/release.test.mjs
+
+release-snapshot release-images: release-check
+	bash scripts/release/package.sh
+
+release-verify:
+	node scripts/verify-artifact.mjs --production --source "$$(git rev-parse HEAD)" "$$(realpath "$(STARTER_RELEASE_DIR)")/manifest.json"
+
+release-dry-run: release-check
+	bash scripts/release/package.sh 0.0.0-rc.0 --smoke

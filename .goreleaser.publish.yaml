@@ -13,8 +13,6 @@ checksum:
     - glob: starter-dist/assets/*.tar.gz
     - glob: starter-dist/assets/release-manifest.json
     - glob: starter-dist/assets/CHANGELOG.md
-changelog:
-  disable: true
 release:
   name_template: 'Starter {{ .Tag }}'
   target_commitish: '{{ .FullCommit }}'
