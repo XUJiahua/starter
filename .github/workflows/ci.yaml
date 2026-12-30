@@ -1163,9 +1163,9 @@ jobs:
         run: |
           bash scripts/ci-step.sh <<'STARTER_CI_STAGE'
           python3 scripts/ci-fresh-package.py unpack --fixture "$RUNNER_TEMP/starter-fresh" --out "$RUNNER_TEMP/fresh-package"
-          # Core exercises the runner before its install stage. E2E installs
-          # in verify.sh, and generated only uses the Go verifier.
-          if [[ "${{ matrix.part }}" == core ]]; then
+          # Core exercises the runner before its install stage. The generated
+          # verifier needs ESLint and Vue. E2E installs once in verify.sh.
+          if [[ "${{ matrix.part }}" != e2e ]]; then
             cd "$RUNNER_TEMP/starter-fresh/application/web"
             corepack pnpm install --frozen-lockfile
           fi

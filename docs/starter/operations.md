@@ -345,6 +345,11 @@ node scripts/test-e2e.mjs --suite oidc --source "$(git rev-parse HEAD)"
 本地verify先复用setup、格式检查和现有preview/module-install，再前端state/lint及浏览器启动检查，
 之后才backend race、build和全suite。已知失败可用既有 `--case` 最小复现，selection会记录未覆盖；不能代替最终全suite。
 
+锁定候选的本地 full 默认使用 `STARTER_VERIFY_PARALLEL=auto`。可用并行度至少 8 且可用内存
+至少 12 GiB 时，后端、生成器和浏览器三组同时运行。任何一组失败都会在等齐结果后返回失败。
+成功时再汇总 11 个 suite 的回执并复核候选。共享主机或磁盘空间紧张时设为 `0` 串行，
+确认容量充足可设为 `1` 启用并行。无参数入口仍串行。每轮使用独立的 `STARTER_PREVIEW_HOME`。
+
 默认 app-only，正常完整本地验收仍使用上述已记录 SHA 的 `--local --candidate` 入口。每个 live case 独立 Dataset、
 persona 与进程，fixture 入口只在私有 snapshot 编译，监听端口/身份来自 descriptor；
 不自行启动另一套 Vite/Go supervisor、不复用未知服务、不传外部 issuer。

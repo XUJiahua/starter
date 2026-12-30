@@ -30,9 +30,27 @@ unknown paths, rename/delete/mode changes, missing base or classifier errors req
 full verification. Mixing any such change with a guide still selects full.
 Record scope/results for an ordinary documentation task in its PR description;
 changing task contracts or execution ledgers in `plans/` is a separate full-lane change.
-The classifier itself is outside the list and always requires full verification.
+The classifier itself is outside the list and requires full verification.
 The docs job independently repeats classification
 and checks whitespace. Its gate reports business verification as not executed.
+
+## Main merge evidence
+
+After full classification, only a non-forced main push can select `reuse`.
+The first parent must equal the event's previous main. The second must contain
+that base and have exactly the merge tree. The merged PR, repository, base,
+head and merge commit must all agree. The latest Starter CI PR run for the head
+must have succeeded on attempt one before merge. Both classification and the
+final gate verify the complete job matrix and the digest and contents of the
+seven-day `starter-full-pr-1` receipt. It binds the PR, run, candidate,
+migration check and gate environment (runner image, Node, Go, pnpm and Python).
+Any missing or mismatched proof at classification selects full CI. A change
+detected at the final gate blocks success.
+
+On reuse, both architectures rebuild and replay release artifacts at the actual
+merge SHA, then run delivery and native Agent checks. The gate rechecks distribution
+scope and lists the other jobs as covered by the linked PR run. Before tagging
+such a commit, dispatch full Starter CI on main and verify the resulting SHA.
 
 Full DAG: backend, PostgreSQL, frontend, Keycloak, generator, access boundaries,
 members, attachments, provisioning, customers, evolution and dependencies retain
@@ -46,6 +64,9 @@ verifies/installs/tests/builds stocktasks once. Runtime+module, complete verify.
 PostgreSQL, OIDC, dependencies and expected-failure retention consume the preparation
 on separate runners. Their Environment, Dataset, accounts, PG, realm, CA, ports,
 state and logs remain job-private. Root and generated downstream Sources differ.
+Evolution runs one job per application with its original migration offset.
+Fresh verification schedules E2E first in its matrix. Only that slice installs
+Chromium. The generated slice still installs downstream Vue and lint dependencies.
 
 For distribution changes and manual full CI the native release jobs also run
 `make release-dry-run` without write credentials. The existing embedded artifact

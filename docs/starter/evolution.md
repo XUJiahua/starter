@@ -38,6 +38,8 @@ python3 /path/to/starter/scripts/starter-app.py record-base --repo "$PWD" --targ
 `STARTER_EVOLUTION_REPORT_DIR=/absolute/new-reports python3 scripts/verify-evolution.py --target-commit FULL_CURRENT_SHA`
 创建仓储/服务两个当前下游，使用当前生成器/唯一完整receipt，各跑固定28+独立14（演进报告此项共84）。
 同轮独立验证还要求每个候选的query12通过；84是脚本现有CRUD/角色汇总口径，不代表查询断言未执行或全部检查总数。
+CI 分别传入 `--application warehouse-app` 和 `--application service-app`，各用独立报告目录，
+保留应用在契约中的原始迁移偏移。两项都必须通过，每项验收 42 条并另验 12 条查询。
 每个下游显式初始化账户/角色，真实创建自身及peer数据，再普通业务diff新增activate权限/单Decision服务与追加列。
 缺新key403，审阅role赋新key后成功；read-own/activate-tenant不能越owner，审计失败全回滚，stale409。
 保留既有行、所有旧审计、旧迁移checksum，做显式Git更新/lock记录，再跑全部Go vet/race/build与当前pnpm Vue build。

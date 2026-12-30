@@ -116,6 +116,8 @@ test('full verification guard and parallel shape jobs preserve current 008 accep
  const required=['app','frontend-integration','presentation','product-experience','roles','workorders','admin-boundary','members','attachments','provisioning','customers']
  const verify=readFileSync('scripts/verify.sh','utf8'),produced=[...verify.matchAll(/corepack pnpm run test:e2e --suite ([\w,-]+)/g)].flatMap(m=>m[1].split(','))
  assert.deepEqual(produced,required)
+ // starterverify invokes verify-generated-web.mjs against downstream dependencies.
+ assert.match(chunk('fresh-verify'),/if \[\[ "\$\{\{ matrix\.part \}\}" != e2e \]\]; then\s+cd "\$RUNNER_TEMP\/starter-fresh\/application\/web"\s+corepack pnpm install --frozen-lockfile/)
  assert.deepEqual(chunk('fresh-verify').match(/ci-suite-evidence\.mjs[^\n]*--suite ([\w,-]+)/)[1].split(','),required)
  const frontend=chunk('frontend');assert.match(frontend,/STARTER_E2E_SUITE: 'product-experience'/)
  const shapes=chunk('default-shape')
