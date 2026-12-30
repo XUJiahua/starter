@@ -16,9 +16,14 @@ concurrency:
 
 jobs:
   changes:
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     runs-on: ubuntu-latest
     outputs:
       lane: ${{ steps.classify.outputs.lane }}
+      evidence: ${{ steps.classify.outputs.evidence }}
       jobs: ${{ steps.classify.outputs.jobs }}
       candidate: ${{ steps.classify.outputs.candidate }}
       distribution: ${{ steps.classify.outputs.distribution }}
@@ -29,11 +34,22 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
+      - uses: actions/setup-go@v5
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - uses: pnpm/action-setup@v4
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          package_json_file: web/package.json
       - name: Refresh main for candidate verification
         if: github.event_name != 'push'
         run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
       - id: classify
+        env:
+          GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
         run: node scripts/ci-lanes.mjs
       - run: node --test scripts/ci-lanes.test.mjs scripts/ci-suite-evidence.test.mjs
 
@@ -48,7 +64,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - name: Refresh main for candidate verification
         if: github.event_name != 'push'
         run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
@@ -147,7 +163,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: actions/setup-go@v5
         with:
           go-version-file: server/go.mod
@@ -308,7 +324,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: actions/setup-go@v5
         with:
           go-version-file: server/go.mod
@@ -408,7 +424,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: ./.github/actions/preview-setup
         with:
           image-suites: oidc
@@ -456,7 +472,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: ./.github/actions/preview-setup
       - run: pnpm install --frozen-lockfile
         working-directory: web
@@ -508,7 +524,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: ./.github/actions/preview-setup
       - run: pnpm install --frozen-lockfile
         working-directory: web
@@ -556,7 +572,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: ./.github/actions/preview-setup
       - run: pnpm install --frozen-lockfile
         working-directory: web
@@ -604,7 +620,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: ./.github/actions/preview-setup
       - run: pnpm install --frozen-lockfile
         working-directory: web
@@ -652,7 +668,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: ./.github/actions/preview-setup
       - run: pnpm install --frozen-lockfile
         working-directory: web
@@ -700,7 +716,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: ./.github/actions/preview-setup
       - run: pnpm install --frozen-lockfile
         working-directory: web
@@ -767,7 +783,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: ./.github/actions/preview-setup
       - run: pnpm install --frozen-lockfile
         working-directory: web
@@ -844,7 +860,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: ./.github/actions/preview-setup
       - run: pnpm install --frozen-lockfile
         working-directory: web
@@ -888,7 +904,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - run: pnpm install --frozen-lockfile
         working-directory: web
       - name: Require zero production high or critical advisories
@@ -918,7 +934,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: ./.github/actions/preview-setup
         with:
           image-suites: module-quality
@@ -991,7 +1007,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: ./.github/actions/preview-setup
         with:
           image-suites: module:qualitytasks,module:inventory,module:fieldmatrix
@@ -1081,7 +1097,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: ./.github/actions/preview-setup
       - run: pnpm install --frozen-lockfile
         working-directory: web
@@ -1121,7 +1137,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: ./.github/actions/preview-setup
       - run: pnpm install --frozen-lockfile
         working-directory: web
@@ -1207,7 +1223,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: ./.github/actions/preview-setup
       - run: pnpm install --frozen-lockfile
         working-directory: web
@@ -1300,7 +1316,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: ./.github/actions/preview-setup
       - run: pnpm install --frozen-lockfile
         working-directory: web
@@ -1377,7 +1393,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: ./.github/actions/preview-setup
       - run: pnpm install --frozen-lockfile
         working-directory: web
@@ -1454,7 +1470,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: ./.github/actions/preview-setup
         with:
           image-suites: oidc
@@ -1536,7 +1552,7 @@ jobs:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: ./.github/actions/preview-setup
       - run: pnpm install --frozen-lockfile
         working-directory: web
@@ -1610,7 +1626,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: actions/setup-go@v5
         with:
           go-version-file: server/go.mod
@@ -1695,7 +1711,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
       - uses: actions/setup-go@v5
         with:
           go-version-file: server/go.mod
@@ -1806,6 +1822,10 @@ jobs:
   starter-gate:
     if: always()
     needs: [changes, docs, draft-fast, release, preview-manager, tunnel, tunnel-oidc, agent-native, backend, postgres, frontend, keycloak, generated, admin-boundary, members, attachments, provisioning, customers, delivery, evolution, dependencies, module-quality, default-shape, fresh-prepare, fresh-runtime, fresh-verify, fresh-postgres, fresh-dependencies, fresh-oidc, fresh-retention]
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -1814,12 +1834,29 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.24.0'
+      - uses: actions/setup-go@v5
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - uses: pnpm/action-setup@v4
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          package_json_file: web/package.json
       - name: Refresh main before formal gate
         if: github.event_name != 'push' && (needs.changes.outputs.lane == 'full' || needs.changes.outputs.lane == 'docs')
         run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
       - name: Require all declared jobs including release
         env:
+          GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
           STARTER_GATE_LANE: ${{ needs.changes.outputs.lane }}
           STARTER_GATE_NEEDS: ${{ toJSON(needs) }}
-        run: node scripts/require-starter-gates.mjs
+        run: node scripts/require-starter-gates.mjs ${{ github.event_name == 'pull_request' && needs.changes.outputs.lane == 'full' && '--record-pr' || '' }}
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request' && needs.changes.outputs.lane == 'full'
+        with:
+          name: starter-full-pr-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/full-pr.json
+          if-no-files-found: error
+          retention-days: 7
