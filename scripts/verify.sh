@@ -137,7 +137,10 @@ stage release-licenses test python3 -m unittest discover -s scripts/tests -p tes
   stage test-state test corepack pnpm run test:state
   stage lint-starter test corepack pnpm run lint:starter
   stage browser-check preparation corepack pnpm exec node --input-type=module -e 'import {chromium} from "@playwright/test"; const browser=await chromium.launch(); await browser.close()'
-  stage backend test bash ../scripts/verify-backend.sh
+)
+verify_browser_stages() (
+  trap 'stage_end "$?"' EXIT
+  cd web
   stage build preparation corepack pnpm run build
   stage tunnel-components test node --test --test-concurrency=1 scripts/test-tunnel-material.mjs scripts/test-quality-navigation.mjs scripts/test-native-browser-temp.mjs scripts/native-browser-process.test.mjs scripts/test-tunnel-focus.mjs scripts/test-tunnel-login.mjs scripts/test-shared-native-redirect.mjs
   if [[ $profile == pages ]]; then
@@ -146,7 +149,49 @@ stage release-licenses test python3 -m unittest discover -s scripts/tests -p tes
     stage e2e-dev-suites test corepack pnpm run test:e2e --suite app,frontend-integration,presentation,product-experience,roles,workorders,admin-boundary,members,attachments,provisioning,customers
   fi
 )
-stage generated test bash scripts/verify-generated.sh
+# Only full, pinned local verification can overlap the three independent
+# branches. Shared installation and component preconditions have already run.
+parallel=0
+if [[ $mode == local && $profile == full ]]; then
+  case ${STARTER_VERIFY_PARALLEL:-auto} in
+    auto) parallel=$(node -p 'Number(require("os").availableParallelism() >= 8 && process.availableMemory() >= 12 * 2**30)') ;;
+    0|1) parallel=$STARTER_VERIFY_PARALLEL ;;
+    *) echo 'expected STARTER_VERIFY_PARALLEL=auto, 0 or 1' >&2; exit 2 ;;
+  esac
+fi
+if [[ $parallel == 1 ]]; then
+  # Start each branch under errexit. Waiting in a conditional must not
+  # suppress a failure inside a stage. Join all owners before checking HEAD.
+  pids=()
+  status=0
+  cancel_verification() {
+    status=$1
+    trap '' INT TERM
+    for pid in "${pids[@]}"; do kill -TERM -- "-$pid" 2>/dev/null || true; done
+  }
+  trap 'cancel_verification 130' INT
+  trap 'cancel_verification 143' TERM
+  set -m
+  (trap 'stage_end "$?"' EXIT; stage backend test bash scripts/verify-backend.sh) &
+  pids+=("$!")
+  (trap 'stage_end "$?"' EXIT; stage generated test bash scripts/verify-generated.sh) &
+  pids+=("$!")
+  verify_browser_stages &
+  pids+=("$!")
+  set +m
+  for pid in "${pids[@]}"; do
+    code=0
+    wait "$pid" || code=$?
+    if [[ $status == 130 || $status == 143 ]]; then wait "$pid" 2>/dev/null || true; fi
+    if [[ $status == 0 && $code != 0 ]]; then status=$code; fi
+  done
+  trap - INT TERM
+  if [[ $status != 0 ]]; then exit "$status"; fi
+else
+  stage backend test bash scripts/verify-backend.sh
+  verify_browser_stages
+  stage generated test bash scripts/verify-generated.sh
+fi
 if [[ $mode == local ]]; then
   if [[ $profile == pages || $profile == web ]]; then
     stage suite-evidence test node scripts/ci-suite-evidence.mjs --source "$head" --suite "$suites"

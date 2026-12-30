@@ -33,7 +33,7 @@ function checkout(t){
  const cwd=join(root,'source'),bin=join(root,'bin')
  const env={...process.env,
   PATH:bin+':'+process.env.PATH,REAL_NODE:process.execPath,STARTER_PREVIEW_BUILD_MODE:'',
-  STARTER_STAGE_BUDGET_SECONDS:'900',COMMAND_LOG:join(root,'calls'),GITHUB_OUTPUT:join(root,'output'),
+  STARTER_VERIFY_PARALLEL:'0',STARTER_STAGE_BUDGET_SECONDS:'900',COMMAND_LOG:join(root,'calls'),GITHUB_OUTPUT:join(root,'output'),
   GITHUB_STEP_SUMMARY:join(root,'summary')}
  mkdirSync(bin);mkdirSync(cwd)
  const file=p=>join(cwd,p)
@@ -45,6 +45,25 @@ function checkout(t){
  }
  const stub=['#!/bin/bash','if [[ $1 == scripts/local-verification.mjs ]]; then exec "$REAL_NODE" "$@"; fi',
   'echo "$*" >> "$COMMAND_LOG"',
+  'if [[ $BARRIER == yes && $1 != --format-only ]]; then',
+  '  case "$0 $*" in',
+  '    *verify-backend.sh*) task=backend ;;',
+  '    *verify-generated.sh*) task=generated ;;',
+  '    *"run test:e2e"*) task=browser ;;',
+  '    *) task= ;;',
+  '  esac',
+  '  if [[ -n $task ]]; then',
+  '    touch "$COMMAND_LOG.$task"',
+  '    for i in {1..200}; do',
+  '      if [[ -f $COMMAND_LOG.backend && -f $COMMAND_LOG.generated && -f $COMMAND_LOG.browser ]]; then',
+  '        if [[ $FAIL_BRANCH == "$task" ]]; then exit 23; fi',
+  '        exit 0',
+  '      fi',
+  '      sleep .01',
+  '    done',
+  '    exit 88',
+  '  fi',
+  'fi',
   'if [[ $0 == *verify-generated.sh ]]; then',
   '  case $CHANGE_PIN in',
   '    head) git commit --allow-empty -qm "changed during verification" ;;',
@@ -152,6 +171,18 @@ test('a confirmed full candidate must still match its pin after the final heavy 
   const result=run(candidate,{CHANGE_PIN:change},1)
   assert.equal(result.stages.at(-1),'generated')
   assert.match(result.stderr,/local verification source changed/)
+ }
+})
+
+test('parallel local full overlaps the three branches and joins them even after a failure',t=>{
+ for(const fault of ['','browser','backend','generated']){
+  const {put,commit,run}=checkout(t)
+  put('server/auth.go','package auth\n')
+  const args=['--local','--candidate',commit()]
+  const serial=run(args)
+  const concurrent=run(args,{STARTER_VERIFY_PARALLEL:'1',BARRIER:'yes',FAIL_BRANCH:fault},fault?23:0)
+  assert.deepEqual(concurrent.stages.sort(),serial.stages.sort())
+  assert.equal(concurrent.ends.filter(e=>e.status==='failed').length,fault?1:0)
  }
 })
 
