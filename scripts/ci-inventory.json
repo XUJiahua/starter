@@ -42,7 +42,7 @@
     "keycloak": ["amd64", "arm64"],
     "delivery": ["amd64", "arm64"],
     "evolution": ["warehouse-app", "service-app"],
-    "fresh-verify": ["core", "e2e", "generated"]
+    "fresh-verify": ["e2e", "generated", "core"]
   },
   "draft": [
     "draft-fast"

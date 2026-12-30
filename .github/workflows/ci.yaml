@@ -842,6 +842,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.lane == 'full' || contains(needs.changes.outputs.jobs, ',evolution,')
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        application: [warehouse-app, service-app]
     env:
       PYTHONDONTWRITEBYTECODE: '1'
       npm_config_registry: https://registry.npmjs.org
@@ -865,22 +869,22 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: web
       - run: python3 -m unittest discover -s scripts/tests -v
-      - name: Generate two current applications and verify explicit business/permission/schema iteration
+      - name: Verify the application business, permission and schema iteration
         env:
           STARTER_EVOLUTION_REPORT_DIR: ${{ runner.temp }}/starter-evolution
-        run: python3 scripts/verify-evolution.py --target-commit "${{ github.event.pull_request.head.sha || github.sha }}"
+        run: python3 scripts/verify-evolution.py --application "${{ matrix.application }}" --target-commit "${{ github.event.pull_request.head.sha || github.sha }}"
       - run: git diff --exit-code
       - uses: ./.github/actions/preview-cleanup
         if: always()
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: starter-evolution-evidence
+          name: starter-evolution-evidence-${{ matrix.application }}
           path: ${{ runner.temp }}/starter-evolution
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: evolution-owned-e2e-results
+          name: evolution-owned-e2e-results-${{ matrix.application }}
           retention-days: 7
           path: |
             ${{ runner.temp }}/starter-preview-state/runs/**/result.json
@@ -1118,6 +1122,100 @@ jobs:
           git diff --exit-code
       - uses: ./.github/actions/preview-cleanup
         if: always()
+  fresh-verify:
+    needs: [changes, fresh-prepare]
+    if: needs.changes.outputs.lane == 'full' || contains(needs.changes.outputs.jobs, ',fresh-verify,')
+    runs-on: ubuntu-latest
+    # The verify.sh slices are independent; together they run every stage once
+    # (scripts/local-verification.test.mjs guards the partition).
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [e2e, generated, core]
+    env:
+      STARTER_DELIVERY_CI: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - uses: ./.github/actions/preview-setup
+      - run: pnpm install --frozen-lockfile
+        if: matrix.part == 'e2e'
+        working-directory: web
+      - run: pnpm exec playwright install --with-deps chromium
+        if: matrix.part == 'e2e'
+        working-directory: web
+      - uses: actions/download-artifact@v4
+        with:
+          name: starter-fresh-prepared
+          path: ${{ runner.temp }}/fresh-package
+      - name: Validate immutable preparation and recreate clean downstream
+        run: |
+          bash scripts/ci-step.sh <<'STARTER_CI_STAGE'
+          python3 scripts/ci-fresh-package.py unpack --fixture "$RUNNER_TEMP/starter-fresh" --out "$RUNNER_TEMP/fresh-package"
+          # Core exercises the runner before its install stage. E2E installs
+          # in verify.sh, and generated only uses the Go verifier.
+          if [[ "${{ matrix.part }}" == core ]]; then
+            cd "$RUNNER_TEMP/starter-fresh/application/web"
+            corepack pnpm install --frozen-lockfile
+          fi
+          STARTER_CI_STAGE
+      - name: Execute independent downstream acceptance
+        run: |
+          bash scripts/ci-step.sh <<'STARTER_CI_STAGE'
+          cd "$RUNNER_TEMP/starter-fresh/application"
+          PYTHONDONTWRITEBYTECODE=1 python3 scripts/verification-context.py
+          STARTER_VERIFICATION_REPORT_DIR="$RUNNER_TEMP/starter-fresh-verification" STARTER_UI_EVIDENCE_DIR="$RUNNER_TEMP/starter-fresh-ui" bash scripts/verify.sh --part "${{ matrix.part }}"
+          STARTER_CI_STAGE
+      - name: Independently require complete declared suite receipts
+        run: node scripts/ci-suite-evidence.mjs --fixture "$RUNNER_TEMP/starter-fresh/report.json" --suite app,frontend-integration,presentation,product-experience,roles,workorders,admin-boundary,members,attachments,provisioning,customers --out "$RUNNER_TEMP/ci-suite-evidence.json"
+        if: matrix.part == 'e2e'
+      - name: Verify reviewed sources are unchanged by delivery verification
+        run: |
+          bash scripts/ci-step.sh <<'STARTER_CI_STAGE'
+          git diff --exit-code
+          STARTER_CI_STAGE
+      - uses: ./.github/actions/preview-cleanup
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fresh-verify-${{ matrix.part }}-summary
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/starter-fresh/report.json
+            ${{ runner.temp }}/ci-suite-evidence.json
+            ${{ runner.temp }}/starter-fresh-dependencies
+            ${{ runner.temp }}/starter-fresh-verification
+            ${{ runner.temp }}/starter-fresh-ui
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fresh-verify-${{ matrix.part }}-owned-e2e-results
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/starter-preview-state/oracles/**/report.json
+            ${{ runner.temp }}/starter-preview-state/oracles/**/cleanup-result.json
+            ${{ runner.temp }}/starter-fresh/runtime-lifecycle/**/result.json
+            ${{ runner.temp }}/starter-fresh/runtime-lifecycle/cleanup-result.json
+            ${{ runner.temp }}/starter-preview-state/runs/**/result.json
+            ${{ runner.temp }}/starter-preview-state/runs/**/index.json
+            ${{ runner.temp }}/starter-preview-state/runs/**/suites.json
+            ${{ runner.temp }}/starter-preview-state/runs/**/case-inventory.json
+            ${{ runner.temp }}/starter-preview-state/runs/**/environment-failure.json
+            ${{ runner.temp }}/starter-preview-state/runs/**/public-service-*.log
+            ${{ runner.temp }}/starter-preview-state/ci-cleanup-result.json
+
   fresh-runtime:
     needs: [changes, fresh-prepare]
     if: needs.changes.outputs.lane == 'full' || contains(needs.changes.outputs.jobs, ',fresh-runtime,')
@@ -1184,94 +1282,6 @@ jobs:
         if: always()
         with:
           name: fresh-runtime-owned-e2e-results
-          retention-days: 7
-          path: |
-            ${{ runner.temp }}/starter-preview-state/oracles/**/report.json
-            ${{ runner.temp }}/starter-preview-state/oracles/**/cleanup-result.json
-            ${{ runner.temp }}/starter-fresh/runtime-lifecycle/**/result.json
-            ${{ runner.temp }}/starter-fresh/runtime-lifecycle/cleanup-result.json
-            ${{ runner.temp }}/starter-preview-state/runs/**/result.json
-            ${{ runner.temp }}/starter-preview-state/runs/**/index.json
-            ${{ runner.temp }}/starter-preview-state/runs/**/suites.json
-            ${{ runner.temp }}/starter-preview-state/runs/**/case-inventory.json
-            ${{ runner.temp }}/starter-preview-state/runs/**/environment-failure.json
-            ${{ runner.temp }}/starter-preview-state/runs/**/public-service-*.log
-            ${{ runner.temp }}/starter-preview-state/ci-cleanup-result.json
-
-  fresh-verify:
-    needs: [changes, fresh-prepare]
-    if: needs.changes.outputs.lane == 'full' || contains(needs.changes.outputs.jobs, ',fresh-verify,')
-    runs-on: ubuntu-latest
-    # The verify.sh slices are independent; together they run every stage once
-    # (scripts/local-verification.test.mjs guards the partition).
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [core, e2e, generated]
-    env:
-      STARTER_DELIVERY_CI: '1'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: server/go.mod
-          cache-dependency-path: server/go.sum
-      - uses: pnpm/action-setup@v4
-        with:
-          package_json_file: web/package.json
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24.24.0'
-      - uses: ./.github/actions/preview-setup
-      - run: pnpm install --frozen-lockfile
-        working-directory: web
-      - run: pnpm exec playwright install --with-deps chromium
-        working-directory: web
-      - uses: actions/download-artifact@v4
-        with:
-          name: starter-fresh-prepared
-          path: ${{ runner.temp }}/fresh-package
-      - name: Validate immutable preparation and recreate clean downstream
-        run: |
-          bash scripts/ci-step.sh <<'STARTER_CI_STAGE'
-          python3 scripts/ci-fresh-package.py unpack --fixture "$RUNNER_TEMP/starter-fresh" --out "$RUNNER_TEMP/fresh-package"
-          cd "$RUNNER_TEMP/starter-fresh/application/web"
-          corepack pnpm install --frozen-lockfile
-          STARTER_CI_STAGE
-      - name: Execute independent downstream acceptance
-        run: |
-          bash scripts/ci-step.sh <<'STARTER_CI_STAGE'
-          cd "$RUNNER_TEMP/starter-fresh/application"
-          PYTHONDONTWRITEBYTECODE=1 python3 scripts/verification-context.py
-          STARTER_VERIFICATION_REPORT_DIR="$RUNNER_TEMP/starter-fresh-verification" STARTER_UI_EVIDENCE_DIR="$RUNNER_TEMP/starter-fresh-ui" bash scripts/verify.sh --part "${{ matrix.part }}"
-          STARTER_CI_STAGE
-      - name: Independently require complete declared suite receipts
-        run: node scripts/ci-suite-evidence.mjs --fixture "$RUNNER_TEMP/starter-fresh/report.json" --suite app,frontend-integration,presentation,product-experience,roles,workorders,admin-boundary,members,attachments,provisioning,customers --out "$RUNNER_TEMP/ci-suite-evidence.json"
-        if: matrix.part == 'e2e'
-      - name: Verify reviewed sources are unchanged by delivery verification
-        run: |
-          bash scripts/ci-step.sh <<'STARTER_CI_STAGE'
-          git diff --exit-code
-          STARTER_CI_STAGE
-      - uses: ./.github/actions/preview-cleanup
-        if: always()
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: fresh-verify-${{ matrix.part }}-summary
-          retention-days: 7
-          path: |
-            ${{ runner.temp }}/starter-fresh/report.json
-            ${{ runner.temp }}/ci-suite-evidence.json
-            ${{ runner.temp }}/starter-fresh-dependencies
-            ${{ runner.temp }}/starter-fresh-verification
-            ${{ runner.temp }}/starter-fresh-ui
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: fresh-verify-${{ matrix.part }}-owned-e2e-results
           retention-days: 7
           path: |
             ${{ runner.temp }}/starter-preview-state/oracles/**/report.json

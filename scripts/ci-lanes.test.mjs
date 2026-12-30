@@ -274,3 +274,17 @@ test('merge reuse verifies the actual second parent tree, ancestry and push base
  assert.equal(mergeParent(merge),head)
  for(const patch of [{head},{base:head},{tree:git('rev-parse',base+'^{tree}')}])assert.throws(()=>mergeParent({...merge,...patch}))
 })
+
+test('full job receipt names match every real workflow matrix and both evolution applications',()=>{
+ const yaml=readFileSync('.github/workflows/ci.yaml','utf8')
+ const matrices={}
+ for(const id of inventory.full){
+  const block=yaml.split('\n  '+id+':\n')[1].split(/^  [\w-]+:/m)[0]
+  const values=block.match(/matrix:\n +\w+: \[([^\]]+)\]/)
+  if(values)matrices[id]=values[1].split(', ')
+ }
+ assert.deepEqual(inventory.matrix,matrices)
+ assert.deepEqual(matrices.evolution,JSON.parse(readFileSync('contracts/upgrade-fixture.json','utf8')).applications.map(a=>a.name))
+ assert.equal(new Set(fullJobNames()).size,fullJobNames().length)
+ assert.match(yaml,/verify-evolution.py --application "\$\{\{ matrix.application \}\}"/)
+})

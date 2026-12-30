@@ -27,3 +27,15 @@ class FrontendEvolutionTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):evolution.frontend_lock(repo)
             (web/'pnpm-lock.yaml').write_text("lockfileVersion: '9.0'\n")
             with self.assertRaises(RuntimeError):evolution.frontend_lock(repo)
+
+    def test_matrix_covers_exactly_the_default_apps_and_offsets(self):
+        config = evolution.json.loads((evolution.ROOT / 'contracts/upgrade-fixture.json').read_text())
+        both = evolution.selected_applications(config, None)
+        split = [evolution.selected_applications(config, name)
+                 for name in ('warehouse-app', 'service-app')]
+        self.assertEqual(split, [[both[0]], [both[1]]])
+        self.assertEqual([i for i, _ in both], [0, 1])
+        with self.assertRaises(ValueError):
+            evolution.selected_applications(config, 'unknown')
+        with self.assertRaises(ValueError):
+            evolution.selected_applications({'applications': config['applications'][:1]}, None)
