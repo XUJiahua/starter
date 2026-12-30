@@ -34,7 +34,7 @@ export async function startDev(manager,d,request){
   await lock(join(scratchRoot,'build.lock'),async()=>{
    await timed('fixture-install','preparation',()=>run('corepack',['pnpm','install','--frozen-lockfile'],{cwd:join(dir,'source/web')}))
    await timed('fixture-compile','preparation',()=>run('go',['build','-tags=starter_e2e','-o',join(dir,'fixture'),'./internal/starter/e2e'],{cwd:join(dir,'source/server')}))
-  })
+  },{waitSeconds:120})
   ref={format:'starter-dev-source/v1',id,managerId:d.managerId,runId:request.runId||d.instanceId,directory:dir,source,fixtureSHA256:hash(await fs.readFile(join(dir,'fixture')))}
   await write(join(dir,'dev-source.json'),ref)
  }

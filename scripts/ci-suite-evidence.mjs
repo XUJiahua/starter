@@ -36,6 +36,7 @@ export async function requireSuiteEvidence(home,source,suites,options={}){
  const {buildId,sourceHash,artifactSHA256}=options
  if(owns(options,'sourceHash')&&!digest(sourceHash)||owns(options,'buildId')&&buildId!==null&&!uuid(buildId)||owns(options,'artifactSHA256')&&artifactSHA256!==null&&!digest(artifactSHA256))throw Error('invalid expected Source/Build identity')
  if(typeof source!=='string'||!/^[a-f0-9]{40}$/.test(source)||!suites.length||new Set(suites).size!==suites.length)throw Error('explicit Source and suite inventory required')
+ const datasets=new Set(),sources=new Set()
  const runs=join(home,'runs'),entries=await fs.readdir(runs,{withFileTypes:true}),found=new Map(suites.map(s=>[s,[]]))
  for(const entry of entries){
   if(!entry.isDirectory()||entry.isSymbolicLink())throw Error('ordinary run directory required')
@@ -78,6 +79,10 @@ export async function requireSuiteEvidence(home,source,suites,options={}){
     if(matches.length!==1||used.has(matches[0].i))throw Error('missing/duplicate index attempt reference')
     const {r:ref,i}=matches[0];used.add(i)
     if(!uuid(ref.datasetId)||!validSource(ref.source,source)||!validBuild(ref,kind)||ref.status!=='passed'||ref.cleanup!=='success'||ref.source?.commit!==source||ref.source.sourceHash!==result.source.sourceHash||ref.buildId!==result.buildId||ref.artifactSHA256!==result.artifactSHA256||ref.rawSHA256!==rawFile.sha256)throw Error('index/result Source/Build/hash/cleanup mismatch')
+    if(datasets.has(result.datasetId))throw Error('Dataset reused by multiple attempts')
+    datasets.add(result.datasetId)
+    sources.add(result.source.sourceHash)
+    if(sources.size!==1)throw Error('inconsistent suite Source hashes')
     attempts.push({attemptId:result.attemptId,datasetId:result.datasetId,buildId:result.buildId,artifactSHA256:result.artifactSHA256,sourceHash:result.source.sourceHash,rawSHA256:rawFile.sha256,resultSHA256:resultFile.sha256,cleanup:'success'})
    }
    if(used.size!==refs.length||new Set(cases.map(c=>c.caseId)).size!==cases.length||!same(cases.map(c=>c.caseId).sort(),ids))throw Error('missing/duplicate suite cases or index references')

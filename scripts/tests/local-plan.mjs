@@ -181,7 +181,8 @@ test('parallel local full overlaps the three branches and joins them even after 
   const args=['--local','--candidate',commit()]
   const serial=run(args)
   const concurrent=run(args,{STARTER_VERIFY_PARALLEL:'1',BARRIER:'yes',FAIL_BRANCH:fault},fault?23:0)
-  assert.deepEqual(concurrent.stages.sort(),serial.stages.sort())
+  assert.deepEqual(concurrent.stages.sort(),[...serial.stages,...(fault?[]:['suite-evidence'])].sort())
+  if(!fault)assert.match(concurrent.commands,/test:e2e .*--parallel-dev/)
   assert.equal(concurrent.ends.filter(e=>e.status==='failed').length,fault?1:0)
  }
 })

@@ -143,10 +143,12 @@ verify_browser_stages() (
   cd web
   stage build preparation corepack pnpm run build
   stage tunnel-components test node --test --test-concurrency=1 scripts/test-tunnel-material.mjs scripts/test-quality-navigation.mjs scripts/test-native-browser-temp.mjs scripts/native-browser-process.test.mjs scripts/test-tunnel-focus.mjs scripts/test-tunnel-login.mjs scripts/test-shared-native-redirect.mjs
+  local workers=()
+  if [[ $parallel == 1 || $verify_part == e2e ]]; then workers=(--parallel-dev); fi
   if [[ $profile == pages ]]; then
     stage e2e-dev-suites test corepack pnpm run test:e2e --suite "$suites"
   else
-    stage e2e-dev-suites test corepack pnpm run test:e2e --suite app,frontend-integration,presentation,product-experience,roles,workorders,admin-boundary,members,attachments,provisioning,customers
+    stage e2e-dev-suites test corepack pnpm run test:e2e --suite app,frontend-integration,presentation,product-experience,roles,workorders,admin-boundary,members,attachments,provisioning,customers "${workers[@]}"
   fi
 )
 # Only full, pinned local verification can overlap the three independent
@@ -193,7 +195,7 @@ else
   stage generated test bash scripts/verify-generated.sh
 fi
 if [[ $mode == local ]]; then
-  if [[ $profile == pages || $profile == web ]]; then
+  if [[ $profile == pages || $profile == web || $parallel == 1 ]]; then
     stage suite-evidence test node scripts/ci-suite-evidence.mjs --source "$head" --suite "$suites"
   fi
   node scripts/local-verification.mjs --check-pin "$head" "$base" "$profile"

@@ -22,14 +22,16 @@ import { fingerprint,checkoutSource } from './runtime-env/source.mjs'
 import { probe } from './runtime-env/probe.mjs'
 const cancellation=installCancellation()
 async function main(){
- const {values}=parseArgs({options:{suite:{type:'string'},source:{type:'string'},artifact:{type:'string'},target:{type:'string'},case:{type:'string'}}})
+ const {values}=parseArgs({options:{suite:{type:'string'},'parallel-dev':{type:'boolean'},source:{type:'string'},artifact:{type:'string'},target:{type:'string'},case:{type:'string'}}})
  const selected=selectSuites(values.suite)
+ if(values['parallel-dev']&&(!values.source||values.case||selected.length<2||
+  selected.some(s=>suites[s]?.kind!=='dev-fixture'||s==='oidc')))fail('parallel execution requires independent development suites')
  if(process.env.STARTER_E2E_SUITE&&process.env.STARTER_E2E_SUITE!==values.suite)fail('conflicting suite environment and explicit selection')
  for(const key of ['APPLICATION','ROLES','CUSTOMERS','PROVISIONING','ATTACHMENTS','MEMBERS','ADMIN_BOUNDARY','MODULE'])if(process.env['STARTER_E2E_'+key])fail('retired ambiguous suite flag: STARTER_E2E_'+key)
  if(process.env.STARTER_E2E_KEYCLOAK_ISSUER)fail('external issuer hint refused; common runner creates its own owned realm/client')
  if(values.case&&(selected.length!==1||values.target))fail('explicit case requires one suite and a new source/artifact test run')
  if([values.source,values.artifact,values.target].filter(Boolean).length!==1)fail('exactly one source/artifact/target required')
- let artifact=values.artifact?await loadArtifact(values.artifact):null
+ const artifact=values.artifact?await loadArtifact(values.artifact):null
  const sourceCommit=values.source||artifact?.source.commit
  const definitions={...suites}
  if(!values.target){if(!/^[a-f0-9]{40}$/.test(sourceCommit))fail('source requires full immutable commit SHA');for(const suite of selected.filter(s=>s.startsWith('module:')))definitions[suite]=await moduleSuite(process.cwd(),sourceCommit,suite)}
@@ -46,10 +48,28 @@ async function main(){
  if(!/^[a-f0-9]{40}$/.test(sourceCommit))fail('source requires full immutable commit SHA')
  if(values.artifact&&selected.some(s=>definitions[s].kind!=='artifact'))fail('artifact cannot be mixed with dev-fixture suites')
  if(selected.some(s=>['smoke','downstream'].includes(s)))fail('smoke requires target; downstream uses generated-application adapter')
+ let groups=[selected]
+ if(values['parallel-dev']){
+  const registry=await manager.registry()
+  const occupied=new Set(registry.instances.filter(d=>!d.destroyed).map(d=>d.slot))
+  if(registry.slots.filter(slot=>!occupied.has(slot)).length>=2){
+   // The product journey accounts for about half of the live cases.
+   const heavy=selected.includes('product-experience')?'product-experience':selected[0]
+   groups=[[heavy],selected.filter(name=>name!==heavy)]
+  }
+ }
+ // One run, checkout and reusable build per worker. Join cleanup even when a
+ // sibling cannot start. Neither a later success nor cancellation masks failure.
+ const outcomes=await Promise.allSettled(groups.map(group=>runGroup(group,{manager,sourceCommit,artifact,definitions,values})))
+ const error=outcomes.find(o=>o.status==='rejected')
+ if(error)throw error.reason
+ process.exitCode=outcomes.every(o=>o.value===true)?0:1
+}
+
+async function runGroup(selected,{manager,sourceCommit,artifact,definitions,values}){
  const runId=uuid(),root=join(home(),'runs',runId);await fs.mkdir(root,{recursive:true,mode:0o700})
  const worktree=join(root,'worktree'),results=[]
  await write(join(root,'suites.json'),{format:'starter-suite-paths/v1',entries:selected.map(suite=>({suite,directory:suiteDirectory(suite)}))})
- await timed('e2e-checkout','preparation',()=>checkoutSource(process.cwd(),worktree,sourceCommit,artifact?.source))
  let failed=false,devSourceRef,browserSourceRef
  async function prepare(suite){
   const embedded=definitions[suite].kind==='artifact'
@@ -69,6 +89,7 @@ async function main(){
   return {env,web,args:['pnpm','exec','playwright','test',...config,'--project='+suite,...extra]}
  }
  try{
+  await timed('e2e-checkout','preparation',()=>checkoutSource(process.cwd(),worktree,sourceCommit,artifact?.source))
   if(artifact&&(await fingerprint(worktree)).sourceHash!==artifact.source.sourceHash)fail('artifact source does not match exact case checkout')
   const imageKeys=new Set(selected.filter(isTunnelSuite).flatMap(suite=>tunnelProfile(suite).images))
   if(imageKeys.size)await timed('fixture-image-preparation','preparation',async()=>{
@@ -144,6 +165,6 @@ async function main(){
   failed||=!results.length
   await write(join(root,'index.json'),{format:'starter-test-index/v1',runId,sourceCommit,scope:values.case?'explicit-case':'full-suites',status:failed||!results.length?'failed':'passed',results:results.map(r=>({suite:r.suite,suiteDirectory:suiteDirectory(r.suite),caseId:r.selectedCase,status:r.status,source:r.source,buildId:r.buildId,artifactSHA256:r.artifactSHA256,datasetId:r.datasetId,rawSHA256:r.rawSHA256,cleanup:r.cleanup}))})
  }
- process.exitCode=failed?1:0
+ return !failed && !cancellation.aborted
 }
 main().catch(e=>{console.error(JSON.stringify({format:'starter-test-result/v1',status:'environment-failed',error:e.message}));process.exitCode=1})
