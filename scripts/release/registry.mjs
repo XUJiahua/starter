@@ -7,12 +7,16 @@ import { version } from './policy.mjs'
 
 const { GITHUB_REPOSITORY:repo, GITHUB_REF_NAME:tag, GITHUB_SHA:revision,
   GITHUB_RUN_ID:run, GITHUB_RUN_ATTEMPT:attempt } = process.env
-const repository = image => 'ghcr.io/' + repo.toLowerCase() + (image === 'starter' ? '' : 'edge')
+export function packageName(repo,image) {
+  assert(images.includes(image))
+  return repo.split('/')[1].toLowerCase() + (image === 'starter' ? '' : 'edge')
+}
+export const repository = image => 'ghcr.io/' + repo.split('/')[0].toLowerCase() + '/' + packageName(repo,image)
 const docker = (...args) => execFileSync('docker',args,{encoding:'utf8',maxBuffer:16*1024*1024}).trim()
 const staging = 'run-' + run + '-' + attempt
 
 // Use the bytes from the registry, never a local image ID as a manifest digest.
-function inspect(ref, optional = false) {
+export function inspect(ref, optional = false) {
   const result = spawnSync('docker',['buildx','imagetools','inspect','--raw',ref])
   if (result.status !== 0) {
     if (optional && result.status === 1 && /manifest unknown|: not found\s*$/i.test(String(result.stderr))) return null

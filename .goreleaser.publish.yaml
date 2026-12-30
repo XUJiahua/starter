@@ -11,6 +11,7 @@ checksum:
   algorithm: sha256
   extra_files: &assets
     - glob: starter-dist/assets/*.tar.gz
+    - glob: starter-dist/assets/*.spdx.json
     - glob: starter-dist/assets/release-manifest.json
     - glob: starter-dist/assets/CHANGELOG.md
 release:

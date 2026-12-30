@@ -52,8 +52,7 @@ jobs:
         with:
           go-version-file: server/go.mod
           cache: false
-      - &goreleaser
-        run: bash scripts/release/install.sh "$RUNNER_TEMP/goreleaser"
+      - run: bash scripts/release/install.sh "$RUNNER_TEMP/goreleaser"
       - run: make release-check
       - name: Build, replay and exercise the native distribution
         id: package
@@ -68,6 +67,7 @@ jobs:
           retention-days: 7
           path: |
             ${{ steps.package.outputs.attempt }}/dist/*.tar.gz
+            ${{ steps.package.outputs.attempt }}/dist/*.spdx.json
             ${{ steps.package.outputs.attempt }}/dist/${{ matrix.arch }}.json
 
   # Manual dispatch ends after build. No code from the archives runs with a write token.
@@ -145,9 +145,60 @@ jobs:
       - *login
       - run: node scripts/release/registry.mjs verify ${{ matrix.arch }}
 
-  publish:
+  attest:
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: verify
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      pull-requests: read
+      packages: read
+      id-token: write
+      attestations: write
+    outputs:
+      checksum: ${{ steps.prepare.outputs.checksum }}
+    steps:
+      - *source
+      - *node
+      - *manifest
+      - &distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: distribution-linux-*
+          merge-multiple: true
+          path: starter-dist/input
+      - *login
+      - id: prepare
+        name: Bind subjects to verified archives and OCI indexes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/publish.mjs prepare
+      - name: Sign provenance for each attachment and the checksum file
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            starter-dist/assets/*
+            starter-dist/checksums.txt
+          create-storage-record: false
+      - name: Sign Starter image index provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.prepare.outputs.starter }}
+          subject-digest: ${{ steps.prepare.outputs.starter_digest }}
+          create-storage-record: false
+      - name: Sign Starter Edge image index provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.prepare.outputs.starteredge }}
+          subject-digest: ${{ steps.prepare.outputs.starteredge_digest }}
+          create-storage-record: false
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: attest
+    outputs:
+      checksum: ${{ steps.publish.outputs.checksum }}
     runs-on: ubuntu-24.04
     environment: release
     concurrency:
@@ -160,15 +211,27 @@ jobs:
     steps:
       - *source
       - *node
-      - *goreleaser
+      - run: bash scripts/release/install.sh "$RUNNER_TEMP/goreleaser" --publisher
       - *manifest
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: distribution-linux-*
-          merge-multiple: true
-          path: starter-dist/input
+      - *distributions
       - *login
-      - name: Create and verify the draft, publish and promote aliases
+      - id: publish
+        name: Create and verify the draft, publish and promote aliases
         env:
+          SIGNED_CHECKSUM: ${{ needs.attest.outputs.checksum }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/release/publish.mjs
+
+  public:
+    needs: publish
+    strategy: *native
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+    steps:
+      - *source
+      - *node
+      - name: Verify public downloads and anonymous native GHCR pulls
+        env:
+          CHECKSUM_SHA256: ${{ needs.publish.outputs.checksum }}
+        run: node scripts/release/public.mjs ${{ matrix.arch }}

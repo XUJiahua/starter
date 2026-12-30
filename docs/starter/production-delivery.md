@@ -161,6 +161,32 @@ docker pull "ghcr.io/xujiahua/starter:v$version"
 docker pull "ghcr.io/xujiahua/starteredge:v$version"
 ```
 
+### 校验签名与组件
+
+从采用签名流程的新版本开始，每个架构另附三份 SPDX JSON。文件名前缀为上文的
+`$name`，后缀为 `.spdx.json`、`_starter.spdx.json`、`_starteredge.spdx.json`。
+Syft 分别扫描已解包的原生目录和两套交付镜像。清单仅覆盖产物中可识别的组件，
+不保证还原所有打包前的前端依赖。历史版 v0.1.0 没有这些清单和签名。
+
+使用支持 `gh attestation verify` 的 GitHub CLI，在解压或导入之前校验 GitHub Artifact
+Attestations 中的 Sigstore 签名与构建来源。预先从已审查的版本标签确认完整的
+`RELEASE_SHA` 和 `RELEASE_TAG`。在只含该版下载的空工作目录执行以下 Bash 命令。
+
+```bash
+set -eu
+verify=(gh attestation verify --repo XUJiahua/starter
+  --signer-workflow XUJiahua/starter/.github/workflows/release.yaml
+  --source-ref "refs/tags/${RELEASE_TAG:?}" --source-digest "${RELEASE_SHA:?}")
+"${verify[@]}" checksums.txt
+sha256sum --check --ignore-missing checksums.txt
+"${verify[@]}" release-manifest.json
+# 也可对单个归档或 SPDX 文件执行相同校验。下面校验两套镜像的多架构索引。
+for i in 0 1; do
+  ref=$(node -p "const x=require('./release-manifest.json').images[$i]; x.name+'@'+x.digest")
+  "${verify[@]}" "oci://$ref"
+done
+```
+
 ## 发布新版本
 
 仓库管理员在确认主线合并提交和该提交的完整 Starter CI（包括 `starter-gate`）后，
@@ -177,7 +203,9 @@ git push origin "refs/tags/$RELEASE_TAG"
 
 [Starter Release](../../.github/workflows/release.yaml) 只在新版本标签推送时发布。
 仓库设置应限制 `v*` 仅管理员可创建、不可更新或删除，`release` 环境只允许这些标签。
-仅镜像推送和汇总作业获得 Packages 写权限，最后的发布作业需要 Packages 和 Contents 写权限。
+镜像推送和汇总作业获得 Packages 写权限。独立签名作业只写 OIDC 令牌和来源证明，
+发布作业需要 Packages 和 Contents 写权限。签名绑定所有附件、校验文件与两个镜像索引摘要，
+上传前重算清单并与签名阶段的摘要核对。
 使用仓库的 `GITHUB_TOKEN`。首次发布前核对同名包是否存在、Actions 写入授权与可见性。
 GHCR 新包通常默认私有，公开分发需要在包设置单独调整。派生仓库按小写仓库全名和附加
 `edge` 后缀生成镜像名，需自行配置相同的标签保护和发布环境。
@@ -186,8 +214,13 @@ GHCR 新包通常默认私有，公开分发需要在包设置单独调整。派
 聚合索引后两种 CPU 分别按摘要拉取，再验证镜像文件、Agent 版本、离线安装、就绪和登录。
 GoReleaser 将变更记录、归档、清单和校验和上传至草稿。首版单独说明，后续从上一个适用的
 Starter Release 沿主线汇总 PR 与提交，按 PR 标签或标题分类，列出合入主线的 PR 作者。
+正式版取低于目标版本的最高正式版作基线，预发布也考虑较低的预发布版本。
+升级提示列出新增 SQL、授权脚本差异、基础及隧道契约标记变化和声明的不兼容变更。
+跨多版升级还应复核中间版本、完整对比和[数据库与升级](#数据库与升级)。
 程序重新下载核对草稿全部附件后设置精确版本镜像，
 公开 Release，最后更新适用的浮动标签。生产部署建议固定摘要。
+两个原生作业随后匿名下载本架构和共享附件，核对发布作业提供的校验文件摘要，
+检查版本标签、索引和子摘要，再按索引摘要拉取两套镜像。
 
 - 正式版按版本顺序更新 `vX.Y`、`vX` 和 `latest`。预发布不移动这些标签。相同提交多次发版时，
   `sha-<完整提交>` 保持最早的镜像，按具体版本选择带对应版本标识的镜像。
@@ -197,6 +230,24 @@ Starter Release 沿主线汇总 PR 与提交，按 PR 标签或标题分类，�
   先诊断失败原因。确认输入未变后只恢复同一运行失败的步骤，已有附件或精确镜像必须匹配。
   只补缺失的草稿附件，拒绝覆盖已发布版本。候选镜像使用 `run-*` 标签，不能用作部署版本。
   如源码或构建输入需要修正，通过 PR 交付新提交与新版本，保留原始记录。
+- 若签名后 PR 元数据或版本基线变化，核对差异并确认该版尚无草稿、发布或精确镜像标签，
+  再从原运行的 `attest` 开始重跑及其下游。若已有草稿，应先恢复原输入，禁止重写。
+  若仅 `public` 失败，Release 已对外可见。核对附件、包可见性和索引，修复访问问题后
+  只重跑失败作业。不要移动版本标签或覆盖已发布文件。
+
+### 清理过期候选
+
+在 Actions 手动运行 [Review expired release candidates](../../.github/workflows/release-cleanup.yaml)，
+留空 `confirmation` 只读预览。核对摘要、包、版本 ID、候选标签和来源运行。
+仅考虑版本和失败、超时或取消的原运行均超过 30 天、仅有一个匹配当前尝试的
+`run-*` 标签、所有尝试均能确认跳过 `publish` 的候选。已发布、可见草稿、历史不完整、
+多标签、其他索引及 OCI 引用所指的版本均保留。即使只读令牌看不到草稿，进入过发布作业的
+运行也会保留。GHCR 删除的是整个包版本，无法用此操作安全剥离共享摘要上的单个标签。
+
+需要实际删除时，先暂停其他写入，取得删除授权，选择包含此流程的受保护版本标签重新预览，
+核对非空计划并在同一标签输入该计划的 SHA-256。执行作业还需要 `release` 环境和包管理权限。
+工作流与正式提升串行，每次删除前重新检查，遇到差异停止。外部写入与删除无法原子化，
+中断后先重新预览。索引删除后，孤立的子摘要要在下一次计划中单独复核。
 
 ## 原生发布包
 

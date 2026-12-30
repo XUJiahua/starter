@@ -8,6 +8,7 @@ import {resolve,join,dirname,delimiter} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import { home,buildHome,privateRoot,run,installCancellation,uuid } from './runtime-env/core.mjs'
 import { budget,stateBudget } from './runtime-env/build.mjs'
+import {checkNativeBrowserTemp} from './runtime-env/native-browser-temp.mjs'
 import {selectSuites,suites} from './runtime-env/suites.mjs'
 import {absentInspect} from './runtime-env/containers.mjs'
 import {linuxTarget,native,requireNativeDocker} from './runtime-env/platform.mjs'
@@ -115,11 +116,15 @@ export async function setup({root=home(),suite,budgetOnly=false,prepareImages=fa
  const start=performance.now()
  if(prepareImages&&(!suite||budgetOnly))throw Error('image preparation requires an explicit suite and full setup')
  if(budgetOnly&&(warm||httpDemo||suite))throw Error('budget-only cannot select suites, additional tools or preparation')
- if(suite!==undefined)selectSuites(suite)
+ const selected=suite===undefined?[]:selectSuites(suite)
  root=resolve(root)
  const execute=(command,args,options={})=>run(command,args,{...options,stateRoot:root})
  const checks=[]
  await fs.lstat(root);await privateRoot(root);await stateBudget(root)
+ if(selected.some(name=>suites[name]?.kind==='dev-fixture')){
+  const temp=await checkNativeBrowserTemp(root)
+  checks.push('native browser temp socket path '+Buffer.byteLength(temp)+'/60 bytes')
+ }
  const scratch=buildHome();await fs.lstat(scratch);await privateRoot(scratch);await budget(scratch,{stateRoot:root})
  checks.push('private owned state; separate build '+(process.env.STARTER_PREVIEW_BUILD_MODE||'tmpfs')+' <=8GiB '+(process.env.STARTER_PREVIEW_BUILD_MODE==='disk'?'software budget (not quota); ':'')+'>=5GiB free')
  let images=[],dependencies,capacity

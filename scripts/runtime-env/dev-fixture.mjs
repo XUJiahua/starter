@@ -57,8 +57,10 @@ export async function startDev(manager,d,request){
    await write(d.privateEnvironmentFile,env);await manager.save(d)
   }
   d.processes.push(await startProcess(join(dir,'fixture'),[],{env,log:join(d.root,'runtime','backend-'+uuid()+'.log')}));await manager.save(d)
-  await waitReady(d.processes[0],async()=>{const r=await fetch(`http://127.0.0.1:${d.backendPort}/health`);if(r.status!==200)fail('fixture health')})
+  // Both servers can boot together. Persist each process identity before
+  // starting another, and probe the proxy only after backend readiness.
   d.processes.push(await startProcess('corepack',['pnpm','exec','vite','--host','127.0.0.1','--port',String(d.slot),'--strictPort','--mode','test'],{env,cwd:join(dir,'source/web'),log:join(d.root,'runtime','vite-'+uuid()+'.log')}));await manager.save(d)
+  await waitReady(d.processes[0],async()=>{const r=await fetch(`http://127.0.0.1:${d.backendPort}/health`);if(r.status!==200)fail('fixture health')})
   await waitReady(d.processes[1],()=>probeDev(d));if(d.idp)await configureOwnedProvider(d,{username:'operator',password:env.STARTER_E2E_PASSWORD});d.state='ready';d.readiness.local='ready';await manager.save(d);return d
  }catch(e){for(const p of d.processes.toReversed())if(await alive(p))await stopProcess(p);throw e}
 }

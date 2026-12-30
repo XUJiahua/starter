@@ -471,3 +471,58 @@ test('the preview probe enforces the project minimum installed Go version',async
  for(const version of ['1.26.12','1.27.0','1.27.1'])await assert.rejects(probe(version),/project Go toolchain/)
  for(const version of ['1.27.2','1.27.10','1.28.0'])assert.ok((await probe(version)).go.endsWith('linux/'+arch))
 })
+
+test('native suite preflight checks the socket path in bytes before tools and without creating tmp',async t=>{
+ const {setup}=await import('./preview-setup.mjs')
+ const {checkNativeBrowserTemp}=await import('./runtime-env/native-browser-temp.mjs')
+ const base=await fs.mkdtemp('/tmp/spt-')
+ t.after(()=>fs.rm(base,{force:true,recursive:true}))
+ const root=join(base,'a'.repeat(55-Buffer.byteLength(base)))
+ const deep=join(base,'预'.repeat(20))
+ for(const p of [root,deep])await fs.mkdir(p,{mode:0o700})
+ await assert.rejects(setup({root:deep,suite:'embedded,app'}),/socket path budget.*60/)
+ assert.deepEqual(await fs.readdir(deep),[])
+ assert.equal(Buffer.byteLength(await checkNativeBrowserTemp(root)),60)
+ assert.deepEqual(await fs.readdir(root),[])
+ const temp=join(root,'tmp')
+ await fs.symlink(base,temp)
+ await assert.rejects(setup({root,suite:'roles'}),/ownership|symlink/)
+ await fs.unlink(temp)
+ await fs.mkdir(temp,{mode:0o700});await fs.chmod(temp,0o755)
+ await assert.rejects(setup({root,suite:'app'}),/ownership/)
+ for(const dir of [temp,root]){
+  await fs.chmod(dir,0o500)
+  try{await assert.rejects(setup({root,suite:'app'}),/0700/)}
+  finally{await fs.chmod(dir,0o700)}
+ }
+})
+
+test('a failed backend probe retires both individually recorded booting servers',async t=>{
+ const {startDev}=await import('./runtime-env/dev-fixture.mjs')
+ const {uuid,write,hash,alive,stopProcess}=await import('./runtime-env/core.mjs')
+ const root=await fs.mkdtemp(join(tmpdir(),'starter-overlap-'))
+ const scratch=join(root,'scratch'),state=join(root,'state')
+ const id=uuid(),directory=join(scratch,id)
+ const d={managerId:uuid(),root:state,slot:14232,instanceId:uuid()}
+ const keys=['STARTER_PREVIEW_BUILD_MODE','STARTER_PREVIEW_HOME','STARTER_PREVIEW_BUILD_HOME','PATH']
+ const saved=Object.fromEntries(keys.map(k=>[k,process.env[k]]))
+ t.after(async()=>{
+  for(const [k,v] of Object.entries(saved))if(v===undefined)delete process.env[k];else process.env[k]=v
+  for(const p of d.processes||[])if(await alive(p))await stopProcess(p)
+  await fs.rm(root,{recursive:true,force:true})
+ })
+ for(const dir of [state,scratch,directory,join(directory,'source/web')])await fs.mkdir(dir,{recursive:true,mode:0o700})
+ Object.assign(process.env,{STARTER_PREVIEW_HOME:state,STARTER_PREVIEW_BUILD_HOME:scratch,STARTER_PREVIEW_BUILD_MODE:'disk',PATH:directory+':'+process.env.PATH})
+ const fixture='#!/bin/sh\nexit 1\n'
+ await fs.writeFile(join(directory,'fixture'),fixture,{mode:0o700})
+ await fs.writeFile(join(directory,'corepack'),'#!/bin/sh\nexec sleep 10\n',{mode:0o700})
+ const source={format:'starter-source/v1',files:[],sourceHash:hash('[]')}
+ const ref={format:'starter-dev-source/v1',id,directory,managerId:d.managerId,runId:uuid(),source,fixtureSHA256:hash(fixture)}
+ await write(join(directory,'dev-source.json'),ref)
+ const registered=[]
+ t.mock.method(globalThis,'fetch',async()=>{throw Error('probe denied')})
+ await assert.rejects(startDev({save:async d=>registered.push(d.processes?.length||0)},d,
+  {devSourceRef:ref,runId:ref.runId,suite:'app'}),/owned process exited before readiness/)
+ assert.deepEqual(registered.slice(-2),[1,2])
+ for(const p of d.processes)assert.equal(await alive(p),false)
+})

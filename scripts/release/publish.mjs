@@ -53,13 +53,11 @@ function findRelease(rows) {
   return matches[0]
 }
 
-function draft(current, body, existing) {
+function draft(current, body, existing, files, expected) {
   // Never ask GoReleaser to replace a draft or published asset. A resumed job
   // calculates the same checksums locally and fills only missing draft files.
   execFileSync('goreleaser',['release','--config','.goreleaser.publish.yaml','--release-notes',changelog,
     ...(existing ? ['--snapshot'] : [])],{stdio:'inherit',env:{...process.env,GORELEASER_CURRENT_TAG:tag}})
-  const files = Object.fromEntries(readdirSync(assets).sort().map(file => [file,join(assets,file)]))
-  const expected = Object.keys(files).map(file => checksum(files[file])+'  '+file+'\n').join('')
   assert.equal(readFileSync(sums,'utf8'),expected,'incomplete GoReleaser checksums')
   files['checksums.txt'] = sums
   const checksums = Object.fromEntries(Object.entries(files).map(([file,path]) => [file,checksum(path)]))
@@ -80,12 +78,33 @@ function draft(current, body, existing) {
   return {release,checksums}
 }
 
+export function checksumList(files) {
+  return Object.keys(files).sort().map(file => checksum(files[file])+'  '+file+'\n').join('')
+}
+
+export function requireSignedChecksum(expected, signed) {
+  assert.equal(sha256(expected),signed,'release inputs changed since signing')
+}
+
 function publish() {
   const current = checkRef()
   const manifest = loadIndexes()
   const rows = releases()
   const body = prepare(manifest,history(rows))
-  const {release,checksums} = draft(current,body,findRelease(rows))
+  const files = Object.fromEntries(readdirSync(assets).map(file => [file,join(assets,file)]))
+  const expected = checksumList(files)
+  if (process.argv[2]==='prepare') {
+    writeFileSync('starter-dist/checksums.txt',expected,{flag:'wx'})
+    const outputs=['checksum='+sha256(expected)]
+    for(const {name,digest} of manifest.images) {
+      const key=name===manifest.images[0].name?'starter':'starteredge'
+      outputs.push(key+'='+name,key+'_digest='+digest)
+    }
+    appendFileSync(process.env.GITHUB_OUTPUT,outputs.join('\n')+'\n')
+    return
+  }
+  requireSignedChecksum(expected,process.env.SIGNED_CHECKSUM)
+  const {release,checksums} = draft(current,body,findRelease(rows),files,expected)
   checkRef()
   const staged = api('releases/'+release.id)
   assert.deepEqual(checkRelease(staged,current,body,checksums),[])
@@ -100,6 +119,7 @@ function publish() {
   assert.equal(published.draft,false)
   assert.deepEqual(checkRelease(published,current,body,checksums),[])
   promote(manifest.images,moving,false)
+  appendFileSync(process.env.GITHUB_OUTPUT,'checksum='+checksums['checksums.txt']+'\n')
   appendFileSync(process.env.GITHUB_STEP_SUMMARY,
     `## [Starter ${tag}](${published.html_url})\n\n${revision} · ${published.assets.length} verified assets\n\n` +
     manifest.images.map(({name,digest}) => '- `' + name + '@' + digest + '`').join('\n')+'\n')

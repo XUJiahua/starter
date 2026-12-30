@@ -1,0 +1,48 @@
+name: Review expired release candidates
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Leave blank to preview. To apply on a protected release tag, supply the reviewed plan SHA-256.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+  packages: read
+
+concurrency:
+  group: starter-release-promotion
+  queue: max
+
+jobs:
+  preview:
+    if: inputs.confirmation == ''
+    runs-on: ubuntu-24.04
+    steps: &steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Check package ownership, versions, referring indexes and release history
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIRM_PLAN: ${{ inputs.confirmation }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          node scripts/release/cleanup.mjs
+
+  apply:
+    if: inputs.confirmation != '' && github.ref_type == 'tag' && github.ref_protected
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    steps: *steps
