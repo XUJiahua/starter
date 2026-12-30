@@ -491,3 +491,33 @@ test('native suite preflight checks the socket path in bytes before tools and wi
  await fs.mkdir(temp,{mode:0o700});await fs.chmod(temp,0o755)
  await assert.rejects(setup({root,suite:'app'}),/ownership/)
 })
+
+test('a failed backend probe retires both individually recorded booting servers',async t=>{
+ const {startDev}=await import('./runtime-env/dev-fixture.mjs')
+ const {uuid,write,hash,alive,stopProcess}=await import('./runtime-env/core.mjs')
+ const root=await fs.mkdtemp(join(tmpdir(),'starter-overlap-'))
+ const scratch=join(root,'scratch'),state=join(root,'state')
+ const id=uuid(),directory=join(scratch,id)
+ const d={managerId:uuid(),root:state,slot:14232,instanceId:uuid()}
+ const keys=['STARTER_PREVIEW_BUILD_MODE','STARTER_PREVIEW_HOME','STARTER_PREVIEW_BUILD_HOME','PATH']
+ const saved=Object.fromEntries(keys.map(k=>[k,process.env[k]]))
+ t.after(async()=>{
+  for(const [k,v] of Object.entries(saved))if(v===undefined)delete process.env[k];else process.env[k]=v
+  for(const p of d.processes||[])if(await alive(p))await stopProcess(p)
+  await fs.rm(root,{recursive:true,force:true})
+ })
+ for(const dir of [state,scratch,directory,join(directory,'source/web')])await fs.mkdir(dir,{recursive:true,mode:0o700})
+ Object.assign(process.env,{STARTER_PREVIEW_HOME:state,STARTER_PREVIEW_BUILD_HOME:scratch,STARTER_PREVIEW_BUILD_MODE:'disk',PATH:directory+':'+process.env.PATH})
+ const fixture='#!/bin/sh\nexit 1\n'
+ await fs.writeFile(join(directory,'fixture'),fixture,{mode:0o700})
+ await fs.writeFile(join(directory,'corepack'),'#!/bin/sh\nexec sleep 10\n',{mode:0o700})
+ const source={format:'starter-source/v1',files:[],sourceHash:hash('[]')}
+ const ref={format:'starter-dev-source/v1',id,directory,managerId:d.managerId,runId:uuid(),source,fixtureSHA256:hash(fixture)}
+ await write(join(directory,'dev-source.json'),ref)
+ const registered=[]
+ t.mock.method(globalThis,'fetch',async()=>{throw Error('probe denied')})
+ await assert.rejects(startDev({save:async d=>registered.push(d.processes?.length||0)},d,
+  {devSourceRef:ref,runId:ref.runId,suite:'app'}),/owned process exited before readiness/)
+ assert.deepEqual(registered.slice(-2),[1,2])
+ for(const p of d.processes)assert.equal(await alive(p),false)
+})
