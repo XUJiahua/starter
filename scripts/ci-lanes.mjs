@@ -29,7 +29,7 @@ export function classify(base,head){
 // This only adds an offline distribution check inside the native release job.
 // It never narrows the CI lane or changes the gate inventory.
 export function distributionChange(path) {
- return /^(?:\.goreleaser(?:\.publish)?\.yaml$|\.github\/workflows\/release\.yaml$|Makefile$|deploy\/starter\/Dockerfile|scripts\/(?:release[./]|build-starter-release\.sh$|verify-artifact\.mjs$|runtime-env\/artifact\.mjs$))/.test(path)
+ return /^(?:\.goreleaser(?:\.publish)?\.yaml$|\.github\/workflows\/release(?:-cleanup)?\.yaml$|Makefile$|deploy\/starter\/Dockerfile|scripts\/(?:release[./]|build-starter-release\.sh$|verify-artifact\.mjs$|runtime-env\/artifact\.mjs$))/.test(path)
 }
 export function eventRefs(event,payload,sha){
  if(event==='pull_request')return {base:payload.pull_request?.base?.sha,head:payload.pull_request?.head?.sha}

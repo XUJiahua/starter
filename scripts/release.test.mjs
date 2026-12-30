@@ -151,3 +151,36 @@ test('anonymous checks require exactly the independently pinned inventory',()=>{
   }
   assert.throws(()=>parseChecksums(ok.split('\n')[0],files))
 })
+
+import {eligibleVersions,applyPlan} from './release/cleanup.mjs'
+import {sha256} from './release/bundle.mjs'
+test('GHCR cleanup never deletes shared tags, referenced manifests, releases or resumable candidates',()=>{
+  const old='2026-01-01T00:00:00Z',now=Date.parse('2026-04-01T00:00:00Z')
+  const candidate={id:1,name:'sha256:'+digest,updated_at:old,metadata:{container:{tags:['run-12-1-amd64']}}}
+  const run={id:12,run_attempt:1,event:'push',path:'.github/workflows/release.yaml',head_repository:{full_name:repo},
+    updated_at:old,head_branch:tag,status:'completed',conclusion:'failure'}
+  const image={schemaVersion:2,layers:[]}
+  const opts={now,repo,protectedTags:new Set(),runFor:()=>run,manifestFor:()=>image}
+  const select=(rows,override)=>eligibleVersions(rows,{...opts,...override})
+  const planned=select([candidate])
+  assert.equal(planned.length,1)
+  for(const tags of [[],[tag],['latest','run-12-1'],['run-12-2'],['run-12-1-X']]){
+    assert.deepEqual(select([{...candidate,metadata:{container:{tags}}}]),[])
+  }
+  for(const patch of [{status:'in_progress'},{conclusion:'success'},{event:'pull_request'},{head_repository:null},{path:'other'},{updated_at:new Date(now).toISOString()}]){
+    assert.deepEqual(select([candidate],{runFor:()=>({...run,...patch})}),[])
+  }
+  assert.deepEqual(select([candidate],{protectedTags:new Set([tag])}),[])
+  const parent={...candidate,id:2,name:'sha256:'+sha+sha.slice(0,24),metadata:{container:{tags:[]}}}
+  for(const m of [{schemaVersion:2,manifests:[{digest:candidate.name}]},{...image,subject:{digest:candidate.name}}]){
+    assert.deepEqual(select([candidate,parent],{manifestFor:d=>d===candidate.name?image:m}),[])
+  }
+  assert.throws(()=>select([candidate],{manifestFor:()=>{throw Error('registry unavailable')}}))
+  const removed=[],remove=id=>removed.push(id)
+  const confirmation=sha256(JSON.stringify(planned))
+  assert.throws(()=>applyPlan(planned,'wrong',()=>planned,remove))
+  assert.throws(()=>applyPlan(planned,confirmation,()=>[],remove))
+  assert.deepEqual(removed,[])
+  applyPlan(planned,confirmation,()=>planned,remove)
+  assert.equal(removed.length,1)
+})
