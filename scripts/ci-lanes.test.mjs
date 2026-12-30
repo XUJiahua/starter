@@ -116,6 +116,8 @@ test('full verification guard and parallel shape jobs preserve current 008 accep
  const required=['app','frontend-integration','presentation','product-experience','roles','workorders','admin-boundary','members','attachments','provisioning','customers']
  const verify=readFileSync('scripts/verify.sh','utf8'),produced=[...verify.matchAll(/corepack pnpm run test:e2e --suite ([\w,-]+)/g)].flatMap(m=>m[1].split(','))
  assert.deepEqual(produced,required)
+ // starterverify invokes verify-generated-web.mjs against downstream dependencies.
+ assert.match(chunk('fresh-verify'),/if \[\[ "\$\{\{ matrix\.part \}\}" != e2e \]\]; then\s+cd "\$RUNNER_TEMP\/starter-fresh\/application\/web"\s+corepack pnpm install --frozen-lockfile/)
  assert.deepEqual(chunk('fresh-verify').match(/ci-suite-evidence\.mjs[^\n]*--suite ([\w,-]+)/)[1].split(','),required)
  const frontend=chunk('frontend');assert.match(frontend,/STARTER_E2E_SUITE: 'product-experience'/)
  const shapes=chunk('default-shape')
@@ -221,4 +223,70 @@ test('both native CPUs must run the release and its real consumers with isolated
  assert.ok(chunk('backend').includes('run: bash scripts/dev-linux.sh --check'))
  assert.ok(chunk('backend').includes('docker build --platform linux/${{ matrix.arch }} --target demo --file .loopool/preview/Dockerfile .'))
  assert.ok(chunk('fresh-postgres').includes('image: '+pg('amd64')+'\n'))
+})
+
+import {checkEvidence,fullJobNames,mergeParent} from './ci-reuse.mjs'
+test('reuse requires a matching merged PR, complete formal matrix and exact tools',()=>{
+ const repository='owner/project',head='1'.repeat(40),base='2'.repeat(40),tree='3'.repeat(40)
+ const merge={format:'starter-integration-candidate/v1',head:'4'.repeat(40),base,tree,eventBase:base,
+  scope:'formal',event:'push',latestMain:null,migration:{status:'passed',added:0}}
+ const repo={full_name:repository},tools={go:'go1.27.2',node:'v24.24.0',pnpm:'10.34.8',ImageVersion:'image'}
+ const pr={state:'closed',number:3,merged_at:'2026-12-30T04:00:00Z',merge_commit_sha:merge.head,
+  base:{repo,ref:'main',sha:base},head:{repo,sha:head}}
+ const run={id:123,status:'completed',event:'pull_request',head_sha:head,path:'.github/workflows/ci.yaml',run_attempt:1,
+  repository:repo,head_repository:repo,conclusion:'success',updated_at:'2026-12-30T03:00:00Z'}
+ const proof={format:'starter-full-pr/v1',repo:repository,run:123,attempt:1,tools,number:3,
+  candidate:{...merge,event:'pull_request',head,latestMain:base}}
+ const names=fullJobNames()
+ const rows=[...names,'docs','draft-fast'].map(name=>({name,head_sha:head,run_id:123,run_attempt:1,status:'completed',
+  conclusion:names.includes(name)?'success':'skipped'}))
+ const jobs={total_count:rows.length,jobs:rows}
+ const ok={merge,repository,head,pr,run,proof,jobs,tools}
+ assert.deepEqual(checkEvidence(ok),{pr:3,head,run:123,attempt:1})
+ for(const [key,patches] of Object.entries({
+  merge:[{event:'pull_request'},{scope:'diagnostic'},{tree:'other'},{migration:{added:1}}],
+  pr:[{state:'open'},{number:4},{merge_commit_sha:head},{base:{...pr.base,sha:head}}],
+  run:[{event:'push'},{head_repository:{full_name:'other/repo'}},{run_attempt:2},{conclusion:'failure'},
+   {updated_at:'2026-12-31T03:00:00Z'},{path:'other.yaml'},{head_sha:base}],
+  proof:[{run:124},{candidate:{...proof.candidate,scope:'diagnostic'}},{tools:{...tools,node:'v25'}}],
+  jobs:[{total_count:1},{jobs:rows.slice(1),total_count:rows.length-1},{jobs:[rows[1],...rows.slice(1)]}]
+ }))for(const patch of patches)assert.throws(()=>checkEvidence({...ok,[key]:{...ok[key],...patch}}))
+ for(const job of rows)assert.throws(()=>checkEvidence({...ok,jobs:{...jobs,jobs:rows.map(j=>j===job?{...j,conclusion:'cancelled'}:j)}}))
+ const lane='reuse',outputs={lane,jobs:','+inventory.reuse.join(',')+','}
+ const needs=Object.fromEntries(['changes','docs','draft-fast',...inventory.full].map(id=>[id,
+  {result:id==='changes'||inventory.reuse.includes(id)?'success':'skipped'}]))
+ needs.changes.outputs=outputs
+ assert.deepEqual(requireAllNeeds(needs,lane),['changes','release','delivery','agent-native'])
+ for(const id of inventory.reuse)assert.throws(()=>requireAllNeeds({...needs,[id]:{result:'skipped'}},lane))
+ assert.throws(()=>requireAllNeeds(needs,'full'))
+})
+
+test('merge reuse verifies the actual second parent tree, ancestry and push baseline',t=>{
+ const cwd=process.cwd(),dir=mkdtempSync(join(tmpdir(),'starter-proof-'))
+ t.after(()=>{process.chdir(cwd);rmSync(dir,{recursive:true,force:true})})
+ process.chdir(dir)
+ const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim()
+ git('init','-qb','main');git('config','user.name','test');git('config','user.email','test@example.invalid')
+ git('commit','-qm','base','--allow-empty')
+ const base=git('rev-parse','HEAD')
+ git('checkout','-qb','topic');writeFileSync('a','a');git('add','a');git('commit','-qm','feature')
+ const head=git('rev-parse','HEAD')
+ git('checkout','-q','main');git('merge','-q','--no-ff','topic','-m','merge')
+ const merge={base,head:git('rev-parse','HEAD'),tree:git('rev-parse','HEAD^{tree}')}
+ assert.equal(mergeParent(merge),head)
+ for(const patch of [{head},{base:head},{tree:git('rev-parse',base+'^{tree}')}])assert.throws(()=>mergeParent({...merge,...patch}))
+})
+
+test('full job receipt names match every real workflow matrix and both evolution applications',()=>{
+ const yaml=readFileSync('.github/workflows/ci.yaml','utf8')
+ const matrices={}
+ for(const id of inventory.full){
+  const block=yaml.split('\n  '+id+':\n')[1].split(/^  [\w-]+:/m)[0]
+  const values=block.match(/matrix:\n +\w+: \[([^\]]+)\]/)
+  if(values)matrices[id]=values[1].split(', ')
+ }
+ assert.deepEqual(inventory.matrix,matrices)
+ assert.deepEqual(matrices.evolution,JSON.parse(readFileSync('contracts/upgrade-fixture.json','utf8')).applications.map(a=>a.name))
+ assert.equal(new Set(fullJobNames()).size,fullJobNames().length)
+ assert.match(yaml,/verify-evolution.py --application "\$\{\{ matrix.application \}\}"/)
 })

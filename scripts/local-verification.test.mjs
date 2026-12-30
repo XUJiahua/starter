@@ -108,21 +108,21 @@ test('verify names all eleven suites once, in main order',async()=>{
 
 test('real multi-suite runner preserves inventories, isolated allocations and earlier failures despite later passes',async t=>{
  const root=await fs.mkdtemp(join(tmpdir(),'starter-multisuite-'));t.after(()=>fs.rm(root,{recursive:true,force:true}))
- for(const fault of ['none','case','inventory','cleanup','preflight','cancel']){
+ for(const fault of ['none','case','inventory','cleanup','preflight','cancel','parallel','parallel-case','one-slot']){
   const state=join(root,fault);await fs.mkdir(state,{mode:0o700})
   const script=`
 import {mock} from 'node:test';import * as fs from 'node:fs/promises';import {writeFileSync} from 'node:fs';import {join} from 'node:path';
 const core=await import(${JSON.stringify(new URL('./runtime-env/core.mjs',import.meta.url).href)});
 const source=await import(${JSON.stringify(new URL('./runtime-env/source.mjs',import.meta.url).href)});
 const evidence=await import(${JSON.stringify(new URL('./runtime-env/evidence.mjs',import.meta.url).href)});
-const state=${JSON.stringify(state)},fault=${JSON.stringify(fault)},stats={fresh:0,reused:0,closed:[],allocations:[]};let ref;
+const state=${JSON.stringify(state)},fault=${JSON.stringify(fault)},stats={fresh:0,reused:0,closed:[],allocations:[],released:0};const refs=new Map();
 const report=suite=>({specs:[1,2].map(i=>({id:suite+i,title:'case '+i,file:suite+'.spec.js',line:i,tests:[{testId:suite+i,projectName:suite,results:[{retry:0,status:'passed',duration:1}]}]})),stats:{unexpected:0,skipped:0}});
 const command=async(name,args,options)=>{
  if(name==='git'){core.throwIfCancelled();return Buffer.from('')}
  const suite=options.env.STARTER_E2E_SUITE;let raw=report(suite);
  if(fault==='cancel'&&suite==='app'&&!args.includes('--list')){process.kill(process.pid,'SIGTERM');await new Promise(setImmediate);core.throwIfCancelled()}
  if(!args.includes('--list')&&suite!=='frontend-integration'){const title=args[args.indexOf('--grep')+1];raw.specs=raw.specs.filter(x=>title==='case '+x.line+'$')}
- if(suite==='app'&&((fault==='inventory'&&args.includes('--list'))||(fault==='case'&&!args.includes('--list'))))throw Object.assign(new Error('deliberate failed command'),{exitCode:9,stdout:Buffer.from(JSON.stringify(raw))});
+ if(suite==='app'&&((fault==='inventory'&&args.includes('--list'))||(['case','parallel-case'].includes(fault)&&!args.includes('--list'))))throw Object.assign(new Error('deliberate failed command'),{exitCode:9,stdout:Buffer.from(JSON.stringify(raw))});
  return Buffer.from(JSON.stringify(raw));
 };
 mock.module(${JSON.stringify(new URL('./runtime-env/core.mjs',import.meta.url).href)},{namedExports:{...core,run:command}});
@@ -130,35 +130,46 @@ mock.module(${JSON.stringify(new URL('./runtime-env/source.mjs',import.meta.url)
 mock.module(${JSON.stringify(new URL('./runtime-env/evidence.mjs',import.meta.url).href)},{namedExports:{...evidence,publishServiceLogs:async()=>[],secureEvidence:async()=>{}}});
 class Environment{
  root=state;
+ async registry(){return {slots:[1,2],instances:fault==='one-slot'?[{slot:1}]:[]}}
  async init(){} async status(){return stats.allocations} async select(id){return stats.allocations.find(x=>x.instanceId===id)}
  async prepareRun(commit,fixture,o){
   core.throwIfCancelled();
-  if(o.devSourceRef){if(o.devSourceRef!==ref)throw Error('wrong source ref');stats.reused++}else{stats.fresh++;ref={source:{commit},id:core.uuid()}}
+  let ref=refs.get(o.runId);
+  if(o.devSourceRef){if(o.devSourceRef!==ref)throw Error('wrong source ref');stats.reused++}else{stats.fresh++;ref={source:{commit},id:core.uuid()};refs.set(o.runId,ref)}
   const id=core.uuid(),privateEnvironmentFile=join(state,id+'.json');await core.write(privateEnvironmentFile,{});
   const d={instanceId:id,allocationId:core.uuid(),worktree:o.worktree,mode:'test',state:'ready',devSourceRef:ref,source:{commit},privateEnvironmentFile,devDirectory:state,origins:{local:'http://127.0.0.1:1'},dataset:{datasetId:core.uuid(),fixtureVersion:fixture}};stats.allocations.push(d);return d;
  }
  async closeRun(id){const d=await this.select(id);d.state='destroyed';stats.closed.push(id);if(fault==='cleanup'&&id===stats.allocations[0].instanceId)throw Error('deliberate cleanup failure')}
- async releaseDevSource(r,runId){if(r!==ref||!runId||stats.allocations.some(x=>x.state!=='destroyed'))throw Error('live source release');stats.released=true}
+ async releaseDevSource(r,runId){if(r!==refs.get(runId)||!runId||stats.allocations.some(x=>x.state!=='destroyed'))throw Error('source released while a worker is live');stats.released++}
 }
 mock.module(${JSON.stringify(new URL('./preview-setup.mjs',import.meta.url).href)},{namedExports:{setup:async()=>{if(fault==='preflight')throw Error('deliberate setup failure');return {status:'passed'}}}});
 mock.module(${JSON.stringify(new URL('./runtime-env/native-browser-temp.mjs',import.meta.url).href)},{namedExports:{nativeBrowserTemp:async root=>{if(root!==state)throw Error('foreign native browser root');return state}}});
 mock.module(${JSON.stringify(new URL('./runtime-env/environment.mjs',import.meta.url).href)},{namedExports:{Environment,describe:d=>({instanceId:d.instanceId})}});
 process.env.STARTER_PREVIEW_HOME=state;delete process.env.STARTER_E2E_SUITE;
 process.argv=['node','--suite','app,frontend-integration,roles','--source','a'.repeat(40)];
+if(fault.startsWith('parallel')||fault==='one-slot')process.argv.push('--parallel-dev')
 process.on('beforeExit',()=>writeFileSync(join(state,'stats.json'),JSON.stringify(stats)));
 await import(${JSON.stringify(new URL('./test-e2e.mjs',import.meta.url).href)});
 `
   const result=spawnSync(process.execPath,['--experimental-test-module-mocks','--input-type=module','-e',script],{encoding:'utf8'})
-  assert.equal(result.status,fault==='none'?0:1,result.stderr)
+  const success=['none','parallel','one-slot'].includes(fault),workers=fault.startsWith('parallel')?2:1
+  assert.equal(result.status,success?0:1,result.stderr)
   const stats=JSON.parse(await fs.readFile(join(state,'stats.json'),'utf8'))
   if(fault==='preflight'){assert.equal(stats.fresh,0);assert.deepEqual(stats.allocations,[]);assert.deepEqual(await fs.readdir(state),['stats.json']);continue}
-  assert.equal(stats.fresh,1);assert.ok(fault==='cancel'||stats.reused>=3);assert.equal(stats.released,true)
+  assert.equal(stats.fresh,workers);assert.ok(fault==='cancel'||stats.reused>=3);assert.equal(stats.released,workers)
   assert.equal(new Set(stats.allocations.map(d=>d.dataset.datasetId)).size,stats.allocations.length)
   assert.ok(stats.allocations.every(d=>d.state==='destroyed'&&stats.closed.includes(d.instanceId)))
-  const runs=await fs.readdir(join(state,'runs'));assert.equal(runs.length,1)
+  const runs=await fs.readdir(join(state,'runs'));assert.equal(runs.length,workers)
+  if(workers===2){
+   const indexes=await Promise.all(runs.map(async id=>JSON.parse(await fs.readFile(join(state,'runs',id,'index.json')))))
+   assert.equal(indexes.filter(i=>i.status==='passed').length,success?2:1)
+   assert.deepEqual(indexes.flatMap(i=>i.results.map(r=>r.suite)).sort(),['app','app','frontend-integration','roles','roles'])
+   assert.equal(new Set(stats.allocations.map(d=>d.worktree)).size,2)
+   continue
+  }
   const run=join(state,'runs',runs[0]),index=JSON.parse(await fs.readFile(join(run,'index.json'),'utf8'))
-  assert.equal(index.status,fault==='none'?'passed':'failed')
-  if(fault==='cancel'){assert.equal(stats.allocations.length,1);assert.equal(stats.released,true);assert.equal(index.status,'failed');continue}
+  assert.equal(index.status,success?'passed':'failed')
+  if(fault==='cancel'){assert.equal(stats.allocations.length,1);assert.equal(stats.released,1);assert.equal(index.status,'failed');continue}
   assert.ok(index.results.some(r=>r.suite==='roles'&&r.status==='passed'))
   for(const suite of ['app','frontend-integration','roles']){
    const directory=join(run,'suite-'+Buffer.from(suite).toString('hex'))

@@ -190,12 +190,13 @@ full 档使用已记录 SHA 的 `--local --candidate`；实际语义要求升级
 | Draft PR | 分类、迁移诊断、快速验证；更新/转回 Draft 取消同 PR 过时运行 | 否 |
 | 显式 partial | PR head 的 `ci-lanes:` 选择指定诊断 Job 及依赖 | 否 |
 | Ready PR | 同 SHA 转 Ready 也触发新运行；正式 full 或严格白名单 docs | 仅正式 starter-gate 成功 |
-| main push | 验证实际合并后源码，使用事件 before/head | 主分支状态，不是生产发布凭证 |
+| main push | 核对事件 before/head，同树合并可按[严格条件](ci-throughput.md#main-merge-evidence)复用完整 PR 证据 | 复用结果不能作为打标签的完整 CI 凭证 |
 | 手动运行 | 完整验证，候选必须包含当前 main | 不代替该 PR 的正式最终 HEAD CI |
 
 普通业务、规则、测试执行或安全约束变化执行 full。仅 CI 明确白名单的普通指南
 变更可进入 docs lane；docs gate 明确报告业务验证未执行。Draft/partial 即使所有选择
-的检查通过，聚合 gate 也不能通过。原有完整 DAG 不减覆盖，原生 Linux
+的检查通过，聚合 gate 也不能通过。主线复用时，分类与最终门禁独立核验完整 PR 作业和回执，
+实际合并提交仍运行双架构 release、delivery 和 agent-native。原生 Linux
 AMD64/ARM64 各自构建、重放并消费匹配架构的制品；准备和各消费者的私有 Dataset、
 账户、端口和日志不共享。已验证的公开依赖和制品按身份复用，非可变业务状态。
 

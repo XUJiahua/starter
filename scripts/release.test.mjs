@@ -4,6 +4,7 @@ import { chmodSync, cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writ
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { distributionChange } from './ci-lanes.mjs'
+import { fullJobNames } from './ci-reuse.mjs'
 import { aliases, checkRun, history, previous, version } from './release/policy.mjs'
 import { changes, notes, upgrade } from './release/changelog.mjs'
 import { checksum, names, verifyBundle, write } from './release/bundle.mjs'
@@ -34,9 +35,11 @@ test('strict tag policy and numeric ordering across prereleases, backports and m
 test('main CI must match exact source, workflow and full gate including both native jobs', () => {
   const run = {path:'.github/workflows/ci.yaml',head_repository:{full_name:repo},head_sha:sha,
     head_branch:'main',event:'push',status:'completed',conclusion:'success'}
-  const jobs = ['starter-gate','release (amd64)','release (arm64)','delivery (amd64)','delivery (arm64)']
+  const jobs = fullJobNames()
     .map(name => ({name,head_sha:sha,conclusion:'success'}))
   checkRun(run,jobs,sha,repo)
+  const mergeOnly=jobs.filter(j=>/^(starter-gate|changes|release |delivery |agent-native )/.test(j.name))
+  assert.throws(()=>checkRun(run,mergeOnly,sha,repo),/missing main CI job/)
   checkRun({...run,event:'workflow_dispatch'},jobs,sha,repo)
   for (const changed of [{path:'fake.yaml'},{event:'pull_request'},{head_branch:'other'},
     {head_repository:{full_name:'fork/starter'}},{head_sha:'other'},{status:'queued'},{conclusion:'failure'}]) {

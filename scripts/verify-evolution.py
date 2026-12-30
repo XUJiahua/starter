@@ -165,10 +165,24 @@ def application(tmp, reports, generator, verifier, source_sha, foundation, targe
     app.record(repo,target_sha);locked=commit(repo,'Record reviewed CURRENT foundation update after business checks');app.clean(repo)
     return {'application':name,'module':module,'foundationCommit':source_sha,'generatedCommit':initial,'businessIterationCommit':iteration,'targetCommit':target_sha,'mergeCommit':merged,'lockCommit':locked,'generatedAcceptance':{'passed':28,'expected':28,'rolePassed':14,'roleExpected':14},'upgradeReview':review,'businessChecks':['current schema install and explicit bootstrap','existing row/audits/checksums preserved through append migration','new compiled key default deny; explicit reviewed role grant','read-own/activate-tenant cannot touch foreign owner','audit fault full rollback; success exactly one audit; stale409','reviewed Git update and base record','full Go vet/race/build; pinned pnpm Vue build'],'limits':['two disposable CURRENT applications; no historical compatibility or zero-business-diff promise','synthetic foundation update changes documentation; actual business evolution adds code/key/schema']}
 
+def selected_applications(config, name):
+    applications = list(enumerate(config['applications']))
+    # The migration offset belongs to the original application ordinal.
+    if [item['name'] for _, item in applications] != ['warehouse-app', 'service-app']:
+        raise ValueError('expected both current application fixtures in contract order')
+    selected = [(i, item) for i, item in applications if name is None or item['name'] == name]
+    if not selected:
+        raise ValueError('unknown evolution application')
+    return selected
+
+
 def main():
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--target-commit');args=parser.parse_args()
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--target-commit')
+    parser.add_argument('--application', help='run one CI matrix application, preserving its migration offset')
+    args=parser.parse_args()
     sha=args.target_commit or app.text(ROOT,'rev-parse','HEAD');app.clean(ROOT);app.exact(ROOT,sha);app.compatibility(ROOT,sha)
     config=json.loads((ROOT/'contracts/upgrade-fixture.json').read_text());assert config['format']=='starter-current-evolution/v1'
+    selected=selected_applications(config, args.application)
     reports=Path(os.environ.get('STARTER_EVOLUTION_REPORT_DIR',str(ROOT/'starter-evolution-reports'))).absolute();reports.mkdir(parents=True,exist_ok=False)
     with tempfile.TemporaryDirectory(prefix='starter-current-evolution-') as directory:
         tmp=Path(directory);foundation=tmp/'foundation'
@@ -177,6 +191,6 @@ def main():
         target=commit(foundation,'Reviewed fixture foundation update')
         generator=tmp/'startergen';verifier=tmp/'starterverify'
         for binary,package in [(generator,'startergen'),(verifier,'starterverify')]:run(['go','build','-o',str(binary),'./cmd/'+package],cwd=ROOT/'server')
-        apps=[application(tmp,reports,generator,verifier,sha,foundation,target,setup,n) for n,setup in enumerate(config['applications'])]
-    (reports/'report.json').write_text(json.dumps({'format':'starter-current-evolution/v1','status':'passed','foundationCommit':sha,'applications':apps,'acceptanceChecks':{'passed':84,'expected':84},'limits':['current receipt/policy/schema only; old unused fixture databases are rebuilt','no production deployment, remote writes or automatic merge']},indent=2)+'\n');print(reports/'report.json')
+        apps=[application(tmp,reports,generator,verifier,sha,foundation,target,setup,n) for n,setup in selected]
+    (reports/'report.json').write_text(json.dumps({'format':'starter-current-evolution/v1','status':'passed','foundationCommit':sha,'applications':apps,'scope':args.application or 'all','acceptanceChecks':{'passed':42*len(apps),'expected':42*len(selected)},'limits':['current receipt/policy/schema only; old unused fixture databases are rebuilt','no production deployment, remote writes or automatic merge']},indent=2)+'\n');print(reports/'report.json')
 if __name__=='__main__':main()

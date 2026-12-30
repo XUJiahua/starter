@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import { fullJobNames } from '../ci-reuse.mjs'
 
 const pattern = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)\.(0|[1-9]\d*))?$/
 export function version(tag) {
@@ -72,8 +73,9 @@ export function checkRun(run, jobs, sha, repository) {
   assert(run.path === '.github/workflows/ci.yaml' && run.head_repository?.full_name === repository
     && run.head_sha === sha && run.head_branch === 'main' && ['push','workflow_dispatch'].includes(run.event)
     && run.status === 'completed' && run.conclusion === 'success','expected successful main CI on the tagged SHA')
-  // starter-gate checks the entire full inventory. A docs-only gate skips both native jobs.
-  for (const name of ['starter-gate','release (amd64)','release (arm64)','delivery (amd64)','delivery (arm64)']) {
+  // The merge lane verifies PR evidence. Publishing still needs actual
+  // successful executions of the entire matrix on the tagged commit.
+  for (const name of fullJobNames()) {
     assert(jobs.some(j => j.name === name && j.conclusion === 'success' && j.head_sha === sha),
       'missing main CI job ' + name)
   }
@@ -92,7 +94,8 @@ function validate() {
   for (const run of runs) {
     if (!['push','workflow_dispatch'].includes(run.event) || run.conclusion !== 'success') continue
     const {jobs} = api('actions/runs/' + run.id + '/jobs?per_page=100')
-    if (jobs.some(j => j.name === 'docs' && j.conclusion === 'success')) continue
+    if (jobs.some(j => j.name === 'docs' && j.conclusion === 'success' ||
+      j.name === 'generated' && j.conclusion === 'skipped')) continue
     checkRun(run,jobs,sha,repo)
     appendFileSync(output,'version=' + current.tag.slice(1) + '\nci=' + run.id + '\n')
     console.log(`Validated ${current.tag} at ${sha} with https://github.com/${repo}/actions/runs/${run.id}`)

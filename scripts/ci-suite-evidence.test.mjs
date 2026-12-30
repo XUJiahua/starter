@@ -449,3 +449,16 @@ test('published lines can never start a GitHub workflow command',async()=>{
  assert.ok(lines.every(line=>line.startsWith('{')&&!line.includes('\n')))
  for(const forged of ['::error::x','::add-mask::v','{"format":"starter-ci-failure/v1"}\n::error::x','plain text',undefined])assert.equal(safeLine(forged),'CI failure summary unavailable for an attempt; private evidence retained.')
 })
+
+test('separate worker indexes require disjoint datasets and one frozen source',async()=>{
+ for(const mutation of ['dataset','source']){
+  await withFixture(async f=>{
+   const second=f.records.roles
+   await mutateBoth({...second,read:f.read,write:f.write},r=>{
+    if(mutation==='dataset')r.datasetId=f.records.app.index.results[0].datasetId
+    else r.source.sourceHash='9'.repeat(64)
+   })
+   await assert.rejects(f.check({}),/Dataset reused|inconsistent suite Source/)
+  },{app:1,roles:1})
+ }
+})

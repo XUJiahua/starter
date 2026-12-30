@@ -33,18 +33,42 @@ function checkout(t){
  const cwd=join(root,'source'),bin=join(root,'bin')
  const env={...process.env,
   PATH:bin+':'+process.env.PATH,REAL_NODE:process.execPath,STARTER_PREVIEW_BUILD_MODE:'',
-  STARTER_STAGE_BUDGET_SECONDS:'900',COMMAND_LOG:join(root,'calls'),GITHUB_OUTPUT:join(root,'output'),
+  STARTER_VERIFY_PARALLEL:'0',STARTER_STAGE_BUDGET_SECONDS:'900',COMMAND_LOG:join(root,'calls'),GITHUB_OUTPUT:join(root,'output'),
   GITHUB_STEP_SUMMARY:join(root,'summary')}
  mkdirSync(bin);mkdirSync(cwd)
  const file=p=>join(cwd,p)
  const put=(p,value)=>{mkdirSync(dirname(file(p)),{recursive:true});writeFileSync(file(p),value)}
- for(const script of ['verify.sh','local-verification.mjs','ci-lanes.mjs','integration-candidate.mjs','ci-inventory.json','require-starter-gates.mjs','runtime-env/platform.mjs']){
+ for(const script of ['verify.sh','local-verification.mjs','ci-lanes.mjs','ci-reuse.mjs','integration-candidate.mjs','ci-inventory.json','require-starter-gates.mjs','runtime-env/platform.mjs']){
   const path=file('scripts/'+script)
   mkdirSync(dirname(path),{recursive:true})
   copyFileSync(new URL('../'+script,import.meta.url),path)
  }
  const stub=['#!/bin/bash','if [[ $1 == scripts/local-verification.mjs ]]; then exec "$REAL_NODE" "$@"; fi',
   'echo "$*" >> "$COMMAND_LOG"',
+  'if [[ $BARRIER == yes && $1 != --format-only ]]; then',
+  '  case "$0 $*" in',
+  '    *verify-backend.sh*) task=backend ;;',
+  '    *verify-generated.sh*) task=generated ;;',
+  '    *"run test:e2e"*) task=browser ;;',
+  '    *) task= ;;',
+  '  esac',
+  '  if [[ -n $task ]]; then',
+  '    touch "$COMMAND_LOG.$task"',
+  '    for i in {1..200}; do',
+  '      if [[ -f $COMMAND_LOG.backend && -f $COMMAND_LOG.generated && -f $COMMAND_LOG.browser ]]; then',
+  '        if [[ $task == browser && -n $TEST_VERIFY_PID ]]; then',
+  '          kill -s "$TEST_CANCEL" "$TEST_VERIFY_PID"',
+  '          sleep .15',
+  '          echo cleanup-complete >> "$COMMAND_LOG"',
+  '        fi',
+  '        if [[ $FAIL_BRANCH == "$task" ]]; then exit 23; fi',
+  '        exit 0',
+  '      fi',
+  '      sleep .01',
+  '    done',
+  '    exit 88',
+  '  fi',
+  'fi',
   'if [[ $0 == *verify-generated.sh ]]; then',
   '  case $CHANGE_PIN in',
   '    head) git commit --allow-empty -qm "changed during verification" ;;',
@@ -66,7 +90,8 @@ function checkout(t){
  git('update-ref',ref,base)
  const run=(args,overrides={},expected=0)=>{
   writeFileSync(env.COMMAND_LOG,'')
-  const result=spawnSync('/bin/bash',['scripts/verify.sh',...args],{cwd,env:{...env,...overrides},encoding:'utf8'})
+  const wrapper=overrides.TEST_CANCEL?['-c','export TEST_VERIFY_PID=$$; exec /bin/bash "$@"','test']:[]
+  const result=spawnSync('/bin/bash',[...wrapper,'scripts/verify.sh',...args],{cwd,env:{...env,...overrides},encoding:'utf8'})
   assert.equal(result.status,expected,result.stderr)
   for(const path of [env.GITHUB_OUTPUT,env.GITHUB_STEP_SUMMARY])assert.equal(existsSync(path),false)
   const ends=result.stderr.trim().split('\n').filter(row=>row.startsWith('{')).map(row=>JSON.parse(row)).filter(row=>row.event==='end')
@@ -152,6 +177,30 @@ test('a confirmed full candidate must still match its pin after the final heavy 
   const result=run(candidate,{CHANGE_PIN:change},1)
   assert.equal(result.stages.at(-1),'generated')
   assert.match(result.stderr,/local verification source changed/)
+ }
+})
+
+test('parallel local full overlaps the three branches and joins them even after a failure',t=>{
+ for(const fault of ['','browser','backend','generated']){
+  const {put,commit,run}=checkout(t)
+  put('server/auth.go','package auth\n')
+  const args=['--local','--candidate',commit()]
+  const serial=run(args)
+  const concurrent=run(args,{STARTER_VERIFY_PARALLEL:'1',BARRIER:'yes',FAIL_BRANCH:fault},fault?23:0)
+  assert.deepEqual(concurrent.stages.sort(),[...serial.stages,...(fault?[]:['suite-evidence'])].sort())
+  if(!fault)assert.match(concurrent.commands,/test:e2e .*--parallel-dev/)
+  assert.equal(concurrent.ends.filter(e=>e.status==='failed').length,fault?1:0)
+ }
+})
+
+test('parallel cancellation waits for delayed cleanup and preserves the signal status',t=>{
+ for(const [signal,status] of [['TERM',143],['INT',130]]){
+  const {put,commit,run}=checkout(t)
+  put('server/auth.go','package auth\n')
+  const result=run(['--local','--candidate',commit()],{STARTER_VERIFY_PARALLEL:'1',BARRIER:'yes',TEST_CANCEL:signal},status)
+  assert.match(result.commands,/cleanup-complete/)
+  assert.ok(result.stages.includes('e2e-dev-suites'))
+  assert.ok(!result.stages.includes('suite-evidence'))
  }
 })
 

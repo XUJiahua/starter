@@ -2,6 +2,7 @@
 import {readFileSync,appendFileSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import {requireCandidateReceipt} from './integration-candidate.mjs'
+import {lookupEvidence,writeProof,distributionRequired} from './ci-reuse.mjs'
 export const inventory=JSON.parse(readFileSync(new URL('./ci-inventory.json',import.meta.url)))
 export const DRAFT_NOTICE='DRAFT RUN: fast feedback only. This run must never be used as merge evidence.'
 export const PARTIAL_NOTICE='PARTIAL RUN: only the ci-lanes selection was executed. A partial run is diagnostic only and must never be used as merge evidence.'
@@ -19,7 +20,9 @@ export function requireAllNeeds(needs,lane){
  checkInventory()
  if(lane==='partial')throw Error(PARTIAL_NOTICE)
  if(lane==='draft')throw Error(DRAFT_NOTICE)
- if(!['full','docs'].includes(lane))throw Error('unknown CI lane')
+ if(!['full','docs','reuse'].includes(lane))throw Error('unknown CI lane')
+ if(lane==='reuse' && (inventory.reuse.join(',')!=='release,delivery,agent-native' ||
+    needs?.changes?.outputs?.jobs!==','+inventory.reuse.join(',')+','))throw Error('invalid main verification inventory')
  const expected=checkKeys(needs)
  const active=['changes',...inventory[lane]],inactive=expected.filter(id=>!active.includes(id))
  for(const id of active)if(needs[id]?.result!=='success')throw Error('active job did not succeed: '+id+':'+needs[id]?.result)
@@ -59,6 +62,17 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
    const event=process.env.GITHUB_EVENT_NAME,payload=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'))
    const candidate=requireCandidateReceipt(JSON.parse(needs.changes.outputs.candidate||'null'),event,payload,process.env.GITHUB_SHA)
    const report={status:'passed',lane,jobs,candidate,notExecuted:Object.keys(needs).filter(id=>!jobs.includes(id))}
+   if(lane==='reuse'){
+    if(String(distributionRequired(candidate))!==needs.changes.outputs.distribution)throw Error('distribution classification changed')
+    const evidence=lookupEvidence(candidate,payload)
+    if(JSON.stringify(evidence)!==needs.changes.outputs.evidence)throw Error('PR evidence changed after classification')
+    report.evidence=evidence
+    report.reused=inventory.full.filter(id=>!jobs.includes(id))
+   }
+   if(process.argv.includes('--record-pr')){
+    if(lane!=='full'||event!=='pull_request')throw Error('full PR required')
+    writeProof(process.env.RUNNER_TEMP+'/full-pr.json',candidate,payload.number)
+   }
    console.log(JSON.stringify(report));summary(JSON.stringify(report))
   }
  }catch(error){console.error(error.message);process.exitCode=1}

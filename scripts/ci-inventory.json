@@ -29,6 +29,21 @@
     "fresh-oidc",
     "fresh-retention"
   ],
+  "reuse": ["release", "delivery", "agent-native"],
+  "matrix": {
+    "release": ["amd64", "arm64"],
+    "preview-manager": ["amd64", "arm64"],
+    "tunnel": ["amd64", "arm64"],
+    "tunnel-oidc": ["amd64", "arm64"],
+    "agent-native": ["amd64", "arm64"],
+    "backend": ["amd64", "arm64"],
+    "postgres": ["amd64", "arm64"],
+    "frontend": ["amd64", "arm64"],
+    "keycloak": ["amd64", "arm64"],
+    "delivery": ["amd64", "arm64"],
+    "evolution": ["warehouse-app", "service-app"],
+    "fresh-verify": ["e2e", "generated", "core"]
+  },
   "draft": [
     "draft-fast"
   ],
