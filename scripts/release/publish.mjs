@@ -100,6 +100,7 @@ function publish() {
   assert.equal(published.draft,false)
   assert.deepEqual(checkRelease(published,current,body,checksums),[])
   promote(manifest.images,moving,false)
+  appendFileSync(process.env.GITHUB_OUTPUT,'checksum='+checksums['checksums.txt']+'\n')
   appendFileSync(process.env.GITHUB_STEP_SUMMARY,
     `## [Starter ${tag}](${published.html_url})\n\n${revision} · ${published.assets.length} verified assets\n\n` +
     manifest.images.map(({name,digest}) => '- `' + name + '@' + digest + '`').join('\n')+'\n')

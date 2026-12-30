@@ -148,6 +148,8 @@ jobs:
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: verify
+    outputs:
+      checksum: ${{ steps.publish.outputs.checksum }}
     runs-on: ubuntu-24.04
     environment: release
     concurrency:
@@ -168,7 +170,22 @@ jobs:
           merge-multiple: true
           path: starter-dist/input
       - *login
-      - name: Create and verify the draft, publish and promote aliases
+      - id: publish
+        name: Create and verify the draft, publish and promote aliases
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/release/publish.mjs
+
+  public:
+    needs: publish
+    strategy: *native
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+    steps:
+      - *source
+      - *node
+      - name: Verify public downloads and anonymous native GHCR pulls
+        env:
+          CHECKSUM_SHA256: ${{ needs.publish.outputs.checksum }}
+        run: node scripts/release/public.mjs ${{ matrix.arch }}

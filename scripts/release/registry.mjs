@@ -12,7 +12,7 @@ const docker = (...args) => execFileSync('docker',args,{encoding:'utf8',maxBuffe
 const staging = 'run-' + run + '-' + attempt
 
 // Use the bytes from the registry, never a local image ID as a manifest digest.
-function inspect(ref, optional = false) {
+export function inspect(ref, optional = false) {
   const result = spawnSync('docker',['buildx','imagetools','inspect','--raw',ref])
   if (result.status !== 0) {
     if (optional && result.status === 1 && /manifest unknown|: not found\s*$/i.test(String(result.stderr))) return null

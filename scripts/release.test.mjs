@@ -140,3 +140,14 @@ if (process.env.STARTER_TEST_DISTRIBUTION) test('production inventory fails clos
   writeFileSync(join(dir,'SHA256SUMS'),'wrong')
   await assert.rejects(check(),/checksums/)
 })
+
+import {parseChecksums} from './release/public.mjs'
+test('anonymous checks require exactly the independently pinned inventory',()=>{
+  const files=['a.tar.gz','b.json']
+  const ok=files.map(f=>digest+'  '+f).join('\n')+'\n'
+  assert.deepEqual([...parseChecksums(ok,files).keys()],files)
+  for(const bad of ['../b.json','/b.json','a.tar.gz','other','-x']){
+    assert.throws(()=>parseChecksums(ok.replace('b.json',bad),files))
+  }
+  assert.throws(()=>parseChecksums(ok.split('\n')[0],files))
+})
