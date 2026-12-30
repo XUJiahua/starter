@@ -76,7 +76,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  let result={format:'starter-ci-lane/v1',event,base:candidate.base,head:candidate.head,...classification,candidate}
  result=selectLane(result,event,payload,message)
  const distribution=event==='workflow_dispatch'||!candidate.base||git('diff','--name-only','--no-renames','-z',candidate.base,candidate.head).toString().split('\0').some(distributionChange)
- if(result.lane==='full' && event==='push' && !distribution && !payload.forced && !payload.deleted){
+ if(result.lane==='full' && event==='push' && payload.forced===false && payload.deleted===false){
   try{
    const evidence=lookupEvidence(candidate)
    result={...result,lane:'reuse',reason:'full PR evidence verified for identical merge tree',jobs:inventory.reuse,evidence}
