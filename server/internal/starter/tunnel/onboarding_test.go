@@ -186,7 +186,7 @@ func TestOnboardingCompetingRequestsDoNotDuplicate(t *testing.T) {
 	}
 }
 
-// A second actual PG connection targets the same generated schema. Increasing
+// A second actual PG connection targets the same generated schema.
 // Keep testutil's pool at one connection so the peer competes independently.
 func onboardingPeer(t *testing.T, f *serviceFixture) *Service {
 	t.Helper()

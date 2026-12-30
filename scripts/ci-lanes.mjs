@@ -4,7 +4,7 @@ import {readFileSync,appendFileSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import {inventory,PARTIAL_NOTICE,DRAFT_NOTICE} from './require-starter-gates.mjs'
 import {resolveCandidate} from './integration-candidate.mjs'
-import {lookupEvidence} from './ci-reuse.mjs'
+import {lookupEvidence,distributionRequired} from './ci-reuse.mjs'
 const git=(...args)=>execFileSync('git',args,{maxBuffer:16*1024*1024})
 export const docsPaths=[
  'README.md','docs/starter/ci-throughput.md',
@@ -27,11 +27,7 @@ export function classify(base,head){
   return files.length?{lane:'docs',reason:'verified ordinary documentation diff',files}:{lane:'full',reason:'empty diff'}
  }catch{return {lane:'full',reason:'classification unavailable'}}
 }
-// This only adds an offline distribution check inside the native release job.
-// It never narrows the CI lane or changes the gate inventory.
-export function distributionChange(path) {
- return /^(?:\.goreleaser(?:\.publish)?\.yaml$|\.github\/workflows\/release(?:-cleanup)?\.yaml$|Makefile$|deploy\/starter\/Dockerfile|scripts\/(?:release[./]|build-starter-release\.sh$|verify-artifact\.mjs$|runtime-env\/artifact\.mjs$))/.test(path)
-}
+export {distributionChange} from './ci-reuse.mjs'
 export function eventRefs(event,payload,sha){
  if(event==='pull_request')return {base:payload.pull_request?.base?.sha,head:payload.pull_request?.head?.sha}
  if(event==='push')return {base:payload.before,head:sha}
@@ -75,10 +71,10 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const classification=event==='workflow_dispatch'?{lane:'full',reason:'manual full verification'}:classify(candidate.base,candidate.head)
  let result={format:'starter-ci-lane/v1',event,base:candidate.base,head:candidate.head,...classification,candidate}
  result=selectLane(result,event,payload,message)
- const distribution=event==='workflow_dispatch'||!candidate.base||git('diff','--name-only','--no-renames','-z',candidate.base,candidate.head).toString().split('\0').some(distributionChange)
+ const distribution=distributionRequired(candidate)
  if(result.lane==='full' && event==='push' && payload.forced===false && payload.deleted===false){
   try{
-   const evidence=lookupEvidence(candidate)
+   const evidence=lookupEvidence(candidate,payload)
    result={...result,lane:'reuse',reason:'full PR evidence verified for identical merge tree',jobs:inventory.reuse,evidence}
   }catch{
    console.log('::notice::No matching full PR evidence. Running all jobs.')

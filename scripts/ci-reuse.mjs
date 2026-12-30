@@ -82,7 +82,21 @@ export function mergeParent(merge){
   return head
 }
 
-export function lookupEvidence(merge){
+// This only adds an offline distribution check inside the native release job.
+// It never narrows the CI lane or changes the gate inventory.
+export function distributionChange(path) {
+ return /^(?:\.goreleaser(?:\.publish)?\.yaml$|\.github\/workflows\/release(?:-cleanup)?\.yaml$|Makefile$|deploy\/starter\/Dockerfile|scripts\/(?:release[./]|build-starter-release\.sh$|verify-artifact\.mjs$|runtime-env\/artifact\.mjs$))/.test(path)
+}
+
+export function distributionRequired(candidate){
+  if(candidate.event==='workflow_dispatch'||!candidate.base)return true
+  const files=execFileSync('git',['diff','--name-only','--no-renames','-z',candidate.base,candidate.head],{maxBuffer:16*1024*1024})
+  return files.toString().split('\0').some(distributionChange)
+}
+
+export function lookupEvidence(merge,payload){
+  assert(payload.forced===false && payload.deleted===false && payload.after===merge.head)
+
   assert(process.env.GITHUB_EVENT_NAME==='push' && process.env.GITHUB_REF==='refs/heads/main')
   const head=mergeParent(merge)
   const pulls=api('commits/'+merge.head+'/pulls')

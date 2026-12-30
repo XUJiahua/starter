@@ -2,7 +2,7 @@
 import {readFileSync,appendFileSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import {requireCandidateReceipt} from './integration-candidate.mjs'
-import {lookupEvidence,writeProof} from './ci-reuse.mjs'
+import {lookupEvidence,writeProof,distributionRequired} from './ci-reuse.mjs'
 export const inventory=JSON.parse(readFileSync(new URL('./ci-inventory.json',import.meta.url)))
 export const DRAFT_NOTICE='DRAFT RUN: fast feedback only. This run must never be used as merge evidence.'
 export const PARTIAL_NOTICE='PARTIAL RUN: only the ci-lanes selection was executed. A partial run is diagnostic only and must never be used as merge evidence.'
@@ -63,7 +63,8 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
    const candidate=requireCandidateReceipt(JSON.parse(needs.changes.outputs.candidate||'null'),event,payload,process.env.GITHUB_SHA)
    const report={status:'passed',lane,jobs,candidate,notExecuted:Object.keys(needs).filter(id=>!jobs.includes(id))}
    if(lane==='reuse'){
-    const evidence=lookupEvidence(candidate)
+    if(String(distributionRequired(candidate))!==needs.changes.outputs.distribution)throw Error('distribution classification changed')
+    const evidence=lookupEvidence(candidate,payload)
     if(JSON.stringify(evidence)!==needs.changes.outputs.evidence)throw Error('PR evidence changed after classification')
     report.evidence=evidence
     report.reused=inventory.full.filter(id=>!jobs.includes(id))
