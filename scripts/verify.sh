@@ -111,7 +111,9 @@ fi
 if [[ $profile != pages ]]; then
   suites=app,frontend-integration,presentation,product-experience,roles,workorders,admin-boundary,members,attachments,provisioning,customers
 fi
-stage environment preparation node "$setup_script" --suite "$suites"
+setup_args=()
+if [[ $verify_part == all || $verify_part == e2e ]]; then setup_args=(--suite "$suites"); fi
+stage environment preparation node "$setup_script" "${setup_args[@]}"
 stage backend-format test bash scripts/verify-backend.sh --format-only
 if [[ ( $mode == local && $profile == go-unit ) || ( $mode == quick && ,$checks, == *,unit,* ) ]]; then
   (

@@ -490,6 +490,11 @@ test('native suite preflight checks the socket path in bytes before tools and wi
  await fs.unlink(temp)
  await fs.mkdir(temp,{mode:0o700});await fs.chmod(temp,0o755)
  await assert.rejects(setup({root,suite:'app'}),/ownership/)
+ for(const dir of [temp,root]){
+  await fs.chmod(dir,0o500)
+  try{await assert.rejects(setup({root,suite:'app'}),/0700/)}
+  finally{await fs.chmod(dir,0o700)}
+ }
 })
 
 test('a failed backend probe retires both individually recorded booting servers',async t=>{
