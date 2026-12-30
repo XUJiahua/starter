@@ -9,6 +9,8 @@ import (
 
 	starterdb "github.com/XUJiahua/starter/server/internal/starter/dbopen"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -39,8 +41,19 @@ func open(t *testing.T, snapshot []byte) *gorm.DB {
 		}
 	}
 	var dialect gorm.Dialector = starterdb.SQLite(path)
+	var schema string
 	if dsn != "" {
-		dialect = postgres.Open(dsn)
+		// A cancelled query can retire the only physical connection. Set the
+		// search path at startup on every replacement, including cleanup.
+		cfg, err := pgx.ParseConfig(dsn)
+		if err != nil {
+			t.Fatal("invalid disposable PostgreSQL configuration")
+		}
+		schema = pgx.Identifier{"startertest_" + uuid.NewString()}.Sanitize()
+		cfg.RuntimeParams["search_path"] = schema
+		pool := stdlib.OpenDB(*cfg)
+		t.Cleanup(func() { _ = pool.Close() })
+		dialect = postgres.New(postgres.Config{Conn: pool})
 	}
 	db, err := gorm.Open(dialect, &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
@@ -51,14 +64,10 @@ func open(t *testing.T, snapshot []byte) *gorm.DB {
 		t.Fatal(err)
 	}
 	conn.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = conn.Close() })
-	if dsn != "" {
-		schema := "startertest_" + uuid.New().String()
-		schema = "\"" + schema + "\""
+	if dsn == "" {
+		t.Cleanup(func() { _ = conn.Close() })
+	} else {
 		if err := db.Exec("CREATE SCHEMA " + schema).Error; err != nil {
-			t.Fatal(err)
-		}
-		if err := db.Exec("SET search_path TO " + schema).Error; err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
