@@ -116,7 +116,17 @@ test('manual dispatch stops before registry access and release changes run offli
   assert(!distributionChange('web/src/example.vue'))
   assert.match(ci,/needs.changes.outputs.distribution == 'true'\n +run: make release-dry-run/)
   assert.match(workflow,/stage:\n +if: github.event_name == 'push' && github.ref_type == 'tag'\n +needs: build/)
-  assert.match(workflow,/publish:\n +if: github.event_name == 'push' && github.ref_type == 'tag'\n +needs: verify/)
+  assert.match(workflow,/attest:\n +if: github.event_name == 'push' && github.ref_type == 'tag'\n +needs: verify/)
+  assert.match(workflow,/publish:\n +if: github.event_name == 'push' && github.ref_type == 'tag'\n +needs: attest/)
+  const signing=workflow.split('  attest:\n')[1].split('  publish:\n')[0]
+  assert.match(signing,/id-token: write/)
+  assert.match(signing,/attestations: write/)
+  assert.doesNotMatch(signing,/(contents|packages): write/)
+  assert.equal((signing.match(/uses: actions\/attest@/g)||[]).length,3)
+  assert.match(workflow,/SIGNED_CHECKSUM: .*needs.attest.outputs.checksum/)
+  const consumer=workflow.split('  public:\n')[1]
+  assert.match(consumer,/needs: publish/)
+  assert.doesNotMatch(consumer,/write|login|github.token/)
   assert.doesNotMatch(workflow.split('  stage:')[0],/: write|docker login/)
   for (const [,ref] of workflow.matchAll(/uses: [^@]+@(\S+)/g)) assert.match(ref,/^[a-f0-9]{40}$/)
   assert.doesNotMatch(readFileSync('.goreleaser.publish.yaml','utf8'),/changelog:\s+disable: true/)
@@ -184,4 +194,22 @@ test('GHCR cleanup never deletes shared tags, referenced manifests, releases or 
   assert.deepEqual(removed,[])
   applyPlan(planned,confirmation,()=>planned,remove)
   assert.equal(removed.length,1)
+})
+
+import {checkSBOM} from './release/bundle.mjs'
+import {checksumList,requireSignedChecksum} from './release/publish.mjs'
+test('SBOMs and signed subjects fail closed on missing dependencies or mutations',t=>{
+  for(const bad of [{},{spdxVersion:'SPDX-2.3',packages:[]},{spdxVersion:'other',packages:[{}]}]){
+    assert.throws(()=>checkSBOM(bad))
+  }
+  const root=mkdtempSync(join(tmpdir(),'starter-verify-subjects-'))
+  t.after(()=>rmSync(root,{recursive:true,force:true}))
+  const files={'release.tar.gz':join(root,'package'),'a.spdx.json':join(root,'sbom')}
+  for(const f of Object.values(files))writeFileSync(f,'subject')
+  const list=checksumList(files),signed=sha256(list)
+  assert.equal(list,sha256('subject')+'  a.spdx.json\n'+sha256('subject')+'  release.tar.gz\n')
+  requireSignedChecksum(list,signed)
+  assert.throws(()=>requireSignedChecksum(list,undefined))
+  writeFileSync(files['a.spdx.json'],'edited')
+  assert.throws(()=>requireSignedChecksum(checksumList(files),signed))
 })
