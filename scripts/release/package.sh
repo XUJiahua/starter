@@ -33,8 +33,13 @@ tar -xzf "$attempt/dist/$name.tar.gz" -C "$attempt/checked"
 node scripts/verify-artifact.mjs --production --source "$RELEASE_SHA" "$attempt/checked/$name/manifest.json"
 diff -qr "$attempt/checked/$name" "$STARTER_RELEASE_DIR"
 docker image save "starter:$tag" "starteredge:$tag" | gzip -n -1 > "$attempt/dist/${name}_images.tar.gz"
+export SYFT_CHECK_FOR_APP_UPDATE=false SYFT_GOLANG_SEARCH_REMOTE_LICENSES=false
+syft scan "dir:$attempt/checked/$name" --source-name "$name" --source-version "$RELEASE_VERSION" -o "spdx-json=$attempt/dist/$name.spdx.json"
+for image in starter starteredge; do
+  syft scan "docker:$image:$tag" --source-name "$image" --source-version "$RELEASE_VERSION" -o "spdx-json=$attempt/dist/${name}_${image}.spdx.json"
+done
 node scripts/release/bundle.mjs "$attempt" "$tag"
-(cd "$attempt/dist" && sha256sum "$name.tar.gz" "${name}_images.tar.gz" > checksums.txt)
+(cd "$attempt/dist" && sha256sum "$name.tar.gz" "${name}_images.tar.gz" *.spdx.json > checksums.txt)
 if [[ "${2:-}" == --smoke ]]; then
   STARTER_TEST_DISTRIBUTION="$attempt/checked/$name" node --test --test-name-pattern="production inventory" scripts/release.test.mjs
   python3 scripts/release/smoke.py "$attempt/checked/$name" "$RELEASE_VERSION" "starter:$tag" "starteredge:$tag"

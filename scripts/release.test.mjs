@@ -71,7 +71,8 @@ test('archive receipts bind the architecture, revision and both downloaded files
   t.after(() => rmSync(dir,{recursive:true}))
   const files = {}
   for (const file of names(tag,'amd64')) {
-    writeFileSync(join(dir,file),file)
+    const sbom={spdxVersion:'SPDX-2.3',packages:[{externalRefs:[{referenceType:'purl',referenceLocator:'pkg:golang/test@v1'}]}]}
+    writeFileSync(join(dir,file),file.endsWith('.spdx.json')?JSON.stringify(sbom):file)
     files[file] = checksum(join(dir,file))
   }
   const record = {tag,revision:sha,target:'linux/amd64',buildId:'a'.repeat(36),sourceHash:digest,manifestSHA256:digest,files}

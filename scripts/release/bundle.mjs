@@ -19,7 +19,13 @@ export function checksum(file) {
 export function names(tag,arch) {
   assert(architectures.includes(arch))
   const stem = 'starter_' + version(tag).tag.slice(1) + '_linux_' + arch
-  return [stem+'.tar.gz',stem+'_images.tar.gz']
+  return [stem+'.tar.gz',stem+'_images.tar.gz',stem+'.spdx.json',...images.map(i=>stem+'_'+i+'.spdx.json')]
+}
+
+export function checkSBOM(document) {
+  assert.match(document.spdxVersion,/^SPDX-2\.[23]$/)
+  assert(document.packages.some(p=>p.externalRefs?.some(ref=>ref.referenceType==='purl'
+    && ref.referenceLocator.startsWith('pkg:golang/'))),'missing packaged Go dependencies')
 }
 
 export function verifyBundle(dir,tag,arch,revision) {
@@ -30,7 +36,10 @@ export function verifyBundle(dir,tag,arch,revision) {
   assert.match(record.buildId,/^[a-f0-9-]{36}$/)
   for (const digest of [record.sourceHash,record.manifestSHA256]) assert.match(digest,/^[a-f0-9]{64}$/)
   assert.deepEqual(Object.keys(record.files),names(tag,arch))
-  for (const file of names(tag,arch)) assert.equal(checksum(join(dir,file)),record.files[file])
+  for (const file of names(tag,arch)) {
+    assert.equal(checksum(join(dir,file)),record.files[file])
+    if(file.endsWith('.spdx.json'))checkSBOM(read(join(dir,file)))
+  }
   return record
 }
 
