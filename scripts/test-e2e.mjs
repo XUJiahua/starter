@@ -60,13 +60,22 @@ async function main(){
  }
  // One run, checkout and reusable build per worker. Join cleanup even when a
  // sibling cannot start. Neither a later success nor cancellation masks failure.
- const outcomes=await Promise.allSettled(groups.map(group=>runGroup(group,{manager,sourceCommit,artifact,definitions,values})))
+ // Disk budget probes walk the entire scratch directory. Don't remove a
+ // worker's source while its sibling can still be measuring that directory.
+ const workers=groups.map(()=>Promise.withResolvers())
+ const drained=Promise.all(workers.map(w=>w.promise))
+ const outcomes=await Promise.allSettled(groups.map((group,i)=>{
+  const done=workers[i].resolve
+  const drain=()=>{done();return drained}
+  // Also unblock siblings if startup fails before reaching cleanup.
+  return runGroup(group,{manager,sourceCommit,artifact,definitions,values,drain}).finally(done)
+ }))
  const error=outcomes.find(o=>o.status==='rejected')
  if(error)throw error.reason
  process.exitCode=outcomes.every(o=>o.value===true)?0:1
 }
 
-async function runGroup(selected,{manager,sourceCommit,artifact,definitions,values}){
+async function runGroup(selected,{manager,sourceCommit,artifact,definitions,values,drain}){
  const runId=uuid(),root=join(home(),'runs',runId);await fs.mkdir(root,{recursive:true,mode:0o700})
  const worktree=join(root,'worktree'),results=[]
  await write(join(root,'suites.json'),{format:'starter-suite-paths/v1',entries:selected.map(suite=>({suite,directory:suiteDirectory(suite)}))})
@@ -158,6 +167,7 @@ async function runGroup(selected,{manager,sourceCommit,artifact,definitions,valu
  }catch(error){failed=true;const raw=String(error.cause||error.stack);await fs.writeFile(join(root,'environment-failure.log'),raw,{mode:0o600});await write(join(root,'environment-failure.json'),{status:'environment-failed',sourceCommit,error:error.message,rawLogSHA256:hash(raw)})}finally{
   await withCleanup(async()=>{
    for(const d of (await manager.status()).filter(d=>d.worktree===worktree&&d.mode==='test')){if(!devSourceRef&&d.devSourceRef)devSourceRef=d.devSourceRef;try{await close(d)}catch(e){failed=true;await write(join(root,'cleanup-'+d.instanceId+'.json'),{status:'failed',error:e.message})}}
+   await drain()
    if(browserSourceRef){try{await timed('browser-source-release','cleanup',()=>releaseBrowserSource(manager,browserSourceRef))}catch(e){failed=true;await write(join(root,'browser-source-cleanup.json'),{status:'failed',error:e.message})}}
    if(devSourceRef){try{await timed('source-release','cleanup',()=>manager.releaseDevSource(devSourceRef,runId))}catch(e){failed=true;await write(join(root,'source-cleanup.json'),{status:'failed',error:e.message})}}
    try{await timed('e2e-worktree-remove','cleanup',()=>run('git',['worktree','remove','--force',worktree]))}catch(error){failed=true;const raw=String(error.cause||error.stack);await fs.writeFile(join(root,'worktree-cleanup.log'),raw,{mode:0o600});await write(join(root,'worktree-cleanup.json'),{status:'cleanup-failed',sourceCommit,error:error.message,rawLogSHA256:hash(raw)})}

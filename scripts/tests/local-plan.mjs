@@ -56,6 +56,11 @@ function checkout(t){
   '    touch "$COMMAND_LOG.$task"',
   '    for i in {1..200}; do',
   '      if [[ -f $COMMAND_LOG.backend && -f $COMMAND_LOG.generated && -f $COMMAND_LOG.browser ]]; then',
+  '        if [[ $task == browser && -n $TEST_VERIFY_PID ]]; then',
+  '          kill -s "$TEST_CANCEL" "$TEST_VERIFY_PID"',
+  '          sleep .15',
+  '          echo cleanup-complete >> "$COMMAND_LOG"',
+  '        fi',
   '        if [[ $FAIL_BRANCH == "$task" ]]; then exit 23; fi',
   '        exit 0',
   '      fi',
@@ -85,7 +90,8 @@ function checkout(t){
  git('update-ref',ref,base)
  const run=(args,overrides={},expected=0)=>{
   writeFileSync(env.COMMAND_LOG,'')
-  const result=spawnSync('/bin/bash',['scripts/verify.sh',...args],{cwd,env:{...env,...overrides},encoding:'utf8'})
+  const wrapper=overrides.TEST_CANCEL?['-c','export TEST_VERIFY_PID=$$; exec /bin/bash "$@"','test']:[]
+  const result=spawnSync('/bin/bash',[...wrapper,'scripts/verify.sh',...args],{cwd,env:{...env,...overrides},encoding:'utf8'})
   assert.equal(result.status,expected,result.stderr)
   for(const path of [env.GITHUB_OUTPUT,env.GITHUB_STEP_SUMMARY])assert.equal(existsSync(path),false)
   const ends=result.stderr.trim().split('\n').filter(row=>row.startsWith('{')).map(row=>JSON.parse(row)).filter(row=>row.event==='end')
@@ -184,6 +190,17 @@ test('parallel local full overlaps the three branches and joins them even after 
   assert.deepEqual(concurrent.stages.sort(),[...serial.stages,...(fault?[]:['suite-evidence'])].sort())
   if(!fault)assert.match(concurrent.commands,/test:e2e .*--parallel-dev/)
   assert.equal(concurrent.ends.filter(e=>e.status==='failed').length,fault?1:0)
+ }
+})
+
+test('parallel cancellation waits for delayed cleanup and preserves the signal status',t=>{
+ for(const [signal,status] of [['TERM',143],['INT',130]]){
+  const {put,commit,run}=checkout(t)
+  put('server/auth.go','package auth\n')
+  const result=run(['--local','--candidate',commit()],{STARTER_VERIFY_PARALLEL:'1',BARRIER:'yes',TEST_CANCEL:signal},status)
+  assert.match(result.commands,/cleanup-complete/)
+  assert.ok(result.stages.includes('e2e-dev-suites'))
+  assert.ok(!result.stages.includes('suite-evidence'))
  }
 })
 

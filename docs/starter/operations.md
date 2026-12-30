@@ -347,6 +347,7 @@ node scripts/test-e2e.mjs --suite oidc --source "$(git rev-parse HEAD)"
 
 锁定候选的本地 full 默认使用 `STARTER_VERIFY_PARALLEL=auto`。可用并行度至少 8 且可用内存
 至少 12 GiB 时，后端、生成器和浏览器三组同时运行。任何一组失败都会在等齐结果后返回失败。
+向并行入口发送 INT 或 TERM 时停止启动后续阶段，等待已启动的阶段运行和清理完毕后返回 130 或 143。
 成功时再汇总 11 个 suite 的回执并复核候选。共享主机或磁盘空间紧张时设为 `0` 串行，
 确认容量充足可设为 `1` 启用并行。无参数入口仍串行。每轮使用独立的 `STARTER_PREVIEW_HOME`。
 

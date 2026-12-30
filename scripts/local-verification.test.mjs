@@ -140,7 +140,7 @@ class Environment{
   const d={instanceId:id,allocationId:core.uuid(),worktree:o.worktree,mode:'test',state:'ready',devSourceRef:ref,source:{commit},privateEnvironmentFile,devDirectory:state,origins:{local:'http://127.0.0.1:1'},dataset:{datasetId:core.uuid(),fixtureVersion:fixture}};stats.allocations.push(d);return d;
  }
  async closeRun(id){const d=await this.select(id);d.state='destroyed';stats.closed.push(id);if(fault==='cleanup'&&id===stats.allocations[0].instanceId)throw Error('deliberate cleanup failure')}
- async releaseDevSource(r,runId){if(r!==refs.get(runId)||!runId||stats.allocations.some(x=>x.devSourceRef===r&&x.state!=='destroyed'))throw Error('live source release');stats.released++}
+ async releaseDevSource(r,runId){if(r!==refs.get(runId)||!runId||stats.allocations.some(x=>x.state!=='destroyed'))throw Error('source released while a worker is live');stats.released++}
 }
 mock.module(${JSON.stringify(new URL('./preview-setup.mjs',import.meta.url).href)},{namedExports:{setup:async()=>{if(fault==='preflight')throw Error('deliberate setup failure');return {status:'passed'}}}});
 mock.module(${JSON.stringify(new URL('./runtime-env/native-browser-temp.mjs',import.meta.url).href)},{namedExports:{nativeBrowserTemp:async root=>{if(root!==state)throw Error('foreign native browser root');return state}}});

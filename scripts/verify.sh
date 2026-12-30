@@ -66,6 +66,7 @@ if [[ -z "${STARTER_TEST_POSTGRES_DSN:-}" ]]; then
 fi
 # EXIT observes the original status; commands remain under errexit (no if/|| wrapper).
 active_stage=''
+parallel_guard=''
 stage_end() {
   local status=$1
   if [[ -n "$active_stage" ]]; then
@@ -84,6 +85,7 @@ stage() {
   part=$(stage_part "$1")
   if [[ $verify_part != all && $part != shared && $part != "$verify_part" ]]; then return 0; fi
   if [[ $verify_part == generated && $1 == frontend-install ]]; then return 0; fi
+  if [[ -n $parallel_guard && ! -d $parallel_guard ]]; then return 1; fi
   active_stage=$1 active_category=$2 stage_started=${EPOCHREALTIME:-$(date +%s)}
   shift 2
   printf '{"format":"starter-stage/v1","event":"start","stage":"%s","category":"%s","startedAtEpoch":%s}\n' "$active_stage" "$active_category" "$stage_started" >&2
@@ -166,10 +168,13 @@ if [[ $parallel == 1 ]]; then
   # suppress a failure inside a stage. Join all owners before checking HEAD.
   pids=()
   status=0
+  # Isolate workers from terminal signals. Revoke permission for new stages,
+  # but let active owners drain their own children and cleanup before returning.
+  parallel_guard=$(mktemp -d)
   cancel_verification() {
     status=$1
     trap '' INT TERM
-    for pid in "${pids[@]}"; do kill -TERM -- "-$pid" 2>/dev/null || true; done
+    rmdir "$parallel_guard"
   }
   trap 'cancel_verification 130' INT
   trap 'cancel_verification 143' TERM
@@ -188,6 +193,8 @@ if [[ $parallel == 1 ]]; then
     if [[ $status == 0 && $code != 0 ]]; then status=$code; fi
   done
   trap - INT TERM
+  if [[ -d $parallel_guard ]]; then rmdir "$parallel_guard"; fi
+  parallel_guard=''
   if [[ $status != 0 ]]; then exit "$status"; fi
 else
   stage backend test bash scripts/verify-backend.sh
