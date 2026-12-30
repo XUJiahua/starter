@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { distributionChange } from './ci-lanes.mjs'
 import { aliases, checkRun, history, previous, version } from './release/policy.mjs'
-import { changes, notes } from './release/changelog.mjs'
+import { changes, notes, upgrade } from './release/changelog.mjs'
 import { checksum, names, verifyBundle, write } from './release/bundle.mjs'
 import { checkIndex } from './release/registry.mjs'
 import { checkRelease } from './release/publish.mjs'
@@ -55,7 +55,7 @@ test('first notes and subsequent changes retain Chinese summary, PR links and un
   const first = notes({tag,revision:sha,ciRun:12,releaseRun:34,images:[{name:'ghcr.io/xujiahua/starter'}]},[],repo,
     [{login:'contributor'},{login:'contributor'}])
   assert.equal(first.match(/github.com\/contributor/g).length,1)
-  for (const phrase of ['首个正式版本','starterctl','v0.1.0','checksums.txt','/runs/34',sha,'docker load']) assert(first.includes(phrase))
+  for (const phrase of ['首个正式版本','starterctl','v0.1.0','checksums.txt','/runs/34',sha,'docker load','gh attestation verify','spdx.json']) assert(first.includes(phrase))
   const log = changes([{sha,subject:'Merge pull request #107 from org/topic',body:'feat: 模块'},
     {sha,subject:'fix: 修复 (#108)'},{sha,subject:'Ordinary change <test>'}], 'https://example.com')
   assert.match(log,/新功能[\s\S]*模块.*pull\/107/)
@@ -64,6 +64,23 @@ test('first notes and subsequent changes retain Chinese summary, PR links and un
   assert(!log.includes('<test>'))
   const labeled = changes([{sha,subject:'Merge',pull:{number:20,title:'Patch',labels:['security']}}],'https://example.com')
   assert.match(labeled,/安全更新[\s\S]*Patch.*pull\/20/)
+})
+
+test('upgrade guidance separates backports, unchanged contracts, grants, migrations and breaking changes',()=>{
+  const base=previous(version('v0.1.2'),['v0.2.0','v0.1.1','v0.1.2-rc.1'].map(version))
+  const old={模块:'starter-crud/v2',兼容主版:5}
+  const same=upgrade(base.tag,old,old,[],false,false)
+  assert.match(same,/从 v0.1.1 升级[\s\S]*新增迁移 0 项[\s\S]*兼容性标记未变/)
+  assert.doesNotMatch(same,/starterctl migrate|runtime-grants/)
+  const grants=upgrade(tag,old,old,[],true,false)
+  assert.match(grants,/runtime-grants/)
+  assert.doesNotMatch(grants,/starterctl migrate/)
+  const next=upgrade(tag,old,{...old,兼容主版:6},['0029_example.sql'],true,true)
+  for(const word of ['0029_example.sql','`5` → `6`','不兼容','starterctl migrate','runtime-grants'])assert(next.includes(word))
+  for (const commit of [{subject:'fix(auth)!: remove'},{subject:'fix: remove',body:'BREAKING CHANGE: removed'},
+    {subject:'Merge',pull:{title:'remove',labels:['breaking-change']}}]){
+    assert.match(changes([{sha,...commit}],'https://example.com'),/^### 不兼容变更/)
+  }
 })
 
 test('archive receipts bind the architecture, revision and both downloaded files', t => {
@@ -171,9 +188,12 @@ test('GHCR cleanup never deletes shared tags, referenced manifests, releases or 
   const run={id:12,run_attempt:1,event:'push',path:'.github/workflows/release.yaml',head_repository:{full_name:repo},
     updated_at:old,head_branch:tag,status:'completed',conclusion:'failure'}
   const image={schemaVersion:2,layers:[]}
-  const opts={now,repo,protectedTags:new Set(),runFor:()=>run,manifestFor:()=>image}
+  const skipped={name:'publish',run_id:12,run_attempt:1,conclusion:'skipped'}
+  const opts={now,repo,protectedTags:new Set(),runFor:()=>run,manifestFor:()=>image,
+    jobsFor:()=>({total_count:1,jobs:[skipped]})}
   const select=(rows,override)=>eligibleVersions(rows,{...opts,...override})
-  const planned=select([candidate])
+  const path='users/owner/packages/container/starter/versions/1'
+  const planned=select([candidate]).map(item=>({...item,path}))
   assert.equal(planned.length,1)
   for(const tags of [[],[tag],['latest','run-12-1'],['run-12-2'],['run-12-1-X']]){
     assert.deepEqual(select([{...candidate,metadata:{container:{tags}}}]),[])
@@ -182,6 +202,10 @@ test('GHCR cleanup never deletes shared tags, referenced manifests, releases or 
     assert.deepEqual(select([candidate],{runFor:()=>({...run,...patch})}),[])
   }
   assert.deepEqual(select([candidate],{protectedTags:new Set([tag])}),[])
+  for(const jobs of [[],[{...skipped,conclusion:'failure'}],[{...skipped,run_attempt:2}],[{...skipped,run_id:2}]]){
+    assert.deepEqual(select([candidate],{jobsFor:()=>({total_count:jobs.length,jobs})}),[])
+  }
+  assert.deepEqual(select([candidate],{jobsFor:()=>({total_count:101,jobs:[skipped]})}),[])
   const parent={...candidate,id:2,name:'sha256:'+sha+sha.slice(0,24),metadata:{container:{tags:[]}}}
   for(const m of [{schemaVersion:2,manifests:[{digest:candidate.name}]},{...image,subject:{digest:candidate.name}}]){
     assert.deepEqual(select([candidate,parent],{manifestFor:d=>d===candidate.name?image:m}),[])
@@ -193,7 +217,7 @@ test('GHCR cleanup never deletes shared tags, referenced manifests, releases or 
   assert.throws(()=>applyPlan(planned,confirmation,()=>[],remove))
   assert.deepEqual(removed,[])
   applyPlan(planned,confirmation,()=>planned,remove)
-  assert.equal(removed.length,1)
+  assert.deepEqual(removed,[path])
 })
 
 import {checkSBOM} from './release/bundle.mjs'

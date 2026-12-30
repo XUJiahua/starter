@@ -197,11 +197,16 @@ Linux ARM64，x86-64 用原生 Linux AMD64。在自有容器内运行多个开�
 
 ```bash
 node scripts/preview-setup.mjs --json
+# 本地完整验收包含的原生浏览器路径可提前单独检查
+node scripts/preview-setup.mjs --suite app --json
 # 冷环境按实际套件选择一次。此例覆盖嵌入式、隧道 OIDC 和 HTTP 演示
 node scripts/preview-setup.mjs --suite embedded,tunnel-oidc --http-demo --prepare-images --warm --json
 ```
 
 - 默认只探测已装工具、原生 CPU 和 Docker、目录权限与容量，无安装和下载。
+  选用原生开发夹具时，预检还要求 `$STARTER_PREVIEW_HOME/tmp` 的绝对路径不超过 60 个 UTF-8 字节，
+  状态目录及已有 tmp 均为本人拥有的 0700 实目录。路径太长时改用更短的任务专属目录。
+  此检查不创建 tmp，纯嵌入式套件不受该长度限制。
   `capacity` 给出可用 CPU、可读时的 cgroup v2 内存上限和构建盘可用 MiB。
   选择镜像时检查 buildx，`--http-demo` 另查 Compose v2+。无镜像需求的开发套件不用拉镜像。
 - `--prepare-images` 需要显式 `--suite`。同一摘要只处理一次。缓存命中也重读固定清单链、
@@ -221,7 +226,7 @@ node scripts/preview-setup.mjs --suite embedded,tunnel-oidc --http-demo --prepar
 
 ### 演练 GoReleaser
 
-在干净的 Linux 工作树中安装[锁定的 GoReleaser OSS](../../scripts/release/install.sh)，
+在干净的 Linux 工作树中安装[锁定的 GoReleaser OSS 和 Syft](../../scripts/release/install.sh)，
 使用本机 Docker。演练不需要发布凭据。先按[原生预检](#原生预检与依赖预热)准备本机的
 固定 PostgreSQL 16 测试镜像（如使用 `embedded` 套件）。其余依赖见本页开头。
 
@@ -233,7 +238,7 @@ make release-check
 make release-dry-run
 ```
 
-`make release-snapshot` 和 `make release-images` 一起生成本机压缩包和两套镜像。
+`make release-snapshot` 和 `make release-images` 一起生成本机压缩包、两套镜像和三份 SPDX 组件清单。
 `release-dry-run` 还会在一次性 PostgreSQL 中验证真实容器登录和清理。
 每次在忽略的 `starter-dist/run.*/` 下输出，保留本次路径及本地镜像标签。
 复核时用 `make release-verify STARTER_RELEASE_DIR=/绝对路径/解压目录`，仅在对应提交执行。

@@ -6,9 +6,9 @@ import {mkdtempSync,readFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
-import {architectures,checksum,names,read} from './bundle.mjs'
+import {architectures,checksum,images,names,read} from './bundle.mjs'
 import {version} from './policy.mjs'
-import {checkIndex,inspect} from './registry.mjs'
+import {checkIndex,inspect,repository} from './registry.mjs'
 
 export function parseChecksums(text,expected) {
   const lines=text.trimEnd().split('\n')
@@ -44,7 +44,7 @@ function verify(dir,arch) {
   const manifest=read(join(dir,'release-manifest.json'))
   assert.equal(manifest.revision,revision)
   assert.equal(manifest.tag,tag)
-  assert.deepEqual(manifest.images.map(i=>i.name),['','edge'].map(s=>'ghcr.io/'+repo.toLowerCase()+s))
+  assert.deepEqual(manifest.images.map(i=>i.name),images.map(repository))
   for (const {name,digest,children} of manifest.images) {
     const ref=name+':'+tag
     const index=inspect(ref)

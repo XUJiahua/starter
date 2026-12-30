@@ -28,7 +28,8 @@ export function changes(commits, url) {
     const number = pull?.number || merge?.[1] || /\(#(\d+)\)$/.exec(subject)?.[1]
     const title = pull?.title || (merge && body.trim().split('\n')[0]) || subject
     const labels = pull?.labels || []
-    const group = groups.find(([,re]) => labels.some(label => re.test(label)) || re.test(title))[0]
+    const group = /^BREAKING[ -]CHANGE:/mi.test(body || '') || groups[0][1].test(subject)
+      ? groups[0][0] : groups.find(([,re]) => labels.some(label => re.test(label)) || re.test(title))[0]
     const summary = title.replace(/\s*\(#\d+\)$/,'').replace(/^[\w-]+(?:\([^)]+\))?!?:\s*/,'')
       .slice(0,200).replace(/[\x00-\x1f<>@]/g,' ').replace(/[\\`*[\]_]/g,'\\$&')
     const link = number ? `[#${number}](${url}/pull/${number})` : `[${sha.slice(0,8)}](${url}/commit/${sha})`
@@ -53,6 +54,36 @@ export function mergedPulls(manifest, versions) {
   }
 }
 
+function contracts(ref) {
+  const read = path => JSON.parse(git('show',ref+':contracts/'+path+'.json'))
+  const foundation = read('starter'), tunnel = read('advanced/tunnel')
+  return {
+    核心格式:foundation.format, 兼容主版:foundation.compatibilityMajor, 模块:foundation.moduleContract,
+    授权:foundation.authorizationPolicy, 隧道:tunnel.version, 隧道基线:tunnel.baseVersion
+  }
+}
+
+export function upgrade(base, before, after, migrations, grants, breaking) {
+  const value = v => {
+    if (v == null || !/^[a-zA-Z0-9./_-]{1,100}$/.test(String(v))) throw Error('invalid compatibility marker')
+    return '`'+v+'`'
+  }
+  const changed = Object.keys(after).filter(key => before[key] !== after[key])
+  const markers = changed.map(key => key+' '+value(before[key])+' → '+value(after[key]))
+  const files = migrations.slice(0,20).map(value).join('、') + (migrations.length > 20 ? '…详见完整对比' : '')
+  const steps = ['备份数据库与配置，安排停机']
+  if (migrations.length) steps.push('用本版 `starterctl migrate` 离线迁移')
+  if (grants || migrations.length) steps.push('用 owner 执行本版 `runtime-grants.sql`')
+  steps.push('部署同版服务与 Agent，复核就绪、登录和权限')
+  return [
+    '### 从 '+base+' 升级','',
+    '- 新增迁移 '+migrations.length+' 项'+(files?'，'+files:'')+'。运行授权脚本'+(grants?'有变化':'未变')+'。',
+    '- 兼容性标记'+(markers.length?'有变化，'+markers.join('、'):'未变')+'。'+
+      (breaking?'存在标为不兼容的变更，请先审查并演练。':'仍需按完整对比验证下游兼容性。'),
+    '- '+steps.join('，')+'。回退前核对迁移账本，必要时从备份恢复。'
+  ].join('\n')
+}
+
 function since(base, revision, url, pulls) {
   git('merge-base','--is-ancestor',base,revision)
   const range = base + '..' + revision
@@ -60,12 +91,14 @@ function since(base, revision, url, pulls) {
   const fields = raw.split('\0'), commits = []
   const byCommit = new Map(pulls.map(p => [p.sha,p]))
   for (let i=0; i<fields.length-1; i+=3) commits.push({sha:fields[i],subject:fields[i+1],body:fields[i+2],pull:byCommit.get(fields[i])})
-  const migrations = git('diff','--name-only',range,'--','server/internal/starter/migrate/sql')
+  const root = 'server/internal/starter/migrate/sql/'
+  const migrations = git('diff','--name-only','--no-renames','--diff-filter=A',range,'--',root)
+    .split('\n').filter(file => file.endsWith('.sql')).map(file => file.slice(root.length))
   const grants = git('diff','--name-only',range,'--','deploy/starter/runtime-grants.sql')
-  const upgrade = migrations || grants ? '\n\n### 升级提示\n\n数据库迁移或运行授权有变动。先备份并安排维护窗口，再按生产手册离线迁移、重新授权并部署。' : ''
   const log = changes(commits,url)
+  const instructions = upgrade(base,contracts(base),contracts(revision),migrations,grants,log.startsWith('### 不兼容变更'))
   return '## 版本变更\n\n' + (log.length > 30000 ? '本次变更较多，请查看下方完整对比。' : log || '沿用上一个版本的源码。')
-    + upgrade + `\n\n[完整对比](${url}/compare/${base}...${revision})`
+    + '\n\n' + instructions + `\n\n[完整对比](${url}/compare/${base}...${revision})`
 }
 
 export function notes(manifest, versions, repo, pulls=[]) {
@@ -82,12 +115,14 @@ export function notes(manifest, versions, repo, pulls=[]) {
 按 Linux 主机架构选择 \`amd64\` 或 \`arm64\`，下载对应的归档和 \`checksums.txt\`，在下载目录运行下列命令。
 
 \`\`\`bash
+gh attestation verify checksums.txt --repo ${repo} --signer-workflow ${repo}/.github/workflows/release.yaml --source-ref refs/tags/${tag} --source-digest ${revision}
 sha256sum --check --ignore-missing checksums.txt
 \`\`\`
 
 - \`starter_${tag.slice(1)}_linux_<arch>.tar.gz\` 包含内嵌前端的主服务、管理工具、边缘 Agent、授权 SQL 和部署说明。
 - \`starter_${tag.slice(1)}_linux_<arch>_images.tar.gz\` 包含同批主服务与 Agent 镜像，可用 \`docker load -i 文件名\` 离线导入。导入后使用 \`starter:${tag}-<arch>\` 和 \`starteredge:${tag}-<arch>\`。
 - \`release-manifest.json\` 记录两个架构的构建 ID、归档校验值和镜像摘要。
+- 每种架构各有三份 \`*.spdx.json\`，分别列出原生包、主服务和 Agent 镜像中的组件。附件和两个镜像索引的签名来源证明可用 GitHub CLI 核验，详见部署手册。
 
 ## 多架构镜像
 

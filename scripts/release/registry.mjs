@@ -7,7 +7,11 @@ import { version } from './policy.mjs'
 
 const { GITHUB_REPOSITORY:repo, GITHUB_REF_NAME:tag, GITHUB_SHA:revision,
   GITHUB_RUN_ID:run, GITHUB_RUN_ATTEMPT:attempt } = process.env
-const repository = image => 'ghcr.io/' + repo.toLowerCase() + (image === 'starter' ? '' : 'edge')
+export function packageName(repo,image) {
+  assert(images.includes(image))
+  return repo.split('/')[1].toLowerCase() + (image === 'starter' ? '' : 'edge')
+}
+export const repository = image => 'ghcr.io/' + repo.split('/')[0].toLowerCase() + '/' + packageName(repo,image)
 const docker = (...args) => execFileSync('docker',args,{encoding:'utf8',maxBuffer:16*1024*1024}).trim()
 const staging = 'run-' + run + '-' + attempt
 

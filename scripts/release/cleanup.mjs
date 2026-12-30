@@ -5,13 +5,22 @@ import {appendFileSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import {api, releases, version} from './policy.mjs'
 import {images,sha256} from './bundle.mjs'
-import {inspect} from './registry.mjs'
+import {inspect,packageName,repository} from './registry.mjs'
 
 const retention=30*86400000
 const candidate=/^run-([1-9]\d*)-([1-9]\d*)(?:-(?:amd64|arm64))?$/
 const stale=(date,now)=>Date.parse(date)<now-retention
 
-export function eligibleVersions(versions,{now,repo,protectedTags,runFor,manifestFor}){
+// A read-only token can miss drafts. Require positive evidence that no attempt
+// ever started publication. A partial or ambiguous job history is insufficient.
+export function neverPublished(run,{total_count,jobs}){
+  const publishing=jobs.filter(job=>job.name==='publish')
+  return jobs.length===total_count && publishing.length===run.run_attempt
+    && publishing.every(job=>job.run_id===run.id && job.conclusion==='skipped')
+    && publishing.map(job=>job.run_attempt).sort((a,b)=>a-b).every((n,i)=>n===i+1)
+}
+
+export function eligibleVersions(versions,{now,repo,protectedTags,runFor,jobsFor,manifestFor}){
   const possible=[]
   for(const row of versions){
     assert.match(row.name,/^sha256:[a-f0-9]{64}$/)
@@ -28,6 +37,7 @@ export function eligibleVersions(versions,{now,repo,protectedTags,runFor,manifes
       || run.status!=='completed' || !['cancelled','failure','timed_out'].includes(run.conclusion)
       || !stale(run.updated_at,now) || protectedTags.has(run.head_branch))continue
     version(run.head_branch)
+    if(!neverPublished(run,jobsFor(id)))continue
     possible.push({id:row.id,digest:row.name,tag:tags[0],updated:row.updated_at})
   }
   if(!possible.length)return []
@@ -66,22 +76,27 @@ function plan(repo){
   const account=owner.type==='User'?'users':'orgs'
   const protectedTags=new Set(releases().map(r=>r.tag_name))
   const runs=new Map()
+  const jobs=new Map()
+  const jobsFor=id=>{
+    if(!jobs.has(id))jobs.set(id,api('actions/runs/'+id+'/jobs?filter=all&per_page=100'))
+    return jobs.get(id)
+  }
   const runFor=id=>{
     if(!runs.has(id))runs.set(id,api('actions/runs/'+id))
     return runs.get(id)
   }
   const rows=[]
   for(const image of images){
-    const name=repo.split('/')[1].toLowerCase()+(image==='starter'?'':'edge')
+    const name=packageName(repo,image)
     const pkg=account+'/'+owner.login+'/packages/container/'+name
     assert.equal(get(pkg).repository?.full_name,repo,'package not owned by this repository')
     const manifestFor=digest=>{
-      const result=inspect('ghcr.io/'+owner.login.toLowerCase()+'/'+name+'@'+digest)
+      const result=inspect(repository(image)+'@'+digest)
       assert.equal(result.digest,digest)
       return result.manifest
     }
     const path=pkg+'/versions'
-    for(const item of eligibleVersions(list(path),{now:Date.now(),repo,protectedTags,runFor,manifestFor})){
+    for(const item of eligibleVersions(list(path),{now:Date.now(),repo,protectedTags,runFor,jobsFor,manifestFor})){
       rows.push({path:path+'/'+item.id,...item})
     }
   }
